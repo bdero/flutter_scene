@@ -11,6 +11,8 @@ library;
 export 'src/gpu/api/_gpu.dart'
     show
         GpuBackend,
+        GpuIndexedMultiDraw,
+        IndexedDrawList,
         GpuContext,
         GpuHost,
         installGpuBackend,

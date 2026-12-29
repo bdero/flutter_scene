@@ -15,6 +15,18 @@ base mixin _MetalCompute on GpuBackend {
   @override
   bool get supportsIndirectDraw => true;
   @override
+  bool get supportsIndexedMultiDraw => _context.device.supportsFamily(.apple7);
+  late final _drawKernel = _DrawKernel(_context.device);
+
+  @override
+  GpuIndexedMultiDraw createIndexedMultiDraw(IndexedDrawList list) {
+    if (!supportsIndexedMultiDraw) {
+      throw UnsupportedError('Metal ICB requires Apple silicon');
+    }
+    return _MultiDraw(_context, list, _drawKernel);
+  }
+
+  @override
   bool get supportsRenderStorageBuffers => true;
   @override
   bool get supportsStorageTextures => true;

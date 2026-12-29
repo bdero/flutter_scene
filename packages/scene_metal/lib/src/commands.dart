@@ -491,10 +491,10 @@ final class _Pass extends RenderPass {
   MTLRenderPipelineState? _boundPipeline;
   MTLDepthStencilState? _boundDepth;
 
-  void _prepare() {
+  void _prepare({bool indirectCommands = false}) {
     // Resolve the variant first. Blend state or shader generations can change
     // while the same logical pipeline is bound.
-    final variant = pipeline!.state(this);
+    final variant = pipeline!.state(this, indirectCommands);
     if (!identical(_boundPipeline, variant)) {
       encoder.setRenderPipelineState(variant);
       _boundPipeline = variant;

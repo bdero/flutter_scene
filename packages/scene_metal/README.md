@@ -63,6 +63,23 @@ SPIRV-Cross Metal declarations for buffer indices and workgroup sizes.
 Their missing block sizes and runtime strides are reported as zero, so
 only range and alignment checks apply to those buffers.
 
+## Indexed multi-draw
+
+On supported Apple silicon devices, `backend.createIndexedMultiDraw` builds
+a reusable Metal indirect command buffer for a list of uint32 triangle
+draws. Call `prepare` after the compute producer and before starting the
+render pass. A Metal kernel translates the packed indexed records and
+writes the execution range. It clamps a supplied GPU count to capacity.
+Without a count the entire list is processed. Zero-instance commands are
+reset so a reused slot cannot draw last frame’s contents.
+
+Bind the pipeline, shared vertex streams and uniforms once, then call
+`execute` on the batch. The ICB inherits those bindings. The backend
+uses a separate pipeline variant with indirect command support and declares
+the indirectly referenced index buffer to Metal. Keep the buffers alive
+through completion. See the [heterogeneous city](../../examples/macos_standalone/README.md#heterogeneous-city)
+for the direct and indirect controls.
+
 ## Timing a frame
 
 Capture the command buffers submitted while encoding a frame, then read

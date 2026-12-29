@@ -149,7 +149,7 @@ final class _ColorState {
   int get hashCode => Object.hash(format, blend, next);
 }
 
-typedef _PipelineKey = (int, int, int, PixelFormat?, _ColorState?);
+typedef _PipelineKey = (int, int, int, PixelFormat?, _ColorState?, bool);
 
 final class _Pipeline extends RenderPipeline {
   _Pipeline(this.context, this.vertexShader, this.fragmentShader, this.layout);
@@ -198,7 +198,7 @@ final class _Pipeline extends RenderPipeline {
     return d;
   }
 
-  MTLRenderPipelineState state(_Pass pass) {
+  MTLRenderPipelineState state(_Pass pass, bool indirectCommands) {
     final target = pass.target;
     final depth = target.depthStencilAttachment?.texture;
     final colors = target.colorAttachments;
@@ -219,6 +219,7 @@ final class _Pipeline extends RenderPipeline {
       samples,
       depth?.format,
       attachments,
+      indirectCommands,
     );
     return states.putIfAbsent(key, () {
       final desc = MTLRenderPipelineDescriptor(
@@ -226,6 +227,7 @@ final class _Pipeline extends RenderPipeline {
         fragmentFunction: fragmentShader.function,
         vertexDescriptor: descriptor(),
         rasterSampleCount: samples,
+        supportIndirectCommandBuffers: indirectCommands,
       );
       if (depth != null) {
         desc.stencilAttachmentPixelFormat = depth.format.metal.$1;

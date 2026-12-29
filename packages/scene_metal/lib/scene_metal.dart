@@ -25,6 +25,7 @@ part 'src/resources.dart';
 part 'src/shaders.dart';
 part 'src/commands.dart';
 part 'src/compute.dart';
+part 'src/multi_draw.dart';
 part 'src/host.dart';
 part 'src/window.dart';
 
