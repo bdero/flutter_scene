@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import plistlib
 from pathlib import Path
 from statistics import median
 import subprocess
@@ -40,7 +41,16 @@ def main():
     order = list(paths)
     times = {key: [] for key in order}
     reference = None
-    with TemporaryDirectory() as tmp:
+    # The release app is sandboxed. Keep its three raw readbacks inside
+    # its own temporary directory without changing the app entitlements.
+    contents = paths['flutter'][0].parents[1]
+    bundle_id = plistlib.loads((contents / 'Info.plist').read_bytes())['CFBundleIdentifier']
+    scratch = Path.home() / 'Library/Containers' / bundle_id / 'Data/tmp'
+    if not scratch.is_dir():
+        # macOS provisions the container on first launch.
+        subprocess.run(paths['flutter'], cwd=METAL, check=True,
+                       env={k: v for k, v in os.environ.items() if k != 'SKYLINE_CAPTURE'})
+    with TemporaryDirectory(dir=scratch, prefix='skyline-') as tmp:
         # Each path runs once at each position. Captures are outside the timer.
         for i in range(len(order)):
             for name in order[i:] + order[:i]:
