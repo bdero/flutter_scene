@@ -11,7 +11,8 @@ import 'package:scene_metal/scene_metal.dart';
 import 'package:stress_scenes/instanced_city.dart';
 import 'package:stress_scenes/offscreen.dart';
 
-// The three indirect commands occupy consecutive five-word slots. The
+// Commands occupy consecutive five-word slots. Temporal recovery adds a
+// second set and a trailing deferred count. The dedicated
 // Hi-Z depth pass reuses the first slot before the final cull resets it.
 class _Probe extends MeshGeometry {
   _Probe(MeshData data)
@@ -55,13 +56,16 @@ Future<void> main() async {
         visibility: mode,
         towerGeometry: geometry,
       );
-      final levels = mode == CityVisibility.lod || mode == CityVisibility.hiz
+      final levels = mode != CityVisibility.ids && mode != CityVisibility.packed
           ? 3
           : 1;
+      final temporal = mode == CityVisibility.temporal;
+      final commands = temporal ? 2 * levels : levels;
+      var recovered = 0, deferred = 0;
       final lots = List<int>.filled(levels, 0);
       var triangles = 0;
       try {
-        for (var frame = 0; frame < benchmarkSamples; frame++) {
+        for (var frame = -benchmarkWarmup; frame < benchmarkSamples; frame++) {
           model.animate(frame * 16 / benchmarkSamples);
           model.scene.update(1 / 60);
           final submission = model.scene.renderViewsToTargets([
@@ -72,18 +76,22 @@ Future<void> main() async {
           await submission.whenGpuDone;
           if (submission.skipped) throw StateError('Skipped frame $frame');
           model.checkDraw();
+          if (frame < 0) continue;
           final words = Uint32List.sublistView(
             await backend.readBufferAsync(
               geometry.buffer,
-              lengthInBytes: 20 * levels,
+              lengthInBytes: 20 * commands + (temporal ? 4 : 0),
             ),
           );
-          for (var level = 0; level < levels; level++) {
+          if (temporal) deferred += words[5 * commands];
+          for (var level = 0; level < commands; level++) {
             final count = words[5 * level + 1];
-            lots[level] += count;
+            lots[level % levels] += count;
+            if (level >= levels) recovered += count;
             triangles += count * words[5 * level] ~/ 3;
           }
         }
+        if (temporal) print('$deferred deferred, $recovered recovered');
         print(
           '${mode.name} across $benchmarkSamples frames: $lots lots by level, '
           '$triangles color triangles',

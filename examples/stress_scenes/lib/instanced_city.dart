@@ -6,7 +6,7 @@ import 'package:vector_math/vector_math.dart';
 import 'column_field.dart';
 
 /// Compare these paths with the same single-sample color and depth targets.
-enum CityVisibility { packed, ids, lod, hiz }
+enum CityVisibility { packed, ids, lod, hiz, lodFirst, temporal }
 
 CityVisibility? cityVisibility(List<String> args) {
   const prefix = '--visibility=';
@@ -39,7 +39,12 @@ class InstancedCity {
       cullInstances: true,
       gpuCullInstances: gpuCulling,
       compactInstanceIds: _ids,
-      gpuOcclusionCulling: _hiz,
+      gpuOcclusionMode: switch (visibility) {
+        CityVisibility.hiz => InstanceOcclusion.depthPrepass,
+        CityVisibility.lodFirst => InstanceOcclusion.lodFirst,
+        CityVisibility.temporal => InstanceOcclusion.temporal,
+        _ => null,
+      },
       gpuLods: [
         if (_lod) ...[
           InstanceLod(
@@ -110,8 +115,7 @@ class InstancedCity {
   final CityVisibility? visibility;
 
   bool get _ids => visibility != null && visibility != CityVisibility.packed;
-  bool get _lod => visibility == CityVisibility.lod || _hiz;
-  bool get _hiz => visibility == CityVisibility.hiz;
+  bool get _lod => _ids && visibility != CityVisibility.ids;
 
   void animate(double seconds) {
     final flight = fieldFlight(seconds, city: true);
@@ -125,8 +129,17 @@ class InstancedCity {
   /// Refuse to time the CPU fallback as GPU culling.
   void checkDraw() {
     final counters = scene.renderStats.latest!.counters;
-    final draws = (gpuCulling ? 1 : 0) + (_lod ? 2 : 0) + (_hiz ? 1 : 0);
-    if (counters.indirectDraws != draws ||
+    final draws = switch (visibility) {
+      CityVisibility.temporal => 6,
+      CityVisibility.hiz => 4,
+      CityVisibility.lod || CityVisibility.lodFirst => 3,
+      _ => gpuCulling ? 1 : 0,
+    };
+    final split =
+        visibility == CityVisibility.temporal ||
+        visibility == CityVisibility.lodFirst;
+    if (counters.instanceDepthSplits != (split ? 1 : 0) ||
+        counters.indirectDraws != draws ||
         counters.instanceIdDraws != (_ids ? draws : 0) ||
         counters.pipelineRejected != 0) {
       throw StateError('Unexpected city draws: ${counters.toJson()}');

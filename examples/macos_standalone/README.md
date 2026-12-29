@@ -144,12 +144,12 @@ with the same release binaries.
 
 ### Per-instance detail and occlusion
 
-Use the same 262,144 lots to compare four GPU paths. These modes all
-disable multisampling so the visibility and color passes use the same
-sample locations.
+Use the same 262,144 lots to compare six GPU paths. All modes disable
+multisampling so the visibility and color passes use the same sample locations.
 
 ```sh
-dart run bin/main.dart --city --instanced --visibility=hiz --hot
+dart run bin/main.dart --city --instanced --visibility=lodFirst --hot
+dart run bin/main.dart --city --instanced --visibility=temporal --hot
 python3 tool/compare_visibility.py
 dart run tool/inspect_visibility.dart
 ```
@@ -159,21 +159,28 @@ dart run tool/inspect_visibility.dart
 | `packed` | Frustum culling writes the visible 80-byte records | 1 |
 | `ids` | Write one 4-byte ID and fetch the transform and tint in the vertex shader | 1 |
 | `lod` | Switch from stepped towers to tapered towers below 44 pixels, then four sides below 14 pixels | 3 |
-| `hiz` | Draw large full-detail occluders, reduce linear depth, then test smaller lots | 4 |
+| `hiz` | Draw large full-detail occluders into a separate linear-depth target before culling | 4 |
+| `lodFirst` | Shade full detail, reduce the scene depth, test and shade the two cheaper levels | 3 |
+| `temporal` | Predict visibility from the previous pyramid, then retest deferred instances against current depth | 6 |
 
-Detail is measured using the larger projected dimension of the world bounds.
-The switches are visible at close inspection. Hi-Z uses this frame's view,
-so moving the camera does not invalidate a history buffer. The extra pass
-can cost more than it saves when lots are mostly visible.
+The LOD metric is the larger projected dimension of the world bounds.
+All three occlusion modes use those same discrete switches. The split
+modes store and reload opaque color and depth around a compute pass,
+with no dedicated depth draw. Temporal mode uses the previous camera
+matrix and the previous first-phase depth pyramid. On a cold start or
+resize it draws everything in the frustum in the first phase. A second
+set of indirect commands draws recovered instances in the same frame.
+Empty commands still count as draws.
 
 The [timing runner](tool/compare_visibility.py) builds the standalone AOT
-benchmark and balances the launch order across four runs per mode. It
+benchmark and balances the launch order across six runs per mode. It
 writes raw timings to `build/visibility.json`. Every frame checks indirect
-draw and ID counts to reject silent fallbacks. Use `--no-build` for repeat
-runs. The [inspection tool](tool/inspect_visibility.dart) replays the
-same 180 measured camera positions and reads the final indirect commands
-after each frame. It reports color-pass triangle and instance totals per
-mode. Those readbacks are excluded from all timed runs.
+draws, ID draws and actual depth splits to reject silent fallbacks.
+Use `--no-build` for repeat runs. The [inspection tool](tool/inspect_visibility.dart)
+reads the GPU commands after each frame and totals color triangles and
+instances per level, including recovered instances. These readbacks are
+excluded from all timed runs.
+
 
 ## Compare field culling
 

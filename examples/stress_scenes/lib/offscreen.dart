@@ -12,7 +12,7 @@ import 'orrery.dart';
 import 'instanced_city.dart';
 import 'stress_scenes.dart';
 
-const _warmup = 30, benchmarkSamples = 180, _depth = 3;
+const benchmarkWarmup = 30, benchmarkSamples = 180, _depth = 3;
 const benchmarkWidth = 960, benchmarkHeight = 540;
 
 enum CityCulling { cpu, gpu }
@@ -70,7 +70,8 @@ Future<void> runOffscreenBenchmark(
         scene = model.scene;
         camera = model.camera;
         // Sweep every draw-distance step during the measured frames.
-        animate = (i) => model.animate((i - _warmup) * 16 / benchmarkSamples);
+        animate = (i) =>
+            model.animate((i - benchmarkWarmup) * 16 / benchmarkSamples);
       } else if (name == 'orrery') {
         final model = Orrery();
         scene = model.scene;
@@ -143,7 +144,7 @@ Future<void> runOffscreenBenchmark(
           stdout.writeln('OFFSCREEN_READY');
           await stdout.flush();
         }
-        await batch(1, _warmup - 1);
+        await batch(1, benchmarkWarmup - 1);
         cpu.clear();
         latency.clear();
         submitToDone.clear();
@@ -151,7 +152,7 @@ Future<void> runOffscreenBenchmark(
         draws = vertices = indirectDraws = 0;
         directInstances.clear();
         clock.reset();
-        await batch(_warmup, benchmarkSamples);
+        await batch(benchmarkWarmup, benchmarkSamples);
         clock.stop();
         if (gpuTime.isNotEmpty && gpuTime.length != benchmarkSamples) {
           throw StateError('Incomplete GPU timings for $name');
@@ -163,7 +164,7 @@ Future<void> runOffscreenBenchmark(
           'width': benchmarkWidth,
           'height': benchmarkHeight,
           'depth': _depth,
-          'warmup': _warmup,
+          'warmup': benchmarkWarmup,
           'samples': benchmarkSamples,
           'draws': draws,
           if (indirectDraws == 0) 'vertices': vertices,

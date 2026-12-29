@@ -9,6 +9,8 @@ base mixin _MetalCompute on GpuBackend {
   @override
   bool get supportsCompute => true;
   @override
+  bool get supportsComputeDepthSampling => true;
+  @override
   bool get supportsIndirectDispatch => true;
   @override
   bool get supportsIndirectDraw => true;

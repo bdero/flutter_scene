@@ -7,9 +7,9 @@ import subprocess
 from compare import METAL
 
 # Each stage runs once in each position and follows every other stage once.
-MODES = ('packed', 'ids', 'lod', 'hiz')
-ORDER = (0, 1, 3, 2)
-DRAWS = dict(zip(MODES, (1, 1, 3, 4)))
+MODES = ('packed', 'ids', 'lod', 'hiz', 'lodFirst', 'temporal')
+ORDER = (0, 1, 5, 2, 4, 3)
+DRAWS = dict(zip(MODES, (1, 1, 3, 4, 3, 6)))
 
 
 def run(mode):
@@ -31,9 +31,9 @@ def main():
         subprocess.run(['dart', 'build', 'cli', '-t', 'bin/benchmark.dart',
                         '-o', 'build/visibility'], cwd=METAL, check=True)
     rows = []
-    for trial in range(4):
+    for trial in range(len(MODES)):
         for index in ORDER:
-            mode = MODES[(index + trial) % 4]
+            mode = MODES[(index + trial) % len(MODES)]
             row = run(mode)
             if rows and any(rows[0][key] != row[key] for key in
                             ('width', 'height', 'samples', 'warmup', 'lots', 'depth')):

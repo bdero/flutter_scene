@@ -77,15 +77,14 @@ void main() {
     },
   );
 
-  test(
-    'LOD commands and current-frame occlusion follow a moving occluder',
-    () async {
+  for (final mode in InstanceOcclusion.values) {
+    test('LOD commands follow a moving occluder with ${mode.name}', () async {
       final near = _Triangle(true), far = _Triangle(false);
       final mesh = InstancedMesh(
         geometry: near,
         material: UnlitMaterial()..doubleSided = true,
         gpuLods: [InstanceLod(geometry: far, belowPixels: 32)],
-        gpuOcclusionCulling: true,
+        gpuOcclusionMode: mode,
       );
       final wall = Matrix4.diagonal3Values(2, 2, 1);
       mesh.addInstance(wall);
@@ -101,20 +100,36 @@ void main() {
       final camera = PerspectiveCamera()
         ..position = Vector3(0, 0, 3)
         ..target = Vector3.zero();
-      Future<void> check(int expectedNear, int expectedFar) async {
+      Future<void> check(
+        int expectedNear,
+        int expectedFar, {
+        int recovered = 0,
+        int deferred = 0,
+      }) async {
         scene.update(1 / 60);
         final frame = scene.renderViewsToTargets([
           RenderViewGroup([RenderView(camera: camera, externalTarget: target)]),
         ]);
         await frame.whenGpuDone;
         expect(frame.skipped, isFalse);
-        expect(scene.renderStats.latest!.counters.instanceIdDraws, 3);
+
+        final counters = scene.renderStats.latest!.counters;
+        final temporal = mode == InstanceOcclusion.temporal;
+        expect(
+          counters.instanceDepthSplits,
+          mode == InstanceOcclusion.depthPrepass ? 0 : 1,
+        );
+        expect(counters.instanceIdDraws, switch (mode) {
+          InstanceOcclusion.depthPrepass => 3,
+          InstanceOcclusion.lodFirst => 2,
+          InstanceOcclusion.temporal => 4,
+        });
         expect(far.command, same(near.command));
-        expect(near.offset, 0);
-        expect(far.offset, 20);
+        expect(near.offset, temporal ? 40 : 0);
+        expect(far.offset, temporal ? 60 : 20);
         final bytes = await backend.readBufferAsync(
           near.command!,
-          lengthInBytes: 40,
+          lengthInBytes: temporal ? 84 : 40,
         );
         expect(Uint32List.sublistView(bytes), [
           3,
@@ -127,21 +142,34 @@ void main() {
           0,
           0,
           0,
+          if (temporal) ...[3, 0, 0, 0, 0, 3, recovered, 0, 0, 0, deferred],
         ]);
       }
 
-      await check(1, 0);
-      mesh.setInstanceTransform(0, Matrix4.translationValues(10, 0, 0));
-      await check(0, 1);
-      mesh.setInstanceTransform(0, wall);
-      await check(1, 0);
-    },
-  );
+      if (mode == InstanceOcclusion.temporal) {
+        // Cold frame draws both. A stationary frame defers the hidden one.
+        await check(1, 1);
+        await check(1, 0, deferred: 1);
+        // The previous view is now wrong. Recover in the same frame.
+        mesh.setInstanceTransform(0, Matrix4.translationValues(10, 0, 0));
+        await check(0, 0, deferred: 1, recovered: 1);
+        await check(0, 1);
+      } else {
+        await check(1, 0);
+        mesh.setInstanceTransform(0, Matrix4.translationValues(10, 0, 0));
+        await check(0, 1);
+        mesh.setInstanceTransform(0, wall);
+        await check(1, 0);
+      }
+    });
+  }
 
   for (final (reference, candidate) in [
     (null, null),
     (null, CityVisibility.ids),
     (CityVisibility.lod, CityVisibility.hiz),
+    (CityVisibility.lod, CityVisibility.lodFirst),
+    (CityVisibility.lod, CityVisibility.temporal),
   ]) {
     test(
       'InstancedMesh city pixels: ${reference?.name ?? "CPU"} vs ${candidate?.name ?? "GPU"}',
