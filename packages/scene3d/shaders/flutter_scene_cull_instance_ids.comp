@@ -5,6 +5,7 @@ layout(std430, binding = 0) readonly buffer InstanceBounds { float data[]; } bou
 layout(std430, binding = 1) buffer InstanceIds { uint data[]; } ids;
 layout(std430, binding = 2) buffer InstanceCommands { uint words[]; } args;
 layout(std430, binding = 3) readonly buffer DepthLevels { float data[]; } levels;
+layout(std430, binding = 4) buffer RecoveryDispatch { uint groups[]; } recovery;
 uniform InstanceIdInfo {
   vec4 planes[6];
   mat4 clip;
@@ -82,7 +83,12 @@ void main() {
   uint counter = buckets * ((mode == PREDICT || mode == REFINE_HISTORY) ? 10u : 5u);
   if (count == 0u) {
     if (id >= buckets) return;
-    if (id == 0u && mode >= LOD_FIRST) args.words[counter] = 0u;
+    if (id == 0u && mode >= LOD_FIRST) {
+      args.words[counter] = 0u;
+      recovery.groups[0] = 0u;
+      recovery.groups[1] = 1u;
+      recovery.groups[2] = 1u;
+    }
     for (uint i = id; i < (mode == PREDICT ? 2u : 1u) * buckets; i += buckets) {
       args.words[i * 5u] = info.elements[id];
       for (uint j = 1u; j < 5u; ++j) args.words[i * 5u + j] = 0u;
@@ -148,6 +154,8 @@ void main() {
       (mode == PREDICT && info.viewport.z != 0.0 &&
        Occluded(info.previous_clip, info.viewport.z, 0.5 * (lo + hi), 0.5 * (hi - lo)))) {
     uint dst = atomicAdd(args.words[counter], 1u);
+    // One group for each occupied 64-entry range, including the last partial one.
+    if (dst % 64u == 0u) atomicAdd(recovery.groups[0], 1u);
     ids.data[deferred + dst] = id | (lod << 30u);
     return;
   }

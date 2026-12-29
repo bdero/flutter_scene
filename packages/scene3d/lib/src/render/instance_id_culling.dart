@@ -18,13 +18,20 @@ final class _IdKernel {
       ids = gpu.getStorageBufferSlot(shader, 'InstanceIds'),
       commands = gpu.getStorageBufferSlot(shader, 'InstanceCommands'),
       depths = gpu.getStorageBufferSlot(shader, 'DepthLevels'),
+      recovery = gpu.getStorageBufferSlot(shader, 'RecoveryDispatch'),
       records = gpu.getStorageBufferSlot(vertex, 'InstanceRecords'),
       info = shader.cachedUniformSlot('InstanceIdInfo');
 
   final gpu.Shader vertex;
   final gpu.GpuComputePipeline pipeline;
-  final gpu.GpuStorageBufferSlot bounds, ids, commands, depths, records;
+  final gpu.GpuStorageBufferSlot bounds,
+      ids,
+      commands,
+      depths,
+      recovery,
+      records;
   final gpu.UniformSlot info;
+  final unusedDispatch = CulledInstances._output(12);
   final unusedDepth = CulledInstances._output(4);
 }
 
@@ -76,29 +83,37 @@ final class InstanceVisibilityPass {
   ) {
     activeRenderCounters.instanceDepthSplits++;
     final history = _history;
-    final levels = _IdBatch._pyramid!._reduce(
-      commands,
-      depth,
-      depth.width,
-      depth.height,
-      reversed: reversed,
-      history: history,
-    );
-    for (final (batch, inputs) in _work) {
-      batch._dispatch(
+    // Reduction and recovery share a serial pass. The GPU consumes the
+    // dispatch size written during prediction before the opaque draw.
+    final pass = gpu.createComputePass(commands);
+    try {
+      final levels = _IdBatch._pyramid!._reduce(
         commands,
-        inputs,
-        batch.temporal ? 6 : 5,
-        levels,
-        reset: false,
+        depth,
+        depth.width,
+        depth.height,
+        reversed: reversed,
+        history: history,
+        existingPass: pass,
       );
-    }
-    if (history != null) {
-      history.clip.setFrom(clip);
-      history.width = depth.width;
-      history.height = depth.height;
-      history.sign = reversed ? -1 : 1;
-      history.levels = levels;
+      for (final (batch, inputs) in _work) {
+        batch._dispatch(
+          commands,
+          inputs,
+          batch.temporal ? 6 : 5,
+          levels,
+          existingPass: pass,
+        );
+      }
+      if (history != null) {
+        history.clip.setFrom(clip);
+        history.width = depth.width;
+        history.height = depth.height;
+        history.sign = reversed ? -1 : 1;
+        history.levels = levels;
+      }
+    } finally {
+      pass.end();
     }
   }
 }
@@ -180,6 +195,7 @@ final class _IdBatch {
   final InstancedMesh mesh;
   final int count;
   final gpu.BufferView ids, arguments;
+  late final recoveryDispatch = CulledInstances._output(12);
   final draws = <CulledInstances>[];
   bool get temporal => mesh.gpuOcclusionMode == InstanceOcclusion.temporal;
   late final initial = temporal ? draws : [draws.first];
@@ -329,19 +345,26 @@ final class _IdBatch {
     _Inputs inputs,
     int mode,
     gpu.BufferView depths, {
-    bool reset = true,
+    gpu.GpuComputePass? existingPass,
   }) {
     words[60] = 0;
     words[62] = mode;
     words[63] = _DepthPyramid.levelCount;
-    final pass = gpu.createComputePass(commands);
+    final reset = existingPass == null;
+    final indirect = _split(mesh) && gpu.supportsIndirectDispatch;
+    final pass = existingPass ?? gpu.createComputePass(commands);
     try {
       pass
         ..bindPipeline(kernel.pipeline)
         ..bindStorageBuffer(kernel.bounds, inputs.bounds)
         ..bindStorageBuffer(kernel.ids, ids)
         ..bindStorageBuffer(kernel.commands, arguments)
-        ..bindStorageBuffer(kernel.depths, depths);
+        ..bindStorageBuffer(kernel.depths, depths)
+        // Do not bind the indirect argument buffer for writing in recovery.
+        ..bindStorageBuffer(
+          kernel.recovery,
+          reset && indirect ? recoveryDispatch : kernel.unusedDispatch,
+        );
       if (reset) {
         pass
           ..bindUniform(
@@ -351,14 +374,17 @@ final class _IdBatch {
           ..dispatch(1);
       }
       words[60] = count;
-      pass
-        ..bindUniform(
-          kernel.info,
-          uniformTransients.emplace(scratchBytesOf(words)),
-        )
-        ..dispatch((count + 63) ~/ 64);
+      pass.bindUniform(
+        kernel.info,
+        uniformTransients.emplace(scratchBytesOf(words)),
+      );
+      if (!reset && indirect) {
+        pass.dispatchIndirect(recoveryDispatch.buffer);
+      } else {
+        pass.dispatch((count + 63) ~/ 64);
+      }
     } finally {
-      pass.end();
+      if (existingPass == null) pass.end();
     }
   }
 }
@@ -392,8 +418,9 @@ final class _DepthPyramid {
         size.width <= 8192 &&
         size.height <= 8192 &&
         limits.maxWorkgroupSize.$2 >= 8 &&
-        size.width <= 16 * limits.maxWorkgroupCount.$1 &&
-        size.height <= 16 * limits.maxWorkgroupCount.$2;
+        limits.maxSharedMemoryBytes >= 256 &&
+        size.width <= 32 * limits.maxWorkgroupCount.$1 &&
+        size.height <= 32 * limits.maxWorkgroupCount.$2;
   }
 
   gpu.BufferView build(
@@ -480,6 +507,7 @@ final class _DepthPyramid {
     int h, {
     bool reversed = false,
     _VisibilityHistory? history,
+    gpu.GpuComputePass? existingPass,
   }) {
     var length = 0, x = w, y = h;
     for (var i = 0; i < levelCount; i++) {
@@ -495,32 +523,19 @@ final class _DepthPyramid {
         ? existing
         : CulledInstances._output(length * 4);
     if (history == null) _scratch = outputLevels;
+    _params[0] = w;
+    _params[1] = h;
     _mapping[4] = reversed ? -1 : 1;
-    final pass = gpu.createComputePass(commands);
+    final pass = existingPass ?? gpu.createComputePass(commands);
     try {
       pass
         ..bindPipeline(reduce)
         ..bindStorageBuffer(levels, outputLevels)
-        ..bindTexture(source, color, sampler: _sampler);
-      var input = 0, output = 0;
-      for (var i = 0; i < levelCount; i++) {
-        _params[0] = w;
-        _params[1] = h;
-        _params[2] = input;
-        _params[3] = output;
-        w = (w + 1) ~/ 2;
-        h = (h + 1) ~/ 2;
-        pass
-          ..bindUniform(
-            info,
-            uniformTransients.emplace(scratchBytesOf(_params)),
-          )
-          ..dispatch((w + 7) ~/ 8, (h + 7) ~/ 8);
-        input = output;
-        output += w * h;
-      }
+        ..bindTexture(source, color, sampler: _sampler)
+        ..bindUniform(info, uniformTransients.emplace(scratchBytesOf(_params)))
+        ..dispatch((w + 31) ~/ 32, (h + 31) ~/ 32);
     } finally {
-      pass.end();
+      if (existingPass == null) pass.end();
     }
     return outputLevels;
   }

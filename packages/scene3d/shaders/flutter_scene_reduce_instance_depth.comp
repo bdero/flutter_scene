@@ -1,30 +1,56 @@
-// A max pyramid over linear or signed device depths. Every tile represents the
-// farthest sample, so an uncovered pixel prevents an occlusion rejection.
-// Levels are packed consecutively, rounding odd dimensions up.
+// One 8x8 workgroup owns a 32x32 source tile and all five of its levels.
+// Clamp edge samples, but only write valid cells of the packed hierarchy.
 layout(local_size_x = 8, local_size_y = 8) in;
-layout(std430, binding = 0) buffer DepthLevels { float data[]; } levels;
+layout(std430, binding = 0) writeonly buffer DepthLevels { float data[]; } levels;
 uniform highp sampler2D occluder_depth;
 uniform DepthLevelInfo {
-  // Source width, height, input and output offsets (in floats).
   uvec4 source;
   // Negate reversed device depth so max still selects the farthest.
   vec4 mapping;
 } info;
+shared float tile[64];
 
 float ReadDepth(uvec2 p) {
-  if (info.source.w == 0u) {
-    return info.mapping.x * texelFetch(occluder_depth, ivec2(p), 0).r;
-  }
-  return levels.data[info.source.z + p.y * info.source.x + p.x];
+  return info.mapping.x * texelFetch(occluder_depth,
+      ivec2(min(p, info.source.xy - 1u)), 0).r;
+}
+
+void Store(uint offset, uvec2 size, uvec2 p, float z) {
+  if (all(lessThan(p, size))) levels.data[offset + p.y * size.x + p.x] = z;
+}
+
+float First(uvec2 p, uvec2 size) {
+  uvec2 a = 2u * p;
+  float z = max(max(ReadDepth(a), ReadDepth(a + uvec2(1, 0))),
+                max(ReadDepth(a + uvec2(0, 1)), ReadDepth(a + 1u)));
+  Store(0u, size, p, z);
+  return z;
 }
 
 void main() {
-  uvec2 dst = gl_GlobalInvocationID.xy;
+  uvec2 lane = gl_LocalInvocationID.xy;
+  uint index = lane.y * 8u + lane.x;
   uvec2 size = (info.source.xy + 1u) / 2u;
-  if (any(greaterThanEqual(dst, size))) return;
-  uvec2 a = 2u * dst;
-  uvec2 b = min(a + 1u, info.source.xy - 1u);
-  float z = max(max(ReadDepth(a), ReadDepth(b)),
-                max(ReadDepth(uvec2(a.x, b.y)), ReadDepth(uvec2(b.x, a.y))));
-  levels.data[info.source.w + dst.y * size.x + dst.x] = z;
+  uvec2 a = 2u * gl_GlobalInvocationID.xy;
+  float z = max(max(First(a, size), First(a + uvec2(1, 0), size)),
+                max(First(a + uvec2(0, 1), size), First(a + 1u, size)));
+  uint offset = size.x * size.y;
+  size = (size + 1u) / 2u;
+  Store(offset, size, gl_GlobalInvocationID.xy, z);
+  tile[index] = z;
+
+  // Keep each parent at the top-left child. Groups of four read disjoint
+  // cells, so no lane overwrites data another lane is still reading.
+  for (uint step_size = 1u; step_size <= 4u; step_size *= 2u) {
+    barrier();
+    offset += size.x * size.y;
+    size = (size + 1u) / 2u;
+    uint stride = step_size * 2u;
+    if (lane.x % stride == 0u && lane.y % stride == 0u) {
+      z = max(max(tile[index], tile[index + step_size]),
+              max(tile[index + 8u * step_size], tile[index + 9u * step_size]));
+      tile[index] = z;
+      Store(offset, size, gl_GlobalInvocationID.xy / stride, z);
+    }
+  }
 }
