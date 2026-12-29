@@ -94,6 +94,21 @@ void main() {
       }
     });
 
+    test('split visibility modes enable culling without the prepass flag', () {
+      for (final mode in InstanceOcclusion.values) {
+        final mesh = InstancedMesh(
+          geometry: _StubGeometry(),
+          material: _StubMaterial(),
+          gpuOcclusionMode: mode,
+        );
+        expect(mesh.gpuOcclusionMode, mode);
+        expect(mesh.gpuOcclusionCulling, isTrue);
+        expect(mesh.compactInstanceIds, isTrue);
+        expect(mesh.cullInstances, isTrue);
+      }
+      expect(_instancedMesh().gpuOcclusionMode, isNull);
+    });
+
     test('detail thresholds are ordered, finite and immutable', () {
       final geometry = UnskinnedGeometry();
       InstancedMesh create(List<InstanceLod> levels) => InstancedMesh(

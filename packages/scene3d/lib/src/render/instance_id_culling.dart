@@ -74,6 +74,7 @@ final class InstanceVisibilityPass {
     Matrix4 clip,
     bool reversed,
   ) {
+    activeRenderCounters.instanceDepthSplits++;
     final history = _history;
     final levels = _IdBatch._pyramid!._reduce(
       commands,

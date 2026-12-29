@@ -28,6 +28,9 @@ class RenderCounters {
   /// Indirect draws reading compacted IDs, including occluder draws.
   int instanceIdDraws = 0;
 
+  /// Opaque passes split to build a hierarchy from scene depth.
+  int instanceDepthSplits = 0;
+
   /// Instances drawn across direct draw calls.
   int instances = 0;
 
@@ -66,6 +69,7 @@ class RenderCounters {
     draws = 0;
     indirectDraws = 0;
     instanceIdDraws = 0;
+    instanceDepthSplits = 0;
     instances = 0;
     vertices = 0;
     submitted = 0;
@@ -82,6 +86,7 @@ class RenderCounters {
     draws = other.draws;
     indirectDraws = other.indirectDraws;
     instanceIdDraws = other.instanceIdDraws;
+    instanceDepthSplits = other.instanceDepthSplits;
     instances = other.instances;
     vertices = other.vertices;
     submitted = other.submitted;
@@ -99,6 +104,7 @@ class RenderCounters {
     draws = now.draws - start.draws;
     indirectDraws = now.indirectDraws - start.indirectDraws;
     instanceIdDraws = now.instanceIdDraws - start.instanceIdDraws;
+    instanceDepthSplits = now.instanceDepthSplits - start.instanceDepthSplits;
     instances = now.instances - start.instances;
     vertices = now.vertices - start.vertices;
     submitted = now.submitted - start.submitted;
@@ -115,6 +121,7 @@ class RenderCounters {
     'draws': draws,
     'indirectDraws': indirectDraws,
     'instanceIdDraws': instanceIdDraws,
+    'instanceDepthSplits': instanceDepthSplits,
     'instances': instances,
     'vertices': vertices,
     'submitted': submitted,
