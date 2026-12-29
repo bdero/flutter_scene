@@ -45,9 +45,9 @@ with `MetalBackend.readTextureAsync`. Release owned textures through
 
 Build a compute pipeline from a desktop Metal entry with
 `backend.createComputePipeline`. A compute pass retains its bindings by
-shader across dispatches. Each dispatch uses a separate encoder so Metal
-orders writes to tracked resources before the next dispatch or draw on
-the same queue. Sampled textures, writable mip views, uniforms and storage
+shader across dispatches. Each pass uses a single serial compute encoder
+and rebinds only the resource groups that changed. Switching pipelines
+or reloading a shader invalidates the cached native bindings. Sampled textures, writable mip views, uniforms and storage
 buffers are supported. Bind storage buffers at 16-byte aligned offsets.
 
 `dispatchIndirect`, `drawIndirectPass` and `drawIndexedIndirectPass` read

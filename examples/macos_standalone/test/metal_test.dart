@@ -400,6 +400,85 @@ void main() {
     },
   );
 
+  test(
+    'single-dispatch Hi-Z matches all five CPU levels across tile edges',
+    () async {
+      final library = await backend.loadShaderLibraryAsync(
+        'packages/scene_metal/flutter_scene_generated/shaderbundle.compute.shaderbundle',
+      );
+      final shader = library['ReduceInstanceDepth']!;
+      final pipeline = backend.createComputePipeline(shader);
+      final context = backend.context;
+      const width = 67, height = 35;
+      final pixels = Float32List.fromList(
+        List.generate(
+          width * height,
+          (i) => ((i * 197 + i ~/ width * 29) % 1021).toDouble(),
+        ),
+      );
+      final texture = context.createTexture(
+        .devicePrivate,
+        width,
+        height,
+        format: .r32Float,
+      )..overwrite(ByteData.sublistView(pixels));
+      addTearDown(() => backend.host.releaseTexture(texture));
+      for (final sign in [1.0, -1.0]) {
+        final expected = <double>[];
+        for (var stride = 2; stride <= 32; stride *= 2) {
+          for (var y = 0; y < height; y += stride) {
+            for (var x = 0; x < width; x += stride) {
+              var z = double.negativeInfinity;
+              for (var j = y; j < y + stride && j < height; j++) {
+                for (var i = x; i < x + stride && i < width; i++) {
+                  final sample = sign * pixels[j * width + i];
+                  if (sample > z) z = sample;
+                }
+              }
+              expected.add(z);
+            }
+          }
+        }
+        final params = Uint32List(8)
+          ..[0] = width
+          ..[1] = height;
+        Float32List.view(params.buffer)[4] = sign;
+        final uniform = context.createDeviceBufferWithCopy(
+          ByteData.sublistView(params),
+        );
+        final output = context.createDeviceBufferWithCopy(
+          ByteData(expected.length * 4),
+        );
+        addTearDown(() {
+          backend.host.releaseBuffer(uniform);
+          backend.host.releaseBuffer(output);
+        });
+        gpu.BufferView view(gpu.DeviceBuffer buffer) => gpu.BufferView(
+          buffer,
+          offsetInBytes: 0,
+          lengthInBytes: buffer.sizeInBytes,
+        );
+        final commands = context.createCommandBuffer();
+        backend.createComputePass(commands)
+          ..bindPipeline(pipeline)
+          ..bindTexture(shader.getUniformSlot('occluder_depth'), texture)
+          ..bindStorageBuffer(
+            backend.getStorageBufferSlot(shader, 'DepthLevels'),
+            view(output),
+          )
+          ..bindUniform(shader.getUniformSlot('DepthLevelInfo'), view(uniform))
+          ..dispatch(3, 2);
+        // Submitting implicitly ends the open encoder.
+        commands.submit();
+        final bytes = await backend.readBufferAsync(
+          output,
+          lengthInBytes: output.sizeInBytes,
+        );
+        expect(Float32List.sublistView(bytes), expected);
+      }
+    },
+  );
+
   test('compute samples a texture into a writable mip level', () async {
     final bytes = fb.ShaderBundleObjectBuilder(
       shaders: [

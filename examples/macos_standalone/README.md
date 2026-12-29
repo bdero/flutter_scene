@@ -172,6 +172,13 @@ resize it draws everything in the frustum in the first phase. A second
 set of indirect commands draws recovered instances in the same frame.
 Empty commands still count as draws.
 
+One compute dispatch builds all five levels of the depth pyramid. Each
+8 × 8 workgroup reduces one 32 × 32 tile, clamping the last row and
+column as needed. Prediction counts one recovery workgroup for each
+64 deferred IDs, rounding up. Metal dispatches that count indirectly.
+In this city, reset and prediction share one serial encoder, then depth
+reduction and recovery share a second encoder.
+
 The [timing runner](tool/compare_visibility.py) builds the standalone AOT
 benchmark and balances the launch order across six runs per mode. It
 writes raw timings to `build/visibility.json`. Every frame checks indirect
