@@ -1,4 +1,4 @@
-// A max pyramid over positive linear depths. Every tile represents the
+// A max pyramid over linear or signed device depths. Every tile represents the
 // farthest sample, so an uncovered pixel prevents an occlusion rejection.
 // Levels are packed consecutively, rounding odd dimensions up.
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -7,11 +7,13 @@ uniform highp sampler2D occluder_depth;
 uniform DepthLevelInfo {
   // Source width, height, input and output offsets (in floats).
   uvec4 source;
+  // Negate reversed device depth so max still selects the farthest.
+  vec4 mapping;
 } info;
 
 float ReadDepth(uvec2 p) {
   if (info.source.w == 0u) {
-    return texelFetch(occluder_depth, ivec2(p), 0).r;
+    return info.mapping.x * texelFetch(occluder_depth, ivec2(p), 0).r;
   }
   return levels.data[info.source.z + p.y * info.source.x + p.x];
 }

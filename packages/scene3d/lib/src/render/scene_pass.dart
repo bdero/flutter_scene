@@ -20,6 +20,7 @@ import 'package:scene3d/src/render/render_pass_compat.dart';
 import 'package:scene3d/src/render/depth_prepass.dart';
 import 'package:scene3d/src/render/display_referred_pass.dart';
 import 'package:scene3d/src/render/irradiance_field.dart';
+import 'package:scene3d/src/render/instance_culling.dart';
 import 'package:scene3d/src/render/render_graph.dart';
 import 'package:scene3d/src/render/render_layers.dart';
 import 'package:scene3d/src/render/render_profile.dart';
@@ -318,30 +319,7 @@ class ScenePass extends RenderGraphPass {
             attachmentKey: attachmentKey,
           ),
         );
-    // Depth must outlive the render pass that wrote it whenever a later pass
-    // re-attaches it: a capture splits the scene across passes, and the
-    // display-referred layer draws in a pass of its own. Tile-transient
-    // storage does not survive that, so those cases take device memory.
-    // Shader-read usage is a separate question and only the capture path
-    // samples it.
-    final keepDepth = capture || _displayReferredLayer;
     final subPrefix = _isSubScene ? 'sub_' : '';
-    final gpu.Texture? depth = _disableDepth
-        ? null
-        : (_externalDepth ??
-              context.texturePool.acquire(
-                TransientTextureDescriptor(
-                  width: width,
-                  height: height,
-                  format: depthRasterOf(_camera).depthStencilFormat,
-                  sampleCount: _enableMsaa ? 4 : 1,
-                  storageMode: keepDepth
-                      ? gpu.StorageMode.devicePrivate
-                      : gpu.StorageMode.deviceTransient,
-                  enableShaderReadUsage: capture,
-                  debugName: '${subPrefix}scene_depth',
-                ),
-              ));
     // Screen-reading translucent batches alternate between these targets so
     // each batch can sample the fully composed color behind it.
     final alternateColor = capture
@@ -391,22 +369,6 @@ class ScenePass extends RenderGraphPass {
       colorAttachment.resolveTexture = hdrColor;
       colorAttachment.storeAction = gpu.StoreAction.multisampleResolve;
     }
-    final target = gpu.RenderTarget.singleColor(
-      colorAttachment,
-      depthStencilAttachment: depth == null
-          ? null
-          : gpu.DepthStencilAttachment(
-              texture: depth,
-              depthLoadAction: _loadExternalDepth
-                  ? gpu.LoadAction.load
-                  : gpu.LoadAction.clear,
-              depthClearValue: depthRasterOf(_camera).clearDepth,
-              depthStoreAction: keepDepth || _externalDepth != null
-                  ? gpu.StoreAction.store
-                  : gpu.StoreAction.dontCare,
-            ),
-    );
-
     final shadowAtlasTexture = context.blackboard.get<gpu.Texture>(
       kShadowMapBlackboardKey,
     );
@@ -537,6 +499,15 @@ class ScenePass extends RenderGraphPass {
     );
 
     final commandBuffer = context.beginCommandBuffer();
+    final visibility =
+        !_enableMsaa &&
+            !_disableDepth &&
+            _externalDepth == null &&
+            gpu.supportsComputeDepthSampling
+        ? InstanceVisibilityPass(
+            _camera is ViewportBoundCamera ? _camera.inner : _camera,
+          )
+        : null;
     final encoder = SceneEncoder(
       commandBuffer,
       context.transientsBuffer,
@@ -551,6 +522,7 @@ class ScenePass extends RenderGraphPass {
       debugView: _debugView,
       primaryView: _primaryView,
       cullingFrustum: _cullingFrustum,
+      visibility: visibility,
       occlusionPool: !_enableMsaa && !_disableDepth
           ? context.texturePool
           : null,
@@ -581,7 +553,46 @@ class ScenePass extends RenderGraphPass {
     }
     cullWatch?.stop();
 
-    final renderPass = commandBuffer.createRenderPass(target);
+    final split = visibility != null && visibility.pending.isNotEmpty;
+    // Depth must outlive the render pass that wrote it whenever a later pass
+    // re-attaches it: a capture splits the scene across passes, and the
+    // display-referred layer draws in a pass of its own. Tile-transient
+    // storage does not survive that, so those cases take device memory.
+    // A split opaque pass samples this depth once for the whole view.
+    final keepDepth = capture || _displayReferredLayer || split;
+    final gpu.Texture? depth = _disableDepth
+        ? null
+        : (_externalDepth ??
+              context.texturePool.acquire(
+                TransientTextureDescriptor(
+                  width: width,
+                  height: height,
+                  format: depthRasterOf(_camera).depthStencilFormat,
+                  sampleCount: _enableMsaa ? 4 : 1,
+                  storageMode: keepDepth
+                      ? gpu.StorageMode.devicePrivate
+                      : gpu.StorageMode.deviceTransient,
+                  enableShaderReadUsage: capture || split,
+                  debugName: '${subPrefix}scene_depth',
+                ),
+              ));
+    final target = gpu.RenderTarget.singleColor(
+      colorAttachment,
+      depthStencilAttachment: depth == null
+          ? null
+          : gpu.DepthStencilAttachment(
+              texture: depth,
+              depthLoadAction: _loadExternalDepth
+                  ? gpu.LoadAction.load
+                  : gpu.LoadAction.clear,
+              depthClearValue: depthRasterOf(_camera).clearDepth,
+              depthStoreAction: keepDepth || _externalDepth != null
+                  ? gpu.StoreAction.store
+                  : gpu.StoreAction.dontCare,
+            ),
+    );
+
+    var renderPass = commandBuffer.createRenderPass(target);
 
     // Draw the background first, behind the geometry. It writes no depth, so
     // the opaque phase (depth-tested against the cleared far value) draws
@@ -603,6 +614,31 @@ class ScenePass extends RenderGraphPass {
     }
 
     encoder.beginOpaque(renderPass);
+    if (split) {
+      encoder.flushOpaque();
+      visibility.refine(
+        commandBuffer,
+        depth!,
+        encoder.cameraTransform,
+        depthRasterOf(_camera).reversed,
+      );
+      renderPass = commandBuffer.createRenderPass(
+        gpu.RenderTarget.singleColor(
+          gpu.ColorAttachment(
+            texture: hdrColor,
+            loadAction: gpu.LoadAction.load,
+          ),
+          depthStencilAttachment: gpu.DepthStencilAttachment(
+            texture: depth,
+            depthLoadAction: gpu.LoadAction.load,
+            depthStoreAction: capture || _displayReferredLayer
+                ? gpu.StoreAction.store
+                : gpu.StoreAction.dontCare,
+          ),
+        ),
+      );
+      encoder.resumeOpaque(renderPass);
+    }
 
     if (!capture || !encoder.hasPendingSceneColorReaders) {
       final flushWatch = profileRendering ? (Stopwatch()..start()) : null;

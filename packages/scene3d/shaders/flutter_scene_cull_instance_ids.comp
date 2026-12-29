@@ -2,7 +2,7 @@
 // The ranges feed a uint instance-rate vertex attribute directly.
 layout(local_size_x = 64) in;
 layout(std430, binding = 0) readonly buffer InstanceBounds { float data[]; } bounds;
-layout(std430, binding = 1) writeonly buffer InstanceIds { uint data[]; } ids;
+layout(std430, binding = 1) buffer InstanceIds { uint data[]; } ids;
 layout(std430, binding = 2) buffer InstanceCommands { uint words[]; } args;
 layout(std430, binding = 3) readonly buffer DepthLevels { float data[]; } levels;
 uniform InstanceIdInfo {
@@ -10,12 +10,14 @@ uniform InstanceIdInfo {
   mat4 clip;
   vec4 eye;
   vec4 forward_axis;
-  // Viewport width, height and three descending pixel thresholds.
+  // Width, height, previous and current device depth signs (+1 standard,
+  // -1 reversed, 0 when there is no history).
   vec4 viewport;
   vec4 thresholds;
   uvec4 elements;
   // Candidate count (zero resets), level count, mode, depth level count.
   uvec4 params;
+  mat4 previous_clip;
 } info;
 
 // Require every tile overlapping the conservative screen rectangle to be
@@ -34,7 +36,7 @@ bool Hidden(vec2 lo, vec2 hi, float nearest) {
       for (uint y = a.y; y <= b.y; ++y) {
         for (uint x = a.x; x <= b.x; ++x) {
           float z = levels.data[offset + y * size.x + x];
-          if (!(z < nearest * 0.999)) return false;
+          if (!(z < nearest - max(0.000001, abs(nearest) * 0.00001))) return false;
         }
       }
       return true;
@@ -44,16 +46,64 @@ bool Hidden(vec2 lo, vec2 hi, float nearest) {
   return false;
 }
 
+// A signed device depth increases away from the camera under both mappings.
+// The range of clip.w is positive for any box eligible for rejection.
+bool Occluded(mat4 clip, float sign_z, vec3 center, vec3 radius) {
+  vec4 c = clip * vec4(center, 1.0);
+  vec4 r = abs(clip[0]) * radius.x + abs(clip[1]) * radius.y
+         + abs(clip[2]) * radius.z;
+  if (c.w <= r.w + 0.0001) return false;
+  c.z *= sign_z;
+  vec3 mn = min((c.xyz - r.xyz) / (c.w - r.w), (c.xyz - r.xyz) / (c.w + r.w));
+  vec2 mx = max((c.xy + r.xy) / (c.w - r.w), (c.xy + r.xy) / (c.w + r.w));
+  if (mx.x < -1.0 || mx.y < -1.0 || mn.x > 1.0 || mn.y > 1.0) return false;
+  vec2 a = (vec2(mn.x, -mx.y) + 1.0) * 0.5 * info.viewport.xy;
+  vec2 b = (vec2(mx.x, -mn.y) + 1.0) * 0.5 * info.viewport.xy;
+  return Hidden(a, b, mn.z);
+}
+
+const uint LOD_FIRST = 3u;
+const uint PREDICT = 4u;
+const uint REFINE_LOD = 5u;
+const uint REFINE_HISTORY = 6u;
+
+void Emit(uint id, uint lod, uint command) {
+  uint dst = atomicAdd(args.words[command * 5u + 1u], 1u);
+  ids.data[lod * info.params.x + dst] = id;
+}
+
 void main() {
   uint id = gl_GlobalInvocationID.x;
-  if (info.params.x == 0u) {
-    if (id >= info.params.y) return;
-    // Both draw formats share the first two words. All offsets are zero.
-    args.words[id * 5u] = info.elements[id];
-    for (uint j = 1u; j < 5u; ++j) args.words[id * 5u + j] = 0u;
+  uint mode = info.params.z;
+  uint count = info.params.x;
+  uint buckets = info.params.y;
+  // Deferred draws reuse the first pass ID ranges after rasterization.
+  // History keeps both sets of commands so each count remains observable.
+  uint counter = buckets * ((mode == PREDICT || mode == REFINE_HISTORY) ? 10u : 5u);
+  if (count == 0u) {
+    if (id >= buckets) return;
+    if (id == 0u && mode >= LOD_FIRST) args.words[counter] = 0u;
+    for (uint i = id; i < (mode == PREDICT ? 2u : 1u) * buckets; i += buckets) {
+      args.words[i * 5u] = info.elements[id];
+      for (uint j = 1u; j < 5u; ++j) args.words[i * 5u + j] = 0u;
+    }
     return;
   }
-  if (id >= info.params.x) return;
+  if (id >= count) return;
+  uint deferred = buckets * count;
+  if (mode >= REFINE_LOD) {
+    if (id >= args.words[counter]) return;
+    uint entry = ids.data[deferred + id];
+    uint candidate = entry & 0x3fffffffu;
+    uint bucket = entry >> 30u;
+    uint k = candidate * 6u;
+    vec3 l = vec3(bounds.data[k], bounds.data[k+1u], bounds.data[k+2u]);
+    vec3 h = vec3(bounds.data[k+3u], bounds.data[k+4u], bounds.data[k+5u]);
+    if (!Occluded(info.clip, info.viewport.w, 0.5 * (l + h), 0.5 * (h - l))) {
+      Emit(candidate, bucket, mode == REFINE_HISTORY ? buckets + bucket : bucket);
+    }
+    return;
+  }
   uint b = id * 6u;
   vec3 lo = vec3(bounds.data[b], bounds.data[b+1u], bounds.data[b+2u]);
   vec3 hi = vec3(bounds.data[b+3u], bounds.data[b+4u], bounds.data[b+5u]);
@@ -92,6 +142,14 @@ void main() {
       }
     }
   }
-  uint dst = atomicAdd(args.words[lod * 5u + 1u], 1u);
-  ids.data[lod * info.params.x + dst] = id;
+  // The storage binding size limit leaves two high bits free for LOD.
+  // History can only defer work. The current view always has the final say.
+  if ((mode == LOD_FIRST && lod != 0u) ||
+      (mode == PREDICT && info.viewport.z != 0.0 &&
+       Occluded(info.previous_clip, info.viewport.z, 0.5 * (lo + hi), 0.5 * (hi - lo)))) {
+    uint dst = atomicAdd(args.words[counter], 1u);
+    ids.data[deferred + dst] = id | (lod << 30u);
+    return;
+  }
+  Emit(id, lod, lod);
 }

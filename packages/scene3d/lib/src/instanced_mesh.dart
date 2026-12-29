@@ -10,6 +10,22 @@ import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/mesh_draw.dart';
 import 'package:vector_math/vector_math.dart';
 
+/// Which depth data to use for GPU instance occlusion.
+///
+/// {@category Scene graph}
+enum InstanceOcclusion {
+  /// Draw large full-detail occluders in a separate linear depth pass.
+  depthPrepass,
+
+  /// Shade the full-detail level first, then test the cheaper levels against
+  /// its depth. Requires at least one alternative level.
+  lodFirst,
+
+  /// Use the previous view's hierarchy to defer likely hidden instances.
+  /// Retest them against the current opaque depth before rejecting any.
+  temporal,
+}
+
 /// A cheaper geometry for instances whose projected world bounding box is
 /// smaller than [belowPixels] along both axes. Uses the mesh's material.
 ///
@@ -64,11 +80,18 @@ class InstancedMesh implements MeshDrawSource {
     bool gpuCullInstances = false,
     bool compactInstanceIds = false,
     List<InstanceLod> gpuLods = const [],
-    this.gpuOcclusionCulling = false,
+    bool gpuOcclusionCulling = false,
+    InstanceOcclusion? gpuOcclusionMode,
     this.sortTransparentInstances = true,
   }) : gpuLods = _checkedLevels(gpuLods),
+       gpuOcclusionMode =
+           gpuOcclusionMode ??
+           (gpuOcclusionCulling ? InstanceOcclusion.depthPrepass : null),
        compactInstanceIds =
-           compactInstanceIds || gpuLods.isNotEmpty || gpuOcclusionCulling,
+           compactInstanceIds ||
+           gpuLods.isNotEmpty ||
+           gpuOcclusionCulling ||
+           gpuOcclusionMode != null,
        _gpuCullInstances = gpuCullInstances,
        _cullInstances = cullInstances;
 
@@ -114,11 +137,15 @@ class InstancedMesh implements MeshDrawSource {
   /// A nonempty list implies [compactInstanceIds].
   final List<InstanceLod> gpuLods;
 
-  /// Cull small instances behind large, full-detail instances of this mesh
-  /// using a current-view depth pyramid. Implies [compactInstanceIds].
-  /// Only for fully opaque, depth-tested, single-sample color views. This
-  /// adds a depth draw and compute work even when nothing is hidden.
-  final bool gpuOcclusionCulling;
+  /// Requests occlusion culling. Passing true without [gpuOcclusionMode]
+  /// selects [InstanceOcclusion.depthPrepass].
+  bool get gpuOcclusionCulling => gpuOcclusionMode != null;
+
+  /// Enables occlusion culling and [compactInstanceIds]. Only for fully
+  /// opaque, depth-tested, single-sample color views. The two split modes
+  /// require compute reads of scene depth and internally owned depth. Where
+  /// unavailable, instance ID compaction and LOD still run without occlusion.
+  final InstanceOcclusion? gpuOcclusionMode;
 
   /// Whether translucent instances are sorted back to front before drawing.
   ///

@@ -113,6 +113,7 @@ abstract final class InstanceCulling {
     required DepthRaster raster,
     required bool allowIds,
     required TransientTexturePool? occlusionPool,
+    required InstanceVisibilityPass? visibility,
   }) {
     final geometry = item.geometry;
     final bounds = item.instanceWorldBounds;
@@ -197,6 +198,8 @@ abstract final class InstanceCulling {
           dimensions,
           raster,
           occlusionPool,
+          visibility,
+          item,
         );
       }
       final kernel = _kernel ??= _Kernel(library['CullInstances']!);
