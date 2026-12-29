@@ -307,13 +307,18 @@ final class _ComputePipeline extends GpuComputePipeline {
   }
 }
 
-// Preserve bindings by shader across pipeline switches. Each dispatch gets a
-// separate encoder on the same queue, letting Metal's tracked resources order
-// dependent writes, including indirect arguments consumed by the next pass.
+// One serial Metal encoder per logical compute pass. Successive dispatches
+// see earlier writes. A pipeline switch or reload invalidates native slots,
+// while logical bindings remain keyed by shader.
 final class _ComputePass extends GpuComputePass {
   _ComputePass(this.commands);
   final _Commands commands;
   _ComputePipeline? _pipeline;
+  MTLComputeCommandEncoder? _encoder;
+  MTLComputePipelineState? _bound;
+  bool _storageDirty = true;
+  bool _uniformsDirty = true;
+  bool _texturesDirty = true;
   final _storage = <(_Shader, String), BufferView>{};
   final _uniforms = <UniformSlot, BufferView>{};
   final _textures = <UniformSlot, (MTLTexture, MTLSamplerState?)>{};
@@ -335,6 +340,7 @@ final class _ComputePass extends GpuComputePass {
     _check();
     final storage = slot as _StorageSlot;
     storage.block.validate(bufferView);
+    _storageDirty = true;
     _storage[(storage.shader, storage.storageBufferName)] = bufferView;
   }
 
@@ -345,6 +351,7 @@ final class _ComputePass extends GpuComputePass {
       throw ArgumentError('Unknown uniform ${slot.uniformName}');
     }
     _view(bufferView, minimum: slot.sizeInBytes!);
+    _uniformsDirty = true;
     _uniforms[slot] = bufferView;
   }
 
@@ -360,6 +367,7 @@ final class _ComputePass extends GpuComputePass {
         (slot as _Slot).textureIndex == null) {
       throw ArgumentError('Invalid sampled texture ${slot.uniformName}');
     }
+    _texturesDirty = true;
     _textures[slot] = (
       (texture as _Texture).native,
       commands.context.samplerFor(texture, sampler),
@@ -399,12 +407,14 @@ final class _ComputePass extends GpuComputePass {
     if (view == null) {
       throw StateError('Could not create Metal storage texture view');
     }
+    _texturesDirty = true;
     _textures[slot] = (view, null);
   }
 
   @override
   void clearBindings() {
     _check();
+    _storageDirty = _uniformsDirty = _texturesDirty = true;
     _storage.clear();
     _uniforms.clear();
     _textures.clear();
@@ -452,9 +462,13 @@ final class _ComputePass extends GpuComputePass {
     final shader = pipeline.shader;
     Never missing(String name) =>
         throw StateError('Missing $name for ${shader.name}');
-    final encoder = commands.cmd.makeComputeCommandEncoder()!;
-    try {
+    final encoder = _encoder ??= commands.cmd.makeComputeCommandEncoder()!;
+    if (!identical(_bound, pipeline.state)) {
       encoder.setComputePipelineState(pipeline.state);
+      _bound = pipeline.state;
+      _storageDirty = _uniformsDirty = _texturesDirty = true;
+    }
+    if (_storageDirty) {
       for (final entry in shader.storage.blocks.entries) {
         final view = _storage[(shader, entry.key)] ?? missing(entry.key);
         encoder.setBuffer(
@@ -463,6 +477,9 @@ final class _ComputePass extends GpuComputePass {
           index: entry.value.index,
         );
       }
+      _storageDirty = false;
+    }
+    if (_uniformsDirty) {
       for (final block
           in shader.info.uniformStructs ??
               const <bundle.ShaderUniformStruct>[]) {
@@ -475,6 +492,9 @@ final class _ComputePass extends GpuComputePass {
           index: block.extRes0,
         );
       }
+      _uniformsDirty = false;
+    }
+    if (_texturesDirty) {
       for (final t
           in shader.info.uniformTextures ??
               const <bundle.ShaderUniformTexture>[]) {
@@ -483,16 +503,17 @@ final class _ComputePass extends GpuComputePass {
         encoder.setTexture(texture, index: t.extRes0);
         if (sampler != null) encoder.setSamplerState(sampler, index: t.extRes0);
       }
-      dispatch(encoder, pipeline.threads);
-      commands._hasWork = true;
-    } finally {
-      encoder.endEncoding();
+      _texturesDirty = false;
     }
+    dispatch(encoder, pipeline.threads);
+    commands._hasWork = true;
   }
 
   @override
   void end() {
     _check();
+    _encoder?.endEncoding();
+    _encoder = null;
     commands.compute = null;
   }
 }

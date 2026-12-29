@@ -60,7 +60,7 @@ final class _Commands extends CommandBuffer {
   }
 
   void endPass() {
-    compute = null;
+    compute?.end();
     active?.endEncoding();
     active = null;
   }
