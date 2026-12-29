@@ -138,6 +138,13 @@ abstract base class GpuBackend {
   ) => _noCompute();
 
   bool get supportsIndirectDraw => false;
+
+  /// Both fixed and GPU-counted lists, including nonzero firstInstance.
+  bool get supportsIndexedMultiDraw => false;
+
+  GpuIndexedMultiDraw createIndexedMultiDraw(IndexedDrawList list) =>
+      throw UnsupportedError('Indexed multi-draw is unavailable');
+
   bool get supportsIndirectDispatch => false;
   bool get supportsBufferReadback => false;
   bool get supportsTextureReadback => false;

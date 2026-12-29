@@ -1,6 +1,8 @@
 /// The part of `gpu.dart` this package provides.
 library;
 
+export 'src/gpu/indexed_batch.dart';
+
 export 'src/generated_assets/generated_asset_lookup.dart'
     show resolveShaderBundleKey;
 export 'src/gpu/external_targets.dart'
@@ -32,6 +34,11 @@ export 'src/gpu/gpu.dart'
         supportsRenderStorageBuffers,
         supportsTexture3D,
         supportsIndirectDraw,
+        supportsIndexedMultiDraw,
+        createIndexedMultiDraw,
+        IndexedDrawList,
+        GpuIndexedMultiDraw,
+        BufferView,
         supportsIndirectDispatch,
         supportsBufferReadback,
         supportsTextureReadback,

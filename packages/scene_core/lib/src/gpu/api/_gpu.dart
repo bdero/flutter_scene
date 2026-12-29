@@ -20,6 +20,7 @@ import 'platform_backend_stub.dart'
 part 'backend.dart';
 part 'formats.dart';
 part 'host_buffer.dart';
+part 'multi_draw.dart';
 part 'surface_frame.dart';
 part 'types.dart';
 part 'vertex_layout.dart';
