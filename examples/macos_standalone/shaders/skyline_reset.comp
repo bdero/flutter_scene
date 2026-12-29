@@ -1,0 +1,12 @@
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) buffer Counts { uint values[]; } counts;
+layout(std430, binding = 1) buffer DrawCount { uint values[]; } drawCount;
+layout(std430, binding = 2) writeonly buffer Draws { uint words[]; } draws;
+void main() {
+  // Valid zero-instance tail for the fixed-size indirect control.
+  uint dst = gl_GlobalInvocationID.x * 5u;
+  draws.words[dst] = 3u;
+  for (uint i = 1u; i < 5u; ++i) draws.words[dst + i] = 0u;
+  counts.values[gl_GlobalInvocationID.x] = 0u;
+  if (gl_GlobalInvocationID.x == 0u) drawCount.values[0] = 0u;
+}

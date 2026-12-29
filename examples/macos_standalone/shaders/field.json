@@ -1,4 +1,7 @@
 {
+  "SkylineReset": {"type": "compute", "file": "shaders/skyline_reset.comp"},
+  "SkylineCull": {"type": "compute", "file": "shaders/skyline_cull.comp"},
+  "Compact": {"type": "compute", "file": "../../packages/scene_core/shaders/indexed_draws.comp"},
   "Reset": {"type": "compute", "file": "shaders/reset.comp"},
   "Cull": {"type": "compute", "file": "shaders/cull.comp"},
   "Column": {"type": "vertex", "file": "shaders/column.vert"},

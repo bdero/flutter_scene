@@ -189,6 +189,44 @@ instances per level, including recovered instances. These readbacks are
 excluded from all timed runs.
 
 
+## Heterogeneous city
+
+![Frame 89 from the Metal counted draw path](skyline.png)
+
+Run `python3 tool/compare_skyline.py` here with Flutter and Dart on PATH.
+The script builds the macOS Flutter GPU app and the standalone AOT CLI.
+It rotates five paths through each launch position and writes batch times
+and verification counts to `build/skyline.json`. Use `--no-build` only
+when both executables still target `skyline_compare.dart`.
+
+The [shared workload](../stress_scenes/lib/skyline.dart) packs 256 building
+styles at three LODs in one vertex buffer and one uint32 index buffer.
+A 32-row material uniform table is indexed by the instance stream. Districts
+repeat four styles so the active set of mesh and LOD combinations varies
+during the flight. All paths use the same camera, frustum planes, distance
+thresholds, material shader, depth test and 262,144 candidate buildings.
+
+- Flutter GPU and direct Metal use Dart culling and one instanced draw per
+  nonempty bucket. Only visible instances are uploaded.
+- The other three paths cull on Metal, scatter into fixed instance segments
+  and compact nonempty buckets with the Scene compute kernel. The indirect
+  loop encodes 768 draws, including zero-instance padding. The fixed ICB
+  consumes the same list in one execution. The counted ICB executes only
+  the prefix selected by the GPU. All three clear the tail for comparison.
+
+Each run warms up for 30 frames, then times 180 completed offscreen
+frames at 960×540 with up to three submissions in flight. No presentation,
+readback or validation is timed. The runner compares captured RGBA bytes
+at frames 0, 89 and 179, and checks GPU command records against Dart.
+These are low-level rendering paths with frustum culling and LOD. They
+exclude Scene traversal, PBR and Hi-Z. Frame time here is the reciprocal
+of throughput, not the latency of a single submission.
+
+For just the standalone example, run `dart run bin/skyline_compare.dart counted`
+after `dart pub get`. Replace `counted` with `direct`, `loop` or `fixed` to
+select a control. Set `SKYLINE_CAPTURE` to an output path prefix to save
+the three verification frames as tightly packed RGBA8.
+
 ## Compare field culling
 
 Run `python3 tool/compare_field.py` with Flutter and Dart on PATH and

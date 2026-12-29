@@ -1,0 +1,22 @@
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) readonly buffer Candidates { vec4 data[]; } candidates;
+layout(std430, binding = 1) writeonly buffer Visible { vec4 data[]; } visible;
+layout(std430, binding = 2) buffer Counts { uint values[]; } counts;
+uniform Camera { mat4 transform; vec4 planes[6]; vec4 eye; } camera;
+
+void main() {
+  uint id = gl_GlobalInvocationID.x;
+  vec4 tower = candidates.data[id];
+  vec3 center = vec3(tower.x, tower.z * .5, tower.y);
+  for (int i = 0; i < 6; ++i) {
+    vec4 p = camera.planes[i];
+    if (dot(p.xyz, center) + p.w < -center.y - .7) return;
+  }
+  vec2 delta = tower.xy - camera.eye.xz;
+  float d = dot(delta, delta);
+  uint lod = d < 1024. ? 0u : (d < 9216. ? 1u : 2u);
+  uint district = ((id >> 4u) & 15u) | ((id >> 9u) & 240u);
+  uint bucket = (district * 73u + (id & 3u) * 17u) % 256u + 256u * lod;
+  uint offset = atomicAdd(counts.values[bucket], 1u);
+  visible.data[bucket * 1024u + offset] = tower;
+}
