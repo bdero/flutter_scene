@@ -82,7 +82,7 @@ class Texture3D implements TextureSource {
         'Texture3D dimensions must be positive (got ${width}x${height}x$depth).',
       );
     }
-    final resolved = format.resolveSampling(sampling);
+    final resolved = resolveDataTextureSampling(format, sampling);
     final texture = gpu.createTexture3D(
       storageMode,
       width,

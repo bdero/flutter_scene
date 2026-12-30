@@ -19,6 +19,7 @@
 * `RenderTexture(captureDepth: true)` publishes its view's linear depth as `depthTexture` and `depthSource`, for a material or custom pass to compare against.
 * Fix a `RenderTexture` with `generateMipmaps` throwing on native backends.
 * `RenderTexture.mipLevelCount` reports the levels a target really has, and a target that could not build its mip chain is sampled as one level.
+* `DataTextureFormat` adds half-float and normalized 16-bit formats, and `DataTextureFormat.isSupported` says whether the device samples one. They work on the web backends today and report unsupported on native until the engine exposes them.
 * Mirror reflections of an HDR environment are filtered to the radiance cube's resolution, which smooths the aliasing at its poles.
 * Fix a texture keeping the anisotropic filtering of an earlier draw on WebGL2.
 * Fix a replacement WebGL2 context keeping the texture size, anisotropy, and texture unit limits of the context it replaced.

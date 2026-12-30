@@ -180,9 +180,11 @@ void main() async {
     ))!;
   });
 
+  // Not arraySkip, so an engine without arrays still checks that the formats
+  // it lacks are refused.
   optionalFormatTests(
     (array) => _sampleLayer(library, array.gpuTexture, 0),
-    skip: arraySkip,
+    skip: skip,
   );
 
   group('Texture2DArray', () {

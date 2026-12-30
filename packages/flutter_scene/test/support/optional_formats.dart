@@ -62,6 +62,23 @@ void optionalFormatTests(
           () => Texture2D.fromData(data, 3, 3, format: format),
           throwsUnsupportedError,
         );
+        // The missing format is the cause, whatever sampling was asked for.
+        expect(
+          () => Texture2D.fromData(
+            data,
+            3,
+            3,
+            format: format,
+            sampling: TextureSampling.data,
+          ),
+          throwsA(
+            isA<UnsupportedError>().having(
+              (error) => error.message,
+              'message',
+              contains('cannot sample'),
+            ),
+          ),
+        );
         return;
       }
       if (!linear) {
@@ -75,6 +92,10 @@ void optionalFormatTests(
           ),
           throwsUnsupportedError,
         );
+      }
+      if (!Texture2DArray.isSupported) {
+        markTestSkipped('no 2D-array textures on this engine');
+        return;
       }
       final array = Texture2DArray.fromLayers(
         [data],
