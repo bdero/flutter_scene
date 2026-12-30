@@ -51,6 +51,8 @@ Future<void> loadSubtree(
     registry: registry,
     bundle: bundle,
   );
+  // Another load of the same placeholder may have finished first.
+  if (node.children.isNotEmpty) return;
   for (final child in List<Node>.of(realized.children)) {
     realized.remove(child);
     node.add(child);
