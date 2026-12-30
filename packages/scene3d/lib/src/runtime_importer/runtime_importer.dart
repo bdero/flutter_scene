@@ -5,6 +5,8 @@ import 'package:scene_core/src/base/foundation.dart';
 import 'package:vector_math/vector_math.dart';
 import 'package:scene3d/src/importer/gltf.dart';
 import 'package:scene3d/src/importer/gltf_light_units.dart';
+import 'package:scene3d/src/importer/src/fscene_emitter/physics_emitter.dart'
+    show hasCollisionMarker;
 
 import '../animation.dart';
 import '../components/component.dart';
@@ -116,11 +118,19 @@ Future<Node> importGltf(
 // Safe to call before any isolate hop: parseGltfJson always runs on the
 // calling isolate, never inside compute().
 void _deliverWarnings(GltfDocument doc, GltfWarningCallback? onWarning) {
+  // TODO(runtime-gltf-physics): Have the physics emitter build each shape and
+  // pose before encoding it, then attach live colliders and bodies here from
+  // the same code.
   for (final warning in [
     ...doc.warnings,
     if (doc.nodes.any((node) => node.physicsBody != null))
       const GltfImportWarning(
         'OMI_physics_body imports offline only, ignoring',
+      ),
+    if (doc.nodes.any(hasCollisionMarker))
+      const GltfImportWarning(
+        'collision name markers such as -col import offline only, so marked '
+        'meshes draw without a collider',
       ),
   ]) {
     if (onWarning != null) {

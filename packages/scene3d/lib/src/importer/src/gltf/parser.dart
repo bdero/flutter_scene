@@ -130,6 +130,9 @@ GltfPhysicsMaterial _parsePhysicsMaterial(Map<Object?, Object?> j) {
   return GltfPhysicsMaterial(
     dynamicFriction: _physicsNumber(j['dynamicFriction'], 0.6),
     restitution: _physicsNumber(j['restitution'], 0),
+    staticFriction: j['staticFriction'] == null
+        ? null
+        : _physicsNumber(j['staticFriction'], 0),
     frictionCombine: frictionCombine is String ? frictionCombine : null,
     restitutionCombine: restitutionCombine is String
         ? restitutionCombine

@@ -33,6 +33,9 @@ const Set<String> kRecognizedGltfExtensions = {
   // package:image offline.
   'EXT_texture_webp',
   'EXT_lights_image_based',
+  // TODO(gltf-khr-physics): Read KHR_physics_rigid_bodies and
+  // KHR_implicit_shapes into the same GltfPhysics* types, so the emitter
+  // handles both families.
   'OMI_physics_body',
   'OMI_physics_shape',
 };
