@@ -1,0 +1,23 @@
+// Dispatch ceil(bucketCount / 64) groups after culling. Reset drawCount
+// to zero before dispatch. Allocate five uints per input bucket for draws.
+// The order is unspecified, so use this for order-independent geometry.
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) readonly buffer Templates { uvec4 rows[]; } ranges;
+layout(std430, binding = 1) readonly buffer Counts { uint values[]; } counts;
+layout(std430, binding = 2) writeonly buffer Draws { uint words[]; } draws;
+layout(std430, binding = 3) buffer DrawCount { uint values[]; } drawCount;
+uniform DrawConfig { uvec4 config; } params;
+
+void main() {
+  uint bucket = gl_GlobalInvocationID.x;
+  if (bucket >= params.config.x) return;
+  uvec4 range = ranges.rows[bucket];
+  uint n = min(counts.values[bucket], range.w);
+  if (n == 0u) return;
+  uint dst = atomicAdd(drawCount.values[0], 1u) * 5u;
+  draws.words[dst] = range.x;
+  draws.words[dst + 1u] = n;
+  draws.words[dst + 2u] = range.y;
+  draws.words[dst + 3u] = 0u;
+  draws.words[dst + 4u] = range.z;
+}

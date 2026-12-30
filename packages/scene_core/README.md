@@ -29,3 +29,32 @@ with `readShaderBundle(data, backend: .vulkan)` from
 
 The browser still supplies its own GPU backend. Applications using an
 existing backend can keep importing `package:scene_core/gpu.dart`.
+
+## Indexed batches
+
+Use `IndexedGeometryBuilder` for triangle meshes and LODs that share a
+vertex layout. Upload the result and a `MaterialTable` once. Bind the
+shared vertex stream and material uniform block once per pipeline, and
+carry the material row in the instance stream. Keep batches separate
+when pipelines, vertex layouts or texture bindings differ.
+
+For direct rendering, bind each visible instance subrange and call
+`GpuIndexedGeometry.draw` with its range ID and instance count. On a
+backend reporting `supportsIndexedMultiDraw`, create a reusable
+`IndexedDrawList` from the shared indices, a storage buffer of 20-byte
+records and optionally a GPU count. Pass that list to
+`createIndexedMultiDraw`. Each frame, write the records, call `prepare`
+before the render pass, bind the full instance stream and call `execute`.
+Keep the source buffers alive through completion and dispose the batch,
+geometry and material table when done.
+
+The optional `shaders/indexed_draws.comp` kernel consumes
+`geometry.drawTemplates(instancesPerRange)` and one uint instance count
+per range. Cull into the corresponding fixed-size instance segments first.
+Clear the draw count to zero, set DrawConfig.x to the number of ranges
+and dispatch one group per 64 ranges, rounding up. Allocate one output
+record per range. Keep writes to the segments within their capacities.
+The kernel skips empty ranges and writes a dense prefix in unspecified
+order, suitable for opaque draws. Use separate ordered dispatches for
+clearing, culling and building commands. A fixed-size list instead needs
+a valid record for every slot, including unused zero-instance draws.
