@@ -18,6 +18,7 @@ import 'package:flutter_scene/scene.dart';
 import 'package:scene3d/src/fscene/realize/component_codec.dart';
 // ignore: implementation_imports
 import 'package:scene3d/src/fscene/realize/component_schema.dart';
+import 'package:scene3d/physics.dart' show NodePoseTarget;
 import 'package:scene/scene.dart' as doc;
 import 'package:vector_math/vector_math.dart' as vm;
 
@@ -421,9 +422,15 @@ class ComponentGizmoPainter extends CustomPainter {
       codec,
       cache._propertiesFor(component, codec, _scratch),
     );
+    final world = node.globalTransform;
+    // Physics drops node scale, so collider wires follow the body pose.
     final transform = component is Collider
-        ? node.globalTransform.multiplied(component.localPose)
-        : node.globalTransform;
+        ? (vm.Matrix4.compose(
+            world.getTranslation(),
+            NodePoseTarget(node).worldRotation,
+            vm.Vector3.all(1),
+          )..multiply(component.localPose))
+        : world;
     final origin = transform.getTranslation();
     final originScreen = projectToScreen(origin, camera, _size);
     final depth = (camera.position - origin).length;
