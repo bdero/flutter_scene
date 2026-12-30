@@ -25,6 +25,14 @@ final _camera = PerspectiveCamera(
 
 class _CountingMaterial extends UnlitMaterial {
   int binds = 0;
+  int environmentReads = 0;
+
+  // Read only where a shader variant is chosen from the lighting.
+  @override
+  EnvironmentMap drawEnvironment(Lighting lighting) {
+    environmentReads++;
+    return super.drawEnvironment(lighting);
+  }
 
   @override
   void bind(
@@ -130,6 +138,18 @@ void main() {
 
     expect(material.binds, 1);
   }, skip: noGpu);
+
+  test(
+    'an unlit draw picks its shader without looking at the lighting',
+    () async {
+      final material = _CountingMaterial()..alphaMode = AlphaMode.blend;
+      await _render([_quad(material, distance: 10)]);
+
+      expect(material.binds, 1);
+      expect(material.environmentReads, 0);
+    },
+    skip: noGpu,
+  );
 
   test('single-sided draws keep their front face when a mirrored one comes '
       'between them', () async {

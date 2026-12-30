@@ -662,8 +662,11 @@ final class ImpellerRenderPass extends RenderPass {
 
   final fg.RenderPass raw;
 
-  // The depth state [raw] was last given. Flutter GPU looks the pipeline up
-  // again on the next draw after any depth setter, even for the same value.
+  // TODO(min-flutter-3.53): drop this cache once the engine floor is Flutter
+  // 3.53, whose setters compare before marking the pipeline changed
+  // (flutter/flutter#197190).
+  // The depth state [raw] was last given. Before 3.53 the next draw after any
+  // depth setter looks the pipeline up again, even for the same value.
   bool? _depthWrite;
   CompareFunction? _depthCompare;
 

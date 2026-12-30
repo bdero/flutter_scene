@@ -1596,19 +1596,22 @@ base class SceneEncoder {
                 _boundMaterialModelScaleZ == modelScaleZ)) {
       return;
     }
+    final winding = windingFlipped
+        ? gpu.WindingOrder.clockwise
+        : gpu.WindingOrder.counterClockwise;
     if (_coveragePass || fallback) {
       // The coverage pre-draw and the fallback debug shader have none of the
       // material's fragment slots; only the pass state and the vertex stage
       // are the material's.
       _renderPass.setCullMode(material.renderCullMode);
-      _renderPass.setWindingOrder(gpu.WindingOrder.counterClockwise);
+      _renderPass.setWindingOrder(winding);
       if (_coveragePass) _bindCoverage(material, fade);
     } else {
       material.lodFade = fade;
-      material.drawWindingOrder = windingFlipped
-          ? gpu.WindingOrder.clockwise
-          : gpu.WindingOrder.counterClockwise;
+      material.drawWindingOrder = winding;
       material.bind(_renderPass, _transientsBuffer, _lighting);
+      // A bind outside the encoder gets the default again.
+      material.drawWindingOrder = gpu.WindingOrder.counterClockwise;
       material.bindPassDepth(
         _renderPass,
         material.fragmentShaderForLighting(_lighting),
