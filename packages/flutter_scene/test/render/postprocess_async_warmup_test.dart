@@ -16,7 +16,11 @@ import 'package:flutter_scene/scene.dart'
         ScreenSpaceReflectionsSettings,
         ToneMappingMode;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:scene3d/src/generated_assets/lighting_features.dart'
+    show LightingFeature;
+import 'package:scene3d/src/light.dart' show Lighting;
 import 'package:scene3d/src/material/material.dart' show Material;
+import 'package:scene3d/src/material/shader_features.dart' show ShaderFeature3D;
 import 'package:scene3d/src/post_process/post_process.dart';
 import 'package:scene3d/src/render/auto_exposure_pass.dart';
 import 'package:scene3d/src/render/bloom_pass.dart';
@@ -74,9 +78,12 @@ final class _FakeShader extends gpu.Shader {
 
 final class _FakeLibrary extends gpu.ShaderLibrary {
   final Map<String, _FakeShader> _shaders = {};
+  // No marker entries, so no lighting feature reads as compiled out.
   @override
   gpu.Shader? operator [](String name) =>
-      _shaders.putIfAbsent(name, () => _FakeShader(name));
+      LightingFeature.values.any((f) => f.markerEntryName == name)
+      ? null
+      : _shaders.putIfAbsent(name, () => _FakeShader(name));
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -472,6 +479,10 @@ void main() {
         store: (t) => storedHistory = t,
       );
 
+      // Made ahead, so the skips below create no texture.
+      final placeholder = Material.getWhitePlaceholderTexture();
+      backend.resetCounters();
+
       final heldSvgf = withUnreadyPipelinesHeld(() {
         ssao.execute(ctxSvgf);
         blurSvgf.execute(ctxSvgf);
@@ -481,7 +492,7 @@ void main() {
       expectNoGpuWork();
       expect(
         ctxSvgf.blackboard.get<gpu.Texture>(kSsaoTextureBlackboardKey),
-        isNull,
+        same(placeholder),
       );
       expect(storedHistory, isNull);
 
@@ -494,7 +505,7 @@ void main() {
       expect(readySvgf, isEmpty);
       expect(
         ctxSvgf.blackboard.get<gpu.Texture>(kSsaoTextureBlackboardKey),
-        isNotNull,
+        allOf(isNotNull, isNot(same(placeholder))),
       );
       expect(storedHistory, isNotNull);
 
@@ -519,8 +530,42 @@ void main() {
       });
       expect(heldBi, hasLength(2));
       expectNoGpuWork();
+      expect(
+        ctxBi.blackboard.get<gpu.Texture>(kSsaoTextureBlackboardKey),
+        same(placeholder),
+      );
     },
   );
+
+  test('a skipped ambient occlusion pass keeps the lit shader variant', () {
+    final (ctx, _, _) = makeContext();
+    final settings = AmbientOcclusionSettings()..enabled = true;
+    void encode() {
+      SsaoPass(
+        dimensions: _kSize,
+        settings: settings,
+        projection: _kProjection,
+      ).execute(ctx);
+      SsaoBlurPass(dimensions: _kSize, settings: settings).execute(ctx);
+    }
+
+    // The occlusion bit of the lit variant the scene pass picks from the
+    // frame's occlusion texture.
+    int occlusionBit() =>
+        Lighting(
+          environmentMap: Material.getDefaultEnvironmentMap(),
+          ssaoMap: ctx.blackboard.get<gpu.Texture>(kSsaoTextureBlackboardKey),
+        ).lightingShaderFeatureBits &
+        ShaderFeature3D.ambientOcclusion.bit;
+
+    expect(withUnreadyPipelinesHeld(encode), isNotEmpty);
+    final skipped = occlusionBit();
+
+    backend.pipelinesReady = true;
+    expect(withUnreadyPipelinesHeld(encode), isEmpty);
+    expect(skipped, isNot(0));
+    expect(skipped, occlusionBit());
+  });
 
   test(
     'BloomPass skips while unready and ResolvePass clears bloom flag when missing',
