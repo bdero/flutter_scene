@@ -123,6 +123,30 @@ void main() {
       );
     });
 
+    test('an unfilterable format never filters, whatever the device has', () {
+      final slot = resolveSampleSlot(
+        shape: plain2d,
+        format: _color,
+        samplerFilters: true,
+        float32Filterable: true,
+        formatUnfilterable: true,
+      );
+      expect(slot.sampleType, GpuTextureSampleType.unfilterableFloat);
+      expect(slot.samplerType, GpuSamplerBindingType.nonFiltering);
+      expect(slot.samplerDowngraded, isTrue);
+      expect(
+        resolveSampleSlotCode(
+          shape: plain2d,
+          formatDepth: false,
+          formatFloat32: false,
+          samplerFilters: true,
+          float32Filterable: true,
+          formatUnfilterable: true,
+        ),
+        sampleSlotCode(slot),
+      );
+    });
+
     test('shadow declarations resolve to a comparison sampler', () {
       final slot = resolve(_depth, shape: wgslTextureShape('texture_depth_2d'));
       expect(slot.sampleType, GpuTextureSampleType.depth);

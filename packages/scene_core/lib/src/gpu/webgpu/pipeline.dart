@@ -1063,7 +1063,10 @@ webGpuPipelineVariant(
             float32: _gpuFormatFor(textures[i].format, device).float32,
           ),
           samplerFilters: textures[i].filters,
-          formatUnfilterable: textures[i].format.isNormalized16Bit,
+          formatUnfilterable: !_gpuFormatFor(
+            textures[i].format,
+            device,
+          ).filterable,
           float32Filterable: f32,
         ),
   ];
