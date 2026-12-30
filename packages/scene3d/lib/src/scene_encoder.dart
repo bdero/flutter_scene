@@ -30,6 +30,7 @@ import 'package:scene3d/src/render/instance_packing.dart';
 import 'package:scene3d/src/render/instance_culling.dart';
 import 'package:scene3d/src/render/lod.dart';
 import 'package:scene3d/src/render/render_scene.dart';
+import 'package:scene3d/src/render/render_graph.dart' show TransientTexturePool;
 import 'package:scene3d/src/render/render_profile.dart';
 import 'package:scene3d/src/render/render_stats.dart';
 import 'package:scene3d/src/render/viewport_camera.dart';
@@ -757,7 +758,7 @@ void drawOrRejectPipeline(
   gpu.RenderPipeline? pipeline, {
   int instanceCount = 1,
   Material? material,
-  gpu.DeviceBuffer? indirect,
+  gpu.BufferView? indirect,
 }) {
   // While a warm-up holds unready pipelines, the backend may put this draw
   // off to build its pipeline without stalling the frame.
@@ -871,6 +872,7 @@ base class SceneEncoder {
     DebugViewFrame? debugView,
     bool primaryView = true,
     Frustum? cullingFrustum,
+    this.occlusionPool,
   }) : _transientsBuffer = transientsBuffer,
        _debugView = debugView,
        _primaryView = primaryView {
@@ -899,6 +901,7 @@ base class SceneEncoder {
     _renderPass.setDepthCompareOperation(_raster.nearerOrEqual);
   }
 
+  final TransientTexturePool? occlusionPool;
   final Camera _camera;
   late final Vector3 _cameraPosition;
   late final Vector3 _cameraForward;
@@ -1064,7 +1067,18 @@ base class SceneEncoder {
     }
     final indirect =
         _cullInstances && item.gpuCullInstances && _cullingPlanes.isEmpty
-        ? InstanceCulling.encode(_commands, item, frustum)
+        ? InstanceCulling.encode(
+            _commands,
+            item,
+            frustum,
+            clip: _cameraTransform,
+            eye: _cameraPosition,
+            forward: _cameraForward,
+            dimensions: _dimensions,
+            raster: _raster,
+            allowIds: _debugView == null,
+            occlusionPool: occlusionPool,
+          )
         : null;
     if (_cullInstances && indirect == null) {
       if (!item.cullVisibleInstances(frustum, _cullingPlanes)) {
@@ -1094,7 +1108,13 @@ base class SceneEncoder {
       }
       return;
     }
-    _record(item, item.geometry, item.material, 1.0, indirect: indirect);
+    if (indirect == null) {
+      _record(item, item.geometry, item.material, 1.0);
+    } else {
+      for (final draw in indirect) {
+        _record(item, draw.geometry, item.material, 1.0, indirect: draw);
+      }
+    }
   }
 
   // Queues a single draw for [item] using the already-LOD-resolved [geometry]
@@ -1115,17 +1135,20 @@ base class SceneEncoder {
     // engine's fallback debug fragment shader instead of its own.
     final fallback = _usesDebugFallback(item, material, geometry);
     final materialVertex = material.vertexShaderForGeometry(geometry);
-    final vertexShader = materialVertex ?? geometry.vertexShader;
+    final vertexShader =
+        indirect?.idShader ?? materialVertex ?? geometry.vertexShader;
     final fragmentShader = fallback
         ? _debugFallbackShader
         : material.fragmentShaderForLighting(_lighting);
     // A material declaring `instance_attributes` widens the instance-rate
     // slot, and its custom vertex `attributes` pick the geometry streams, so
     // the pipeline depends on the material as well as the geometry.
-    final vertexLayout = geometry.instancedVertexLayoutFor(
-      material.instanceAttributes,
-      material.vertexAttributesFor(materialVertex),
-    );
+    final vertexLayout =
+        indirect?.idLayout ??
+        geometry.instancedVertexLayoutFor(
+          material.instanceAttributes,
+          material.vertexAttributesFor(materialVertex),
+        );
     final pipeline =
         cachedRenderPipeline(vertexShader, fragmentShader, vertexLayout) ??
         _resolveRecordPipeline(
@@ -1788,7 +1811,7 @@ base class SceneEncoder {
     Geometry geometry,
     Material material, {
     int instanceCount = 1,
-    gpu.DeviceBuffer? indirect,
+    gpu.BufferView? indirect,
   }) {
     if (profileRendering) {
       _encodedDraws++;
@@ -2150,12 +2173,14 @@ base class SceneEncoder {
       return;
     }
 
-    _bindGeometry(geometry, nodeTransform, material, materialVertex);
+    _bindGeometry(
+      geometry,
+      nodeTransform,
+      material,
+      indirect?.idShader ?? materialVertex,
+    );
     if (indirect != null) {
-      _renderPass.bindVertexBuffer(
-        indirect.vertices,
-        slot: geometry.vertexStreamCount,
-      );
+      indirect.bindInstances(_renderPass);
       _setWindingOrder(
         indirect.flipped
             ? gpu.WindingOrder.clockwise
@@ -2166,7 +2191,7 @@ base class SceneEncoder {
         geometry,
         material,
         instanceCount: 0,
-        indirect: indirect.arguments.buffer,
+        indirect: indirect.arguments,
       );
       return;
     }

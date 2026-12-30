@@ -551,6 +551,9 @@ class ScenePass extends RenderGraphPass {
       debugView: _debugView,
       primaryView: _primaryView,
       cullingFrustum: _cullingFrustum,
+      occlusionPool: !_enableMsaa && !_disableDepth
+          ? context.texturePool
+          : null,
     );
     final excluded = _excludeNodes;
     void submitItem(RenderItem item) {

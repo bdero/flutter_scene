@@ -1220,11 +1220,12 @@ abstract class Geometry {
   /// Draws a compacted instance stream without installing per-view state
   /// on this geometry, which may be shared by other items and passes.
   @internal
-  void drawIndirect(gpu.RenderPass pass, gpu.DeviceBuffer arguments) {
+  void drawIndirect(gpu.RenderPass pass, gpu.BufferView arguments) {
     drawIndirectCompat(
       pass,
-      arguments,
+      arguments.buffer,
       drawElementCount,
+      offsetInBytes: arguments.offsetInBytes,
       indexed: _indices != null,
     );
   }

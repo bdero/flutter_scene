@@ -25,6 +25,9 @@ class RenderCounters {
   /// but excluded from [instances] and [vertices].
   int indirectDraws = 0;
 
+  /// Indirect draws reading compacted IDs, including occluder draws.
+  int instanceIdDraws = 0;
+
   /// Instances drawn across direct draw calls.
   int instances = 0;
 
@@ -62,6 +65,7 @@ class RenderCounters {
   void reset() {
     draws = 0;
     indirectDraws = 0;
+    instanceIdDraws = 0;
     instances = 0;
     vertices = 0;
     submitted = 0;
@@ -77,6 +81,7 @@ class RenderCounters {
   void copyFrom(RenderCounters other) {
     draws = other.draws;
     indirectDraws = other.indirectDraws;
+    instanceIdDraws = other.instanceIdDraws;
     instances = other.instances;
     vertices = other.vertices;
     submitted = other.submitted;
@@ -93,6 +98,7 @@ class RenderCounters {
   void setDelta(RenderCounters start, RenderCounters now) {
     draws = now.draws - start.draws;
     indirectDraws = now.indirectDraws - start.indirectDraws;
+    instanceIdDraws = now.instanceIdDraws - start.instanceIdDraws;
     instances = now.instances - start.instances;
     vertices = now.vertices - start.vertices;
     submitted = now.submitted - start.submitted;
@@ -108,6 +114,7 @@ class RenderCounters {
   Map<String, int> toJson() => {
     'draws': draws,
     'indirectDraws': indirectDraws,
+    'instanceIdDraws': instanceIdDraws,
     'instances': instances,
     'vertices': vertices,
     'submitted': submitted,

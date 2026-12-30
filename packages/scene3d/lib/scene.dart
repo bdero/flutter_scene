@@ -247,7 +247,7 @@ export 'src/geometry/splat_geometry.dart' show SplatCropMode;
 export 'src/splats/gaussian_splats.dart' show GaussianSplats;
 export 'src/splats/splat_codec.dart' show SplatFormat;
 export 'src/splats/splat_data.dart' show SplatColorSpace, SplatData;
-export 'src/instanced_mesh.dart' show InstancedMesh;
+export 'src/instanced_mesh.dart' show InstanceLod, InstancedMesh;
 export 'src/light.dart'
     show
         DirectionalLight,

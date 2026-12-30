@@ -1,6 +1,14 @@
 import 'dart:typed_data';
 
 import 'package:scene_core/src/base/foundation.dart';
+import 'package:scene_core/src/base/geometry.dart';
+import 'package:scene3d/src/geometry/vertex_layout.dart';
+import 'package:scene3d/src/instanced_mesh.dart';
+import 'package:scene3d/src/render/depth_raster.dart';
+import 'package:scene3d/src/render/render_graph.dart';
+import 'package:scene3d/src/render/render_stats.dart';
+import 'package:scene3d/src/scene_encoder.dart' show tryResolvePipeline;
+import 'package:scene3d/src/shaders.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_core/src/gpu/storage_buffer.dart';
 import 'package:scene3d/src/geometry/geometry.dart';
@@ -11,15 +19,37 @@ import 'package:scene3d/src/render/render_scene.dart';
 import 'package:scene3d/src/render/uniform_slots.dart';
 import 'package:vector_math/vector_math.dart';
 
+part 'instance_id_culling.dart';
+
 /// The vertex stream and matching command for one opaque draw.
 final class CulledInstances {
-  CulledInstances._(int bytes, this.flipped)
-    : vertices = _output(bytes),
-      arguments = _output(20);
+  CulledInstances._(
+    this.geometry,
+    this.flipped,
+    this.vertices,
+    this.arguments, {
+    this.idShader,
+    this.idLayout,
+    this.records,
+    this.recordSlot,
+  });
 
+  final Geometry geometry;
   final gpu.BufferView vertices;
   final gpu.BufferView arguments;
   final bool flipped;
+  final gpu.Shader? idShader;
+  final VertexLayoutDescriptor? idLayout;
+  final gpu.BufferView? records;
+  final gpu.GpuStorageBufferSlot? recordSlot;
+
+  void bindInstances(gpu.RenderPass pass) {
+    pass.bindVertexBuffer(vertices, slot: geometry.vertexStreamCount);
+    if (records != null) {
+      gpu.bindRenderPassStorageBuffer(pass, recordSlot!, records!);
+      activeRenderCounters.instanceIdDraws++;
+    }
+  }
 
   static gpu.BufferView _output(int bytes) => StorageBuffer.allocate(
     byteLength: bytes,
@@ -31,14 +61,16 @@ final class CulledInstances {
 /// GPU-only: each view resets, compacts and draws in queue order before the
 /// next view writes them, even with multiple frames in flight.
 final class _Inputs {
-  _Inputs(this.version, Float32List bounds, Float32List data, this.draw)
+  _Inputs(this.version, Float32List bounds, Float32List data, this.flipped)
     : bounds = _upload(bounds),
       records = _upload(data);
 
   final int version;
   final gpu.BufferView bounds;
   final gpu.BufferView records;
-  final CulledInstances draw;
+  final bool flipped;
+  List<CulledInstances>? packed;
+  _IdBatch? ids;
 
   static gpu.BufferView _upload(Float32List data) {
     final buffer = StorageBuffer.fromData(data);
@@ -70,11 +102,18 @@ abstract final class InstanceCulling {
   static final _params = Uint32List(28);
   static final _planes = Float32List.view(_params.buffer);
 
-  static CulledInstances? encode(
+  static List<CulledInstances>? encode(
     gpu.CommandBuffer commands,
     RenderItem item,
-    Frustum frustum,
-  ) {
+    Frustum frustum, {
+    required Matrix4 clip,
+    required Vector3 eye,
+    required Vector3 forward,
+    required Size2D dimensions,
+    required DepthRaster raster,
+    required bool allowIds,
+    required TransientTexturePool? occlusionPool,
+  }) {
     final geometry = item.geometry;
     final bounds = item.instanceWorldBounds;
     final data = item.instanceWorldData;
@@ -111,28 +150,58 @@ abstract final class InstanceCulling {
     final library = EngineComputeShaders.request();
     if (library == null) return null;
     try {
-      final kernel = _kernel ??= _Kernel(library['CullInstances']!);
       var inputs = _inputs[item];
       if (inputs == null || inputs.version != item.instanceDataVersion) {
         final first = winding.first;
         if (winding.any((value) => value != first)) return null;
-        final previous = inputs?.draw;
-        final draw =
-            previous != null &&
-                previous.vertices.lengthInBytes == data.lengthInBytes &&
-                previous.flipped == (first != 0)
-            ? previous
-            : CulledInstances._(data.lengthInBytes, first != 0);
-        inputs = _Inputs(item.instanceDataVersion, bounds, data, draw);
+        final previous = inputs;
+        inputs = _Inputs(item.instanceDataVersion, bounds, data, first != 0);
+        if (previous != null &&
+            previous.flipped == inputs.flipped &&
+            previous.records.lengthInBytes == data.lengthInBytes) {
+          inputs.packed = previous.packed;
+        }
         _inputs[item] = inputs;
       }
-      final draw = inputs.draw;
       _plane(0, frustum.plane0);
       _plane(4, frustum.plane1);
       _plane(8, frustum.plane2);
       _plane(12, frustum.plane3);
       _plane(16, frustum.plane4);
       _plane(20, frustum.plane5);
+      final mesh = item.drawSource;
+      if (allowIds &&
+          mesh is InstancedMesh &&
+          mesh.compactInstanceIds &&
+          _IdBatch.supported(item, mesh)) {
+        final batch = inputs.ids;
+        if (batch == null || !batch.matches(mesh, inputs)) {
+          inputs.ids = _IdBatch(library, mesh, inputs, count);
+        }
+        return inputs.ids!.encode(
+          commands,
+          inputs,
+          _planes,
+          clip,
+          eye,
+          forward,
+          dimensions,
+          raster,
+          occlusionPool,
+        );
+      }
+      final kernel = _kernel ??= _Kernel(library['CullInstances']!);
+      if (inputs.packed?.first.geometry != geometry) {
+        inputs.packed = [
+          CulledInstances._(
+            geometry,
+            inputs.flipped,
+            CulledInstances._output(data.lengthInBytes),
+            CulledInstances._output(20),
+          ),
+        ];
+      }
+      final draw = inputs.packed!.single;
       _params[24] = 0;
       _params[25] = data.length ~/ count;
       _params[26] = geometry.drawElementCount;
@@ -159,7 +228,7 @@ abstract final class InstanceCulling {
       } finally {
         pass.end();
       }
-      return draw;
+      return inputs.packed;
     } catch (error, stack) {
       _failed = true;
       reportEngineError(

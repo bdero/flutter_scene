@@ -10,6 +10,37 @@ import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/mesh_draw.dart';
 import 'package:vector_math/vector_math.dart';
 
+/// A cheaper geometry for instances whose projected world bounding box is
+/// smaller than [belowPixels] along both axes. Uses the mesh's material.
+///
+/// {@category Scene graph}
+final class InstanceLod {
+  const InstanceLod({required this.geometry, required this.belowPixels});
+
+  /// Must fit inside the base geometry's local bounds and use its winding.
+  final UnskinnedGeometry geometry;
+  final double belowPixels;
+}
+
+List<InstanceLod> _checkedLevels(List<InstanceLod> levels) {
+  if (levels.length > 3) {
+    throw ArgumentError.value(levels.length, 'gpuLods.length', 'Maximum 3');
+  }
+  var previous = double.infinity;
+  for (final level in levels) {
+    final pixels = level.belowPixels;
+    if (!(pixels > 0 && pixels < previous)) {
+      throw ArgumentError.value(
+        pixels,
+        'belowPixels',
+        'Expected finite, positive, strictly decreasing thresholds',
+      );
+    }
+    previous = pixels;
+  }
+  return levels.isEmpty ? const [] : List<InstanceLod>.unmodifiable(levels);
+}
+
 /// Many copies of one [Geometry] / [Material] pair, each placed by its
 /// own model transform.
 ///
@@ -30,9 +61,17 @@ class InstancedMesh implements MeshDrawSource {
     required this.geometry,
     required this.material,
     bool cullInstances = false,
-    this.gpuCullInstances = false,
+    bool gpuCullInstances = false,
+    bool compactInstanceIds = false,
+    List<InstanceLod> gpuLods = const [],
+    this.gpuOcclusionCulling = false,
     this.sortTransparentInstances = true,
-  }) : cullInstances = cullInstances || gpuCullInstances;
+  }) : gpuLods = _checkedLevels(gpuLods) {
+    this.compactInstanceIds =
+        compactInstanceIds || gpuLods.isNotEmpty || gpuOcclusionCulling;
+    this.gpuCullInstances = gpuCullInstances || this.compactInstanceIds;
+    this.cullInstances = cullInstances || this.gpuCullInstances;
+  }
 
   /// The geometry drawn for every instance.
   final Geometry geometry;
@@ -45,7 +84,7 @@ class InstancedMesh implements MeshDrawSource {
   /// Enable this for large spatial groups whose individual instances can enter
   /// the view at different times. Small compact groups are usually cheaper to
   /// draw after the single aggregate cull.
-  final bool cullInstances;
+  late final bool cullInstances;
 
   /// Requests GPU frustum culling for the opaque color draw. Implies
   /// [cullInstances]. The device must support compute and indirect draws.
@@ -59,7 +98,25 @@ class InstancedMesh implements MeshDrawSource {
   /// sorting, mixed winding, extra clip planes or a [drawSelector], the
   /// renderer uses the usual CPU culling path. Shadow and depth passes
   /// keep their own visibility decisions.
-  final bool gpuCullInstances;
+  late final bool gpuCullInstances;
+
+  /// Compact a 32-bit index per visible instance. The vertex shader fetches
+  /// its transform and tint from the original records. Implies [gpuCullInstances].
+  /// Requires render storage buffers and standard unskinned vertices without
+  /// custom attributes. Unsupported draws use the base geometry.
+  late final bool compactInstanceIds;
+
+  /// Up to three alternative geometries in decreasing pixel threshold order.
+  /// Selection is a hard switch in the opaque color pass only. Each level
+  /// reserves a four-byte ID per candidate and one indirect draw per view.
+  /// A nonempty list implies [compactInstanceIds].
+  final List<InstanceLod> gpuLods;
+
+  /// Cull small instances behind large, full-detail instances of this mesh
+  /// using a current-view depth pyramid. Implies [compactInstanceIds].
+  /// Only for fully opaque, depth-tested, single-sample color views. This
+  /// adds a depth draw and compute work even when nothing is hidden.
+  final bool gpuOcclusionCulling;
 
   /// Whether translucent instances are sorted back to front before drawing.
   ///
