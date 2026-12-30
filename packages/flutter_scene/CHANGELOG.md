@@ -17,6 +17,7 @@
 * `RenderTexture.mipLevelCount` reports the levels a target really has, and a target that could not build its mip chain is sampled as one level.
 * Mirror reflections of an HDR environment are filtered to the radiance cube's resolution, which smooths the aliasing at its poles.
 * Fix a texture keeping the anisotropic filtering of an earlier draw on WebGL2.
+* Fix a replacement WebGL2 context keeping the texture size, anisotropy, and texture unit limits of the context it replaced.
 * `TrailComponent` reuses its path and vertex buffers instead of allocating them on every frame and pass.
 * `AnimationClip.mask` (`AnimationMask`) limits a clip to chosen nodes, such as `AnimationMask.subtree(spine)` for an upper-body layer.
 * Shadows draw on devices whose texture size limit is below 8192, such as a Raspberry Pi 5, where a large shadow atlas failed to allocate.
