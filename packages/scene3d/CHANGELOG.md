@@ -43,6 +43,8 @@
 * `RenderPassContext.drawObjects`, the selection outline and the depth conflict checks draw only the instances in view, cut to the mesh's `drawSelector`, as the color pass does.
 * `RenderPassContext.primaryView` says whether a custom pass draws for a screen view.
 * `RenderPassContext.cameraInfo` and `cameraPrevInfo` carry the near plane the frame clips at, where they held the camera's own.
+* `MeshGeometry.sharingVertices` draws another mesh's vertices with indices of its own, without a copy of the vertices.
+* `MeshGeometry.setIndexData` replaces a mesh's indices without uploading its vertices again.
 
 ## 0.25.0
 

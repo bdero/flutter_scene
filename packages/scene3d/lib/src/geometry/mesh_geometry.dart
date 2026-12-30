@@ -210,6 +210,39 @@ class MeshGeometry extends UnskinnedGeometry {
     }
   }
 
+  /// A geometry that draws [source]'s vertices with [indices] of its own.
+  ///
+  /// Only the indices are uploaded, so one mesh can be drawn several times with
+  /// a different subset of its triangles (a level-of-detail cut, a culled
+  /// subset) without a copy of its vertices. Change them with [setIndexData].
+  /// Every index must be less than `source.vertexCount`.
+  ///
+  /// [source] must use [GeometryStorage.fixed], since an updatable mesh moves to
+  /// other vertex buffers on every update. The new geometry has [source]'s
+  /// primitive type and bounds, and the custom attributes [source] has now. It
+  /// keeps no CPU data, so it cannot be raycast or extracted.
+  MeshGeometry.sharingVertices(MeshGeometry source, {List<int>? indices})
+    : storage = GeometryStorage.fixed,
+      retainCpuData = false {
+    if (source.storage != GeometryStorage.fixed) {
+      throw ArgumentError.value(
+        source.storage,
+        'source.storage',
+        'sharingVertices needs a source with fixed storage',
+      );
+    }
+    primitiveType = source.primitiveType;
+    sourceWindingFlipped = source.sourceWindingFlipped;
+    vertexSpace = source.vertexSpace;
+    shareVertexStreamsOf(source);
+    _liveVertexCount = source.vertexCount;
+    setLocalBounds(source.localBounds, source.localBoundingSphere);
+    _indexed = true;
+    _uploadIndices(indices ?? const <int>[]);
+    // No CPU copy is kept (see [retainCpuData]).
+    _packedIndexBytes = null;
+  }
+
   /// Uploads a mesh from a [MeshData] snapshot built off the render
   /// isolate.
   ///
@@ -298,6 +331,10 @@ class MeshGeometry extends UnskinnedGeometry {
   late final _RingBufferStream _colorRing;
   late final _RingBufferStream _tangentRing;
   List<gpu.BufferView> _streamViews = const [];
+
+  // The index buffers [setIndexData] writes, allocated on its first call so a
+  // mesh that never re-indexes keeps its single index buffer.
+  _IndexRing? _indexRing;
 
   // The interleaved vertex bytes, built lazily from the structure-of-arrays
   // CPU streams only when the scene serializer asks for them, and invalidated
@@ -584,6 +621,7 @@ class MeshGeometry extends UnskinnedGeometry {
     ByteData? indexBytes;
     TypedData? indexUpload;
     var indexType = gpu.IndexType.int16;
+    _indexed = indices != null;
     if (indices != null) {
       final packed = InterleavedLayoutAdapter.packIndices(indices);
       indexBytes = ByteData.sublistView(packed.bytes);
@@ -627,6 +665,41 @@ class MeshGeometry extends UnskinnedGeometry {
         tangents: _cpuTangents,
         indices: indexBytes,
       );
+    }
+  }
+
+  /// Replaces the indices without uploading the vertices again.
+  ///
+  /// Works on [GeometryStorage.fixed] geometry too, which [rebuild] does not.
+  /// The geometry must have been created with indices, and every index must be
+  /// less than [vertexCount]. The bounds stay, covering every vertex.
+  ///
+  /// [indices] is kept, not copied, so call this again after changing it.
+  void setIndexData(Uint32List indices) {
+    if (!_indexed) {
+      throw StateError(
+        'setIndexData requires geometry created with indices; this geometry '
+        'draws unindexed',
+      );
+    }
+    assert(() {
+      for (final index in indices) {
+        if (index >= _liveVertexCount) {
+          throw ArgumentError(
+            'index $index is out of range for $_liveVertexCount vertices',
+          );
+        }
+      }
+      return true;
+    }());
+    setIndices(
+      (_indexRing ??= _IndexRing()).write(indices),
+      gpu.IndexType.int32,
+    );
+    if (retainCpuData) {
+      _packedIndexBytes = Uint8List.sublistView(indices);
+      _packedIndices32Bit = true;
+      _refreshRaycastData();
     }
   }
 
@@ -1061,6 +1134,57 @@ class _RingBufferStream {
       offsetInBytes: 0,
       lengthInBytes: vertexCount * bytesPerVertex,
     );
+  }
+}
+
+// A ring of index buffers for [MeshGeometry.setIndexData], so the CPU never
+// writes one the GPU may still be reading. Every write replaces the whole list.
+class _IndexRing {
+  // Matches [_RingBufferStream]'s depth.
+  static const int _ringDepth = 4;
+
+  final List<gpu.DeviceBuffer> _buffers = [];
+  int _capacity = 0;
+  int _cursor = 0;
+  Uint32List _indices = Uint32List(0);
+
+  gpu.BufferView write(Uint32List indices) {
+    if (_buffers.isEmpty || indices.length > _capacity) {
+      // TODO(gpu-release): release the outgrown ring as the index buffer
+      // above would.
+      _capacity = nextBufferCapacity(indices.length);
+      _buffers
+        ..clear()
+        ..addAll(
+          List.generate(
+            _ringDepth,
+            (_) => gpu.createGeometryBuffers(0, _capacity * 4).index,
+          ),
+        );
+      _cursor = 0;
+      for (final buffer in _buffers) {
+        // The others fill as the ring reaches them.
+        buffer.restoreContents = () {
+          if (identical(_buffers[_cursor], buffer)) _upload();
+        };
+      }
+    } else {
+      _cursor = (_cursor + 1) % _ringDepth;
+    }
+    _indices = indices;
+    _upload();
+    return gpu.BufferView(
+      _buffers[_cursor],
+      offsetInBytes: 0,
+      lengthInBytes: indices.lengthInBytes,
+    );
+  }
+
+  void _upload() {
+    if (_indices.isEmpty) return;
+    final buffer = _buffers[_cursor];
+    gpu.writeGeometryData(buffer, _indices, destinationOffsetInBytes: 0);
+    buffer.flush(offsetInBytes: 0, lengthInBytes: _indices.lengthInBytes);
   }
 }
 
