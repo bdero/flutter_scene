@@ -11,6 +11,7 @@
 * Fix `RenderPassContext.applyShader` throwing in a chain pass whose shader reads no `input_color`.
 * Shadow casters that share a mesh draw together whatever their materials, unless a material shows in its shadow.
 * Fix a node that casts double-sided shadows merging with one that does not.
+* Blended and unlit draws encode faster, with repeated depth state, winding, material binds and shader variant lookups skipped.
 * A custom pass that declares `RenderInput.velocity` gets `velocityTexture` on every frame, with skinned meshes in it.
 * `RenderTexture(captureDepth: true)` publishes its view's linear depth as `depthTexture` and `depthSource`, for a material or custom pass to compare against.
 * Fix a `RenderTexture` with `generateMipmaps` throwing on native backends.
@@ -23,7 +24,6 @@
 * Shadows draw on devices whose texture size limit is below 8192, such as a Raspberry Pi 5, where a large shadow atlas failed to allocate.
 * `scaledResolutionDimension`, `createTransientTarget`, and `getHistoryTarget` accept an optional `minSize` (default `1`) so tiny glow chains can keep at least 2 px levels.
 * `RenderView.reversedDepth` and `RenderView.fitNearPlane` override the scene depth settings for one view, so a custom offscreen view can use the standard depth range and its camera's own near plane while the main view stays fitted and reversed.
-* Blended draws encode faster. Draws that share their state no longer look their pipeline up again each time, and unlit ones no longer bind a shared material again for a different node scale or pick a shader variant from scratch.
 
 ## 0.25.0
 

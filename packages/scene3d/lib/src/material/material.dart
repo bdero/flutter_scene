@@ -814,10 +814,14 @@ abstract class Material {
   // `lighting_features` compiles out all six features, since the full entries
   // are then identical.
   int _neededShaderFeatureBits(Lighting lighting, FragmentVariants variants) {
-    // An unlit material's variants differ at most by text, so what the
-    // lighting needs cannot change the choice.
-    if ((variants.choiceBits & ~_textBit) == 0) {
-      return lighting.drawsTextGlyphs ? variants.choiceBits : 0;
+    // Variants that differ only by text and the debug views, an unlit
+    // material's, are chosen without looking at the lighting.
+    final choice = variants.choiceBits;
+    if ((choice & ~(_textBit | _debugViewsBit)) == 0) {
+      final text =
+          lighting.drawsTextGlyphs && (variants.relevant.lane0 & _textBit) != 0;
+      return (text ? _textBit : materialShaderFeatureBits) |
+          (lighting.surfaceDebugViews ? _debugViewsBit : 0);
     }
     final env = drawEnvironment(lighting);
     return neededShaderFeatureBits(
@@ -972,8 +976,9 @@ abstract class Material {
 
   /// Binds this material's render-pass state, uniforms, and textures.
   ///
-  /// The base implementation enables back-face culling with counter-clockwise
-  /// winding (accepting right-handed model-space CCW front faces).
+  /// The base implementation sets this material's cull mode and the winding
+  /// the draw needs, counter-clockwise unless its transform is mirrored
+  /// (accepting right-handed model-space CCW front faces).
   /// Subclasses must call `super.bind` and then bind any per-material uniforms
   /// and textures expected by their fragment shader. [lighting] carries the
   /// IBL [EnvironmentMap] (and its intensity) plus the analytic lights and

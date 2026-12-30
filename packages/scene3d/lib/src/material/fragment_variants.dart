@@ -235,7 +235,10 @@ final class FragmentVariants {
 
   /// The first-lane bits of every feature that can change what [resolve]
   /// returns, the app's own variants' included.
-  int get choiceBits => _set.relevant.lane0;
+  int get choiceBits {
+    _sync();
+    return _set.relevant.lane0;
+  }
 
   /// The features of the first variant declared.
   ShaderKey get firstFeatures => _declaredFeatures.first;
