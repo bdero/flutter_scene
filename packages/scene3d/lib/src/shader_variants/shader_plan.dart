@@ -71,6 +71,7 @@ final class BuiltMaterialSource {
     required this.path,
     required this.bundle,
     required this.defines,
+    this.includeDirectories = const [],
   });
 
   /// The `.fmat` text.
@@ -87,6 +88,9 @@ final class BuiltMaterialSource {
 
   /// The defines every shaded entry of the bundle was built under.
   final List<String> defines;
+
+  /// The app's own GLSL directories the bundle was built with.
+  final List<Uri> includeDirectories;
 }
 
 /// One shader to build.
@@ -100,6 +104,7 @@ final class PlannedVariant {
     this.beside,
     this.besidePackage,
     this.bound = const [],
+    this.includeDirectories = const [],
   });
 
   /// A variant of an engine shader file: [defines] ahead of an include of
@@ -115,7 +120,8 @@ final class PlannedVariant {
            '#include <$include>\n',
        beside = null,
        besidePackage = null,
-       bound = const [];
+       bound = const [],
+       includeDirectories = const [];
 
   final String entry;
   final String family;
@@ -133,6 +139,9 @@ final class PlannedVariant {
 
   /// The package that owns the [beside] bundle, or null for the engine's.
   final String? besidePackage;
+
+  /// Directories [source] includes from besides the engine's shaders.
+  final List<Uri> includeDirectories;
 
   /// The uniform blocks and samplers the runtime binds by name, which the
   /// compiled variant has to declare under those names.
@@ -714,6 +723,7 @@ ShaderPlan3D planShaders3D(
             ),
             beside: built.bundle,
             besidePackage: built.package,
+            includeDirectories: built.includeDirectories,
             bound: fmatBoundResources(document),
           ),
         );

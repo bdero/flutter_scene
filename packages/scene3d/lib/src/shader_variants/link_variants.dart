@@ -599,6 +599,7 @@ BuiltMaterialSource? _builtMaterial({
       if (index is! Map) continue;
       final materials = index['materials'];
       final defines = index['defines'];
+      final includes = index['includeDirectories'];
       if (materials is! Map || defines is! List) continue;
       for (final material in materials.values) {
         if (material is! Map) continue;
@@ -610,6 +611,11 @@ BuiltMaterialSource? _builtMaterial({
           path: path,
           bundle: entry.id,
           defines: [...defines.whereType<String>()],
+          includeDirectories: [
+            if (includes is List)
+              for (final directory in includes.whereType<String>())
+                root.resolve(directory),
+          ],
         );
       }
     }
@@ -631,31 +637,46 @@ Future<Uint8List> _compile(
       entries.resolve('${variant.entry}.frag'),
     ).writeAsStringSync(variant.source);
   }
-  final runs = math.max(
-    1,
-    math.min(
-      Platform.numberOfProcessors,
-      (variants.length / _variantsPerRun).ceil(),
-    ),
-  );
+  // Two bundles may each have a file of the same name, so only variants with
+  // the same include path share a run.
+  final byIncludes = <String, List<PlannedVariant>>{};
+  for (final variant in variants) {
+    (byIncludes[variant.includeDirectories.join(' ')] ??= []).add(variant);
+  }
+  final runs = [
+    for (final group in byIncludes.values)
+      ...() {
+        final count = math.max(
+          1,
+          math.min(
+            Platform.numberOfProcessors,
+            (group.length / _variantsPerRun).ceil(),
+          ),
+        );
+        return [
+          for (var run = 0; run < count; run++)
+            [for (var i = run; i < group.length; i += count) group[i]],
+        ];
+      }(),
+  ];
   final compiled = await Future.wait([
-    for (var run = 0; run < runs; run++)
+    for (final (run, group) in runs.indexed)
       () async {
         final outputFile = entries.resolve('variants_$run.shaderbundle');
         await compileShaderBundleManifest(
           buildInput: input,
           buildOutput: output,
           manifest: {
-            for (var i = run; i < variants.length; i += runs)
-              variants[i].entry: {
+            for (final variant in group)
+              variant.entry: {
                 'type': 'fragment',
-                'file': '${variants[i].entry}.frag',
+                'file': '${variant.entry}.frag',
               },
           },
           entryRoot: entries,
           manifestDirectory: shaders,
           outputFile: outputFile,
-          includeDirectories: [shaders],
+          includeDirectories: [shaders, ...group.first.includeDirectories],
           glesLanguageVersion: engineGlesLanguageVersion,
         );
         return File.fromUri(outputFile).readAsBytesSync();

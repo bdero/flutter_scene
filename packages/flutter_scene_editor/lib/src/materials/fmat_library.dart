@@ -489,6 +489,8 @@ class EditorFmatLibrary {
       await Scene.initializeStaticResources();
       _compiler = FmatRuntimeCompiler(
         impellerc: toolchain.impellerc,
+        // TODO(editor-fmat-includes): add the directories the app's hook passes
+        // to buildMaterials, which its material index records.
         includeDirectories: [toolchain.frameworkShaders],
         shaderLibDirectory: toolchain.shaderLib,
         cacheDirectory: cacheDir,
