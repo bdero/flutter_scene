@@ -5541,6 +5541,7 @@ base class Scene implements SceneGraph {
               excludeNodes: excludeNodes,
               fog: fog,
               time: postTime,
+              primaryView: viewIndex >= 0,
               outputTarget: target,
               clearColor: clearColor,
               externalDepth: canLoadDepth ? prepassDepth : null,
@@ -5567,6 +5568,7 @@ base class Scene implements SceneGraph {
           viewLayerMask: view.layerMask,
           passIndex: beforeSceneIndex++,
           time: postTime,
+          primaryView: viewIndex >= 0,
           previousViewProjection: viewPreviousVp,
           historyStore: customHistoryStore,
           subSceneRenderer: subSceneRenderer,
@@ -6179,6 +6181,7 @@ base class Scene implements SceneGraph {
           viewLayerMask: view.layerMask,
           passIndex: 0,
           time: postTime,
+          primaryView: viewIndex >= 0,
         ),
       );
     }
@@ -6216,6 +6219,7 @@ base class Scene implements SceneGraph {
       height,
       view.layerMask,
       postTime,
+      primaryView: viewIndex >= 0,
       previousViewProjection: customPrevVp,
       currentJitterNdc: currentJitterNdc,
       previousJitterNdc: prevJitterNdc,
@@ -6256,6 +6260,7 @@ base class Scene implements SceneGraph {
       height,
       view.layerMask,
       postTime,
+      primaryView: viewIndex >= 0,
       previousViewProjection: customPrevVp,
       currentJitterNdc: currentJitterNdc,
       previousJitterNdc: prevJitterNdc,
@@ -6353,6 +6358,7 @@ base class Scene implements SceneGraph {
       height,
       view.layerMask,
       postTime,
+      primaryView: viewIndex >= 0,
       previousViewProjection: customPrevVp,
       currentJitterNdc: currentJitterNdc,
       previousJitterNdc: prevJitterNdc,
@@ -6400,6 +6406,7 @@ base class Scene implements SceneGraph {
           viewLayerMask: view.layerMask,
           passIndex: 0,
           time: postTime,
+          primaryView: viewIndex >= 0,
         ),
       );
     }
@@ -6417,6 +6424,7 @@ base class Scene implements SceneGraph {
           viewLayerMask: view.layerMask,
           passIndex: index,
           time: postTime,
+          primaryView: viewIndex >= 0,
           previousViewProjection: customPrevVp,
           currentJitterNdc: currentJitterNdc,
           previousJitterNdc: prevJitterNdc,
@@ -6500,6 +6508,7 @@ base class Scene implements SceneGraph {
           viewLayerMask: view.layerMask,
           passIndex: index,
           time: postTime,
+          primaryView: viewIndex >= 0,
           previousViewProjection: customPrevVp,
           currentJitterNdc: currentJitterNdc,
           previousJitterNdc: prevJitterNdc,
@@ -6521,6 +6530,7 @@ base class Scene implements SceneGraph {
           dimensions: pixelSize,
           colorFormat: outputColor.format,
           layerMask: view.layerMask,
+          primaryView: viewIndex >= 0,
         ),
       );
       final reach = selectionOutlineReach(
@@ -6815,6 +6825,7 @@ base class Scene implements SceneGraph {
     int height,
     int viewLayerMask,
     double time, {
+    required bool primaryView,
     Matrix4? previousViewProjection,
     Vector2? currentJitterNdc,
     Vector2? previousJitterNdc,
@@ -6841,6 +6852,7 @@ base class Scene implements SceneGraph {
           viewLayerMask: viewLayerMask,
           passIndex: i,
           time: time,
+          primaryView: primaryView,
           previousViewProjection: previousViewProjection,
           currentJitterNdc: currentJitterNdc,
           previousJitterNdc: previousJitterNdc,

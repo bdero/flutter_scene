@@ -74,17 +74,20 @@ class SelectionMaskPass extends RenderGraphPass {
     required Size2D dimensions,
     required gpu.PixelFormat colorFormat,
     int layerMask = kRenderLayerAll,
+    bool primaryView = false,
   }) : _camera = camera,
        _renderScene = renderScene,
        _dimensions = dimensions,
        _colorFormat = colorFormat,
-       _layerMask = layerMask;
+       _layerMask = layerMask,
+       _primaryView = primaryView;
 
   final Camera _camera;
   final RenderScene _renderScene;
   final Size2D _dimensions;
   final gpu.PixelFormat _colorFormat;
   final int _layerMask;
+  final bool _primaryView;
 
   @override
   String get name => 'SelectionMaskPass';
@@ -124,6 +127,7 @@ class SelectionMaskPass extends RenderGraphPass {
       // The node can carry a color its item has not synced yet (set after
       // the tick, before the draw), so fall back rather than throw.
       colorOf: (item) => item.highlightColor ?? Vector4(1, 1, 1, 1),
+      primaryView: _primaryView,
     );
 
     context.blackboard.set(kSelectionMaskBlackboardKey, mask);
