@@ -83,6 +83,11 @@ class TerrainRegionGeometry extends Geometry {
   @override
   VertexLayoutDescriptor? get defaultVertexLayout => _kTerrainLayout;
 
+  // The first stream holds patch coordinates, not drawn positions.
+  // TODO(custom-velocity-vertex): give a moving terrain motion vectors.
+  @override
+  VertexLayoutDescriptor? get velocityPositionLayout => null;
+
   // The terrain reads its model transform from FrameInfo and supplies its
   // own slot-1 instance buffer, so the encoder must leave slot 1 alone.
   @override
