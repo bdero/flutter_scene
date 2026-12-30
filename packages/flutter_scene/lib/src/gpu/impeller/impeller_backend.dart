@@ -88,8 +88,11 @@ fg.StencilOperation _stencilOp(StencilOperation v) =>
 // reach that API by name and report no support on an engine without it.
 // TODO(min-flutter-3.50): call the Flutter GPU members directly once the
 // minimum Flutter version is 3.50 or newer.
-// TODO(flutter-gpu-texture3d): call the 3D API directly once the minimum
-// Flutter version includes flutter/flutter#197355.
+// TODO(flutter-gpu-texture3d): no engine has 3D textures yet. When
+// flutter/flutter#197355 merges, check the names this file reaches for
+// (TextureType.texture3D, doesSupportTexture3D, maxTexture3DSize, the depth
+// argument of createTexture and Texture.depth) against what landed and run the
+// volume tests on that engine. Call them directly once it is the minimum.
 final fg.TextureType? _fgTexture2DArray =
     _textureTypeTo[TextureType.texture2DArray.index];
 final fg.TextureType? _fgTexture3D =
@@ -263,6 +266,9 @@ final class ImpellerGpuContext extends GpuContext {
     }
   }
 
+  // TODO(flutter-gpu-array-layers): no engine reports this yet, so it is null
+  // wherever arrays exist. When flutter/flutter#197361 merges, check the
+  // getter's name against what landed.
   @override
   late final int? maxTextureArrayLayers = doesSupportTextureArrays
       ? _limit(() => (raw as dynamic).maxTextureArrayLayers as int)
@@ -356,16 +362,20 @@ final class ImpellerGpuContext extends GpuContext {
         textureType == TextureType.texture3D) {
       final volume = textureType == TextureType.texture3D;
       final type = volume ? _fgTexture3D : _fgTexture2DArray;
-      validateTextureSize(width, height, textureType, layerCount);
+      // Support is checked before size, whose error for a missing kind says
+      // less.
       if (volume) {
         if (!doesSupportTexture3D) {
           throw UnsupportedError(
-            'Check Texture3D.isSupported or use Texture2DArray with <volume3d.glsl>.',
+            'Native 3D textures are not exposed by this Flutter GPU runtime; '
+            'check Texture3D.isSupported or use Texture2DArray with '
+            '<volume3d.glsl>.',
           );
         }
         if (enableShaderWriteUsage) {
           throw UnsupportedError('Flutter GPU volumes are sample-only.');
         }
+        validateTextureSize(width, height, textureType, layerCount);
         // Flutter GPU keeps array layers and volume depth independent.
         final texture = (raw as dynamic).createTexture(
           _storage(storageMode),
@@ -386,6 +396,7 @@ final class ImpellerGpuContext extends GpuContext {
           '2D-array textures need Flutter 3.50 or newer on native platforms.',
         );
       }
+      validateTextureSize(width, height, textureType, layerCount);
       final texture = (raw as dynamic).createTexture(
         _storage(storageMode),
         width,
