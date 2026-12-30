@@ -1,6 +1,5 @@
 ## Unreleased
 
-* `Scene.warmUp` compiles SSR, SSAO/GTAO, bloom, depth of field, TAA, and auto-exposure pipelines asynchronously without stalling on their first draw.
 * Fix point, spot, and area lights drawing as screen tiles of wrong lighting on mobile GPUs.
 * `Node.localTransform` and the `Node` constructor copy the matrix they are given, so one scratch matrix can set many nodes.
 * `RenderView.clearColor` and `RenderView.includeSkybox` give one view its own clear color and leave the scene skybox out of it.
@@ -9,6 +8,7 @@
 * Frustum culling stops testing a group of items once the whole group is inside the view.
 * `RenderPassContext.applyShader` reads 32-bit float textures such as scene depth with nearest filtering unless a sampler is named.
 * Opaque draws sort with a stable radix sort, which is faster in scenes with thousands of draws and keeps tied draws in submission order.
+* `Scene.warmUp` on WebGL2 no longer waits on the SSR, ambient occlusion, bloom, depth of field, TAA, and auto exposure shaders, and a sliced warm-up counts them against its budget.
 * Fix `RenderPassContext.applyShader` throwing in a chain pass whose shader reads no `input_color`.
 * Shadow casters that share a mesh draw together whatever their materials, unless a material shows in its shadow.
 * Fix a node that casts double-sided shadows merging with one that does not.

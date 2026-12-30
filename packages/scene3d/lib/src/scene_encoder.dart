@@ -496,6 +496,13 @@ int get deferredPipelineCount => _deferredKeys.length;
 bool _holdingUnready = false;
 final Set<gpu.RenderPipeline> _heldPipelines = {};
 
+// TODO(warm-up-passes): The resolve, skybox, velocity, FXAA, SMAA, post
+// effect, custom and irradiance passes, among others, bind resolvePipeline
+// directly, so a warm-up still waits on their compiles, and WebGPU builds the
+// pipelines of the passes held here inside their draws. Hold at the draw
+// instead, with gpu.deferUnbuiltPipelines set for the whole held encode and
+// drawCompat and drawIndexedCompat catching gpu.PipelinePending, which covers
+// every pass on both web backends.
 /// Runs [body] with draws skipped whose pipeline the backend is still
 /// compiling (see `gpu.isPipelineReady`), counting them in
 /// [deferredPipelineBuilds]. Returns the pipelines held, for
