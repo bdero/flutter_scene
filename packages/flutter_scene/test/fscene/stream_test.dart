@@ -55,6 +55,23 @@ void main() {
     },
   );
 
+  test('overlapping loads of one placeholder add its content once', () async {
+    final host = SceneDocument();
+    host.createNode(name: 'placeholder', root: true).instance =
+        PrefabInstanceSpec(source: const AssetRef('p'), load: LoadPolicy.lazy);
+    final live = realizeScene(host).getChildByName('placeholder')!;
+
+    await Future.wait([
+      loadSubtree(live, load: (_) async => _prefab()),
+      loadSubtree(live, load: (_) async => _prefab()),
+    ]);
+    expect(live.children, hasLength(1));
+
+    unloadSubtree(live);
+    await loadSubtree(live, load: (_) async => _prefab());
+    expect(live.children, hasLength(1));
+  });
+
   test('eager instances still expand alongside a lazy one', () {
     final prefab = SceneDocument();
     prefab.createNode(name: 'eagerContent', root: true);
