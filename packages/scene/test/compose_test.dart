@@ -38,8 +38,10 @@ void main() {
     expect(sun.angularRadius, 0.25);
   });
 
-  test('compose keeps payload tokens in component strings pointing at their '
-      'payload', () {
+  const payloadTokens =
+      'compose keeps payload tokens in component strings pointing at their '
+      'payload';
+  test(payloadTokens, () {
     final prefab = SceneDocument();
     final payload = prefab.addPayload(
       PayloadSpec(
