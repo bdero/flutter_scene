@@ -188,6 +188,7 @@ class DepthConflictIds {
     required this.camera,
     required this.size,
     this.layerMask = kRenderLayerAll,
+    this.primaryView = true,
   }) : frustum = cullingFrustumOf(camera, size),
        _pixelSlope = pixelDepthSlopeOf(camera, size) {
     renderScene.cull(frustum, (item) {
@@ -207,6 +208,10 @@ class DepthConflictIds {
   final ViewportBoundCamera camera;
   final Size2D size;
   final int layerMask;
+
+  /// Whether mesh draw selectors see a screen view (see
+  /// `MeshDrawContext.primaryView`).
+  final bool primaryView;
   final Frustum frustum;
   final double _pixelSlope;
 
@@ -301,6 +306,7 @@ class DepthConflictIds {
       nudge: nudge == null ? null : (item) => nudge(_ids[item] ?? 0),
       pixelSlope: _pixelSlope,
       fullVertex: true,
+      primaryView: primaryView,
     );
   }
 

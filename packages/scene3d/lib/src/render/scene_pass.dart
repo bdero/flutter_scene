@@ -989,6 +989,7 @@ class ScenePass extends RenderGraphPass {
       camera: camera,
       size: _dimensions,
       layerMask: _layerMask,
+      primaryView: _primaryView,
     );
     final random = math.Random(_conflictFrame++);
     final first = ids.randomNudges(random);

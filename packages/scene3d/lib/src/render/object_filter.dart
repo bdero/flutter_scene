@@ -6,7 +6,9 @@ import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene3d/src/geometry/geometry.dart' show bindUnskinnedFrameInfo;
+import 'package:scene3d/src/mesh_draw.dart';
 import 'package:scene3d/src/render/instance_packing.dart';
+import 'package:scene3d/src/render/mesh_draw_selection.dart';
 import 'package:scene3d/src/render/render_scene.dart';
 import 'package:scene3d/src/scene_encoder.dart' show resolvePipeline;
 import 'package:scene3d/src/shaders.dart';
@@ -98,6 +100,9 @@ void renderObjectMask({
   // position-only one, to reproduce the color pass's depth exactly, and cuts
   // alpha-masked materials to their coverage as the depth passes do.
   bool fullVertex = false,
+  // Whether the mask is drawn for a screen view's camera, which the items'
+  // mesh draw selectors see (MeshDrawContext.primaryView).
+  bool primaryView = false,
 }) {
   final renderTarget = gpu.RenderTarget.singleColor(
     gpu.ColorAttachment(texture: target, clearValue: clearColor),
@@ -123,6 +128,7 @@ void renderObjectMask({
     nudge,
     pixelSlope,
     fullVertex,
+    primaryView,
   );
   if (reverseOrder) {
     final visible = <RenderItem>[];
@@ -155,6 +161,7 @@ class _ObjectMaskEncoder {
     this._nudge,
     this._pixelSlope,
     this._fullVertex,
+    this._primaryView,
   ) {
     _renderPass.setDepthWriteEnable(true);
     _renderPass.setColorBlendEnable(false);
@@ -176,6 +183,7 @@ class _ObjectMaskEncoder {
   final double Function(RenderItem item)? _nudge;
   final double _pixelSlope;
   final bool _fullVertex;
+  final bool _primaryView;
 
   static final gpu.Shader _maskShader = baseShaderLibrary['MaskFragment']!;
   static final gpu.Shader _maskedMaskShader =
@@ -190,6 +198,7 @@ class _ObjectMaskEncoder {
     if (!_filter._matches(item, _layerMask)) return;
     final include = _include;
     if (include != null && !include(item)) return;
+    if (!item.cullVisibleInstances(frustum, const [])) return;
     _renderPass.clearBindings();
     final geometry = item.geometry;
     // Skinned items draw through the full bind path below; apply this item's
@@ -319,83 +328,135 @@ class _ObjectMaskEncoder {
             geometry.bindsModelTransformInstance
         ? geometry.vertexStreamCount
         : null;
-    final instances = item.instanceTransforms;
-    if (instances != null) {
-      if (dataSlot != null) {
+    // The part of the mesh the color pass draws for this camera, so the mask
+    // matches it.
+    final selection = beginMeshDraw(
+      item,
+      geometry,
+      MeshDrawPass.color,
+      _cameraPosition,
+      _primaryView,
+    );
+    try {
+      final instances = item.instanceTransforms;
+      if (instances != null) {
+        final visible = limitInstanceIndices(
+          item.visibleInstanceIndices,
+          instances.length,
+          selection.instanceCount,
+        );
+        if (visible != null && visible.isEmpty) return;
+        if (dataSlot != null) {
+          bindDraw(item.worldTransform);
+          final packedWorldData = item.instanceWorldData;
+          final packedWinding = item.instanceWorldWindingFlipped;
+          if (item.visibleInstanceIndices == null &&
+              item.instanceAttributeFloats == 0 &&
+              packedWorldData != null &&
+              packedWinding != null) {
+            final flipped = bindRetainedInstanceData(
+              _renderPass,
+              packedWorldData,
+              packedWinding,
+              slot: dataSlot,
+            );
+            if (flipped != null) {
+              _renderPass.setWindingOrder(
+                flipped
+                    ? gpu.WindingOrder.clockwise
+                    : gpu.WindingOrder.counterClockwise,
+              );
+              geometry.draw(
+                _renderPass,
+                instanceCount: visible?.length ?? instances.length,
+              );
+              return;
+            }
+          }
+          final packed = packInstanceData(
+            item.worldTransform,
+            instances,
+            item.instanceColors ??
+                List.filled(instances.length, _white, growable: false),
+            nodeWindingFlipped: item.windingFlipped,
+            indices: visible,
+            scratch: transientInstancePackingScratch,
+          );
+          transientInstancePackingScratch.releaseSingleBatch();
+          if (packed.ccwCount > 0) {
+            bindInstanceData(_renderPass, packed.ccw, slot: dataSlot);
+            _renderPass.setWindingOrder(gpu.WindingOrder.counterClockwise);
+            geometry.draw(_renderPass, instanceCount: packed.ccwCount);
+          }
+          if (packed.cwCount > 0) {
+            bindInstanceData(_renderPass, packed.cw, slot: dataSlot);
+            _renderPass.setWindingOrder(gpu.WindingOrder.clockwise);
+            geometry.draw(_renderPass, instanceCount: packed.cwCount);
+          }
+          return;
+        }
+        if (depthVertex == null && !geometry.drawsInstancesTogether) {
+          final count = visible?.length ?? instances.length;
+          for (var slot = 0; slot < count; slot++) {
+            final instanceTransform = instances[visible?[slot] ?? slot];
+            bindDraw(item.worldTransform * instanceTransform);
+            final flip =
+                item.windingFlipped != (instanceTransform.determinant() < 0);
+            _renderPass.setWindingOrder(
+              flip
+                  ? gpu.WindingOrder.clockwise
+                  : gpu.WindingOrder.counterClockwise,
+            );
+            geometry.draw(_renderPass);
+          }
+          return;
+        }
         bindDraw(item.worldTransform);
-        final packed = packInstanceData(
+        final packed = packInstanceTransforms(
           item.worldTransform,
           instances,
-          item.instanceColors ??
-              List.filled(instances.length, _white, growable: false),
           nodeWindingFlipped: item.windingFlipped,
+          indices: visible,
           scratch: transientInstancePackingScratch,
         );
-        transientInstancePackingScratch.releaseSingleBatch();
         if (packed.ccwCount > 0) {
-          bindInstanceData(_renderPass, packed.ccw, slot: dataSlot);
+          bindInstanceTransforms(_renderPass, packed.ccw);
           _renderPass.setWindingOrder(gpu.WindingOrder.counterClockwise);
           geometry.draw(_renderPass, instanceCount: packed.ccwCount);
         }
         if (packed.cwCount > 0) {
-          bindInstanceData(_renderPass, packed.cw, slot: dataSlot);
+          bindInstanceTransforms(_renderPass, packed.cw);
           _renderPass.setWindingOrder(gpu.WindingOrder.clockwise);
           geometry.draw(_renderPass, instanceCount: packed.cwCount);
         }
         return;
       }
-      if (depthVertex == null && !geometry.drawsInstancesTogether) {
-        for (final instanceTransform in instances) {
-          bindDraw(item.worldTransform * instanceTransform);
-          final flip =
-              item.windingFlipped != (instanceTransform.determinant() < 0);
-          _renderPass.setWindingOrder(
-            flip
-                ? gpu.WindingOrder.clockwise
-                : gpu.WindingOrder.counterClockwise,
-          );
-          geometry.draw(_renderPass);
-        }
-        return;
-      }
-      bindDraw(item.worldTransform);
-      final packed = packInstanceTransforms(
-        item.worldTransform,
-        instances,
-        nodeWindingFlipped: item.windingFlipped,
-        scratch: transientInstancePackingScratch,
-      );
-      if (packed.ccwCount > 0) {
-        bindInstanceTransforms(_renderPass, packed.ccw);
-        _renderPass.setWindingOrder(gpu.WindingOrder.counterClockwise);
-        geometry.draw(_renderPass, instanceCount: packed.ccwCount);
-      }
-      if (packed.cwCount > 0) {
-        bindInstanceTransforms(_renderPass, packed.cw);
-        _renderPass.setWindingOrder(gpu.WindingOrder.clockwise);
-        geometry.draw(_renderPass, instanceCount: packed.cwCount);
-      }
-      return;
-    }
 
-    bindDraw(item.worldTransform);
-    // Only bind a model-transform instance buffer when the geometry expects one
-    // at the slot after its vertex streams. A geometry that supplies its own
-    // per-instance buffer (a billboard batch) sets this false; binding here
-    // would clobber slot 1 and the shader would read its instance attributes as
-    // a transform matrix.
-    if (dataSlot != null) {
-      bindSingleInstanceData(_renderPass, item.worldTransform, slot: dataSlot);
-    } else if (depthVertex != null ||
-        (geometry.instancedVertexLayout != null &&
-            geometry.bindsModelTransformInstance)) {
-      bindSingleInstanceTransform(_renderPass, item.worldTransform);
+      bindDraw(item.worldTransform);
+      // Only bind a model-transform instance buffer when the geometry expects one
+      // at the slot after its vertex streams. A geometry that supplies its own
+      // per-instance buffer (a billboard batch) sets this false; binding here
+      // would clobber slot 1 and the shader would read its instance attributes as
+      // a transform matrix.
+      if (dataSlot != null) {
+        bindSingleInstanceData(
+          _renderPass,
+          item.worldTransform,
+          slot: dataSlot,
+        );
+      } else if (depthVertex != null ||
+          (geometry.instancedVertexLayout != null &&
+              geometry.bindsModelTransformInstance)) {
+        bindSingleInstanceTransform(_renderPass, item.worldTransform);
+      }
+      _renderPass.setWindingOrder(
+        item.windingFlipped
+            ? gpu.WindingOrder.clockwise
+            : gpu.WindingOrder.counterClockwise,
+      );
+      geometry.draw(_renderPass);
+    } finally {
+      endMeshDraw(geometry);
     }
-    _renderPass.setWindingOrder(
-      item.windingFlipped
-          ? gpu.WindingOrder.clockwise
-          : gpu.WindingOrder.counterClockwise,
-    );
-    geometry.draw(_renderPass);
   }
 }
