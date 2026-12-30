@@ -4442,7 +4442,8 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
     return (
       scene: scene,
       camera: PerspectiveCamera(
-        position: vm.Vector3(20, 15, 24),
+        // Back far enough that a phone's narrow frame clears the corners.
+        position: vm.Vector3(25, 18.75, 30),
         target: vm.Vector3(0, 0, 0),
       ),
     );
