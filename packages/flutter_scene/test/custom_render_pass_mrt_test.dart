@@ -12,7 +12,11 @@ import 'package:scene3d/src/render/render_graph.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 
+import 'support/gpu_available.dart';
+
 void main() {
+  final gpuSkip = gpuAvailable() ? false : 'no GPU context in this environment';
+
   group('RenderTargetFormat and mipmapped descriptors', () {
     test('resolveRenderTargetFormat maps every enum value safely', () {
       expect(
@@ -36,6 +40,37 @@ void main() {
         expect(gpu.PixelFormat.values, contains(resolved));
       }
     });
+
+    test('every RenderTargetFormat resolves to a renderable format', () {
+      for (final format in RenderTargetFormat.values) {
+        expect(
+          resolveRenderTargetFormat(format).isSampleOnly,
+          isFalse,
+          reason: format.name,
+        );
+      }
+    });
+
+    test('a transient target allocates in every RenderTargetFormat', () {
+      final pool = TransientTexturePool()..beginFrame();
+      for (final format in RenderTargetFormat.values) {
+        final resolved = resolveRenderTargetFormat(format);
+        expect(
+          pool
+              .acquire(
+                TransientTextureDescriptor.color(
+                  width: 8,
+                  height: 8,
+                  format: resolved,
+                  debugName: format.name,
+                ),
+              )
+              .format,
+          resolved,
+          reason: format.name,
+        );
+      }
+    }, skip: gpuSkip);
 
     test('maxMipLevelCount computes full pyramid counts', () {
       expect(maxMipLevelCount(1, 1), 1);
