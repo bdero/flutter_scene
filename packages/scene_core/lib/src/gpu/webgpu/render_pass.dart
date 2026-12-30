@@ -788,14 +788,13 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
         samples.add(entry.defaultCode);
         continue;
       }
-      final texture = _bindings.texture(entry.binding);
-      final format = texture._format;
+      final format = _bindings.texture(entry.binding)._format;
       samples.add(
         resolveSampleSlotCode(
           shape: entry.slot.shape!,
           formatDepth: format.depth,
           formatFloat32: format.float32,
-          formatUnfilterable: texture.format.isNormalized16Bit,
+          formatUnfilterable: !format.filterable,
           samplerFilters: _filters(_bindings.sampler(entry.binding)),
           float32Filterable: f32,
         ),

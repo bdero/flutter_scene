@@ -9,6 +9,7 @@ final class _GpuFormat {
     this.depth = false,
     this.stencil = false,
     this.float32 = false,
+    this.filterable = true,
     this.feature,
   });
 
@@ -26,6 +27,9 @@ final class _GpuFormat {
 
   /// A 32-bit float format, filterable only with `float32-filterable`.
   final bool float32;
+
+  /// False for a format no device feature makes filterable.
+  final bool filterable;
 
   /// The device feature the format needs, if any.
   final String? feature;
@@ -52,26 +56,31 @@ const Map<PixelFormat, _GpuFormat> _formats = {
   PixelFormat.r16UNormInt: _GpuFormat(
     'r16unorm',
     bytesPerBlock: 2,
+    filterable: false,
     feature: 'texture-formats-tier1',
   ),
   PixelFormat.r16SNormInt: _GpuFormat(
     'r16snorm',
     bytesPerBlock: 2,
+    filterable: false,
     feature: 'texture-formats-tier1',
   ),
   PixelFormat.r16g16UNormInt: _GpuFormat(
     'rg16unorm',
     bytesPerBlock: 4,
+    filterable: false,
     feature: 'texture-formats-tier1',
   ),
   PixelFormat.r16g16SNormInt: _GpuFormat(
     'rg16snorm',
     bytesPerBlock: 4,
+    filterable: false,
     feature: 'texture-formats-tier1',
   ),
   PixelFormat.r16g16b16a16UNormInt: _GpuFormat(
     'rgba16unorm',
     bytesPerBlock: 8,
+    filterable: false,
     feature: 'texture-formats-tier1',
   ),
   PixelFormat.r16g16b16a16Float: _GpuFormat('rgba16float', bytesPerBlock: 8),

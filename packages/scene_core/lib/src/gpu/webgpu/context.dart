@@ -377,7 +377,7 @@ final class _WebGpuContext extends GpuContext {
 
   @override
   bool supports16BitTextureLinearFiltering(PixelFormat format) =>
-      format == PixelFormat.r16Float || format == PixelFormat.r16g16Float;
+      format.is16BitDataFormat && _formats[format]!.filterable;
 
   // Every WebGPU device has 2D arrays.
   @override
