@@ -253,8 +253,8 @@ final class ImpellerGpuContext extends GpuContext {
     }
   }
 
-  // These getters arrive independently. Never infer texture capabilities
-  // from the enum alone, or sampled dimensions from framebuffer limits.
+  // Each limit arrives with its own engine change, so each is read alone, and
+  // a texture kind is never taken as supported from its enum value alone.
   static int? _limit(int Function() read) {
     try {
       return read();
@@ -262,16 +262,6 @@ final class ImpellerGpuContext extends GpuContext {
       return null;
     }
   }
-
-  @override
-  late final int? maxTextureWidth = _limit(
-    () => (raw as dynamic).maxTextureWidth as int,
-  );
-
-  @override
-  late final int? maxTextureHeight = _limit(
-    () => (raw as dynamic).maxTextureHeight as int,
-  );
 
   @override
   late final int? maxTextureArrayLayers = doesSupportTextureArrays

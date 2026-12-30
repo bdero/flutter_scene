@@ -452,15 +452,17 @@ final class WebGlContext extends GpuContext {
   @override
   int get maxTextureSize => _maxTextureSize ?? 2048;
 
+  /// Null where a lost context cannot answer and was never asked, so a texture
+  /// made then is not held to the fallback.
   @override
-  int get maxTextureWidth => maxTextureSize;
-  @override
-  int get maxTextureHeight => maxTextureSize;
+  int? get enforcedMaxTextureSize => _maxTextureSize;
+
   @override
   int? get maxTextureArrayLayers => _arrayLayers ??= _integerParameter(
     web.WebGL2RenderingContext.MAX_ARRAY_TEXTURE_LAYERS,
   );
   int? _arrayLayers;
+
   @override
   int? get maxTexture3DSize => _volumeSize ??= _integerParameter(
     web.WebGL2RenderingContext.MAX_3D_TEXTURE_SIZE,

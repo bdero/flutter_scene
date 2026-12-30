@@ -136,7 +136,36 @@ void main() {
   }
   // Chrome evicts a context that loses its GPU too often, and the backend
   // gives up on one, so this file keeps to a few losses.
-  setUpAll(() => _loss);
+  setUpAll(() {
+    _loss;
+    // The tests below recover four times inside the backend's window.
+    WebGlContext.maxRecoveries = 4;
+  });
+  tearDownAll(() => WebGlContext.maxRecoveries = 3);
+
+  // First, while nothing has read the context's limits.
+  test(
+    'a texture made during a loss is not held to a fallback limit',
+    () async {
+      _loss.loseContext();
+      await _until(true);
+      // The lost context answers no query, so this is the WebGL2 minimum.
+      expect(gpu.gpuContext.maxTextureSize, 2048);
+      final wide = gpu.gpuContext.createTexture(
+        gpu.StorageMode.hostVisible,
+        4096,
+        1,
+      );
+      final texels = _pattern(4096 * 4, 7);
+      wide.overwrite(ByteData.sublistView(texels));
+      await Future<void>.delayed(Duration.zero);
+      _loss.restoreContext();
+      await _until(false);
+      expect(gpu.gpuContext.maxTextureSize, greaterThanOrEqualTo(4096));
+      expect(await gpu.readTextureAsync(wide), texels);
+      expect(_gl.getError(), 0);
+    },
+  );
 
   test('objects made before a loss draw and read the same after it', () async {
     final library = (await gpu.loadShaderLibraryFromBytesAsync(_bundle()))!;

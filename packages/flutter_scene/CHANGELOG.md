@@ -1,7 +1,6 @@
 ## Unreleased
 
 * Fix point, spot, and area lights drawing as screen tiles of wrong lighting on mobile GPUs.
-* Query sampled texture dimensions and array layer limits, and use native 3D textures on Flutter GPU engines that expose volume sampling.
 * `Node.localTransform` and the `Node` constructor copy the matrix they are given, so one scratch matrix can set many nodes.
 * `RenderView.clearColor` and `RenderView.includeSkybox` give one view its own clear color and leave the scene skybox out of it.
 * Animated skeletons update with fewer temporary objects, and find their keyframes with a binary search.
@@ -27,6 +26,8 @@
 * Fix a replacement WebGL2 context keeping the texture size, anisotropy, and texture unit limits of the context it replaced.
 * `TrailComponent` reuses its path and vertex buffers instead of allocating them on every frame and pass.
 * `AnimationClip.mask` (`AnimationMask`) limits a clip to chosen nodes, such as `AnimationMask.subtree(spine)` for an upper-body layer.
+* `textureLimits` (`GpuTextureLimits`) reports the device's largest 2D texture side, plus its array layer and 3D texture limits on web, which are null on native until Flutter GPU reports them.
+* The web backends throw a `RangeError` for a texture larger than a device limit, where they used to fail without a Dart error.
 * Shadows draw on devices whose texture size limit is below 8192, such as a Raspberry Pi 5, where a large shadow atlas failed to allocate.
 * `scaledResolutionDimension`, `createTransientTarget`, and `getHistoryTarget` accept an optional `minSize` (default `1`) so tiny glow chains can keep at least 2 px levels.
 * `RenderView.reversedDepth` and `RenderView.fitNearPlane` override the scene depth settings for one view, so a custom offscreen view can use the standard depth range and its camera's own near plane while the main view stays fitted and reversed.

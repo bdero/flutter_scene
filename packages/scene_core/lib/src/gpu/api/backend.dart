@@ -200,20 +200,14 @@ GpuContext get gpuContext => _backend.context;
 /// The active backend's host integration.
 GpuHost get gpuHost => _backend.host;
 
-/// Maximum width of a sampled 2D texture, or null if unreported.
-/// Render targets can have a smaller limit.
-int? get maxTextureWidth => gpuContext.maxTextureWidth;
-
-/// Maximum height of a sampled 2D texture, or null if unreported.
-int? get maxTextureHeight => gpuContext.maxTextureHeight;
-
-/// Array layer limit, zero without array support, null if unreported.
-int? get maxTextureArrayLayers =>
-    supportsTextureArrays ? gpuContext.maxTextureArrayLayers : 0;
-
-/// Maximum side of a volume, zero without 3D support, null if unreported.
-int? get maxTexture3DSize =>
-    supportsTexture3D ? gpuContext.maxTexture3DSize : 0;
+/// The active context's texture size limits.
+///
+/// {@category Rendering}
+GpuTextureLimits get textureLimits => GpuTextureLimits(
+  maxSize2D: gpuContext.maxTextureSize,
+  maxArrayLayers: supportsTextureArrays ? gpuContext.maxTextureArrayLayers : 0,
+  maxSize3D: supportsTexture3D ? gpuContext.maxTexture3DSize : 0,
+);
 
 /// Whether the active context creates 2D-array textures.
 bool get supportsTextureArrays => gpuContext.doesSupportTextureArrays;
@@ -302,11 +296,17 @@ abstract base class GpuContext {
   /// rounds a smaller limit down to a multiple of 256.
   int get maxTextureSize;
 
-  // Keep the existing render-target bound separate from sampled images.
-  // An older engine can expose arrays without reporting the layer limit.
-  int? get maxTextureWidth => null;
-  int? get maxTextureHeight => null;
+  /// The 2D side [validateTextureSize] enforces, or null to leave an oversize
+  /// texture to the driver. Not [maxTextureSize] where that is a fallback or
+  /// was found by trying.
+  int? get enforcedMaxTextureSize => null;
+
+  /// The most layers a 2D-array texture can have, 0 without array textures,
+  /// or null where the backend does not report it.
   int? get maxTextureArrayLayers => null;
+
+  /// The longest side a 3D texture can have, 0 without 3D textures, or null
+  /// where the backend does not report it.
   int? get maxTexture3DSize => null;
 
   /// Check known allocation limits before calling the driver. Volumes have
@@ -337,8 +337,9 @@ abstract base class GpuContext {
         return;
       }
     }
-    check(width, maxTextureWidth, 'width');
-    check(height, maxTextureHeight, 'height');
+    final side = enforcedMaxTextureSize;
+    check(width, side, 'width');
+    check(height, side, 'height');
   }
 
   DeviceBuffer createDeviceBuffer(StorageMode storageMode, int sizeInBytes);

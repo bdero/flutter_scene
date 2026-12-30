@@ -24,7 +24,7 @@ void main() {
       format: DataTextureFormat.r8,
     );
     if (!Texture3D.isSupported) {
-      expect(gpu.maxTexture3DSize, 0);
+      expect(gpu.textureLimits.maxSize3D, 0);
       expect(create, throwsUnsupportedError);
       return;
     }
@@ -37,6 +37,18 @@ void main() {
     expect(
       () => Texture3D.storage(width: 1, height: 1, depth: 1),
       throwsUnsupportedError,
+    );
+  }, skip: !gpuAvailable());
+  test('texture limits leave out a kind the device lacks', () {
+    final limits = gpu.textureLimits;
+    expect(limits.maxSize2D, gpu.gpuContext.maxTextureSize);
+    expect(
+      limits.maxArrayLayers,
+      gpu.supportsTextureArrays ? anyOf(isNull, greaterThan(0)) : 0,
+    );
+    expect(
+      limits.maxSize3D,
+      Texture3D.isSupported ? anyOf(isNull, greaterThan(0)) : 0,
     );
   }, skip: !gpuAvailable());
   test(
