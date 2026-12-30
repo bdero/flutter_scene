@@ -1076,7 +1076,7 @@ base class SceneEncoder {
             forward: _cameraForward,
             dimensions: _dimensions,
             raster: _raster,
-            allowIds: _debugView == null,
+            allowIds: _debugView == null && item.debugView == null,
             occlusionPool: occlusionPool,
           )
         : null;

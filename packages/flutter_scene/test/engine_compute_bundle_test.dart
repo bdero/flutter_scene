@@ -115,7 +115,12 @@ void main() {
     final compiled = fb.ShaderBundle(bundle.readAsBytesSync());
     expect(
       compiled.shaders!.map((shader) => shader.name),
-      contains('CullInstances'),
+      containsAll([
+        'CullInstances',
+        'CullInstanceIds',
+        'InstanceIdVertex',
+        'ReduceInstanceDepth',
+      ]),
     );
     final reflectsStorage = compiled.formatVersion >= 3;
     final sidecarEntry = manifest().find(
