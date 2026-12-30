@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_scene_editor_core/flutter_scene_editor_core.dart';
 import 'package:scene/physics.dart';
 import 'package:scene/scene.dart' hide NodeChange;
-import 'package:scene3d/physics.dart' show RigidBody;
+import 'package:scene3d/physics.dart' show NodePoseTarget, RigidBody;
 import 'package:scene3d/scene.dart'
     show InstancedMeshComponent, MeshComponent, Node;
 // ignore: implementation_imports
@@ -33,9 +33,12 @@ CommandEntry colliderFitCommand(
   category: 'Physics',
   doc:
       'Fit an existing collider to its node and descendants. Box, sphere, '
-      'and capsule enclose subtree bounds. Convex hull and triangle mesh '
-      'use readable triangle geometry. Triangle meshes are for static '
-      'surfaces. Run this command on its own.',
+      'and capsule are sized from the subtree bounds, the capsule along its '
+      'longest axis. Convex hull and triangle mesh use readable triangle '
+      'geometry. Triangle meshes are for static surfaces. A static collider '
+      'bakes node scale into its shape, and a moving body needs an unscaled '
+      'node. Skinned meshes fit their bind pose. Run this command on its '
+      'own.',
   batchable: false,
   paramSchema: const [
     ParamSpec(name: 'nodeId', type: ParamType.nodeRef, label: 'Node'),
@@ -72,11 +75,30 @@ CommandEntry colliderFitCommand(
         'Use a convex hull or primitive for a moving rigid body',
       );
     }
-    final (shape, pose) = _fit(live, kind);
+    final (shape, pose) = _fit(
+      live,
+      kind,
+      moving: body != null && body.type != BodyType.fixed,
+    );
     // The codec allocates bulk buffers into a scratch pool with ids from
     // the edited document. Only committing the transaction installs them.
     final scratch = SceneDocument(allocator: ctx.document.allocator);
     final encodedShape = encodePhysicsShape(shape, scratch);
+    final components = [
+      for (final component in node.components)
+        if (identical(component, collider))
+          ComponentSpec(
+            component.type,
+            properties: {
+              ...component.properties,
+              'shape': encodedShape,
+              'localPose': Matrix4Value(pose),
+            },
+            unknown: component.unknown,
+          )
+        else
+          component,
+    ];
     return Transaction(
       name: 'Fit collider (${kind.label})',
       records: [
@@ -91,37 +113,113 @@ CommandEntry colliderFitCommand(
           targetId: id,
           slot: ChangeSlot.components,
           oldValue: ComponentListChange(List.of(node.components)),
-          newValue: ComponentListChange([
-            for (final component in node.components)
-              if (identical(component, collider))
-                ComponentSpec(
-                  component.type,
-                  properties: {
-                    ...component.properties,
-                    'shape': encodedShape,
-                    'localPose': Matrix4Value(pose),
-                  },
-                  unknown: component.unknown,
-                )
-              else
-                component,
-          ]),
+          newValue: ComponentListChange(components),
         ),
+        // A refit would otherwise leave the replaced hull or mesh buffers in
+        // the saved document.
+        for (final payload in _orphanedPayloads(
+          ctx.document,
+          collider.properties['shape'],
+          id,
+          components,
+        ))
+          ChangeRecord(
+            targetId: payload.id,
+            slot: ChangeSlot.poolPayload,
+            oldValue: PayloadChange(payload),
+            newValue: const PayloadChange(null),
+          ),
       ],
     );
   },
 );
 
-(Shape, Matrix4) _fit(Node node, ColliderFitShape kind) {
-  if (!_isRigidTransform(node.globalTransform)) {
-    throw const CommandException(
-      'The collider node needs an unscaled world transform. '
-      'Put the scaled mesh below an unscaled collider node and fit again.',
-    );
+/// The payloads [replaced] names that nothing in [document] will name once
+/// node [id] holds [components].
+List<PayloadSpec> _orphanedPayloads(
+  SceneDocument document,
+  PropertyValue? replaced,
+  LocalId id,
+  List<ComponentSpec> components,
+) {
+  // Shapes name their payloads by id token.
+  void visit(PropertyValue? value, void Function(LocalId) found) {
+    switch (value) {
+      case StringValue(:final value):
+        try {
+          found(LocalId.parse(value));
+        } on FormatException {
+          // Any other string.
+        }
+      case ListValue(:final values):
+        for (final element in values) {
+          visit(element, found);
+        }
+      case MapValue(:final values):
+        for (final element in values.values) {
+          visit(element, found);
+        }
+      default:
+    }
+  }
+
+  final orphans = <LocalId>{};
+  visit(replaced, (payload) {
+    if (document.payloads.containsKey(payload)) orphans.add(payload);
+  });
+  if (orphans.isEmpty) return const [];
+  for (final node in document.nodes.values) {
+    for (final component in node.id == id ? components : node.components) {
+      for (final value in component.properties.values) {
+        visit(value, orphans.remove);
+      }
+    }
+    final instance = node.instance;
+    if (instance == null) continue;
+    for (final override in instance.overrides) {
+      visit(override.value, orphans.remove);
+    }
+    for (final member in instance.memberComponents) {
+      for (final value in member.component.properties.values) {
+        visit(value, orphans.remove);
+      }
+    }
+  }
+  orphans.removeWhere((payload) => isPayloadReferenced(document, payload));
+  return [for (final payload in orphans) document.payloads[payload]!];
+}
+
+(Shape, Matrix4) _fit(
+  Node node,
+  ColliderFitShape kind, {
+  required bool moving,
+}) {
+  final world = node.globalTransform;
+  if (!world.storage.every((coordinate) => coordinate.isFinite)) {
+    throw const CommandException('The node has no finite world transform');
+  }
+  // Maps the node's space to the collider's. A body pose carries no scale,
+  // so a static collider gets the node's world scale baked into its shape.
+  final frame = Matrix4.identity();
+  if (!_isRigidTransform(world)) {
+    if (moving) {
+      throw const CommandException(
+        'A moving rigid body needs an unscaled world transform. '
+        'Put the scaled mesh below an unscaled body node and fit again.',
+      );
+    }
+    frame
+      ..setFromTranslationRotationScale(
+        world.getTranslation(),
+        NodePoseTarget(node).worldRotation,
+        Vector3.all(1),
+      )
+      ..invert()
+      ..multiply(world);
   }
   if (kind == ColliderFitShape.convexHull || kind == ColliderFitShape.triMesh) {
     try {
-      final mesh = node.extractMeshData();
+      final mesh = node.extractMeshData(transform: frame);
       if (!mesh.positions.every((coordinate) => coordinate.isFinite)) {
         throw const CommandException(
           'The mesh has non-finite vertex positions',
@@ -148,7 +246,7 @@ CommandEntry colliderFitCommand(
     }
   }
 
-  final bounds = _meshBounds(node);
+  final bounds = _meshBounds(node, frame);
   if (bounds == null) {
     throw const CommandException('The subtree has no finite mesh bounds');
   }
@@ -168,11 +266,15 @@ CommandEntry colliderFitCommand(
     return (BoxShape(halfExtents: half), pose);
   }
   if (kind == ColliderFitShape.sphere) {
-    return (SphereShape(radius: math.max(half.length, minExtent)), pose);
+    final radius =
+        _farthestVertex(node, frame, center) ??
+        math.max(half.x, math.max(half.y, half.z));
+    return (SphereShape(radius: math.max(radius, minExtent)), pose);
   }
 
-  // Capsules run along local Y. The segment spans the longest bound axis,
-  // and the radius reaches the corners of the perpendicular cross section.
+  // Capsules run along local Y. The longest bound axis becomes the capsule's,
+  // the radius is the wider perpendicular half extent, and the caps stay
+  // inside the bounds.
   if (half.x > half.y && half.x >= half.z) {
     pose.rotateZ(-math.pi / 2);
     half.setValues(half.y, half.x, half.z);
@@ -180,19 +282,47 @@ CommandEntry colliderFitCommand(
     pose.rotateX(math.pi / 2);
     half.setValues(half.x, half.z, half.y);
   }
-  final radius = math.sqrt(half.x * half.x + half.z * half.z);
+  final radius = math.max(math.max(half.x, half.z), minExtent);
   return (
-    CapsuleShape(
-      radius: math.max(radius, minExtent),
-      halfHeight: math.max(half.y, minExtent),
-    ),
+    CapsuleShape(radius: radius, halfHeight: math.max(half.y - radius, 0)),
     pose,
   );
 }
 
-/// Unions mesh bounds in collider space. The render subtree bound also
-/// treats empty descendant nodes as unbounded, but they add no geometry here.
-Aabb3? _meshBounds(Node root) {
+/// The largest distance from [center] to a vertex of the subtree, with
+/// [frame] placing [root] in collider space. Null when some geometry keeps
+/// no readable vertices.
+double? _farthestVertex(Node root, Matrix4 frame, Vector3 center) {
+  var farthest = 0.0;
+  final point = Vector3.zero();
+  bool visit(Node node, Matrix4 transform) {
+    for (final component in node.getComponents<MeshComponent>()) {
+      for (final primitive in component.mesh.primitives) {
+        final geometry = primitive.geometry;
+        if (!geometry.isReadable) return false;
+        final positions = geometry.extractMeshData().positions;
+        for (var i = 0; i + 2 < positions.length; i += 3) {
+          point.setValues(positions[i], positions[i + 1], positions[i + 2]);
+          transform.transform3(point);
+          farthest = math.max(farthest, point.distanceToSquared(center));
+        }
+      }
+    }
+    for (final child in node.children) {
+      if (!visit(child, transform.multiplied(child.localTransform))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  return visit(root, frame) ? math.sqrt(farthest) : null;
+}
+
+/// Unions mesh bounds in collider space, with [frame] placing [root] there.
+/// The render subtree bound also treats empty descendant nodes as unbounded,
+/// but they add no geometry here.
+Aabb3? _meshBounds(Node root, Matrix4 frame) {
   Aabb3? result;
   void visit(Node node, Matrix4 transform) {
     if (node.getComponent<InstancedMeshComponent>() != null) {
@@ -217,7 +347,7 @@ Aabb3? _meshBounds(Node root) {
     }
   }
 
-  visit(root, Matrix4.identity());
+  visit(root, frame);
   return result;
 }
 
