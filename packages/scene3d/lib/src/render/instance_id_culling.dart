@@ -28,6 +28,91 @@ final class _IdKernel {
   final unusedDepth = CulledInstances._output(4);
 }
 
+// Shared by all split draws in this view. The first opaque phase produces
+// one hierarchy. On the same queue, history reads precede this frame's
+// overwrite even with several command buffers in flight.
+final class InstanceVisibilityPass {
+  InstanceVisibilityPass(this.camera);
+  final Object camera;
+  static final _histories = Expando<_VisibilityHistory>();
+  final _work = <(_IdBatch, _Inputs)>[];
+  final pending = <(RenderItem, List<CulledInstances>)>[];
+  _VisibilityHistory? _history;
+
+  List<CulledInstances> _enqueue(
+    gpu.CommandBuffer commands,
+    RenderItem item,
+    _IdBatch batch,
+    _Inputs inputs,
+    Size2D size,
+  ) {
+    final temporal = batch.temporal;
+    final history = temporal
+        ? (_history ??= _histories[camera] ??= _VisibilityHistory())
+        : null;
+    final previous =
+        history != null &&
+        history.width == size.width &&
+        history.height == size.height &&
+        history.levels?.buffer.isValid == true;
+    batch.floats[50] = previous ? history.sign : 0;
+    if (previous) batch.floats.setAll(64, history.clip.storage);
+    batch._dispatch(
+      commands,
+      inputs,
+      temporal ? 4 : 3,
+      previous ? history.levels! : batch.kernel.unusedDepth,
+    );
+    _work.add((batch, inputs));
+    pending.add((item, batch.remaining));
+    return batch.initial;
+  }
+
+  void refine(
+    gpu.CommandBuffer commands,
+    gpu.Texture depth,
+    Matrix4 clip,
+    bool reversed,
+  ) {
+    final history = _history;
+    final levels = _IdBatch._pyramid!._reduce(
+      commands,
+      depth,
+      depth.width,
+      depth.height,
+      reversed: reversed,
+      history: history,
+    );
+    for (final (batch, inputs) in _work) {
+      batch._dispatch(
+        commands,
+        inputs,
+        batch.temporal ? 6 : 5,
+        levels,
+        reset: false,
+      );
+    }
+    if (history != null) {
+      history.clip.setFrom(clip);
+      history.width = depth.width;
+      history.height = depth.height;
+      history.sign = reversed ? -1 : 1;
+      history.levels = levels;
+    }
+  }
+}
+
+final class _VisibilityHistory {
+  final clip = Matrix4.zero();
+  int width = 0, height = 0;
+  double sign = 0;
+  gpu.BufferView? levels;
+}
+
+bool _split(InstancedMesh mesh) =>
+    mesh.gpuOcclusionMode == InstanceOcclusion.temporal ||
+    mesh.gpuOcclusionMode == InstanceOcclusion.lodFirst;
+
 final class _IdBatch {
   _IdBatch(
     gpu.ShaderLibrary library,
@@ -41,10 +126,19 @@ final class _IdBatch {
        ),
        ids =
            reuse?.ids ??
-           CulledInstances._output(4 * count * (1 + mesh.gpuLods.length)),
+           CulledInstances._output(
+             4 * count * (1 + mesh.gpuLods.length + (_split(mesh) ? 1 : 0)),
+           ),
        arguments =
            reuse?.arguments ??
-           CulledInstances._output(20 * (1 + mesh.gpuLods.length)) {
+           CulledInstances._output(
+             20 *
+                     (1 + mesh.gpuLods.length) *
+                     (mesh.gpuOcclusionMode == InstanceOcclusion.temporal
+                         ? 2
+                         : 1) +
+                 (_split(mesh) ? 4 : 0),
+           ) {
     final geometries = [
       mesh.geometry,
       for (final level in mesh.gpuLods) level.geometry,
@@ -86,7 +180,30 @@ final class _IdBatch {
   final int count;
   final gpu.BufferView ids, arguments;
   final draws = <CulledInstances>[];
-  final words = Uint32List(64);
+  bool get temporal => mesh.gpuOcclusionMode == InstanceOcclusion.temporal;
+  late final initial = temporal ? draws : [draws.first];
+  // The queued tail is disjoint from all instance-rate vertex ranges. In
+  // temporal mode the second pass refills those ranges with recovered IDs.
+  late final remaining = temporal
+      ? [
+          for (final (i, draw) in draws.indexed)
+            CulledInstances._(
+              draw.geometry,
+              draw.flipped,
+              draw.vertices,
+              gpu.BufferView(
+                arguments.buffer,
+                offsetInBytes: 20 * (draws.length + i),
+                lengthInBytes: 20,
+              ),
+              idShader: draw.idShader,
+              idLayout: draw.idLayout,
+              records: draw.records,
+              recordSlot: draw.recordSlot,
+            ),
+        ]
+      : draws.sublist(1);
+  final words = Uint32List(80);
   late final floats = Float32List.view(words.buffer);
 
   bool matches(InstancedMesh source, _Inputs inputs) =>
@@ -140,6 +257,8 @@ final class _IdBatch {
     Size2D dimensions,
     DepthRaster raster,
     TransientTexturePool? pool,
+    InstanceVisibilityPass? visibility,
+    RenderItem item,
   ) {
     floats
       ..setRange(0, 24, planes)
@@ -147,7 +266,8 @@ final class _IdBatch {
       ..setAll(40, eye.storage)
       ..setAll(44, forward.storage)
       ..[48] = dimensions.width
-      ..[49] = dimensions.height;
+      ..[49] = dimensions.height
+      ..[51] = raster.reversed ? -1 : 1;
     for (final (i, draw) in draws.indexed) {
       words[56 + i] = draw.geometry.drawElementCount;
     }
@@ -165,6 +285,13 @@ final class _IdBatch {
       final pyramid = _pyramid ??= _DepthPyramid(
         EngineComputeShaders.request()!['ReduceInstanceDepth']!,
       );
+      if (_split(mesh)) {
+        if (visibility != null && (temporal || draws.length > 1)) {
+          return visibility._enqueue(commands, item, this, inputs, dimensions);
+        }
+        _dispatch(commands, inputs, 0, kernel.unusedDepth);
+        return draws;
+      }
       final draw = draws.first;
       final pipeline = tryResolvePipeline(
         kernel.vertex,
@@ -200,8 +327,9 @@ final class _IdBatch {
     gpu.CommandBuffer commands,
     _Inputs inputs,
     int mode,
-    gpu.BufferView depths,
-  ) {
+    gpu.BufferView depths, {
+    bool reset = true,
+  }) {
     words[60] = 0;
     words[62] = mode;
     words[63] = _DepthPyramid.levelCount;
@@ -212,12 +340,15 @@ final class _IdBatch {
         ..bindStorageBuffer(kernel.bounds, inputs.bounds)
         ..bindStorageBuffer(kernel.ids, ids)
         ..bindStorageBuffer(kernel.commands, arguments)
-        ..bindStorageBuffer(kernel.depths, depths)
-        ..bindUniform(
-          kernel.info,
-          uniformTransients.emplace(scratchBytesOf(words)),
-        )
-        ..dispatch(1);
+        ..bindStorageBuffer(kernel.depths, depths);
+      if (reset) {
+        pass
+          ..bindUniform(
+            kernel.info,
+            uniformTransients.emplace(scratchBytesOf(words)),
+          )
+          ..dispatch(1);
+      }
       words[60] = count;
       pass
         ..bindUniform(
@@ -248,7 +379,8 @@ final class _DepthPyramid {
   final gpu.UniformSlot source, info;
   final _sampler = gpu.SamplerOptions();
   final _axis = Float32List(4);
-  final _params = Uint32List(4);
+  final _params = Uint32List(8);
+  late final _mapping = Float32List.view(_params.buffer);
   gpu.BufferView? _scratch;
 
   static bool supported(Size2D size) {
@@ -344,22 +476,30 @@ final class _DepthPyramid {
     gpu.CommandBuffer commands,
     gpu.Texture color,
     int w,
-    int h,
-  ) {
+    int h, {
+    bool reversed = false,
+    _VisibilityHistory? history,
+  }) {
     var length = 0, x = w, y = h;
     for (var i = 0; i < levelCount; i++) {
       x = (x + 1) ~/ 2;
       y = (y + 1) ~/ 2;
       length += x * y;
     }
-    if ((_scratch?.lengthInBytes ?? 0) < length * 4) {
-      _scratch = CulledInstances._output(length * 4);
-    }
+    final existing = history == null ? _scratch : history.levels;
+    final outputLevels =
+        existing != null &&
+            existing.buffer.isValid &&
+            existing.lengthInBytes >= length * 4
+        ? existing
+        : CulledInstances._output(length * 4);
+    if (history == null) _scratch = outputLevels;
+    _mapping[4] = reversed ? -1 : 1;
     final pass = gpu.createComputePass(commands);
     try {
       pass
         ..bindPipeline(reduce)
-        ..bindStorageBuffer(levels, _scratch!)
+        ..bindStorageBuffer(levels, outputLevels)
         ..bindTexture(source, color, sampler: _sampler);
       var input = 0, output = 0;
       for (var i = 0; i < levelCount; i++) {
@@ -381,6 +521,6 @@ final class _DepthPyramid {
     } finally {
       pass.end();
     }
-    return _scratch!;
+    return outputLevels;
   }
 }

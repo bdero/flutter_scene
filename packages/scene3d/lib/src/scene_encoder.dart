@@ -873,6 +873,7 @@ base class SceneEncoder {
     bool primaryView = true,
     Frustum? cullingFrustum,
     this.occlusionPool,
+    this.visibility,
   }) : _transientsBuffer = transientsBuffer,
        _debugView = debugView,
        _primaryView = primaryView {
@@ -901,7 +902,20 @@ base class SceneEncoder {
     _renderPass.setDepthCompareOperation(_raster.nearerOrEqual);
   }
 
+  final InstanceVisibilityPass? visibility;
   final TransientTexturePool? occlusionPool;
+
+  /// Finish deferred instance buckets before any translucent work.
+  void resumeOpaque(gpu.RenderPass pass) {
+    beginOpaque(pass);
+    invalidateBoundState();
+    for (final (item, draws) in visibility!.pending) {
+      for (final draw in draws) {
+        _record(item, draw.geometry, item.material, 1.0, indirect: draw);
+      }
+    }
+  }
+
   final Camera _camera;
   late final Vector3 _cameraPosition;
   late final Vector3 _cameraForward;
@@ -1078,6 +1092,7 @@ base class SceneEncoder {
             raster: _raster,
             allowIds: _debugView == null && item.debugView == null,
             occlusionPool: occlusionPool,
+            visibility: visibility,
           )
         : null;
     if (_cullInstances && indirect == null) {

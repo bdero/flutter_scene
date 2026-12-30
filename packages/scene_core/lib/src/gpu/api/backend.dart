@@ -117,6 +117,10 @@ abstract base class GpuBackend {
   /// leaves the compute members below throwing.
   bool get supportsCompute => false;
 
+  /// Whether a compute sampler can fetch raw [0, 1] depth from the device's
+  /// single-sample scene depth-stencil attachments.
+  bool get supportsComputeDepthSampling => false;
+
   GpuComputeLimits get computeLimits => GpuComputeLimits.none;
 
   GpuComputePipeline createComputePipeline(Shader computeShader) =>
@@ -798,6 +802,7 @@ final class PipelinePending implements Exception {
 /// does once [initializeGpuBackend] completes, unless the build's shader
 /// bundles cannot describe compute.
 bool get supportsCompute => _backend.supportsCompute;
+bool get supportsComputeDepthSampling => _backend.supportsComputeDepthSampling;
 
 /// The active backend's compute limits.
 GpuComputeLimits get computeLimits => _backend.computeLimits;
