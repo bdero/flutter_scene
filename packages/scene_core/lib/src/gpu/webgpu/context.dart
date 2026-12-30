@@ -210,11 +210,11 @@ final class _WebGpuContext extends GpuContext {
   late final int maxTextureSize = device.device.limits.maxTextureDimension2D;
 
   @override
-  int get maxTextureWidth => maxTextureSize;
-  @override
-  int get maxTextureHeight => maxTextureSize;
+  int get enforcedMaxTextureSize => maxTextureSize;
+
   @override
   late final int maxTexture3DSize = device.device.limits.maxTextureDimension3D;
+
   @override
   late final int maxTextureArrayLayers =
       device.device.limits.maxTextureArrayLayers;

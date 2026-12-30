@@ -14,6 +14,7 @@ import '../shared/encoded_image_types.dart';
 import '../shared/external_target.dart';
 import '../shared/gpu_capabilities.dart';
 import '../shared/gpu_compute_limits.dart';
+import '../shared/gpu_texture_limits.dart';
 import 'platform_backend_stub.dart'
     if (dart.library.js_interop) '../web/platform_backend.dart';
 

@@ -11,24 +11,28 @@ import 'package:scene_core/src/gpu/api/_gpu.dart' as internal;
 void main() {
   setUpAll(internal.initializeGpuBackend);
   test('device limits apply to uploaded arrays and volumes', () {
-    expect(gpu.maxTextureWidth, greaterThanOrEqualTo(2048));
-    expect(gpu.maxTextureHeight, greaterThanOrEqualTo(2048));
-    expect(gpu.maxTextureArrayLayers, greaterThanOrEqualTo(256));
-    expect(gpu.maxTexture3DSize, greaterThanOrEqualTo(256));
+    final limits = gpu.textureLimits;
+    expect(limits.maxSize2D, greaterThanOrEqualTo(2048));
+    expect(limits.maxArrayLayers, greaterThanOrEqualTo(256));
+    expect(limits.maxSize3D, greaterThanOrEqualTo(256));
     expect(
       () => Texture2DArray.empty(
-        width: 1,
+        width: limits.maxSize2D + 1,
         height: 1,
-        layerCount: gpu.maxTextureArrayLayers! + 1,
+        layerCount: 1,
       ),
       throwsRangeError,
     );
     expect(
-      () => Texture3D.empty(
+      () => Texture2DArray.empty(
         width: 1,
         height: 1,
-        depth: gpu.maxTexture3DSize! + 1,
+        layerCount: limits.maxArrayLayers! + 1,
       ),
+      throwsRangeError,
+    );
+    expect(
+      () => Texture3D.empty(width: 1, height: 1, depth: limits.maxSize3D! + 1),
       throwsRangeError,
     );
     final volume = Texture3D.fromData(
