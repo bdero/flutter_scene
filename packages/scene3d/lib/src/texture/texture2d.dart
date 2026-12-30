@@ -199,7 +199,7 @@ class Texture2D implements TextureSource {
       width * height * format.bytesPerTexel,
       'A ${width}x$height ${format.name} texture',
     );
-    final resolved = format.resolveSampling(sampling);
+    final resolved = resolveDataTextureSampling(format, sampling);
     final texture = gpu.gpuContext.createTexture(
       gpu.StorageMode.hostVisible,
       width,

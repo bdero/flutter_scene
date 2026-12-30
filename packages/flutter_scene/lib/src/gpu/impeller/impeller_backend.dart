@@ -370,19 +370,18 @@ final class ImpellerGpuContext extends GpuContext {
     );
   }
 
-  // Use name-based mapping while the SDK floor predates these formats.
   @override
   bool supportsTextureFormat(PixelFormat format) {
     if (!format.is16BitDataFormat) return super.supportsTextureFormat(format);
+    // Null on an engine whose Flutter GPU has no format of this name.
     final mapped = _formatTo[format.index];
-    if (mapped == null) return false;
-    try {
-      return (raw as dynamic).supportsTextureFormat(mapped) as bool;
-    } on NoSuchMethodError {
-      return false;
-    }
+    return mapped != null && raw.supportsTextureFormat(mapped);
   }
 
+  // TODO(flutter-gpu-16bit-formats): no engine has this query yet, so every
+  // 16-bit format samples nearest here. Once flutter/flutter#197330 lands,
+  // match the name it ships with and call it directly when the Flutter floor
+  // reaches that release.
   @override
   bool supports16BitTextureLinearFiltering(PixelFormat format) {
     if (!format.is16BitDataFormat || !supportsTextureFormat(format)) {

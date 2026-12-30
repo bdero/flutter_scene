@@ -6,9 +6,18 @@ import 'texture2d.dart';
 /// The texel formats a data texture ([Texture2D.fromData], [Texture2DArray])
 /// can hold.
 ///
-/// Check [isSupported] before choosing an optional 16-bit format. Supply
-/// tightly packed native-endian values, including the raw binary16 bits
-/// for half floats. Use [r32Float] or packed [rg8] for unsupported devices.
+/// Every 16-bit format but [rgba16Float] is optional. Check [isSupported]
+/// before choosing one, and fall back to [r32Float], or to [rg8] with the high
+/// byte in red, where it is false. The web backends have the half floats, and
+/// the normalized formats where the browser offers them. Native backends have
+/// none until Flutter GPU exposes the formats.
+///
+/// Supply 16-bit texels tightly packed in native byte order, as raw binary16
+/// bits for half floats.
+///
+/// The normalized 16-bit formats filter linearly on WebGL2 and sample nearest
+/// on WebGPU, which cannot filter them. Data that needs hardware filtering on
+/// both is better stored as half floats.
 ///
 /// {@category Assets and loading}
 enum DataTextureFormat {
@@ -37,17 +46,37 @@ enum DataTextureFormat {
   /// {@category Assets and loading}
   rgba8Srgb(gpu.PixelFormat.r8g8b8a8UNormIntSRGB, 4),
 
-  /// One or two half-float channels, supplied as binary16 bit patterns.
+  /// One half-float channel. Optional, see [isSupported].
+  /// {@category Assets and loading}
   r16Float(gpu.PixelFormat.r16Float, 2),
+
+  /// Two half-float channels. Optional, see [isSupported].
+  /// {@category Assets and loading}
   rg16Float(gpu.PixelFormat.r16g16Float, 4),
 
-  /// Unsigned normalized 16-bit channels sampled in [0, 1].
+  /// One unsigned normalized 16-bit channel, sampled in `[0, 1]`. Optional,
+  /// see [isSupported].
+  /// {@category Assets and loading}
   r16UNorm(gpu.PixelFormat.r16UNormInt, 2),
+
+  /// Two unsigned normalized 16-bit channels, sampled in `[0, 1]`. Optional,
+  /// see [isSupported].
+  /// {@category Assets and loading}
   rg16UNorm(gpu.PixelFormat.r16g16UNormInt, 4),
+
+  /// Four unsigned normalized 16-bit channels, sampled in `[0, 1]`. Optional,
+  /// see [isSupported].
+  /// {@category Assets and loading}
   rgba16UNorm(gpu.PixelFormat.r16g16b16a16UNormInt, 8),
 
-  /// Signed normalized 16-bit channels sampled in [-1, 1].
+  /// One signed normalized 16-bit channel, sampled in `[-1, 1]`. Optional,
+  /// see [isSupported].
+  /// {@category Assets and loading}
   r16SNorm(gpu.PixelFormat.r16SNormInt, 2),
+
+  /// Two signed normalized 16-bit channels, sampled in `[-1, 1]`. Optional,
+  /// see [isSupported].
+  /// {@category Assets and loading}
   rg16SNorm(gpu.PixelFormat.r16g16SNormInt, 4);
 
   const DataTextureFormat(this._pixelFormat, this.bytesPerTexel);
@@ -57,37 +86,15 @@ enum DataTextureFormat {
   /// The bytes one texel occupies.
   final int bytesPerTexel;
 
-  /// Whether this format can be sampled on the active backend.
+  /// Whether the active backend and device can sample this format. Creating
+  /// a texture in a format that reports false throws [UnsupportedError].
+  /// {@category Assets and loading}
   bool get isSupported => gpu.supportsTextureFormat(_pixelFormat);
 
   bool get _useNearest =>
       _is32BitFloat ||
       (_pixelFormat.is16BitDataFormat &&
           !gpu.supports16BitTextureLinearFiltering(_pixelFormat));
-
-  /// Choose filtering before allocation so unsupported requests fail early.
-  TextureSampling resolveSampling(
-    TextureSampling? requested, {
-    int mipLevelCount = 1,
-  }) {
-    if (requested == null) {
-      if (mipLevelCount > 1 && !_useNearest) {
-        return const TextureSampling(
-          addressMode: gpu.SamplerAddressMode.clampToEdge,
-        );
-      }
-      return defaultSampling;
-    }
-    if (_pixelFormat.is16BitDataFormat &&
-        _useNearest &&
-        (requested.minFilter == gpu.MinMagFilter.linear ||
-            requested.magFilter == gpu.MinMagFilter.linear ||
-            (requested.mipmaps &&
-                requested.mipFilter == gpu.MipFilter.linear))) {
-      throw UnsupportedError('This device cannot linearly filter $name.');
-    }
-    return requested;
-  }
 
   bool get _is32BitFloat => this == r32Float || this == rgba32Float;
 
@@ -108,6 +115,43 @@ enum DataTextureFormat {
 /// The engine's pixel format for [format].
 gpu.PixelFormat dataTexturePixelFormat(DataTextureFormat format) =>
     format._pixelFormat;
+
+/// The sampling a [format] texture of [mipLevelCount] levels gets, [requested]
+/// or the format's default for null.
+///
+/// Throws [UnsupportedError] where the device cannot sample [format], or
+/// cannot filter it the way [requested] asks, so a texture that could not be
+/// used is never allocated.
+TextureSampling resolveDataTextureSampling(
+  DataTextureFormat format,
+  TextureSampling? requested, {
+  int mipLevelCount = 1,
+}) {
+  if (!format.isSupported) {
+    throw UnsupportedError(
+      'This device cannot sample ${format.name}; check '
+      'DataTextureFormat.isSupported.',
+    );
+  }
+  if (requested == null) {
+    if (mipLevelCount > 1 && !format._useNearest) {
+      return const TextureSampling(
+        addressMode: gpu.SamplerAddressMode.clampToEdge,
+      );
+    }
+    return format.defaultSampling;
+  }
+  if (format._pixelFormat.is16BitDataFormat &&
+      format._useNearest &&
+      (requested.minFilter == gpu.MinMagFilter.linear ||
+          requested.magFilter == gpu.MinMagFilter.linear ||
+          (requested.mipmaps && requested.mipFilter == gpu.MipFilter.linear))) {
+    throw UnsupportedError(
+      'This device cannot linearly filter ${format.name}.',
+    );
+  }
+  return requested;
+}
 
 /// [data]'s bytes, checked to be exactly [expected] long.
 ByteData dataTextureBytes(TypedData data, int expected, String what) {
@@ -207,7 +251,8 @@ class Texture2DArray implements TextureSource {
         'Texture2DArray.isSupported.',
       );
     }
-    final resolved = format.resolveSampling(
+    final resolved = resolveDataTextureSampling(
+      format,
       sampling,
       mipLevelCount: mipLevelCount,
     );

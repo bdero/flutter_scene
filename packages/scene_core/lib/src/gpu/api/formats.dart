@@ -53,6 +53,8 @@ enum PixelFormat {
   r16g16SNormInt,
   r16g16b16a16UNormInt;
 
+  /// Whether this is an optional, sample-only normalized 16-bit format.
+  @internal
   bool get isNormalized16Bit => switch (this) {
     r16UNormInt ||
     r16SNormInt ||
@@ -62,10 +64,15 @@ enum PixelFormat {
     _ => false,
   };
 
-  /// The optional 16-bit formats. RGBA16Float remains renderable.
+  /// Whether this is an optional, sample-only 16-bit format. Excludes
+  /// `r16g16b16a16Float`, which every backend renders to.
+  @internal
   bool get is16BitDataFormat =>
       this == r16Float || this == r16g16Float || isNormalized16Bit;
 
+  /// Whether a texture of this format can only be sampled, never rendered to
+  /// or written by a shader.
+  @internal
   bool get isSampleOnly => isCompressed || is16BitDataFormat;
 
   /// Whether this is a block-compressed (sample-only) format.
