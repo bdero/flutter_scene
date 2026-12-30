@@ -264,9 +264,8 @@ void main() {
     final lost = _gl;
     _loss.loseContext();
     await _until(true);
-    // Cached limit clears on loss so a lost context falls back instead of
-    // handing back a stale value from before the drop.
-    expect(gpu.gpuContext.maxTextureSize, 2048);
+    // A lost context keeps reporting the limit it had.
+    expect(gpu.gpuContext.maxTextureSize, beforeMaxTextureSize);
     await _until(false);
     expect(_gl, isNot(same(lost)));
     expect(lost.isContextLost(), isTrue);

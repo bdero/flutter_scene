@@ -74,7 +74,9 @@ final class WebGlContext extends GpuContext {
     // row alignment of 4 would skew any r8 or rg8 texture whose rows are not
     // a multiple of four bytes.
     _gl.pixelStorei(web.WebGL2RenderingContext.UNPACK_ALIGNMENT, 1);
-    // Reset cached limits so a restored or replacement context queries its own.
+    // Limits are read again from each context, since a replacement can sit on
+    // other hardware. They are kept through a loss, where the old limit is the
+    // best guess and a query yields nothing.
     _knownMaxTextureSize = null;
     _knownSetupTextureUnit = null;
     // Cache extensions we rely on for later phases.
@@ -146,8 +148,6 @@ final class WebGlContext extends GpuContext {
 
   void _onLost(web.Event event) {
     _lossCount++;
-    _knownMaxTextureSize = null;
-    _knownSetupTextureUnit = null;
     final now = DateTime.now();
     _recentLosses
       ..removeWhere((time) => now.difference(time) > _lossWindow)
