@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:data_assets/data_assets.dart';
 import 'package:hooks/hooks.dart';
+import 'package:meta/meta.dart' show visibleForTesting;
 
 import 'package:scene3d/src/importer/build_cache.dart';
 import 'package:scene3d/src/importer/build_hooks.dart'
@@ -236,6 +237,11 @@ const List<String> frameworkShaderFilesForTesting = _frameworkShaderFiles;
 /// The app's `flutter_scene_lighting_features` hook user-define compiles lit
 /// features out of the materials, like flutter_scene's own
 /// `lighting_features` does for the engine's shaders, so set both.
+///
+/// [includeDirectories] go on the include path after flutter_scene's
+/// `shaders/`, so materials can share the app's own GLSL through
+/// `#include <file.glsl>`. Editing a `.glsl` file in them recompiles the
+/// materials. Give the files names the engine does not use.
 Future<void> buildMaterials({
   required BuildInput buildInput,
   required BuildOutputBuilder buildOutput,
@@ -244,6 +250,7 @@ Future<void> buildMaterials({
   String discoveryRoot = 'assets/',
   MaterialAssetMode assetMode = MaterialAssetMode.generatedTree,
   bool? debugViews,
+  List<Uri> includeDirectories = const [],
 }) => _buildMaterials(
   buildInput: buildInput,
   buildOutput: buildOutput,
@@ -251,6 +258,7 @@ Future<void> buildMaterials({
   bundleName: bundleName,
   discoveryRoot: discoveryRoot,
   assetMode: assetMode,
+  includeDirectories: includeDirectories,
   debugViews: debugViews ?? HookOptions.of(buildInput).debugViews,
   compiledOutLightingFeatures: HookOptions.of(
     buildInput,
@@ -356,6 +364,7 @@ Future<void> _buildMaterials({
   String? fileVariant,
   bool debugViews = false,
   Set<LightingFeature> compiledOutLightingFeatures = const {},
+  List<Uri> includeDirectories = const [],
 }) async {
   // ignore: deprecated_member_use_from_same_package
   if (assetMode == MaterialAssetMode.legacyOnly) {
@@ -394,6 +403,9 @@ Future<void> _buildMaterials({
   if (materialPaths.isEmpty) {
     return;
   }
+  final appIncludes = [
+    for (final directory in includeDirectories) _includeDirectory(directory),
+  ];
   if (emitDataAssets && pruneGeneratedTree) {
     // A tree left by an earlier build would ship the same bundle twice.
     GeneratedAssetTree.openExisting(packageRoot, buildInput.packageName)
@@ -505,6 +517,21 @@ Future<void> _buildMaterials({
       strict: options.strictHashing,
     );
     stampBuffer.write(' $name=$hash');
+  }
+  // Relative, since the index ships in the app.
+  final includePaths = [
+    for (final directory in appIncludes)
+      relativeDirectory(directory, packageRoot),
+  ];
+  for (final (i, directory) in appIncludes.indexed) {
+    stampBuffer.write(' include=${includePaths[i]}');
+    for (final file in includeDirectorySources(directory)) {
+      buildOutput.dependencies.add(file.uri);
+      final hash = sourceFingerprint(file, strict: options.strictHashing);
+      stampBuffer.write(
+        ' ${file.uri.path.substring(directory.path.length)}=$hash',
+      );
+    }
   }
   // An engine change to how materials compile rebuilds them even when no
   // material or shader file changed.
@@ -653,7 +680,7 @@ Future<void> _buildMaterials({
           bundleName: bundleName,
           manifest: manifest,
           entryRoot: generatedDir.uri,
-          includeDirectories: [frameworkShaders],
+          includeDirectories: [frameworkShaders, ...appIncludes],
           // Match the engine bundle's GLES dialect (GLSL ES 3.00); the
           // framework radiance sampling these materials can `#include` uses
           // textureLod, which is not available in 1.00 without an extension.
@@ -794,6 +821,7 @@ Future<void> _buildMaterials({
       debugViews: debugViews,
       compiledOutLighting: compiledOutLightingFeatures,
     ),
+    includePaths: includePaths,
   );
 }
 
@@ -955,6 +983,7 @@ void _registerOutputs({
   required List<String> materialPaths,
   required Uri frameworkShaders,
   List<String> sharedDefines = const [],
+  List<String> includePaths = const [],
 }) {
   final shaderBundleAssetName = fmatDataAssetName(
     bundleName,
@@ -984,6 +1013,7 @@ void _registerOutputs({
       // What a variant built later for one of these materials is compiled
       // under too, so it matches the entries here.
       'defines': sharedDefines,
+      if (includePaths.isNotEmpty) 'includeDirectories': includePaths,
       'materials': {
         for (final key in sidecars.keys)
           key: {'entryName': key, 'source': materialSources[key]},
@@ -1072,4 +1102,48 @@ void _registerOutputs({
     _frameworkShaderFiles.map(frameworkShaders.resolve),
   );
   buildOutput.dependencies.addAll(materialCompilerSources());
+}
+
+// [directory] as an absolute URI with a trailing slash. A missing one throws
+// here rather than as an unresolved #include.
+Uri _includeDirectory(Uri directory) {
+  final dir = Directory.fromUri(directory).absolute;
+  if (!dir.existsSync()) {
+    throw ArgumentError.value(
+      directory,
+      'includeDirectories',
+      'is not a directory',
+    );
+  }
+  return Uri.directory(dir.path).normalizePath();
+}
+
+/// The `.glsl` files under [directory], in a stable order.
+@visibleForTesting
+List<File> includeDirectorySources(Uri directory) =>
+    Directory.fromUri(directory)
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((file) => file.path.endsWith('.glsl'))
+        .toList()
+      ..sort((a, b) => a.path.compareTo(b.path));
+
+/// The reference that resolves to [directory] against the directory [root].
+@visibleForTesting
+String relativeDirectory(Uri directory, Uri root) {
+  List<String> segments(Uri uri) => [
+    for (final segment in uri.normalizePath().pathSegments)
+      if (segment.isNotEmpty) segment,
+  ];
+  final to = segments(directory);
+  final from = segments(root);
+  var shared = 0;
+  while (shared < to.length &&
+      shared < from.length &&
+      to[shared] == from[shared]) {
+    shared++;
+  }
+  final up = '../' * (from.length - shared);
+  final down = Uri(pathSegments: [...to.skip(shared), '']).path;
+  return up.isEmpty ? './$down' : '$up$down';
 }

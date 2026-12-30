@@ -1174,6 +1174,20 @@ The generated shaders `#include` flutter_scene's framework GLSL; the hook puts
 that directory on `impellerc`'s include path for you, so nothing is copied into
 your project.
 
+To share GLSL of your own between materials, pass its directories as
+`includeDirectories`, and `#include <your_file.glsl>` in a `fragment` or
+`vertex` block. Editing a `.glsl` file in them recompiles the materials.
+flutter_scene's own `shaders/` is searched first, so give your files names the
+engine does not use.
+
+```dart
+await buildMaterials(
+  buildInput: input,
+  buildOutput: output,
+  includeDirectories: [input.packageRoot.resolve('shaders/include/')],
+);
+```
+
 You can call `buildMaterials` alongside `buildScenes` and
 `buildShaderBundleJson` in the same hook.
 

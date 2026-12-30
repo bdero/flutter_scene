@@ -45,6 +45,7 @@
 * `RenderPassContext.cameraInfo` and `cameraPrevInfo` carry the near plane the frame clips at, where they held the camera's own.
 * `MeshGeometry.sharingVertices` draws another mesh's vertices with indices of its own, without a copy of the vertices.
 * `MeshGeometry.setIndexData` replaces a mesh's indices without uploading its vertices again.
+* `buildMaterials(includeDirectories: ...)` lets `.fmat` materials share the app's own GLSL through `#include`.
 
 ## 0.25.1
 
