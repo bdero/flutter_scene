@@ -10,6 +10,8 @@
 library;
 
 import 'package:scene/scene.dart' hide NodeChange;
+// ignore: implementation_imports
+import 'package:scene/src/id.dart' show remapIdToken;
 
 import 'change.dart';
 

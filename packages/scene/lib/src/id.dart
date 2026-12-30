@@ -79,9 +79,10 @@ Uint8List decodeBase32(String token) {
   return Uint8List.fromList(out);
 }
 
+// TODO(typed-payload-ref): Give payload references a typed property value
+// that carries the id, then remap that and delete this token sniffing.
 /// Remaps [text] if it's a [LocalId] token, and returns it as is otherwise.
 /// Collider shapes store their payload ids this way.
-/// {@category Documents}
 String remapIdToken(String text, LocalId Function(LocalId) remap) {
   if (text.length != 13) return text;
   try {

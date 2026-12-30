@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fix `composeScene` losing the mesh data of colliders inside prefabs. Adds `remapIdToken`, which updates an id stored as a string.
+- Fix `composeScene` losing the mesh data of colliders inside prefabs.
 
 ## 0.5.0
 
