@@ -211,6 +211,8 @@ final Map<RenderTargetFormat, gpu.PixelFormat> _resolvedRenderTargetFormats =
 
 gpu.PixelFormat? _probePixelFormatByNames(List<String> names) {
   for (final candidate in gpu.PixelFormat.values) {
+    // A sample-only format of the same name cannot be a render target.
+    if (candidate.isSampleOnly) continue;
     if (names.contains(candidate.name)) return candidate;
   }
   return null;
