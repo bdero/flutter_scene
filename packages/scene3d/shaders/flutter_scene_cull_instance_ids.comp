@@ -1,0 +1,97 @@
+// One output range per detail level, each large enough for every candidate.
+// The ranges feed a uint instance-rate vertex attribute directly.
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) readonly buffer InstanceBounds { float data[]; } bounds;
+layout(std430, binding = 1) writeonly buffer InstanceIds { uint data[]; } ids;
+layout(std430, binding = 2) buffer InstanceCommands { uint words[]; } args;
+layout(std430, binding = 3) readonly buffer DepthLevels { float data[]; } levels;
+uniform InstanceIdInfo {
+  vec4 planes[6];
+  mat4 clip;
+  vec4 eye;
+  vec4 forward_axis;
+  // Viewport width, height and three descending pixel thresholds.
+  vec4 viewport;
+  vec4 thresholds;
+  uvec4 elements;
+  // Candidate count (zero resets), level count, mode, depth level count.
+  uvec4 params;
+} info;
+
+// Require every tile overlapping the conservative screen rectangle to be
+// closer than the nearest possible point of the world-space box.
+bool Hidden(vec2 lo, vec2 hi, float nearest) {
+  vec2 last = info.viewport.xy - 1.0;
+  uvec2 a = uvec2(clamp(floor(lo - 1.0), vec2(0), last));
+  uvec2 b = uvec2(clamp(ceil(hi + 1.0), vec2(0), last));
+  uvec2 size = uvec2(info.viewport.xy);
+  uint offset = 0u;
+  for (uint level = 0u; level < info.params.w; ++level) {
+    a /= 2u;
+    b /= 2u;
+    size = (size + 1u) / 2u;
+    if (all(lessThanEqual(b - a, uvec2(3u)))) {
+      for (uint y = a.y; y <= b.y; ++y) {
+        for (uint x = a.x; x <= b.x; ++x) {
+          float z = levels.data[offset + y * size.x + x];
+          if (!(z < nearest * 0.999)) return false;
+        }
+      }
+      return true;
+    }
+    offset += size.x * size.y;
+  }
+  return false;
+}
+
+void main() {
+  uint id = gl_GlobalInvocationID.x;
+  if (info.params.x == 0u) {
+    if (id >= info.params.y) return;
+    // Both draw formats share the first two words. All offsets are zero.
+    args.words[id * 5u] = info.elements[id];
+    for (uint j = 1u; j < 5u; ++j) args.words[id * 5u + j] = 0u;
+    return;
+  }
+  if (id >= info.params.x) return;
+  uint b = id * 6u;
+  vec3 lo = vec3(bounds.data[b], bounds.data[b+1u], bounds.data[b+2u]);
+  vec3 hi = vec3(bounds.data[b+3u], bounds.data[b+4u], bounds.data[b+5u]);
+  for (int i = 0; i < 6; ++i) {
+    vec4 p = info.planes[i];
+    vec3 corner = mix(hi, lo, lessThan(p.xyz, vec3(0)));
+    if (dot(p.xyz, corner) + p.w < 0.0) return;
+  }
+
+  uint lod = 0u;
+  if (info.params.y > 1u || info.params.z != 0u) {
+    vec3 center = 0.5 * (lo + hi);
+    vec3 radius = 0.5 * (hi - lo);
+    vec4 c = info.clip * vec4(center, 1.0);
+    vec4 r = abs(info.clip[0]) * radius.x + abs(info.clip[1]) * radius.y
+           + abs(info.clip[2]) * radius.z;
+    // A box straddling the eye plane always keeps full detail.
+    if (c.w > r.w + 0.0001) {
+      vec2 low = c.xy - r.xy;
+      vec2 high = c.xy + r.xy;
+      vec2 mn = min(low / (c.w - r.w), low / (c.w + r.w));
+      vec2 mx = max(high / (c.w - r.w), high / (c.w + r.w));
+      vec2 a = (vec2(mn.x, -mx.y) + 1.0) * 0.5 * info.viewport.xy;
+      vec2 d = (vec2(mx.x, -mn.y) + 1.0) * 0.5 * info.viewport.xy;
+      float pixels = max(d.x - a.x, d.y - a.y);
+      for (uint i = 0u; i + 1u < info.params.y; ++i) {
+        if (pixels < info.thresholds[i]) lod = i + 1u;
+      }
+      // Mode 1 draws only large full-detail occluders into this view's
+      // depth pass. Mode 2 tests against that freshly reduced depth.
+      if (info.params.z == 1u && (lod != 0u || pixels < 32.0)) return;
+      if (info.params.z == 2u && (lod != 0u || pixels < 32.0)) {
+        float nearest = dot(center - info.eye.xyz, info.forward_axis.xyz)
+                      - dot(radius, abs(info.forward_axis.xyz));
+        if (nearest > 0.0 && Hidden(a, d, nearest)) return;
+      }
+    }
+  }
+  uint dst = atomicAdd(args.words[lod * 5u + 1u], 1u);
+  ids.data[lod * info.params.x + dst] = id;
+}

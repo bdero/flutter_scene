@@ -1,4 +1,16 @@
 {
+  "InstanceIdVertex": {
+    "type": "vertex",
+    "file": "shaders/flutter_scene_instance_id.vert"
+  },
+  "CullInstanceIds": {
+    "type": "compute",
+    "file": "shaders/flutter_scene_cull_instance_ids.comp"
+  },
+  "ReduceInstanceDepth": {
+    "type": "compute",
+    "file": "shaders/flutter_scene_reduce_instance_depth.comp"
+  },
   "CullInstances": {
     "type": "compute",
     "file": "shaders/flutter_scene_cull_instances.comp"
