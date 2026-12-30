@@ -10,19 +10,25 @@ import '../gltf/accessor.dart';
 import '../gltf/draco/gltf_draco.dart';
 import '../gltf/types.dart';
 
-// `Rock-col` gets a collider, `Rock-colonly` gets one and isn't drawn. Blender
-// adds `.001` to duplicates, and a `-split<N>` hint can come last.
+// `Rock-col` gets a triangle mesh collider and `Rock-convcol` a convex hull.
+// Adding `only` (`Rock-colonly`) also stops the mesh drawing. Any letter case
+// matches. A `.001` duplicate suffix can follow, then a `-split<N>` hint.
 final RegExp _marker = RegExp(
-  r'-col(only)?(?:\.\d+)?(?:-split\d+(?:\.\d+)?)?$',
+  r'-(?<convex>conv)?col(?<only>only)?(?:\.\d+)?(?:-split\d+(?:\.\d+)?)?$',
+  caseSensitive: false,
 );
 
 RegExpMatch? _markerOf(GltfNode node) => node.mesh == null || node.skin != null
     ? null
     : _marker.firstMatch(node.name ?? '');
 
-/// The mesh [node] draws, or null when it has none or is `-colonly`.
+/// Whether [node]'s name asks for a collider built from its mesh.
+bool hasCollisionMarker(GltfNode node) => _markerOf(node) != null;
+
+/// The mesh [node] draws, or null when it has none or its name ends in a
+/// collision-only marker.
 int? renderedMesh(GltfNode node) =>
-    _markerOf(node)?.group(1) == null ? node.mesh : null;
+    _markerOf(node)?.namedGroup('only') == null ? node.mesh : null;
 
 /// Meshes used for collision and never drawn, so they need no geometry.
 Set<int> collisionOnlyMeshes(GltfDocument doc) => {
@@ -32,7 +38,7 @@ Set<int> collisionOnlyMeshes(GltfDocument doc) => {
 }..removeAll([for (final node in doc.nodes) ?renderedMesh(node)]);
 
 /// Adds `rigidBody` and `collider` components to [document]'s nodes from the
-/// OMI physics extensions and the `-col` name markers.
+/// OMI physics extensions and the collision name markers.
 void emitPhysics(
   SceneDocument document,
   GltfDocument doc,
@@ -42,6 +48,11 @@ void emitPhysics(
   final shapes = _ShapeBuilder(document, doc, bufferData);
   final children = {for (final node in doc.nodes) ...node.children};
   final visited = <int>{};
+  for (final (index, material) in doc.physicsMaterials.indexed) {
+    final friction = material.staticFriction;
+    if (friction == null || friction == material.dynamicFriction) continue;
+    sceneLog('glTF physics material $index ignores its staticFriction');
+  }
   // A collider only attaches to a body on the same node, so move each one up
   // to the nearest node with motion and keep its offset.
   final pending = <({int index, Matrix4 parent, _Body? body})>[
@@ -64,6 +75,15 @@ void emitPhysics(
       if (component != null) {
         node.components.add(component);
         body = (node: node, world: world);
+        // TODO(gltf-physics-scaled-body): Move the scale off a dynamic body's
+        // node and onto its children, so the simulated pose keeps the meshes
+        // at the size the colliders were baked for.
+        if (motion.type == 'dynamic' && _scaled(world)) {
+          sceneLog(
+            'glTF dynamic body "$name" is scaled, and simulating it resets '
+            'the scale, so its meshes will not match its colliders',
+          );
+        }
       }
     }
 
@@ -98,6 +118,8 @@ void emitPhysics(
       } catch (e) {
         sceneLog('glTF collider on "$name" skipped, $e');
       }
+      // TODO(gltf-physics-filters): Map the document's collisionFilters onto
+      // the collider's collisionLayer and collisionMask.
       if (source?.filtered ?? false) {
         sceneLog('glTF collider on "$name" ignores its collisionFilter');
       }
@@ -121,8 +143,14 @@ void emitPhysics(
     if (source.skin != null && _marker.hasMatch(name)) {
       sceneLog('glTF name marker on skinned "$name" ignored');
     }
-    if (!authored && _markerOf(source) != null) {
-      addCollider(GltfPhysicsShape.trimesh(source.mesh!));
+    final marker = authored ? null : _markerOf(source);
+    if (marker != null) {
+      addCollider(
+        GltfPhysicsShape.ofMesh(
+          source.mesh!,
+          convex: marker.namedGroup('convex') != null,
+        ),
+      );
     }
 
     for (final child in source.children.reversed) {
@@ -150,6 +178,13 @@ Matrix4 _rigidPose(Matrix4 world) {
   return pose;
 }
 
+// Whether [world] carries a scale that a pose with unit scale would lose.
+bool _scaled(Matrix4 world) {
+  final scale = Vector3.zero();
+  world.decompose(Vector3.zero(), Quaternion.identity(), scale);
+  return scale.storage.any((v) => (v - 1).abs() > 1e-5);
+}
+
 // box3d checks for an exact identity, so drop the rounding noise.
 Matrix4 _snapped(Matrix4 m) {
   final identity = Matrix4.identity();
@@ -170,6 +205,9 @@ ComponentSpec? _rigidBody(GltfPhysicsMotion motion, String name) {
     sceneLog('glTF motion on "$name" skipped, unknown type "${motion.type}"');
     return null;
   }
+  // TODO(gltf-physics-motion): Give the rigidBody component properties for
+  // initial velocity, center of mass, inertia and a fractional gravity factor,
+  // then write them here.
   final ignored = [
     ...motion.unsupported,
     if (motion.gravityFactor != 0 && motion.gravityFactor != 1) 'gravityFactor',
@@ -177,6 +215,9 @@ ComponentSpec? _rigidBody(GltfPhysicsMotion motion, String name) {
   if (ignored.isNotEmpty) {
     sceneLog('glTF motion on "$name" ignores ${ignored.join(', ')}');
   }
+  // TODO(gltf-physics-mass): The backends disagree on an authored mass.
+  // rapier adds it to the mass the colliders give the body and box3d ignores
+  // it. Make it the body's total mass in both.
   return ComponentSpec(
     'rigidBody',
     properties: {

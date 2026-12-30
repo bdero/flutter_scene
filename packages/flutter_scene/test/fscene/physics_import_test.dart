@@ -36,6 +36,7 @@ Uint8List _gltf({
   _Json document = const {},
   bool required = false,
   bool brokenMesh = false,
+  int? mode,
 }) {
   final children = {
     for (final node in nodes) ...(node['children'] as List<int>? ?? const []),
@@ -45,6 +46,7 @@ Uint8List _gltf({
       {
         'attributes': {'POSITION': 0},
         'indices': indices,
+        'mode': ?mode,
       },
     ],
   };
@@ -320,6 +322,7 @@ void main() {
               'dynamicFriction': 0.25,
               'restitution': 0.75,
               'frictionCombine': 'minimum',
+              'staticFriction': 0.5,
             },
           ],
           'collisionFilters': [<String, Object?>{}],
@@ -350,7 +353,34 @@ void main() {
     expect((material['friction'] as DoubleValue).value, 0.25);
     expect((material['restitution'] as DoubleValue).value, 0.75);
     expect((material['frictionCombine'] as StringValue).value, 'min');
-    expect(logs, [contains('linearVelocity'), contains('collisionFilter')]);
+    expect(logs, [
+      contains('staticFriction'),
+      contains('linearVelocity'),
+      contains('collisionFilter'),
+    ]);
+  });
+
+  test('a scaled dynamic body is reported', () {
+    _Json body(String name, String type, double scale) => {
+      'name': name,
+      'scale': [scale, scale, scale],
+      ..._physics({
+        'motion': {'type': type},
+        'collider': {'shape': 0},
+      }),
+    };
+    _import(
+      _gltf(
+        shapes: [shape('box')],
+        nodes: [
+          body('crate', 'dynamic', 2),
+          body('floor', 'static', 2),
+          body('ball', 'dynamic', 1),
+        ],
+      ),
+    );
+
+    expect(logs, [allOf(contains('"crate"'), contains('scaled'))]);
   });
 
   test('name markers make trimeshes, and -colonly leaves the render tree', () {
@@ -372,6 +402,40 @@ void main() {
     expect(_components(doc, 'Wall-colonly.001', 'mesh'), isEmpty);
     _shape<SphereShape>(doc, 'Both-col');
     expect(_components(doc, 'Protocol', 'collider'), isEmpty);
+  });
+
+  test('convex name markers make hulls', () {
+    final doc = _import(
+      _gltf(
+        nodes: [
+          {'name': 'Crate-convcol', 'mesh': 0},
+          {'name': 'Ramp-convcolonly', 'mesh': 0},
+        ],
+      ),
+    );
+
+    expect(_shape<ConvexHullShape>(doc, 'Crate-convcol').points, hasLength(12));
+    expect(_components(doc, 'Crate-convcol', 'mesh'), hasLength(1));
+    _shape<ConvexHullShape>(doc, 'Ramp-convcolonly');
+    expect(_components(doc, 'Ramp-convcolonly', 'mesh'), isEmpty);
+  });
+
+  test('name markers match in any letter case', () {
+    final doc = _import(
+      _gltf(
+        nodes: [
+          {'name': 'Rock-COL', 'mesh': 0},
+          {'name': 'Wall-ColOnly', 'mesh': 0},
+          {'name': 'Crate-ConvCol.002', 'mesh': 0},
+        ],
+      ),
+    );
+
+    _shape<TriMeshShape>(doc, 'Rock-COL');
+    expect(_components(doc, 'Rock-COL', 'mesh'), hasLength(1));
+    _shape<TriMeshShape>(doc, 'Wall-ColOnly');
+    expect(_components(doc, 'Wall-ColOnly', 'mesh'), isEmpty);
+    _shape<ConvexHullShape>(doc, 'Crate-ConvCol.002');
   });
 
   test('collision meshes share payloads and store no render geometry', () {
@@ -501,5 +565,21 @@ void main() {
       onWarning: (warning) => warnings.add(warning.message),
     );
     expect(warnings, [contains('OMI_physics_body')]);
+  });
+
+  test('the runtime importer says it ignores name markers', () async {
+    final warnings = <String>[];
+    await importGltf(
+      _gltf(
+        // Lines are skipped before the upload, so this needs no GPU.
+        mode: 1,
+        nodes: [
+          {'name': 'Rock-colonly', 'mesh': 0},
+        ],
+      ),
+      resolveUri: (uri) async => fail('unexpected resource request: $uri'),
+      onWarning: (warning) => warnings.add(warning.message),
+    );
+    expect(warnings, [contains('name markers')]);
   });
 }

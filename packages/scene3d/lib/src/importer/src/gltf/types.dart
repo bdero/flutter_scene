@@ -223,8 +223,10 @@ class GltfPhysicsShape {
     this.mesh,
   });
 
-  GltfPhysicsShape.trimesh(int this.mesh)
-    : type = 'trimesh',
+  /// A collider built from [mesh], a hull when [convex] and its triangles
+  /// otherwise.
+  GltfPhysicsShape.ofMesh(int this.mesh, {bool convex = false})
+    : type = convex ? 'convex' : 'trimesh',
       size = Vector3.zero(),
       radius = 0,
       radiusBottom = 0,
@@ -245,12 +247,17 @@ class GltfPhysicsMaterial {
   GltfPhysicsMaterial({
     required this.dynamicFriction,
     required this.restitution,
+    this.staticFriction,
     this.frictionCombine,
     this.restitutionCombine,
   });
 
   final double dynamicFriction;
   final double restitution;
+
+  /// Null when the file leaves it out. The engine has one friction value and
+  /// uses [dynamicFriction].
+  final double? staticFriction;
   final String? frictionCombine;
   final String? restitutionCombine;
 }
