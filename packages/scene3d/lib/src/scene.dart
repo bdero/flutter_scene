@@ -1042,8 +1042,10 @@ base class Scene implements SceneGraph {
   /// Whether punctual lights shade through per-view froxel clustering (the
   /// view frustum subdivided into screen tiles and depth slices, each shading
   /// only the lights that reach it) instead of per-object light lists. On by
-  /// default for perspective and orthographic views; frames using light
-  /// channel masks fall back to the per-object path. Clustering removes the per-object light cap, so a large mesh
+  /// default for perspective and orthographic views, and it honors light
+  /// channels. A frame falls back to the per-object path only when a light
+  /// and a node both carry a channel mask that is negative or sets a bit
+  /// above 23. Clustering removes the per-object light cap, so a large mesh
   /// reached by many lights shades them all. Disable to compare, or to force
   /// the per-object path.
   /// {@category Lighting and environment}

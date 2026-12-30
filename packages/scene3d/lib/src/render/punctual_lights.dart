@@ -384,14 +384,21 @@ class PunctualLightBuffer {
 
     // Froxel records carry each light's channel mask as an exact float32
     // integer (24 bits), matched in the fragment loop against the draw's mask.
-    // Masks outside 0..0xFFFFFF fall back to per-object lists.
+    // Truncating one side to 24 bits is exact while the other side fits, so
+    // the frame falls back to per-object lists only when both a light and an
+    // item carry a mask outside 0..0xFFFFFF.
+    // TODO(light-channel-width): settle one documented mask width for nodes
+    // and lights (docs say 8 bits), mask at the source, and drop this
+    // fallback.
     _cullables = packed.cullables;
     _froxelsEligible =
         enableFroxels &&
-        packed.cullables.every(
-          (light) => _fitsFroxelChannelMask(light.channelMask),
-        ) &&
-        items.every((item) => _fitsFroxelChannelMask(item.lightChannelMask));
+        (packed.cullables.every(
+              (light) => _fitsFroxelChannelMask(light.channelMask),
+            ) ||
+            items.every(
+              (item) => _fitsFroxelChannelMask(item.lightChannelMask),
+            ));
 
     stampShadowRows(
       packed.params,
@@ -548,9 +555,9 @@ class PunctualLightBuffer {
   static const double _froxelFar = 100.0;
   static const int _froxelTexWidth = 1024;
   // float32 represents integers up to 2^24 - 1 losslessly.
-  static const int _kMaxFroxelChannelMask = 0xFFFFFF;
+  static const int _froxelChannelMask = 0xFFFFFF;
   static bool _fitsFroxelChannelMask(int mask) =>
-      mask >= 0 && mask <= _kMaxFroxelChannelMask;
+      mask >= 0 && mask <= _froxelChannelMask;
 
   // Several views build froxels in one frame (screen views, probe faces), and
   // how many is a property of the scene, so this ring sizes itself to the
@@ -745,7 +752,7 @@ class PunctualLightBuffer {
       final rel = Vector3.zero();
       for (var li = 0; li < lights.length; li++) {
         final light = lights[li];
-        if ((light.channelMask & _kMaxFroxelChannelMask) == 0) continue;
+        if ((light.channelMask & _froxelChannelMask) == 0) continue;
         final bit = 1 << li;
         final bounds = light.bounds;
         final position = light.worldPosition;
@@ -795,8 +802,8 @@ class PunctualLightBuffer {
         }
       }
 
+      // Positions in [lights], resolved to rows and masks when written.
       final records = <int>[];
-      final recordMasks = <int>[];
       final sharedOffsets = <int, int>{};
       final sharedCounts = <int, int>{};
       final offsets = _froxelOffsets..fillRange(0, froxelCount, 0);
@@ -811,8 +818,7 @@ class PunctualLightBuffer {
           count = 0;
           for (var li = 0; li < lights.length; li++) {
             if ((mask & (1 << li)) != 0) {
-              records.add(lights[li].index);
-              recordMasks.add(lights[li].channelMask & _kMaxFroxelChannelMask);
+              records.add(li);
               count++;
             }
           }
@@ -836,9 +842,10 @@ class PunctualLightBuffer {
         data[i * 4 + 1] = counts[i].toDouble();
       }
       for (var i = 0; i < records.length; i++) {
+        final light = lights[records[i]];
         final base = (froxelCount + i) * 4;
-        data[base] = records[i].toDouble();
-        data[base + 1] = recordMasks[i].toDouble();
+        data[base] = light.index.toDouble();
+        data[base + 1] = (light.channelMask & _froxelChannelMask).toDouble();
       }
       return (
         data: data,
@@ -858,7 +865,7 @@ class PunctualLightBuffer {
 
     final rel = Vector3.zero();
     for (final light in lights) {
-      if ((light.channelMask & _kMaxFroxelChannelMask) == 0) continue;
+      if ((light.channelMask & _froxelChannelMask) == 0) continue;
       final bounds = light.bounds;
       final position = light.worldPosition;
       if (bounds == null || position == null) {
@@ -927,6 +934,9 @@ class PunctualLightBuffer {
     // overfull froxel keeps its nearest lights (measured to the froxel's
     // center, directionals first since distance never attenuates them), so
     // the dropped excess is always the least visible.
+    // TODO(froxel-channel-budget): the cap applies before the shader's channel
+    // test, so nearer lights on other channels can crowd out a node's own.
+    // Budget per channel set, or raise the cap, if a scene hits it.
     final records = <int>[];
     final shared = <String, (int, int)>{};
     final table = List<(int, int)>.filled(froxelCount, (0, 0));
@@ -981,7 +991,7 @@ class PunctualLightBuffer {
       final row = records[i];
       final base = (froxelCount + i) * 4;
       data[base] = row.toDouble();
-      data[base + 1] = (lightsByRow[row]!.channelMask & _kMaxFroxelChannelMask)
+      data[base + 1] = (lightsByRow[row]!.channelMask & _froxelChannelMask)
           .toDouble();
     }
     return (

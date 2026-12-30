@@ -1851,9 +1851,10 @@ class Lighting {
   final gpu.Texture? punctualIndexTexture;
 
   /// This view's froxel clustering, or null when the view shades through the
-  /// per-object light lists (a degenerate projection, non-uniform light
-  /// channels, or clustering disabled). When set, [punctualIndexTexture] and
-  /// its dimensions describe the froxel data texture.
+  /// per-object light lists (a degenerate projection, channel masks outside
+  /// the clustered range, or clustering disabled). When set,
+  /// [punctualIndexTexture] and its dimensions describe the froxel data
+  /// texture.
   final FroxelLighting? froxels;
 
   /// Number of light rows in [punctualParamsTexture]. Zero leaves punctual

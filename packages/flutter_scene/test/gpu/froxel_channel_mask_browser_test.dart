@@ -1,6 +1,7 @@
 // Verifies that PunctualLightBuffer keeps froxels eligible for 24-bit
 // lightChannelMask values, invalidates cached froxels when a light's
-// channelMask changes, and falls back to per-object lists above bit 23.
+// channelMask changes, and falls back to per-object lists only when a light
+// and an item both carry a mask outside 24 bits.
 //
 // ignore_for_file: implementation_imports
 @TestOn('browser')
@@ -51,7 +52,7 @@ void main() {
   setUpAll(gpu.initializeGpuBackend);
 
   test(
-    'froxels stay eligible for 24-bit masks, rebuild on mask change, and fall back above bit 23',
+    'froxels stay eligible for 24-bit masks, rebuild on mask change, and fall back when both sides pass bit 23',
     () {
       final buffer = PunctualLightBuffer();
       final geometry = _StubGeometry();
@@ -157,52 +158,55 @@ void main() {
       expect(buffer.debugPerObjectAssignmentCount, 0);
       item.lightChannelMask = 0x01;
 
-      // A mask above 24 bits falls back to per-object lists.
-      light.channelMask = 1 << 24;
-      final fallbackLight = buffer.build(
-        directionals: const [],
-        primaryDirectional: null,
-        points: [lightComp],
-        spots: const [],
-        items: [item],
-        bvh: bvh,
-        enableFroxels: true,
-      );
-      if (fallbackLight.paramsTexture case final t?) created.add(t);
-      if (fallbackLight.indexTexture case final t?) created.add(t);
-      expect(fallbackLight.internalBuffer, isNull);
-      expect(buffer.debugPerObjectAssignmentCount, greaterThan(0));
+      PunctualLighting build() {
+        final lighting = buffer.build(
+          directionals: const [],
+          primaryDirectional: null,
+          points: [lightComp],
+          spots: const [],
+          items: [item],
+          bvh: bvh,
+          enableFroxels: true,
+        );
+        if (lighting.paramsTexture case final t?) created.add(t);
+        // Reading the index texture of a clustered frame would assign the
+        // per-object lists it deferred.
+        if (lighting.internalBuffer != null) return lighting;
+        if (lighting.indexTexture case final t?) created.add(t);
+        return lighting;
+      }
 
-      // Negative masks also fall back to per-object lists.
-      light.channelMask = -1;
-      final fallbackNegative = buffer.build(
-        directionals: const [],
-        primaryDirectional: null,
-        points: [lightComp],
-        spots: const [],
-        items: [item],
-        bvh: bvh,
-        enableFroxels: true,
-      );
-      if (fallbackNegative.paramsTexture case final t?) created.add(t);
-      if (fallbackNegative.indexTexture case final t?) created.add(t);
-      expect(fallbackNegative.internalBuffer, isNull);
+      // A mask outside 24 bits on one side stays clustered while the other
+      // side fits, "every channel" spelled -1 included.
+      for (final (lightMask, itemMask) in const [
+        (1 << 24, 0x01),
+        (-1, 0x01),
+        (0x02, 1 << 24),
+        (0x02, -1),
+      ]) {
+        light.channelMask = lightMask;
+        item.lightChannelMask = itemMask;
+        final reason = 'light $lightMask, item $itemMask';
+        expect(build().internalBuffer, isNotNull, reason: reason);
+        expect(buffer.debugPerObjectAssignmentCount, 0, reason: reason);
+      }
 
-      // Item mask above 24 bits also falls back.
-      light.channelMask = 0x02;
-      item.lightChannelMask = 1 << 24;
-      final fallbackItem = buffer.build(
-        directionals: const [],
-        primaryDirectional: null,
-        points: [lightComp],
-        spots: const [],
-        items: [item],
-        bvh: bvh,
-        enableFroxels: true,
-      );
-      if (fallbackItem.paramsTexture case final t?) created.add(t);
-      if (fallbackItem.indexTexture case final t?) created.add(t);
-      expect(fallbackItem.internalBuffer, isNull);
+      // A light and an item both outside 24 bits fall back to per-object
+      // lists.
+      for (final (lightMask, itemMask) in const [
+        (1 << 24, -1),
+        (-1, 1 << 24),
+      ]) {
+        light.channelMask = lightMask;
+        item.lightChannelMask = itemMask;
+        final reason = 'light $lightMask, item $itemMask';
+        expect(build().internalBuffer, isNull, reason: reason);
+        expect(
+          buffer.debugPerObjectAssignmentCount,
+          greaterThan(0),
+          reason: reason,
+        );
+      }
     },
   );
 }
