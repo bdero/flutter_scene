@@ -72,16 +72,8 @@ final class WebGlShaderLibrary extends ShaderLibrary {
       WebGlShaderLibrary._(_entriesOf(data));
 
   /// The `opengl_es` entries of the bundle in [data], by name.
-  static Map<String, fb.BackendShader> _entriesOf(ByteData data) {
-    final bundle = fb.ShaderBundle(
-      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-    );
-    return {
-      for (final entry in bundle.shaders ?? const <fb.Shader>[])
-        if ((entry.name, entry.openglEs) case (final name?, final backend?))
-          name: backend,
-    };
-  }
+  static Map<String, fb.BackendShader> _entriesOf(ByteData data) =>
+      fb.readShaderBundle(data, backend: .openglEs);
 
   static WebGlShader _buildFromBackend(fb.BackendShader backend) {
     final stage = backend.stage == fb.ShaderStage.kFragment

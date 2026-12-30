@@ -1,4 +1,4 @@
-import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_core/gpu_backend.dart' as gpu;
 import 'package:flutter_scene/src/gpu/impeller/impeller_backend.dart';
 
 /// Makes Impeller, through Flutter GPU, the engine's GPU backend.

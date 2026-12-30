@@ -12,13 +12,9 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_gpu/gpu.dart' as fg;
 
-import 'package:scene_core/src/gpu/api/_gpu.dart';
-import 'package:scene_core/src/gpu/shared/encoded_image_types.dart';
-import 'package:scene_core/src/gpu/shared/external_target.dart';
-import 'package:scene_core/src/gpu/shared/gpu_capabilities.dart';
-import 'package:scene_core/src/gpu/shared/gpu_compute_limits.dart';
-import 'package:scene_core/src/gpu/shared/shader_library_sources.dart';
-import 'package:scene_core/src/gpu/shared/texture_size_search.dart';
+import 'package:scene_core/gpu_backend.dart';
+// Temporary coordination with the renderer for Flutter GPU's pass splitting.
+import 'package:scene_core/src/gpu/api/_gpu.dart' show beforeCommandBufferSplit;
 
 /// A backend that draws through Flutter GPU.
 GpuBackend createImpellerBackend() => _ImpellerBackend();

@@ -66,9 +66,9 @@ bool get isSceneHostInstalled => _host != null;
 SceneHost get sceneHost =>
     _host ??
     (throw StateError(
-      'No host is installed for flutter_scene. A Flutter app installs one at '
-      'startup. Call FlutterScene.ensureInitialized() first where that has '
-      'not run, such as a background isolate.',
+      'No host is installed for flutter_scene. Call '
+      'FlutterScene.ensureInitialized() in a Flutter app or installSceneHost() '
+      'from package:scene_core/host.dart in a standalone host.',
     ));
 
 /// Installs [host]. A second install replaces the first, which a test uses
