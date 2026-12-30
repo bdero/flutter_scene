@@ -30,6 +30,7 @@ import 'package:scene3d/src/render/frame_transients.dart';
 import 'package:scene3d/src/render/shadow_atlas_layout.dart';
 import 'package:scene3d/src/scene_encoder.dart' show resolvePipeline;
 import 'package:scene3d/src/render/uniform_slots.dart';
+import 'package:scene3d/src/render/viewport_camera.dart' show depthRasterOf;
 
 /// Packs the `PostShadowInfo` std140 block a depth-aware custom pass reads
 /// (exposed as [RenderPassContext.shadowInfo]) from the frame's [cascades],
@@ -115,7 +116,7 @@ ByteData packPostCameraPrevInfo({
     f[16] = projection.scaleX;
     f[17] = projection.scaleY;
     f[18] = projection.far;
-    f[19] = projection.near;
+    f[19] = depthRasterOf(camera).near ?? projection.near;
     f[24] = projection.offsetX;
     f[25] = projection.offsetY;
     f[26] = projection.orthographicFlag;
@@ -861,7 +862,8 @@ class RenderPassContext {
   ///
   /// * `vec4 projection`: xy the view-space extent per unit of NDC (the half-fov
   ///   tangents for perspective, the half width and height for orthographic),
-  ///   z near, w far.
+  ///   z near, w far. The near is the plane the frame clips at, which a view
+  ///   fits to its visible content.
   /// * `vec4 camera_right`, `vec4 camera_up`, `vec4 camera_forward`: the camera
   ///   basis in xyz, matching the depth prepass's view space (the eye at the
   ///   origin looking down +forward). `camera_right.w` and `camera_up.w` are the
@@ -880,7 +882,7 @@ class RenderPassContext {
       final projection = ProjectionParams.of(camera.projection, dimensions);
       f[0] = projection.scaleX;
       f[1] = projection.scaleY;
-      f[2] = projection.near;
+      f[2] = depthRasterOf(camera).near ?? projection.near;
       f[3] = projection.far;
       f[7] = projection.offsetX;
       f[11] = projection.offsetY;
