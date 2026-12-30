@@ -418,7 +418,7 @@ class SsrPass extends RenderGraphPass {
         previousJitterNdc: _previousJitterNdc,
         debugPrefix: 'ssr',
         commandBuffer: commandBuffer,
-        pipelines: svgfPipelines,
+        pipelines: svgfPipelines!,
       );
       context.texturePool.releaseScoped(reflection);
     }
