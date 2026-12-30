@@ -564,13 +564,18 @@ void main() {
   test("an app's own material gets variants for its definition, recorded "
       'beside the bundle the app built', () async {
     const source = 'shaders/glow.fmat';
+    // It includes GLSL of the app's own, from a directory the index names.
     _write(
       app,
       source,
       File(
         '../flutter_scene/test/fmat_corpus/features.fmat',
-      ).readAsStringSync(),
+      ).readAsStringSync().replaceFirst(
+        'fragment {',
+        'fragment {\n  #include <app_shared.glsl>\n',
+      ),
     );
+    _write(app, 'glsl/app_shared.glsl', 'float AppShared() { return 1.0; }\n');
     // What the app's build hook would have left in its tree.
     final tree = GeneratedAssetTree.open(app.uri, 'app');
     final index = tree.fileUri(
@@ -593,6 +598,7 @@ void main() {
           'package': 'app',
           'bundleName': 'materials',
           'defines': <String>[],
+          'includeDirectories': ['./glsl/'],
           'materials': {
             'CorpusFeatures': {'entryName': 'CorpusFeatures', 'source': source},
           },
