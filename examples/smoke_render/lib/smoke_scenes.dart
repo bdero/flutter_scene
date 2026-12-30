@@ -2044,7 +2044,10 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
   // shadow-casting spot raking the same plane, with no directional light so
   // the shadow atlas holds only punctual tiles. Guards the spot's perspective
   // tile and the point light's six quadrant-packed cube faces (dominant-axis
-  // face selection, analytic depth reconstruction) across backends.
+  // face selection, analytic depth reconstruction) across backends. The
+  // lights sit on separate channels, the point light with the post and the
+  // spot with the slab, and the plane takes both, so the clustered light loop
+  // must drop one light per blocker while every shadow still lands.
   SmokeScene('punctual_shadows', () {
     final scene = Scene();
     final material = PhysicallyBasedMaterial()
@@ -2053,15 +2056,18 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
       ..roughnessFactor = 0.9
       ..vertexColorWeight = 0.0;
     scene.add(
-      Node(mesh: Mesh(PlaneGeometry(width: 4.0, depth: 3.2), material)),
+      Node(mesh: Mesh(PlaneGeometry(width: 4.0, depth: 3.2), material))
+        ..lightChannelMask = 0x03,
     );
     scene.add(
       Node(mesh: Mesh(CuboidGeometry(vm.Vector3(0.16, 1.4, 0.16)), material))
-        ..localTransform = vm.Matrix4.translation(vm.Vector3(-0.7, 0.7, 0.2)),
+        ..localTransform = vm.Matrix4.translation(vm.Vector3(-0.7, 0.7, 0.2))
+        ..lightChannelMask = 0x01,
     );
     scene.add(
       Node(mesh: Mesh(CuboidGeometry(vm.Vector3(0.9, 0.12, 0.7)), material))
-        ..localTransform = vm.Matrix4.translation(vm.Vector3(0.7, 0.45, -0.3)),
+        ..localTransform = vm.Matrix4.translation(vm.Vector3(0.7, 0.45, -0.3))
+        ..lightChannelMask = 0x02,
     );
     scene.add(
       Node()
@@ -2073,6 +2079,7 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
               range: 9.0,
               castsShadow: true,
               shadowMapResolution: 256,
+              channelMask: 0x01,
             ),
           ),
         ),
@@ -2089,6 +2096,7 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
               outerConeAngle: 0.7,
               castsShadow: true,
               shadowMapResolution: 512,
+              channelMask: 0x02,
             ),
           ),
         ),

@@ -3,6 +3,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter_gpu_shaders/environment.dart';
 // ignore: implementation_imports
@@ -20,6 +21,8 @@ import 'package:scene3d/src/render/shadow_catcher_bake_pass.dart';
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
+
+import 'support/gpu_available.dart';
 
 class _StubGeometry extends Geometry {
   @override
@@ -66,6 +69,62 @@ Future<Object?> _compileReflection(
   return jsonDecode(reflection.readAsStringSync());
 }
 
+// Draws a catcher plane under a hidden caster lit by a sun on channel 0x01,
+// and returns the alpha the catcher left at the middle of the sun's shadow.
+Future<int> _sunShadowAlpha({
+  required int catcherChannels,
+  required ShadowCatcherMode mode,
+}) async {
+  const size = 32;
+  final scene = Scene()
+    ..antiAliasingMode = AntiAliasingMode.none
+    ..maxGpuFramesInFlight = 0
+    ..directionalLight = DirectionalLight(
+      direction: Vector3(0.1, -1, 0.1),
+      castsShadow: true,
+      channelMask: 0x01,
+    );
+  addTearDown(scene.dispose);
+  scene.add(
+    Node(
+      mesh: Mesh(
+        PlaneGeometry(width: 4, depth: 4),
+        ShadowCatcherMaterial(aoStrength: 0, mode: mode),
+      ),
+    )..lightChannelMask = catcherChannels,
+  );
+  scene.add(
+    Node(mesh: Mesh(CuboidGeometry(Vector3.all(1)), UnlitMaterial()))
+      ..localTransform = Matrix4.translation(Vector3(0, 1, 0))
+      ..shadowCastingMode = ShadowCastingMode.shadowsOnly,
+  );
+  final camera = PerspectiveCamera(
+    position: Vector3(0, 4, 4),
+    target: Vector3.zero(),
+  );
+  final target = RenderTexture(
+    width: size,
+    height: size,
+    update: RenderTextureUpdate.everyFrame,
+  );
+  scene.views.add(RenderView(camera: camera, target: target));
+  // A baked catcher shows its footprint the frame after the bake.
+  for (var frame = 0; frame < 3; frame++) {
+    final recorder = ui.PictureRecorder();
+    scene.render(
+      camera,
+      ui.Canvas(recorder),
+      viewport: const ui.Rect.fromLTWH(0, 0, size + 0.0, size + 0.0),
+      pixelRatio: 1.0,
+    );
+    recorder.endRecording().dispose();
+  }
+  final image = target.texture!.asImage();
+  final bytes = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+  image.dispose();
+  return bytes.getUint8((size ~/ 2 * size + size ~/ 2) * 4 + 3);
+}
+
 Set<String> _samplerNames(Object? reflection) {
   final samplers =
       (reflection as Map<String, Object?>)['sampled_images'] as List<Object?>?;
@@ -76,6 +135,12 @@ Set<String> _samplerNames(Object? reflection) {
 }
 
 void main() {
+  // Without a binding gpuAvailable() is false everywhere.
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final noGpu = gpuAvailable()
+      ? null
+      : 'Requires a GPU device: --enable-impeller --enable-flutter-gpu.';
+
   // These cover the catcher once its shaders are in; without them it draws
   // nothing (physical_bundle_on_demand_test.dart).
   setUp(() => debugPhysicalMaterialResourcesReadyOverride = true);
@@ -285,6 +350,24 @@ void main() {
       isFalse,
     );
   });
+
+  test("a catcher outside the sun's channels draws no sun shadow", () async {
+    // The shared setUp only claims the shaders are in, a draw needs them.
+    debugPhysicalMaterialResourcesReadyOverride = null;
+    await Scene.preload();
+    for (final mode in ShadowCatcherMode.values) {
+      expect(
+        await _sunShadowAlpha(catcherChannels: 0x01, mode: mode),
+        greaterThan(100),
+        reason: "$mode on the sun's channel",
+      );
+      expect(
+        await _sunShadowAlpha(catcherChannels: 0x02, mode: mode),
+        0,
+        reason: "$mode off the sun's channel",
+      );
+    }
+  }, skip: noGpu);
 
   test('alpha composition follows the documented formula', () {
     // alpha = saturate(intensity * (1 - visibility) + ao * (1 - occlusion))

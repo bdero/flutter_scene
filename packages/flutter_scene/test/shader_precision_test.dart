@@ -13,6 +13,12 @@ import 'package:flutter_test/flutter_test.dart';
 
 String _shader(String name) => File('shaders/$name').readAsStringSync();
 
+// The channel test's operands, declared by both loops that walk froxel
+// records.
+const _nodeChannelMask =
+    'highp uint node_channel_mask = uint(round(frag_info.model_scale.w));';
+const _punctualRecord = 'highp vec2 punctual_record = FetchPunctualRecord(';
+
 void main() {
   test('lit and unlit fragment sources open with the mediump default', () {
     for (final name in [
@@ -126,6 +132,8 @@ fragment {
       'highp mat4 light_space_matrix[4];',
       'highp vec4 ssao_params;',
       'highp vec4 froxel_grid;',
+      // w carries the draw's 24-bit light channel mask.
+      'highp vec4 model_scale;',
       'highp vec2 GetScreenUv()',
       'highp float GetFragmentViewDepth()',
     ]) {
@@ -148,6 +156,7 @@ fragment {
       'highp float receiver_depth = proj.z',
       'highp vec4 FetchPunctualTexel(int light_index, int col)',
       'highp float FetchPunctualIndex(int j)',
+      'highp vec2 FetchPunctualRecord(int j)',
       'highp vec2 PunctualLightSlice()',
     ]) {
       expect(shadows, contains(decl));
@@ -156,16 +165,25 @@ fragment {
     for (final decl in [
       // Past the froxel table's 2304 entries, where fp16 skips odd integers.
       'highp vec2 punctual_slice = PunctualLightSlice();',
+      // 24-bit channel masks, which fp16 cannot hold past 11 bits.
+      _nodeChannelMask,
+      _punctualRecord,
       'highp vec3 direct = vec3(0.0);',
       'highp vec3 ambient =',
       'highp vec3 out_color = ambient',
     ]) {
       expect(lighting, contains(decl));
     }
-    expect(
-      File('assets/materials/shadow_catcher.fmat').readAsStringSync(),
-      contains('highp vec2 slice = PunctualLightSlice();'),
-    );
+    final catcher = File(
+      'assets/materials/shadow_catcher.fmat',
+    ).readAsStringSync();
+    for (final decl in [
+      'highp vec2 slice = PunctualLightSlice();',
+      _nodeChannelMask,
+      _punctualRecord,
+    ]) {
+      expect(catcher, contains(decl));
+    }
     // The BRDF terms that can exceed fp16 clamp to its range.
     expect(_shader('pbr.glsl'), contains('kMediumpFloatMax'));
   });
