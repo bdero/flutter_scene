@@ -315,6 +315,16 @@ abstract class Geometry {
     onVerticesChanged();
   }
 
+  /// Draws the vertex and custom attribute streams [source] holds now.
+  @internal
+  void shareVertexStreamsOf(Geometry source) {
+    setVertexStreams(source._vertexStreams, source._vertexCount);
+    _customAttributes
+      ..clear()
+      ..addAll(source._customAttributes);
+    _resolved.clear();
+  }
+
   // Extra per-vertex attribute streams a material's custom `attributes` read,
   // keyed by the shader `in` name. Bound after the base vertex streams, as the
   // draw's vertex shader declares them (see [useVertexAttributes]). Populated
