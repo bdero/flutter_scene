@@ -613,7 +613,7 @@ class SsaoBlurPass extends RenderGraphPass {
         currentJitterNdc: _currentJitterNdc,
         previousJitterNdc: _previousJitterNdc,
         debugPrefix: 'ao',
-        pipelines: svgfPipelines,
+        pipelines: svgfPipelines!,
       );
       context.texturePool.releaseScoped(raw);
       context.blackboard.set(kSsaoTextureBlackboardKey, denoised);
