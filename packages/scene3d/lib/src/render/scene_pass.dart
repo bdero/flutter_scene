@@ -537,29 +537,8 @@ class ScenePass extends RenderGraphPass {
     );
 
     final commandBuffer = context.beginCommandBuffer();
-    final renderPass = commandBuffer.createRenderPass(target);
-
-    // Draw the background first, behind the geometry. It writes no depth, so
-    // the opaque phase (depth-tested against the cleared far value) draws
-    // over it; the encoder constructor below re-asserts the opaque state.
-    final skybox = _skybox;
-    if (skybox != null) {
-      encodeSkybox(
-        renderPass,
-        context.transientsBuffer,
-        skybox,
-        _environmentMap,
-        _environmentIntensity,
-        _environmentTransform,
-        _camera,
-        _dimensions,
-        environmentMapB: _environmentMapB,
-        environmentBlend: _environmentBlend,
-      );
-    }
-
     final encoder = SceneEncoder(
-      renderPass,
+      commandBuffer,
       context.transientsBuffer,
       _camera,
       _dimensions,
@@ -598,6 +577,29 @@ class ScenePass extends RenderGraphPass {
       activeRenderCounters.culled += rejected;
     }
     cullWatch?.stop();
+
+    final renderPass = commandBuffer.createRenderPass(target);
+
+    // Draw the background first, behind the geometry. It writes no depth, so
+    // the opaque phase (depth-tested against the cleared far value) draws
+    // over it; the encoder below re-asserts the opaque state.
+    final skybox = _skybox;
+    if (skybox != null) {
+      encodeSkybox(
+        renderPass,
+        context.transientsBuffer,
+        skybox,
+        _environmentMap,
+        _environmentIntensity,
+        _environmentTransform,
+        _camera,
+        _dimensions,
+        environmentMapB: _environmentMapB,
+        environmentBlend: _environmentBlend,
+      );
+    }
+
+    encoder.beginOpaque(renderPass);
 
     if (!capture || !encoder.hasPendingSceneColorReaders) {
       final flushWatch = profileRendering ? (Stopwatch()..start()) : null;

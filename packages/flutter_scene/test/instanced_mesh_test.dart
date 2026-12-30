@@ -58,6 +58,16 @@ InstancedMesh _instancedMesh({
 
 void main() {
   group('InstancedMesh instances', () {
+    test('GPU culling opts into per-instance CPU fallback', () {
+      expect(_instancedMesh().gpuCullInstances, isFalse);
+      final mesh = InstancedMesh(
+        geometry: _StubGeometry(),
+        material: _StubMaterial(),
+        gpuCullInstances: true,
+      );
+      expect(mesh.cullInstances, isTrue);
+      expect(mesh.gpuCullInstances, isTrue);
+    });
     test('a new instanced mesh has no instances', () {
       final mesh = _instancedMesh();
       expect(mesh.instanceCount, 0);
@@ -323,9 +333,11 @@ void main() {
       );
 
       item.refreshInstanceData();
+      final version = item.instanceDataVersion;
       expect(item.cullVisibleInstances(frustum, const []), isTrue);
       item.worldTransform.setTranslationRaw(20, 0, 0);
       item.refreshInstanceData();
+      expect(item.instanceDataVersion, greaterThan(version));
       expect(item.cullVisibleInstances(frustum, const []), isFalse);
     });
   });
