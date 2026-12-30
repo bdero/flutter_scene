@@ -563,6 +563,12 @@ class SsaoBlurPass extends RenderGraphPass {
       if (raw != null) {
         context.texturePool.releaseScoped(raw);
       }
+      // The frame is discarded. A stand-in keeps lit materials on the shader
+      // variant a frame with occlusion draws.
+      context.blackboard.set(
+        kSsaoTextureBlackboardKey,
+        Material.getWhitePlaceholderTexture(),
+      );
       return;
     }
 
