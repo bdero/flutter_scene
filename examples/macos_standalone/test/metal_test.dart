@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:scene_core/gpu.dart' show textureLimits;
 import 'package:scene_core/gpu_backend.dart' as gpu;
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
 // Inspect the raw test fixtures, including targets the renderer never loads.
@@ -534,10 +535,11 @@ kernel void copyColor(texture2d<float> src [[texture(0)]], sampler s [[sampler(0
 
   test('Metal reports texture limits and rejects oversize allocations', () {
     final c = backend.context;
-    expect(c.maxTextureWidth, anyOf(16384, 32768));
-    expect(c.maxTextureHeight, c.maxTextureWidth);
-    expect(c.maxTexture3DSize, 2048);
-    expect(c.maxTextureArrayLayers, 2048);
+    final limits = textureLimits;
+    expect(limits.maxSize2D, anyOf(16384, 32768));
+    expect(c.enforcedMaxTextureSize, limits.maxSize2D);
+    expect(limits.maxSize3D, 2048);
+    expect(limits.maxArrayLayers, 2048);
     expect(
       () => Texture3D.empty(width: 1, height: 1, depth: 2049),
       throwsRangeError,
@@ -547,7 +549,11 @@ kernel void copyColor(texture2d<float> src [[texture(0)]], sampler s [[sampler(0
       throwsRangeError,
     );
     expect(
-      () => c.createTexture(.devicePrivate, c.maxTextureWidth! + 1, 1),
+      () => c.createTexture(.devicePrivate, limits.maxSize2D + 1, 1),
+      throwsRangeError,
+    );
+    expect(
+      () => c.createTexture(.devicePrivate, 1, limits.maxSize2D + 1),
       throwsRangeError,
     );
   });

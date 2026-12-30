@@ -81,23 +81,30 @@ final class _Context extends GpuContext {
   bool get doesSupportManuallyMippedTextures => true;
   @override
   bool get doesSupportTextureArrays => true;
-  @override
-  int get maxTextureSize => 16384;
 
-  // Metal feature set tables, GPU implementation limits by family.
+  // Use the same family limit for the public query and allocation checks.
   @override
-  late final int maxTextureWidth = device.supportsFamily(.apple10)
+  late final int maxTextureSize = device.supportsFamily(.apple10)
       ? 32768
       : 16384;
   @override
-  int get maxTextureHeight => maxTextureWidth;
+  int get enforcedMaxTextureSize => maxTextureSize;
   @override
   int get maxTextureArrayLayers => 2048;
   @override
   int get maxTexture3DSize => 2048;
   @override
   bool supports16BitTextureLinearFiltering(PixelFormat format) =>
-      format.is16BitDataFormat;
+      switch (format) {
+        .r16Float ||
+        .r16g16Float ||
+        .r16UNormInt ||
+        .r16SNormInt ||
+        .r16g16UNormInt ||
+        .r16g16SNormInt ||
+        .r16g16b16a16UNormInt => true,
+        _ => false,
+      };
 
   @override
   bool supportsTextureCompression(TextureCompressionFamily family) => false;

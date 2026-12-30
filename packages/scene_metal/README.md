@@ -32,9 +32,11 @@ unsigned normalized values. Upload raw binary16 bits for half floats.
 These seven formats are sample-only in Scene. RGBA16Float retains its
 render-target and storage support.
 
-The public GPU limits distinguish 2D sampling dimensions from render
-targets. On Apple Silicon the maximum array layer count and maximum
-volume side are both 2048. A 3D upload writes one Z slice at a time.
+Read `textureLimits` from `package:scene_core/gpu.dart` for the maximum
+2D side, array layer count and volume side. Metal enforces the same
+2D side limit on width and height. On Apple Silicon the maximum array
+layer count and maximum volume side are both 2048. A 3D upload writes
+one Z slice at a time.
 
 For offscreen work, allocate an `ExternalRenderTarget`, call
 `Scene.renderViewsToTargets`, await `whenGpuDone` and read the color texture

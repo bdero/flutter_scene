@@ -15,7 +15,7 @@
       "id": "physical#shaderbundle",
       "owner": "scene3d",
       "file": "material.physical.shaderbundle",
-      "stamp": "7df864ced9baf86f",
+      "stamp": "4248d0d73f34bc3e",
       "target": "metalDesktop"
     },
     {
@@ -31,7 +31,7 @@
       "id": "base",
       "owner": "scene3d",
       "file": "shaderbundle.base.shaderbundle",
-      "stamp": "5430d402e03406d3",
+      "stamp": "c4bc1b918cd4b98a",
       "target": "metalDesktop"
     },
     {
@@ -39,7 +39,7 @@
       "id": "canvas",
       "owner": "scene3d",
       "file": "shaderbundle.canvas.shaderbundle",
-      "stamp": "ae61efe943ba1226",
+      "stamp": "e032ef28f55562bc",
       "target": "metalDesktop"
     },
     {
@@ -55,7 +55,7 @@
       "id": "parallax",
       "owner": "scene3d",
       "file": "shaderbundle.parallax.shaderbundle",
-      "stamp": "42c19bb32fbe572e",
+      "stamp": "7ca176523a9a2e4a",
       "target": "metalDesktop"
     }
   ]
