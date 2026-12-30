@@ -1,11 +1,12 @@
 ## Unreleased
 
-* Froxel lighting honors 24-bit `lightChannelMask` values instead of falling back to per-object light lists.
 * Fix point, spot, and area lights drawing as screen tiles of wrong lighting on mobile GPUs.
 * `Node.localTransform` and the `Node` constructor copy the matrix they are given, so one scratch matrix can set many nodes.
 * `RenderView.clearColor` and `RenderView.includeSkybox` give one view its own clear color and leave the scene skybox out of it.
 * Animated skeletons update with fewer temporary objects, and find their keyframes with a binary search.
 * Fix cooked textures flattening the alpha of any block with a single color, which banded soft sprites and masks.
+* Light channel masks no longer turn off froxel clustering for the frame.
+* Fix a shadow catcher drawing the directional light's shadow when its node is outside that light's channels.
 * Frustum culling stops testing a group of items once the whole group is inside the view.
 * `RenderPassContext.applyShader` reads 32-bit float textures such as scene depth with nearest filtering unless a sampler is named.
 * Opaque draws sort with a stable radix sort, which is faster in scenes with thousands of draws and keeps tied draws in submission order.
