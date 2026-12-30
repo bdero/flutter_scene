@@ -144,6 +144,18 @@ bool _isDepthOrStencilFormat(PixelFormat format) {
   }
 }
 
+/// [bytes], copied when its offset is not a multiple of [elementBytes]. A
+/// typed view cannot start between elements, and texels sliced out of a file
+/// buffer often do.
+ByteData _alignedBytes(ByteData bytes, int elementBytes) {
+  if (bytes.offsetInBytes % elementBytes == 0) return bytes;
+  return ByteData.sublistView(
+    Uint8List.fromList(
+      bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+    ),
+  );
+}
+
 final class WebGlTexture extends Texture {
   WebGlTexture._initialize(
     this._gpuContext,
@@ -572,26 +584,20 @@ final class WebGlTexture extends Texture {
     final JSObject view;
     switch (_glFormat.type) {
       case web.WebGL2RenderingContext.FLOAT:
-        view = sourceBytes.buffer
-            .asFloat32List(
-              sourceBytes.offsetInBytes,
-              sourceBytes.lengthInBytes ~/ 4,
-            )
+        final aligned = _alignedBytes(sourceBytes, 4);
+        view = aligned.buffer
+            .asFloat32List(aligned.offsetInBytes, aligned.lengthInBytes ~/ 4)
             .toJS;
       case web.WebGL2RenderingContext.SHORT:
-        view = sourceBytes.buffer
-            .asInt16List(
-              sourceBytes.offsetInBytes,
-              sourceBytes.lengthInBytes ~/ 2,
-            )
+        final aligned = _alignedBytes(sourceBytes, 2);
+        view = aligned.buffer
+            .asInt16List(aligned.offsetInBytes, aligned.lengthInBytes ~/ 2)
             .toJS;
       case web.WebGL2RenderingContext.UNSIGNED_SHORT:
       case web.WebGL2RenderingContext.HALF_FLOAT:
-        view = sourceBytes.buffer
-            .asUint16List(
-              sourceBytes.offsetInBytes,
-              sourceBytes.lengthInBytes ~/ 2,
-            )
+        final aligned = _alignedBytes(sourceBytes, 2);
+        view = aligned.buffer
+            .asUint16List(aligned.offsetInBytes, aligned.lengthInBytes ~/ 2)
             .toJS;
       default:
         view = sourceBytes.buffer

@@ -16,6 +16,7 @@
 * Fix a `RenderTexture` with `generateMipmaps` throwing on native backends.
 * `RenderTexture.mipLevelCount` reports the levels a target really has, and a target that could not build its mip chain is sampled as one level.
 * `DataTextureFormat` adds half-float and normalized 16-bit formats, and `DataTextureFormat.isSupported` says whether the device samples one. They work on the web backends today and report unsupported on native until the engine exposes them.
+* Fix WebGL2 throwing on a 16-bit or float data texture whose bytes start at an unaligned offset.
 * Mirror reflections of an HDR environment are filtered to the radiance cube's resolution, which smooths the aliasing at its poles.
 * Fix a texture keeping the anisotropic filtering of an earlier draw on WebGL2.
 * `TrailComponent` reuses its path and vertex buffers instead of allocating them on every frame and pass.
