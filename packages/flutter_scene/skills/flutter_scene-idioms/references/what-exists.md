@@ -195,6 +195,10 @@ must actually cover every vertex).
 
 `MeshGeometry.fromMeshData(MeshData data, {storage, bufferArena, retainCpuData})`.
 
+`MeshGeometry.sharingVertices(source, {List<int>? indices})` draws a `fixed` mesh's vertices with its
+own indices, uploading only those. `setIndexData(Uint32List)` replaces the indices of any indexed
+mesh, `fixed` included, without uploading vertices.
+
 In-place update (require `GeometryStorage.updatable`, all take `{dirtyStart, dirtyCount}`):
 `updatePositions`, `updateNormals`, `updateTexCoords`, `updateTexCoords1`, `updateColors`,
 `updateTangents`. `rebuild({positions, normals, ...})` may change the vertex/index count.
@@ -633,7 +637,7 @@ Sibling loaders: `loadTexture` (`.fstex`), `loadFmatMaterial`/`loadFmatSky` (`.f
 
 Build hooks (`package:flutter_scene/build_hooks.dart`): `buildScenes({buildInput, buildOutput,
 inputFilePaths, discoveryRoot = 'assets/', assetMode = generatedTree, compressTextures = false})`,
-`buildMaterials({...})`, `buildTextures({..., required textures, contents})`, `buildEngineAssets`,
+`buildMaterials({..., includeDirectories})` (directories of the app's own GLSL to `#include`), `buildTextures({..., required textures, contents})`, `buildEngineAssets`,
 `buildTargetShaderBundleJson`. Outputs land in `flutter_scene_generated/` (never commit
 `.fsceneb`/`.shaderbundle`/`.fmat.json`/`.fstex`). Removed 0.21.0: `legacyOnly`,
 `dataAssetsIfAvailable`, `outputDirectory`.
