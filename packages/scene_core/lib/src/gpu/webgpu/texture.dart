@@ -20,15 +20,15 @@ final class _WebGpuTexture extends Texture {
     required this.enableShaderWriteUsage,
     required this.mipLevelCount,
     this.layerCount = 1,
-  }) : _format = _gpuFormatFor(format, _context.device) {
-    _context.validate16BitTexture(
-      format,
-      storageMode,
-      sampleCount: sampleCount,
-      enableRenderTargetUsage: enableRenderTargetUsage,
-      enableShaderReadUsage: enableShaderReadUsage,
-      enableShaderWriteUsage: enableShaderWriteUsage,
-    );
+  }) : _format = _checkedFormat(
+         _context,
+         format,
+         storageMode,
+         sampleCount: sampleCount,
+         enableRenderTargetUsage: enableRenderTargetUsage,
+         enableShaderReadUsage: enableShaderReadUsage,
+         enableShaderWriteUsage: enableShaderWriteUsage,
+       ) {
     if (layerCount < 1 ||
         (layerCount > 1 &&
             textureType != TextureType.texture2DArray &&
@@ -82,6 +82,29 @@ final class _WebGpuTexture extends Texture {
 
   final _WebGpuContext _context;
   final _GpuFormat _format;
+
+  // Usage is checked before the format is looked up, so a misused 16-bit
+  // format reads as a misuse on a device that lacks the format too.
+  static _GpuFormat _checkedFormat(
+    _WebGpuContext context,
+    PixelFormat format,
+    StorageMode storageMode, {
+    required int sampleCount,
+    required bool enableRenderTargetUsage,
+    required bool enableShaderReadUsage,
+    required bool enableShaderWriteUsage,
+  }) {
+    context.validate16BitTexture(
+      format,
+      storageMode,
+      sampleCount: sampleCount,
+      enableRenderTargetUsage: enableRenderTargetUsage,
+      enableShaderReadUsage: enableShaderReadUsage,
+      enableShaderWriteUsage: enableShaderWriteUsage,
+    );
+    return _gpuFormatFor(format, context.device);
+  }
+
   late final GPUTexture texture;
 
   @override
