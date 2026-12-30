@@ -338,6 +338,43 @@ or `--runs 1` for a smoke test.
   Flutter starts its normal macOS host window. The Dart CLI is headless.
   Host overhead affects both metrics.
 
+### Isolating Metal optimizations
+
+From this directory, run the [comparison](tool/compare_optimizations.py)
+with the general Scene benchmark entry points.
+
+```sh
+python3 tool/compare_optimizations.py
+python3 tool/compare_optimizations.py --report build/optimizations.json
+# Or select a subset in an existing AOT build.
+build/bench/bundle/bin/benchmark --optimizations=fences,mapped
+```
+
+The runner compares Flutter GPU, Metal with `none`, each of the
+[five switches](../../packages/scene_metal/README.md#metal-optimizations)
+in isolation, and `all`. One AOT binary runs every Metal variant. Eight
+rounds balance launch positions and preceding variants. The first round
+also compares each Metal path's final RGBA frame for every scene against
+the control, after the measured batch drains. Five scenes require byte
+equality. Only the orrery varied across repeated control launches. For it
+the runner records and bounds changed pixels (0.02%), mean absolute byte
+error (0.00025) and peak channel error (32 of 255). Captures are temporary.
+Run `--rounds 1` for a smoke test. Use `--no-build` only with the matching
+release binaries. `--no-build --resume` restarts an interrupted round.
+
+`build/optimizations.json` contains per-process summaries. The `metrics`
+object reports frame p50, p95 and p99. The report computes each FPS ratio
+against the control from the same round before taking the median and
+counting wins. `waitUs` measures waiting to reuse a
+target. `animateUs`, `updateUs` and `renderUs` split time through submission,
+including entry and exit of the optional QoS scope. `passesUs` sums render
+graph pass times. `traversalUs` measures Scene pass traversal, frustum
+testing and submission of visible items for batching before draw flush.
+These last two are nested in rendering. Do not add them to total CPU time.
+Metal also reports buffer writes, encoder lifetime, commit time and state
+counters. Compare the same scene within a round and inspect the spread
+across rounds before drawing conclusions about small differences.
+
 ## Updating the shaders
 
 Only maintainers changing Scene's GLSL, shader manifests, material definitions

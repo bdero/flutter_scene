@@ -99,6 +99,39 @@ an empty scope or unavailable timestamps. Intervals can overlap within a frame o
 frames and include GPU stalls. Their sum can exceed frame latency. Use elapsed wall time across a drained batch
 for throughput. See the [benchmark](../../examples/macos_standalone/README.md#compare-backends).
 
+## Metal optimizations
+
+`installMetal` accepts an `optimizations` iterable, empty by default. Select
+individual values from `MetalOptimization` or pass `MetalOptimization.values`
+as the standalone showcase does. The general Scene benchmark can toggle
+them without recompilation. Throughput depends on the workload and host
+scheduling, so measure before enabling them for an application.
+
+- `qos` requests interactive priority for the synchronous portion of
+  `backend.runFrame(() => ...)`. The override ends when the closure returns,
+  even if it throws. Await GPU completion outside the scope. The macOS
+  window host already wraps its draw callback.
+- `memoryless` uses tile memory on supported devices for single-level,
+  render-only transient 2D attachments. Clear or discard on entry and
+  discard or resolve on exit. Use private storage for attachments that must
+  be loaded again, sampled, retained across passes or read back.
+- `fences` lets an empty queue fence join a pending tracked submission.
+  Any intervening untracked commit prevents reuse. Drawables, blits and
+  other work always submit their own native commands.
+- `mapped` keeps a typed view of shared buffer contents until release.
+  Each overwrite still copies the supplied range, and existing completion
+  tracking still protects storage used by earlier frames.
+- `bindings` caches bindings and raster state per render encoder. Streams,
+  uniforms and storage buffers share a stage's registers. Rebinding the
+  same buffer with a new offset updates only that offset.
+
+The timing scope also exposes `timed.timing.metrics`. Counters distinguish
+native commits, folded fences, memoryless attachments, upload bytes, mapping
+reuse, skipped bindings and offset updates. CPU intervals use microseconds.
+`encoderOpenUs` includes Scene work during creation and use of render passes.
+`uploadUs` covers shared buffer writes, and `submitUs` covers registration
+and commit after ending the pass. These intervals can overlap.
+
 ## Window presentation
 
 The [launcher](native/launcher.mm) starts Flutter Zero’s prebuilt macOS

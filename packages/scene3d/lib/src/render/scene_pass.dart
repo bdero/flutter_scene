@@ -535,7 +535,7 @@ class ScenePass extends RenderGraphPass {
       encoder.submit(item);
     }
 
-    final cullWatch = profileRendering ? (Stopwatch()..start()) : null;
+    final cullWatch = Stopwatch()..start();
     if (_includeOffscreen) {
       for (final item in _renderScene.items) {
         submitItem(item);
@@ -551,7 +551,8 @@ class ScenePass extends RenderGraphPass {
       activeRenderCounters.submitted += rejected;
       activeRenderCounters.culled += rejected;
     }
-    cullWatch?.stop();
+    cullWatch.stop();
+    activeRenderCounters.traversalMicros += cullWatch.elapsedMicroseconds;
 
     final split = visibility != null && visibility.pending.isNotEmpty;
     // Depth must outlive the render pass that wrote it whenever a later pass
@@ -656,7 +657,7 @@ class ScenePass extends RenderGraphPass {
       flushWatch?.stop();
       if (profileRendering) {
         _recordProfile(
-          cullWatch!.elapsedMicroseconds,
+          cullWatch.elapsedMicroseconds,
           flushWatch!.elapsedMicroseconds,
         );
       }
@@ -839,7 +840,7 @@ class ScenePass extends RenderGraphPass {
     flushWatch?.stop();
     if (profileRendering) {
       _recordProfile(
-        cullWatch?.elapsedMicroseconds ?? 0,
+        cullWatch.elapsedMicroseconds,
         flushWatch?.elapsedMicroseconds ?? 0,
       );
     }

@@ -190,6 +190,7 @@ final class _Images extends GpuHost {
     final b = buffer as _Buffer;
     if (b.isValid) {
       b.isValid = false;
+      b._mapped = null;
       b.native.ref.release();
     }
   }

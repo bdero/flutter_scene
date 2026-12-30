@@ -22,6 +22,7 @@ import 'package:scene_core/host.dart';
 import 'package:scene_core/shader_bundle.dart' as bundle;
 
 part 'src/resources.dart';
+part 'src/optimizations.dart';
 part 'src/shaders.dart';
 part 'src/commands.dart';
 part 'src/compute.dart';
@@ -31,24 +32,38 @@ part 'src/window.dart';
 
 /// Installs Scene's file and image host and a single Metal command queue.
 /// Call once before Scene.preload() or creating GPU resources.
+/// The experimental [optimizations] are opt-in. Pass [MetalOptimization.values]
+/// to exercise the same paths as the standalone showcase.
 MetalBackend installMetal({
   required Directory root,
   required Directory engine,
   Directory? shaderDirectory,
+  Iterable<MetalOptimization> optimizations = const [],
 }) {
   final files = _Files(root, engine, shaderDirectory);
   installSceneHost(_Host(files));
-  final backend = MetalBackend._(files);
+  final backend = MetalBackend._(
+    files,
+    Set<MetalOptimization>.unmodifiable(optimizations),
+  );
   installGpuBackend(backend);
   return backend;
 }
 
 final class MetalBackend extends GpuBackend with _MetalCompute {
-  MetalBackend._(this.assets);
+  MetalBackend._(this.assets, Set<MetalOptimization> options)
+    : _context = _Context(options);
   final AssetSource assets;
   final _libraries = <String, _Library>{};
   @override
-  final _context = _Context();
+  final _Context _context;
+
+  /// Applies the optional interactive priority only until [produce] returns.
+  /// Wrap animation, update and submission here, then await completion outside.
+  T runFrame<T>(T Function() produce) =>
+      _context.options.contains(MetalOptimization.qos)
+      ? _interactive(produce)
+      : produce();
   @override
   GpuContext get context => _context;
   @override

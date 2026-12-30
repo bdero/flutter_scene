@@ -74,6 +74,7 @@ void main() {
           _draw(vertices: 12, instances: 5);
           activeRenderCounters.pipelineBinds += 2;
           activeRenderCounters.culled += 4;
+          activeRenderCounters.traversalMicros += 17;
         }),
       );
     graph.execute(
@@ -98,6 +99,9 @@ void main() {
     expect(view.passes[2].counters.vertices, 60);
     expect(view.passes[2].counters.pipelineBinds, 2);
     expect(view.passes[2].counters.culled, 4);
+    expect(view.passes[1].counters.traversalMicros, 0);
+    expect(view.passes[2].counters.traversalMicros, 17);
+    expect(frame.counters.toJson()['traversalMicros'], 17);
     for (final pass in view.passes) {
       expect(pass.cpuMicros, greaterThanOrEqualTo(0));
       expect(pass.gpuMicros, isNull);

@@ -20,10 +20,11 @@ enum CityCulling { cpu, gpu }
 typedef BenchSubmission = ({
   FrameCompletion frame,
   Duration? Function()? gpuTime,
+  Map<String, int> Function()? metrics,
 });
 
 BenchSubmission _submit(FrameCompletion Function() encode) =>
-    (frame: encode(), gpuTime: null);
+    (frame: encode(), gpuTime: null, metrics: null);
 
 Map<String, int> _stats(List<int> values) {
   values.sort();
@@ -41,6 +42,8 @@ Future<void> runOffscreenBenchmark(
   String backend, {
   List<CityCulling> city = const [],
   CityVisibility? visibility,
+  BenchSubmission Function(BenchSubmission Function())? frameScope,
+  Future<void> Function(String, gpu.Texture)? capture,
   BenchSubmission Function(FrameCompletion Function()) submit = _submit,
 }) async {
   await Scene.preload(compute: city.contains(CityCulling.gpu));
@@ -91,6 +94,10 @@ Future<void> runOffscreenBenchmark(
           latency = <int>[],
           submitToDone = <int>[],
           gpuTime = <int>[];
+      final metrics = <String, List<int>>{};
+      void record(String name, int value) =>
+          (metrics[name] ??= <int>[]).add(value);
+
       var draws = 0, vertices = 0, indirectDraws = 0;
       // Direct draws expose their instance counts without a GPU readback.
       final directInstances = <int>[];
@@ -98,24 +105,45 @@ Future<void> runOffscreenBenchmark(
 
       Future<void> batch(int start, int count) async {
         for (var i = start; i < start + count; i++) {
+          final waitStart = clock.elapsedMicroseconds;
           if (pending.length == _depth) await pending.removeFirst();
           final target = targets[i % _depth];
           final begin = clock.elapsedMicroseconds;
-          animate(i);
-          scene.update(1 / 60);
-          final submission = submit(
-            () => scene.renderViewsToTargets([
-              RenderViewGroup([
-                RenderView(camera: camera, externalTarget: target),
+          var animated = 0, updated = 0;
+          BenchSubmission render() {
+            animate(i);
+            animated = clock.elapsedMicroseconds;
+            scene.update(1 / 60);
+            updated = clock.elapsedMicroseconds;
+            return submit(
+              () => scene.renderViewsToTargets([
+                RenderViewGroup([
+                  RenderView(camera: camera, externalTarget: target),
+                ]),
               ]),
-            ]),
-          );
+            );
+          }
+
+          final submission = frameScope == null ? render() : frameScope(render);
           final encoded = clock.elapsedMicroseconds;
+          record('waitUs', begin - waitStart);
+          record('animateUs', animated - begin);
+          record('updateUs', updated - animated);
+          record('renderUs', encoded - updated);
+          final stats = scene.renderStats.latest!;
+          record('traversalUs', stats.counters.traversalMicros);
+          var passes = 0;
+          for (final view in stats.views) {
+            for (final pass in view.passes) {
+              passes += pass.cpuMicros;
+            }
+          }
+          record('passesUs', passes);
           if (submission.frame.skipped) {
             throw StateError('$name skipped frame $i');
           }
           towers?.checkDraw();
-          final counters = scene.renderStats.latest!.counters;
+          final counters = stats.counters;
           if (counters.draws == 0) throw StateError('$name drew nothing');
           draws += counters.draws;
           indirectDraws += counters.indirectDraws;
@@ -131,6 +159,7 @@ Future<void> runOffscreenBenchmark(
               submitToDone.add(done - encoded);
               final duration = submission.gpuTime?.call();
               if (duration != null) gpuTime.add(duration.inMicroseconds);
+              submission.metrics?.call().forEach(record);
             }),
           );
         }
@@ -149,6 +178,7 @@ Future<void> runOffscreenBenchmark(
         latency.clear();
         submitToDone.clear();
         gpuTime.clear();
+        metrics.clear();
         draws = vertices = indirectDraws = 0;
         directInstances.clear();
         clock.reset();
@@ -157,7 +187,17 @@ Future<void> runOffscreenBenchmark(
         if (gpuTime.isNotEmpty && gpuTime.length != benchmarkSamples) {
           throw StateError('Incomplete GPU timings for $name');
         }
+        if (metrics.values.any((values) => values.length != benchmarkSamples)) {
+          throw StateError('Incomplete frame metrics for $name');
+        }
+        if (capture != null) {
+          await capture(
+            name,
+            targets[(benchmarkWarmup + benchmarkSamples - 1) % _depth].color,
+          );
+        }
         final report = {
+          'metrics': metrics.map((k, v) => MapEntry(k, _stats(v))),
           'backend': backend,
           'scenario': name,
           if (visibility != null) 'visibility': visibility.name,

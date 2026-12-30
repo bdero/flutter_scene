@@ -73,6 +73,7 @@ Future<void> _render(List<String> args) async {
           Uri.parse('package:scene3d/scene.dart'),
         ))!.resolve('../');
   final backend = installMetal(
+    optimizations: MetalOptimization.values,
     root: isMetalWindowHost ? Directory.fromUri(resources) : Directory.current,
     engine: Directory.fromUri(engine),
   );
@@ -144,7 +145,7 @@ Future<void> _render(List<String> args) async {
         height: height,
       );
       try {
-        await draw(target.color, Duration.zero);
+        await backend.runFrame(() => draw(target.color, Duration.zero));
         if (field != null) {
           print('${await field.readCount()} / ${field.count} visible');
         }

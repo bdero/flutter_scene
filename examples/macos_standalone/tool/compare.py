@@ -1,6 +1,7 @@
 """Build both macOS release executables, alternate runs and print Markdown."""
 import argparse
 import json
+import os
 from pathlib import Path
 from statistics import median
 import subprocess
@@ -24,12 +25,13 @@ def build():
                    cwd=METAL, check=True, stdout=sys.stderr)
 
 
-def run(backend):
+def run(backend, args=(), env=None):
     folder, binary = APPS[backend]
     rows = []
     first_ms = None
     start = time.monotonic()
-    with subprocess.Popen([folder / binary], cwd=folder, stdout=subprocess.PIPE,
+    with subprocess.Popen([folder / binary, *args], cwd=folder, stdout=subprocess.PIPE,
+                          env=None if env is None else {**os.environ, **env},
                           text=True) as process:
         for line in process.stdout:
             if line.startswith('OFFSCREEN_READY'):
@@ -46,13 +48,18 @@ def run(backend):
     return dict(backend=backend, first_ms=first_ms, rows=rows)
 
 
-def report(runs):
+def validate(runs):
     reference = runs[0]['rows']
     for trial in runs:
         for a, b in zip(reference, trial['rows']):
             for key in WORK:
                 if a[key] != b[key]:
                     raise ValueError(f"{a['scenario']} differs in {key}: {a[key]} vs {b[key]}")
+
+
+def report(runs):
+    validate(runs)
+    reference = runs[0]['rows']
     print('| Scene | Backend | Frames/s | CPU p50 | Frame p50 | Frame p95 | Frame p99 | GPU sum p50 |')
     print('|---|---|---:|---:|---:|---:|---:|---:|')
     for i, scene in enumerate(reference):

@@ -42,6 +42,10 @@ class RenderCounters {
   /// BVH subtrees the frustum rejected.
   int submitted = 0;
 
+  /// CPU time walking the scene pass and submitting visible items for batching.
+  /// This is part of pass time and excludes the subsequent draw flush.
+  int traversalMicros = 0;
+
   /// Items a frustum test rejected: a BVH subtree skipped whole, or the
   /// encoder's per-instance culling.
   int culled = 0;
@@ -73,6 +77,7 @@ class RenderCounters {
     instances = 0;
     vertices = 0;
     submitted = 0;
+    traversalMicros = 0;
     culled = 0;
     layerMasked = 0;
     pipelineRejected = 0;
@@ -90,6 +95,7 @@ class RenderCounters {
     instances = other.instances;
     vertices = other.vertices;
     submitted = other.submitted;
+    traversalMicros = other.traversalMicros;
     culled = other.culled;
     layerMasked = other.layerMasked;
     pipelineRejected = other.pipelineRejected;
@@ -108,6 +114,7 @@ class RenderCounters {
     instances = now.instances - start.instances;
     vertices = now.vertices - start.vertices;
     submitted = now.submitted - start.submitted;
+    traversalMicros = now.traversalMicros - start.traversalMicros;
     culled = now.culled - start.culled;
     layerMasked = now.layerMasked - start.layerMasked;
     pipelineRejected = now.pipelineRejected - start.pipelineRejected;
@@ -125,6 +132,7 @@ class RenderCounters {
     'instances': instances,
     'vertices': vertices,
     'submitted': submitted,
+    'traversalMicros': traversalMicros,
     'culled': culled,
     'layerMasked': layerMasked,
     'pipelineRejected': pipelineRejected,

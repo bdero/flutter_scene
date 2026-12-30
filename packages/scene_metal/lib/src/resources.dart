@@ -26,6 +26,15 @@ extension _Format on PixelFormat {
 }
 
 final class _Context extends GpuContext {
+  _Context(this.options);
+  final Set<MetalOptimization> options;
+  late final bool memoryless =
+      options.contains(MetalOptimization.memoryless) &&
+      device.supportsFamily(.apple2);
+  late final bool cacheMappings = options.contains(MetalOptimization.mapped);
+  late final bool cacheBindings = options.contains(MetalOptimization.bindings);
+  late final bool foldFences = options.contains(MetalOptimization.fences);
+  _Completion? tail;
   final device =
       MTLCreateSystemDefaultDevice() ?? (throw StateError('No Metal device'));
   MetalGpuTiming? timing;
@@ -120,7 +129,7 @@ final class _Context extends GpuContext {
 
   @override
   DeviceBuffer createDeviceBuffer(StorageMode storageMode, int sizeInBytes) =>
-      _Buffer(device, storageMode, sizeInBytes);
+      _Buffer(device, storageMode, sizeInBytes, context: this);
   @override
   DeviceBuffer createDeviceBufferWithCopy(ByteData data) =>
       createDeviceBuffer(.hostVisible, data.lengthInBytes)..overwrite(data);
@@ -171,7 +180,7 @@ final class _Context extends GpuContext {
 }
 
 final class _Buffer extends DeviceBuffer {
-  _Buffer(MTLDevice device, this.storageMode, this.sizeInBytes)
+  _Buffer(MTLDevice device, this.storageMode, this.sizeInBytes, {this.context})
     : native =
           device.makeBuffer(
             length: math.max(4, sizeInBytes),
@@ -179,6 +188,9 @@ final class _Buffer extends DeviceBuffer {
           ) ??
           (throw StateError('Metal buffer allocation failed'));
   final MTLBuffer native;
+  final _Context? context;
+  Uint8List? _mapped;
+  Uint8List _map() => native.contents().cast<Uint8>().asTypedList(sizeInBytes);
   @override
   final StorageMode storageMode;
   @override
@@ -192,11 +204,18 @@ final class _Buffer extends DeviceBuffer {
         destinationOffsetInBytes + sourceBytes.lengthInBytes > sizeInBytes) {
       return false;
     }
-    native
-        .contents()
-        .cast<Uint8>()
-        .asTypedList(sizeInBytes)
-        .setAll(destinationOffsetInBytes, Uint8List.sublistView(sourceBytes));
+    final timing = context?.timing;
+    final start = timing?._clock.elapsedTicks;
+    // The view stays private to the buffer and never outlives its native owner.
+    if (_mapped != null && timing != null) timing._mappingReuses++;
+    final mapped = context?.cacheMappings == true
+        ? (_mapped ??= _map())
+        : _map();
+    mapped.setAll(destinationOffsetInBytes, Uint8List.sublistView(sourceBytes));
+    if (timing != null) {
+      timing._uploadTicks += timing._clock.elapsedTicks - start!;
+      timing._uploadBytes += sourceBytes.lengthInBytes;
+    }
     return true;
   }
 
@@ -206,6 +225,18 @@ final class _Buffer extends DeviceBuffer {
 
 final class _Texture extends Texture {
   final CAMetalDrawable? drawable;
+  bool memoryless = false;
+  void checkActions(LoadAction load, StoreAction store) {
+    if (memoryless &&
+        (load == .load ||
+            store == .store ||
+            store == .storeAndMultisampleResolve)) {
+      throw ArgumentError(
+        'Memoryless attachments cannot load or preserve contents',
+      );
+    }
+  }
+
   bool presented = false;
 
   _Texture.drawable(this.context, CAMetalDrawable target)
@@ -251,6 +282,16 @@ final class _Texture extends Texture {
     if (enableRenderTargetUsage) usage = usage | MTLTextureUsage.renderTarget;
     if (enableShaderReadUsage) usage = usage | MTLTextureUsage.shaderRead;
     if (enableShaderWriteUsage) usage = usage | MTLTextureUsage.shaderWrite;
+    // Only attachments whose contents cannot be sampled or persisted.
+    memoryless =
+        context.memoryless &&
+        storageMode == .deviceTransient &&
+        enableRenderTargetUsage &&
+        !enableShaderReadUsage &&
+        !enableShaderWriteUsage &&
+        mipLevelCount == 1 &&
+        layerCount == 1 &&
+        (textureType == .texture2D || textureType == .texture2DMultisample);
     final desc = MTLTextureDescriptor(
       textureType: switch (textureType) {
         .texture2D => .type2D,
@@ -269,7 +310,9 @@ final class _Texture extends Texture {
       pixelFormat: format.metal.$1,
       mipmapLevelCount: mipLevelCount,
       sampleCount: sampleCount,
-      storageMode: storageMode == .hostVisible && sampleCount == 1
+      storageMode: memoryless
+          ? .memoryless
+          : storageMode == .hostVisible && sampleCount == 1
           ? .shared
           : .private,
       usage: usage,
@@ -311,6 +354,7 @@ final class _Texture extends Texture {
   HostImage asHostImage() => _image(this);
   @override
   void overwrite(ByteData sourceBytes, {int mipLevel = 0, int slice = 0}) {
+    if (memoryless) throw UnsupportedError('No CPU access to tile memory');
     if (drawable != null) throw UnsupportedError('Framebuffer-only drawable');
     RangeError.checkValidIndex(mipLevel, null, 'mipLevel', mipLevelCount);
     final size = getMipLevelSizeInBytes(mipLevel);
@@ -347,10 +391,12 @@ final class _Texture extends Texture {
       destinationBytesPerImage: volume ? stride * h(level) : 0,
     );
     blit.endEncoding();
+    context.tail = null;
     _finish(cmd);
   }
 
   Uint8List read(int level, int slice) {
+    if (memoryless) throw UnsupportedError('No CPU access to tile memory');
     if (drawable != null) throw UnsupportedError('Framebuffer-only drawable');
     RangeError.checkValidIndex(level, null, 'mipLevel', mipLevelCount);
     RangeError.checkValidIndex(

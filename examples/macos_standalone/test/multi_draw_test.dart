@@ -15,6 +15,7 @@ void main() {
     'counted Metal draws honor offsets, clamp and discard stale commands',
     () async {
       final backend = installMetal(
+        optimizations: MetalOptimization.values,
         root: Directory.current,
         engine: Directory('../../packages/scene3d'),
       );

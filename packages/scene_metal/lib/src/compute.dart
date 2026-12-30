@@ -90,19 +90,7 @@ base mixin _MetalCompute on GpuBackend {
     final block = storage.block;
     final buffer = block.validate(bufferView);
     final index = block.index;
-    if (vertex) {
-      render.encoder.setVertexBuffer(
-        buffer,
-        offset: bufferView.offsetInBytes,
-        index: index,
-      );
-    } else {
-      render.encoder.setFragmentBuffer(
-        buffer,
-        offset: bufferView.offsetInBytes,
-        index: index,
-      );
-    }
+    render._bindBuffer(vertex, index, buffer, bufferView.offsetInBytes);
   }
 
   @override

@@ -17,6 +17,33 @@ final class MetalGpuTiming {
 
   int get submissionCount => _commands.length;
 
+  final _clock = Stopwatch()..start();
+  int _mappingReuses = 0;
+  int _uploadTicks = 0, _submitTicks = 0, _encoderTicks = 0;
+  int _uploadBytes = 0,
+      _commits = 0,
+      _folded = 0,
+      _memoryless = 0,
+      _skipped = 0,
+      _offsets = 0;
+
+  int _micros(int ticks) => (ticks * 1000000 / _clock.frequency).round();
+
+  /// CPU intervals overlap. Encoder lifetime includes Scene work while the
+  /// pass is open. Submit covers handler registration and commit, not GPU wait.
+  Map<String, int> get metrics => {
+    'uploadUs': _micros(_uploadTicks),
+    'uploadBytes': _uploadBytes,
+    'mappingReuses': _mappingReuses,
+    'encoderOpenUs': _micros(_encoderTicks),
+    'submitUs': _micros(_submitTicks),
+    'commits': _commits,
+    'foldedFences': _folded,
+    'memorylessAttachments': _memoryless,
+    'skippedBindings': _skipped,
+    'offsetOnlyBindings': _offsets,
+  };
+
   /// Sum of the command buffer intervals, not a CPU-to-GPU latency or a
   /// measure of GPU utilization. Returns null when timestamps are unavailable.
   Duration? get elapsed {
@@ -35,10 +62,34 @@ final class MetalGpuTiming {
   }
 }
 
+// Metal copies one block per tracked submission. While its completion is
+// pending on this isolate, an immediately following queue fence can join it.
+final class _Completion {
+  _Completion(this.callback);
+  final CompletionCallback callback;
+  List<CompletionCallback>? fences;
+
+  void finish(CompletionStatus status) {
+    try {
+      callback(status);
+    } finally {
+      // Isolate independent callbacks even if an earlier listener throws.
+      for (final notify in fences ?? const <CompletionCallback>[]) {
+        scheduleMicrotask(() => notify(status));
+      }
+    }
+  }
+}
+
 final class _Commands extends CommandBuffer {
-  _Commands(this.context) : cmd = context.queue.makeCommandBuffer()!;
+  _Commands(this.context) {
+    if (!context.foldFences) _native = context.queue.makeCommandBuffer()!;
+  }
   final _Context context;
-  final MTLCommandBuffer cmd;
+  MTLCommandBuffer? _native;
+  MTLCommandBuffer get cmd => _native ??= context.queue.makeCommandBuffer()!;
+  int? _encoderStart;
+  MetalGpuTiming? _encoderTiming;
   MTLRenderCommandEncoder? active;
   _ComputePass? compute;
   bool submitted = false;
@@ -63,19 +114,28 @@ final class _Commands extends CommandBuffer {
     compute?.end();
     active?.endEncoding();
     active = null;
+    if (_encoderTiming case final timing?) {
+      timing._encoderTicks += timing._clock.elapsedTicks - _encoderStart!;
+      _encoderTiming = null;
+    }
   }
 
   @override
   RenderPass createRenderPass(RenderTarget renderTarget) {
     checkOpen();
     endPass();
+    final timing = _encoderTiming = context.timing;
+    _encoderStart = timing?._clock.elapsedTicks;
     final d = MTLRenderPassDescriptor();
     for (final (i, a) in renderTarget.colorAttachments.indexed) {
       _trackOutput(a.texture);
       _trackOutput(a.resolveTexture);
+      final color = a.texture as _Texture;
+      color.checkActions(a.loadAction, a.storeAction);
+      if (color.memoryless && timing != null) timing._memoryless++;
       final c = a.clearValue;
       d.colorAttachments[i]
-        ..texture = (a.texture as _Texture).native
+        ..texture = color.native
         ..level = a.mipLevel
         ..slice = a.slice
         ..loadAction = _loads[a.loadAction.index]
@@ -84,7 +144,11 @@ final class _Commands extends CommandBuffer {
         ..resolveTexture = (a.resolveTexture as _Texture?)?.native;
     }
     if (renderTarget.depthStencilAttachment case final a?) {
-      final t = (a.texture as _Texture).native;
+      final depth = a.texture as _Texture;
+      depth.checkActions(a.depthLoadAction, a.depthStoreAction);
+      depth.checkActions(a.stencilLoadAction, a.stencilStoreAction);
+      if (depth.memoryless && timing != null) timing._memoryless++;
+      final t = depth.native;
       if (a.texture.format != .s8UInt) {
         d.depthAttachment
           ..texture = t
@@ -113,6 +177,7 @@ final class _Commands extends CommandBuffer {
     endPass();
     _hasWork = true;
     final t = destination.texture as _Texture;
+    if (t.memoryless) throw UnsupportedError('Cannot upload to tile memory');
     final level = destination.mipLevel;
     final w = destination.width == -1
         ? t.w(level) - destination.x
@@ -172,31 +237,55 @@ final class _Commands extends CommandBuffer {
       cmd.present(output.drawable!);
       output.presented = true;
     }
-    if (_hasWork) context.timing?._commands.add(cmd);
+    final timing = context.timing;
+    final start = timing?._clock.elapsedTicks;
+    final previous = context.tail;
+    // Only a never-materialized buffer can be a pure fence. Any native
+    // encoder (including a readback blit) or presentation forces a commit.
+    if (_native == null && previous != null && completionCallback != null) {
+      (previous.fences ??= []).add(completionCallback);
+      if (timing != null) {
+        timing._folded++;
+        timing._submitTicks += timing._clock.elapsedTicks - start!;
+      }
+      return;
+    }
+    if (_hasWork) timing?._commands.add(cmd);
+    context.tail = null;
     if (completionCallback != null) {
+      final completion = context.foldFences && _hasWork
+          ? _Completion(completionCallback)
+          : null;
+      final notify = completion?.finish ?? completionCallback;
       // Metal calls back on its own thread. The listener posts to the
       // submitting isolate, so it cannot re-enter Scene during encoding.
       final handler = raw.ObjCBlock_ffiVoid_idMTLCommandBuffer.listener((
         buffer,
       ) {
+        if (identical(context.tail, completion)) context.tail = null;
         final completed = MTLCommandBuffer.fromRaw(buffer);
         if (completed.status == MTLCommandBufferStatus.completed) {
-          completionCallback(.successful);
+          notify(.successful);
         } else {
           stderr.writeln(
             'Metal submission failed: ${_diagnostic(completed.error)}',
           );
-          completionCallback(.error);
+          notify(.error);
         }
       });
       try {
         cmd.addCompletedHandler(handler);
+        context.tail = completion;
       } finally {
         // Metal copied the block and holds it through completion.
         handler.ref.release();
       }
     }
     cmd.commit();
+    if (timing != null) {
+      timing._commits++;
+      timing._submitTicks += timing._clock.elapsedTicks - start!;
+    }
   }
 }
 
@@ -291,11 +380,69 @@ final class _Pass extends RenderPass {
 
   @override
   void bindVertexBuffer(BufferView bufferView, {int slot = 0}) {
-    encoder.setVertexBuffer(
+    _bindBuffer(
+      true,
+      _stream(slot),
       (bufferView.buffer as _Buffer).native,
-      offset: bufferView.offsetInBytes,
-      index: _stream(slot),
+      bufferView.offsetInBytes,
     );
+  }
+
+  // Stream, storage and uniform buffers share the stage's Metal index space.
+  // Cache on the encoder, never across passes. Use scalar snapshots because
+  // Scene's viewport and scissor objects are mutable.
+  late final _buffers = <(bool, int), (MTLBuffer, int)>{};
+  late final _textures = <(bool, int), MTLTexture>{};
+  CullMode? _cull;
+  PolygonMode? _polygon;
+  WindingOrder? _winding;
+  int? _reference;
+  (int, int, int, int)? _scissor;
+  (int, int, int, int, double, double)? _viewport;
+
+  bool _skip(bool unchanged) {
+    if (!context.cacheBindings || !unchanged) return false;
+    final timing = context.timing;
+    if (timing != null) timing._skipped++;
+    return true;
+  }
+
+  void _bindBuffer(bool vertex, int index, MTLBuffer buffer, int offset) {
+    if (context.cacheBindings) {
+      final key = (vertex, index);
+      final previous = _buffers[key];
+      final same = previous != null && identical(previous.$1, buffer);
+      if (_skip(same && previous.$2 == offset)) return;
+      _buffers[key] = (buffer, offset);
+      if (same) {
+        final timing = context.timing;
+        if (timing != null) timing._offsets++;
+        if (vertex) {
+          encoder.setVertexBufferOffset(offset, index: index);
+        } else {
+          encoder.setFragmentBufferOffset(offset, index: index);
+        }
+        return;
+      }
+    }
+    if (vertex) {
+      encoder.setVertexBuffer(buffer, offset: offset, index: index);
+    } else {
+      encoder.setFragmentBuffer(buffer, offset: offset, index: index);
+    }
+  }
+
+  void _bindTexture(bool vertex, int index, MTLTexture texture) {
+    if (context.cacheBindings) {
+      final key = (vertex, index);
+      if (_skip(identical(_textures[key], texture))) return;
+      _textures[key] = texture;
+    }
+    if (vertex) {
+      encoder.setVertexTexture(texture, index: index);
+    } else {
+      encoder.setFragmentTexture(texture, index: index);
+    }
   }
 
   @override
@@ -332,18 +479,10 @@ final class _Pass extends RenderPass {
     final b = (bufferView.buffer as _Buffer).native;
     final bindings = _bindings(slot);
     if (bindings.vertex?.bufferIndex case final index?) {
-      encoder.setVertexBuffer(
-        b,
-        offset: bufferView.offsetInBytes,
-        index: index,
-      );
+      _bindBuffer(true, index, b, bufferView.offsetInBytes);
     }
     if (bindings.fragment?.bufferIndex case final index?) {
-      encoder.setFragmentBuffer(
-        b,
-        offset: bufferView.offsetInBytes,
-        index: index,
-      );
+      _bindBuffer(false, index, b, bufferView.offsetInBytes);
     }
   }
 
@@ -358,21 +497,24 @@ final class _Pass extends RenderPass {
     Texture texture, {
     SamplerOptions? sampler,
   }) {
-    final t = (texture as _Texture).native;
+    if ((texture as _Texture).memoryless) {
+      throw UnsupportedError('Cannot sample a memoryless attachment');
+    }
+    final t = texture.native;
     final bindings = _bindings(slot);
     final vertex = bindings.vertex?.textureIndex;
     final fragment = bindings.fragment?.textureIndex;
     if (vertex == null && fragment == null) return;
     final state = context.samplerFor(texture, sampler);
     if (vertex != null) {
-      encoder.setVertexTexture(t, index: vertex);
+      _bindTexture(true, vertex, t);
       if (!identical(_vertexSamplers[vertex], state)) {
         encoder.setVertexSamplerState(state, index: vertex);
         _vertexSamplers[vertex] = state;
       }
     }
     if (fragment != null) {
-      encoder.setFragmentTexture(t, index: fragment);
+      _bindTexture(false, fragment, t);
       if (!identical(_fragmentSamplers[fragment], state)) {
         encoder.setFragmentSamplerState(state, index: fragment);
         _fragmentSamplers[fragment] = state;
@@ -389,7 +531,7 @@ final class _Pass extends RenderPass {
   @override
   void setColorBlendEnable(bool enable, {int colorAttachmentIndex = 0}) {
     final e = _equations[colorAttachmentIndex] ?? ColorBlendEquation();
-    blend[colorAttachmentIndex] = (
+    final next = (
       enabled: enable,
       op: e.colorBlendOperation,
       alphaOp: e.alphaBlendOperation,
@@ -398,6 +540,10 @@ final class _Pass extends RenderPass {
       srcAlpha: e.sourceAlphaBlendFactor,
       dstAlpha: e.destinationAlphaBlendFactor,
     );
+    if (blend[colorAttachmentIndex] != next) {
+      _resolved = null;
+      blend[colorAttachmentIndex] = next;
+    }
   }
 
   @override
@@ -423,8 +569,12 @@ final class _Pass extends RenderPass {
   }
 
   @override
-  void setStencilReference(int referenceValue) =>
-      encoder.setStencilReferenceValue(referenceValue);
+  void setStencilReference(int referenceValue) {
+    if (_skip(_reference == referenceValue)) return;
+    _reference = referenceValue;
+    encoder.setStencilReferenceValue(referenceValue);
+  }
+
   @override
   void setStencilConfig(
     StencilConfig configuration, {
@@ -444,60 +594,106 @@ final class _Pass extends RenderPass {
   }
 
   @override
-  void setCullMode(CullMode cullMode) => encoder.setCullMode(switch (cullMode) {
-    .none => .none,
-    .frontFace => .front,
-    .backFace => .back,
-  });
+  void setCullMode(CullMode cullMode) {
+    if (_skip(_cull == cullMode)) return;
+    _cull = cullMode;
+    encoder.setCullMode(switch (cullMode) {
+      .none => .none,
+      .frontFace => .front,
+      .backFace => .back,
+    });
+  }
+
   @override
-  void setPolygonMode(PolygonMode polygonMode) =>
-      encoder.setTriangleFillMode(polygonMode == .fill ? .fill : .lines);
+  void setPolygonMode(PolygonMode polygonMode) {
+    if (_skip(_polygon == polygonMode)) return;
+    _polygon = polygonMode;
+    encoder.setTriangleFillMode(polygonMode == .fill ? .fill : .lines);
+  }
+
   @override
   void setPrimitiveType(PrimitiveType primitiveType) {
     primitive = _primitives[primitiveType.index];
   }
 
   @override
-  void setWindingOrder(WindingOrder windingOrder) => encoder.setFrontFacing(
-    windingOrder == .clockwise ? .clockwise : .counterClockwise,
-  );
-  @override
-  void setScissor(Scissor scissor) => using((arena) {
-    encoder.setScissorRect(
-      MTLScissorRect.$allocate(
-        arena,
-        x: scissor.x,
-        y: scissor.y,
-        width: scissor.width,
-        height: scissor.height,
-      ).ref,
+  void setWindingOrder(WindingOrder windingOrder) {
+    if (_skip(_winding == windingOrder)) return;
+    _winding = windingOrder;
+    encoder.setFrontFacing(
+      windingOrder == .clockwise ? .clockwise : .counterClockwise,
     );
-  });
+  }
+
   @override
-  void setViewport(Viewport viewport) => using((arena) {
-    encoder.setViewport(
-      MTLViewport.$allocate(
-        arena,
-        originX: viewport.x.toDouble(),
-        originY: viewport.y.toDouble(),
-        width: viewport.width.toDouble(),
-        height: viewport.height.toDouble(),
-        znear: viewport.depthRange.zNear,
-        zfar: viewport.depthRange.zFar,
-      ).ref,
+  void setScissor(Scissor scissor) {
+    final rect = (scissor.x, scissor.y, scissor.width, scissor.height);
+    if (_skip(_scissor == rect)) return;
+    _scissor = rect;
+    using((arena) {
+      encoder.setScissorRect(
+        MTLScissorRect.$allocate(
+          arena,
+          x: scissor.x,
+          y: scissor.y,
+          width: scissor.width,
+          height: scissor.height,
+        ).ref,
+      );
+    });
+  }
+
+  @override
+  void setViewport(Viewport viewport) {
+    final bounds = (
+      viewport.x,
+      viewport.y,
+      viewport.width,
+      viewport.height,
+      viewport.depthRange.zNear,
+      viewport.depthRange.zFar,
     );
-  });
+    if (_skip(_viewport == bounds)) return;
+    _viewport = bounds;
+    using((arena) {
+      encoder.setViewport(
+        MTLViewport.$allocate(
+          arena,
+          originX: viewport.x.toDouble(),
+          originY: viewport.y.toDouble(),
+          width: viewport.width.toDouble(),
+          height: viewport.height.toDouble(),
+          znear: viewport.depthRange.zNear,
+          zfar: viewport.depthRange.zFar,
+        ).ref,
+      );
+    });
+  }
 
   MTLRenderPipelineState? _boundPipeline;
+  _Pipeline? _resolved;
+  int _vertexGeneration = -1, _fragmentGeneration = -1;
+  bool _indirect = false;
   MTLDepthStencilState? _boundDepth;
 
   void _prepare({bool indirectCommands = false}) {
     // Resolve the variant first. Blend state or shader generations can change
     // while the same logical pipeline is bound.
-    final variant = pipeline!.state(this, indirectCommands);
-    if (!identical(_boundPipeline, variant)) {
-      encoder.setRenderPipelineState(variant);
-      _boundPipeline = variant;
+    final p = pipeline!;
+    if (!context.cacheBindings ||
+        !identical(p, _resolved) ||
+        _vertexGeneration != p.vertexShader.generation ||
+        _fragmentGeneration != p.fragmentShader.generation ||
+        _indirect != indirectCommands) {
+      final variant = p.state(this, indirectCommands);
+      if (!identical(_boundPipeline, variant)) {
+        encoder.setRenderPipelineState(variant);
+        _boundPipeline = variant;
+      }
+      _resolved = p;
+      _vertexGeneration = p.vertexShader.generation;
+      _fragmentGeneration = p.fragmentShader.generation;
+      _indirect = indirectCommands;
     }
     if (target.depthStencilAttachment == null) return;
     final state = context.depthStates.putIfAbsent(

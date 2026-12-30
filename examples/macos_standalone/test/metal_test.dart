@@ -29,6 +29,7 @@ void main() {
       Uri.parse('package:scene3d/scene.dart'),
     ))!;
     backend = installMetal(
+      optimizations: MetalOptimization.values,
       root: Directory.current,
       engine: Directory.fromUri(engine.resolve('../')),
     );
@@ -683,6 +684,138 @@ kernel void sampleVolume(texture3d<float> src [[texture(0)]], sampler s [[sample
     }
     await expectLater(backend.readTextureAsync(t, slice: 2), throwsRangeError);
     expect(() => t.overwrite(ByteData(4)), throwsArgumentError);
+  });
+
+  test(
+    'mapped uploads reuse a view and preserve subviews and offsets',
+    () async {
+      final buffer = backend.context.createDeviceBuffer(.hostVisible, 8);
+      final src = Uint8List.fromList([0, 1, 2, 3, 4, 5]);
+      final timing = backend.timeGpuWork(() {
+        expect(buffer.overwrite(ByteData.sublistView(src, 1, 5)), isTrue);
+        expect(
+          buffer.overwrite(
+            ByteData.sublistView(src, 2),
+            destinationOffsetInBytes: 4,
+          ),
+          isTrue,
+        );
+        expect(
+          buffer.overwrite(ByteData(1), destinationOffsetInBytes: 8),
+          isFalse,
+        );
+      }).timing;
+      expect(timing.metrics['uploadBytes'], 8);
+      expect(timing.metrics['mappingReuses'], 1);
+      expect(await backend.readBufferAsync(buffer, lengthInBytes: 8), [
+        1,
+        2,
+        3,
+        4,
+        2,
+        3,
+        4,
+        5,
+      ]);
+      backend.host.releaseBuffer(buffer);
+      expect(buffer.overwrite(ByteData(4)), isFalse);
+    },
+  );
+
+  test('empty fences join only the latest tracked work on the queue', () async {
+    final context = backend.context;
+    final target = context.createTexture(.devicePrivate, 1, 1);
+    addTearDown(() => backend.host.releaseTexture(target));
+    gpu.CommandBuffer clear(double red) {
+      final cmd = context.createCommandBuffer();
+      cmd.createRenderPass(
+        gpu.RenderTarget.singleColor(
+          gpu.ColorAttachment(
+            texture: target,
+            clearValue: Vector4(red, 0, 0, 1),
+          ),
+        ),
+      );
+      return cmd;
+    }
+
+    final callbacks = <String>[];
+    final result = backend.timeGpuWork(() {
+      clear(0).submit(
+        completionCallback: (status) {
+          expect(status, gpu.CompletionStatus.successful);
+          callbacks.add('clear');
+        },
+      );
+      return [
+        for (final name in ['a', 'b'])
+          FrameCompletion.afterSubmissions().whenGpuDone.then(
+            (_) => callbacks.add(name),
+          ),
+      ];
+    });
+    expect(callbacks, isEmpty);
+    expect(result.timing.metrics['commits'], 1);
+    expect(result.timing.metrics['foldedFences'], 2);
+    // Untracked work must break the chain even before Dart handles callbacks.
+    final second = backend.timeGpuWork(() {
+      clear(1).submit();
+      return FrameCompletion.afterSubmissions();
+    });
+    expect(second.timing.metrics['commits'], 2);
+    expect(second.timing.metrics['foldedFences'], 0);
+    await Future.wait(result.result);
+    await second.result.whenGpuDone;
+    expect(callbacks, ['clear', 'a', 'b']);
+    expect(await backend.readTextureAsync(target), [255, 0, 0, 255]);
+  });
+
+  test(
+    'memoryless depth is discardable and cannot be loaded or read',
+    () async {
+      final context = backend.context;
+      final depth = context.createTexture(
+        .deviceTransient,
+        4,
+        4,
+        format: .d32FloatS8UInt,
+        enableShaderReadUsage: false,
+      );
+      final color = context.createTexture(.devicePrivate, 4, 4);
+      addTearDown(() {
+        backend.host.releaseTexture(color);
+        backend.host.releaseTexture(depth);
+      });
+      final target = gpu.RenderTarget.singleColor(
+        gpu.ColorAttachment(texture: color),
+        depthStencilAttachment: gpu.DepthStencilAttachment(texture: depth),
+      );
+      final result = backend.timeGpuWork(() {
+        final commands = context.createCommandBuffer()
+          ..createRenderPass(target);
+        commands.submit();
+        return FrameCompletion.afterSubmissions();
+      });
+      await result.result.whenGpuDone;
+      expect(result.timing.metrics['memorylessAttachments'], 1);
+      target.depthStencilAttachment!.depthLoadAction = .load;
+      expect(
+        () => context.createCommandBuffer().createRenderPass(target),
+        throwsArgumentError,
+      );
+      await expectLater(
+        backend.readTextureAsync(depth),
+        throwsUnsupportedError,
+      );
+    },
+  );
+
+  test('frame priority scope propagates errors and can be entered again', () {
+    expect(
+      () => backend.runFrame<void>(() => throw StateError('abort')),
+      throwsStateError,
+    );
+    expect(backend.runFrame(() => 42), 42);
   });
 
   test('submissions complete once and reject reuse', () async {

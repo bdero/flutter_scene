@@ -89,7 +89,9 @@ Future<void> runMetalWindow({
         () => _Texture.drawable(gpu, drawable),
       );
       try {
-        await objc.autoReleasePool(() => draw(color, clock.elapsed));
+        await backend.runFrame(
+          () => objc.autoReleasePool(() => draw(color, clock.elapsed)),
+        );
         if (!color.presented) throw StateError('No command wrote the drawable');
       } finally {
         backend.host.releaseTexture(color);
