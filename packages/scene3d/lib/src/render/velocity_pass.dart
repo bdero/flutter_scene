@@ -406,6 +406,7 @@ class VelocityPass extends RenderGraphPass {
             (next.geometry is SkinnedGeometry &&
                 next.jointsTexture != null &&
                 _skinnedMotion) ||
+            _drawsMorphTargets(next) ||
             next.windingFlipped != flipped ||
             next.material.renderCullMode != cullMode) {
           break;
