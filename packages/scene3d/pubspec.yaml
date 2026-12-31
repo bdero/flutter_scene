@@ -64,8 +64,8 @@ flutter:
     # magnitude/Fresnel fit). See lib/src/material/dfg_lut.dart for the data's
     # provenance and license.
     - assets/ltc.bin
-    # The precomputed split-sum environment-BRDF (DFG) table, 64x64 RGBA
-    # half-float. Regenerate with `dart run tool/generate_dfg_lut.dart`;
+    # The precomputed split-sum environment-BRDF (DFG) table, 64x64 half-float
+    # scale and bias, packed. Regenerate with `dart run tool/generate_dfg_lut.dart`;
     # integrating it at startup instead costs a few hundred milliseconds of
     # CPU (see lib/src/material/dfg_lut_data.dart).
     - assets/dfg.bin
