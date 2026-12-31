@@ -28,6 +28,17 @@ dart compile js -O2 -Dflutter_scene.webgpu=true -o web/main_webgpu.dart.js web/m
 
 Then open `http://localhost:8000/?backend=webgpu`.
 
+## Viewer page
+
+`web/viewer.dart` is a model viewer in its simplest form, one lit model under the studio environment on a ground that catches its shadow. Build its model and compile it the same way, then open `http://localhost:8000/viewer.html`:
+
+```sh
+dart run scene3d:build --output web --scene assets_src/flutter_logo_baked.glb
+dart compile js -O4 -o web/viewer.dart.js web/viewer.dart
+```
+
+`tools/standalone_web/probe.mjs --gzip --summary --exclude 'scene\.'` lists what the page downloads before its first frame, file by file, with the model left out of the total.
+
 ## Benchmark page
 
 `web/bench.dart` fills the page with one stress scene from `examples/stress_scenes`, the same scenes `examples/stress_bench/lib/web_compare.dart` runs inside Flutter. `tools/standalone_web/probe.mjs --bench <seconds>` loads either one in headless Chrome and reports startup, download size, frame times, CPU and memory.

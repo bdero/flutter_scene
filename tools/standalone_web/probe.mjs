@@ -6,10 +6,17 @@
 //   node tools/standalone_web/probe.mjs --root <dir> [--path '/?backend=webgpu']
 //       [--wait ready] [--screenshot out.png] [--timeout 120] [--bench <seconds>]
 //       [--min-colors 200] [--gzip] [--throttle <Mbps>:<latency ms>]
+//       [--runs <count>] [--exclude <regex>] [--summary]
 //       [--chrome <binary>] [--flag=--some-chrome-flag ...]
 //
 // The page reports progress through `data-scene` on its root element. The
 // probe waits for the value named by --wait, and fails on `failed`.
+//
+// `download` lists every file fetched before the first frame with its raw
+// and gzip size, and totals them by kind. --exclude leaves the paths it
+// matches out of the totals (a model, say) and lists them apart. --runs
+// repeats the cold load and reports the median time to the first frame.
+// --summary prints a table instead of the JSON report.
 import { spawn, spawnSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -23,6 +30,7 @@ for (let i = 2; i < process.argv.length; i++) {
   const arg = process.argv[i];
   if (arg.startsWith('--flag=')) args.flags.push(arg.slice('--flag='.length));
   else if (arg === '--gzip') args.gzip = true;
+  else if (arg === '--summary') args.summary = true;
   else if (arg.startsWith('--')) args[arg.slice(2)] = process.argv[++i];
 }
 if (!args.root) {
@@ -54,11 +62,11 @@ function serve(root) {
     if (path.endsWith('/')) path += 'index.html';
     const file = join(root, normalize(path));
     if (!file.startsWith(root) || !existsSync(file) || !statSync(file).isFile()) {
-      requests.push({ path, status: 404, bytes: 0 });
+      requests.push({ path, status: 404, bytes: 0, at: Date.now() });
       response.writeHead(404).end();
       return;
     }
-    requests.push({ path, status: 200, bytes: statSync(file).size });
+    requests.push({ path, status: 200, bytes: statSync(file).size, at: Date.now() });
     const headers = {
       'content-type': types[extname(file)] ?? 'application/octet-stream',
       'cache-control': 'no-store',
@@ -319,6 +327,89 @@ async function bench(session, seconds) {
   };
 }
 
+
+// What a served file is, for the totals by kind.
+function kindOf(path) {
+  if (path.endsWith('.wgsl.json')) return 'wgsl';
+  const kinds = {
+    '.shaderbundle': 'shaders', '.js': 'script', '.mjs': 'script', '.wasm': 'wasm',
+    '.glb': 'model', '.gltf': 'model', '.fsceneb': 'model', '.fscene': 'model',
+    '.html': 'page', '.css': 'page', '.json': 'data', '.otf': 'font', '.ttf': 'font',
+    '.woff2': 'font', '.png': 'image', '.jpg': 'image', '.hdr': 'image', '.ktx2': 'image',
+    '.fstex': 'image',
+  };
+  return kinds[extname(path)] ?? 'other';
+}
+
+const gzipSizes = new Map();
+function gzipSize(file) {
+  if (!gzipSizes.has(file)) gzipSizes.set(file, gzipSync(readFileSync(file)).length);
+  return gzipSizes.get(file);
+}
+
+// The files in [requests], with totals overall and by kind. Paths matching
+// [exclude] are listed apart and stay out of every total.
+function describeDownload(root, requests, exclude) {
+  const served = requests.filter((request) => request.status === 200);
+  const files = served.map((request) => ({
+    path: request.path,
+    kind: kindOf(request.path),
+    bytes: request.bytes,
+    gzipBytes: gzipSize(join(root, request.path)),
+  })).sort((a, b) => b.gzipBytes - a.gzipBytes);
+  const counted = files.filter((file) => !exclude?.test(file.path));
+  const byKind = {};
+  for (const file of counted) {
+    const kind = (byKind[file.kind] ??= { files: 0, bytes: 0, gzipBytes: 0 });
+    kind.files++;
+    kind.bytes += file.bytes;
+    kind.gzipBytes += file.gzipBytes;
+  }
+  return {
+    files: counted.length,
+    bytes: sum(counted.map((file) => file.bytes)),
+    gzipBytes: sum(counted.map((file) => file.gzipBytes)),
+    byKind,
+    byFile: counted,
+    excluded: files.filter((file) => exclude?.test(file.path)),
+    missing: requests.filter((request) => request.status !== 200).map((request) => request.path),
+  };
+}
+
+const median = (values) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted.length % 2
+    ? sorted[(sorted.length - 1) / 2]
+    : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2;
+};
+
+const kb = (bytes) => `${(bytes / 1024).toFixed(1)} KB`.padStart(11);
+
+// The report as a table a person or a CI log reads.
+function summarize(report) {
+  const lines = [`${report.url}  (${report.state})`];
+  const first = report.firstFrame;
+  if (first) {
+    lines.push(`first frame ${first.medianMs} ms median of ${first.runsMs.length} [${first.runsMs.join(', ')}]`
+      + (report.network ? `, ${report.network}` : ''));
+  }
+  const download = report.download;
+  lines.push('', `${'kind'.padEnd(10)}${'files'.padStart(6)}${'raw'.padStart(11)}${'gzip'.padStart(11)}`);
+  for (const [kind, total] of Object.entries(download.byKind).sort((a, b) => b[1].gzipBytes - a[1].gzipBytes)) {
+    lines.push(`${kind.padEnd(10)}${String(total.files).padStart(6)}${kb(total.bytes)}${kb(total.gzipBytes)}`);
+  }
+  lines.push(`${'total'.padEnd(10)}${String(download.files).padStart(6)}${kb(download.bytes)}${kb(download.gzipBytes)}`, '');
+  for (const file of download.byFile) {
+    lines.push(`${kb(file.bytes)}${kb(file.gzipBytes)}  ${file.path}`);
+  }
+  for (const file of download.excluded) {
+    lines.push(`${kb(file.bytes)}${kb(file.gzipBytes)}  ${file.path}  (excluded)`);
+  }
+  for (const path of download.missing) lines.push(`    missing  ${path}`);
+  for (const error of report.errors) lines.push(`error: ${error}`);
+  return lines.join('\n');
+}
+
 const root = resolve(args.root);
 const { server, requests } = await serve(root);
 const origin = `http://127.0.0.1:${server.address().port}`;
@@ -334,48 +425,86 @@ try {
     socket.addEventListener('open', done);
     socket.addEventListener('error', () => fail(new Error('DevTools socket failed.')));
   });
+  const exclude = args.exclude ? new RegExp(args.exclude) : null;
+  const runs = Math.max(1, +(args.runs ?? 1));
+  const firstFrames = [];
+  // One connection, attached to a fresh page for each run.
   const session = new Session(socket);
-  const { targetId } = await session.send('Target.createTarget', { url: 'about:blank' }, null);
-  const attached = await session.send('Target.attachToTarget', { targetId, flatten: true }, null);
-  session.sessionId = attached.sessionId;
-  session.listeners.push((method, params) => {
-    if (method === 'Runtime.exceptionThrown') {
-      pendingErrors.push(describeException(session, params.exceptionDetails)
-        .then((text) => report.errors.push(text)));
-    } else if (method === 'Runtime.consoleAPICalled') {
-      const text = params.args.map((arg) => arg.value ?? arg.description).join(' ');
-      if (params.type === 'error') report.errors.push(text);
-      // The page's own log explains a failure, so the report keeps its tail.
-      report.console.push(`${params.type}: ${text}`);
-      if (report.console.length > 60) report.console.shift();
-      if (args.console) console.error('[page]', text);
-    }
-  });
-  for (const domain of ['Page', 'Runtime', 'Network', 'Performance']) {
-    await session.send(`${domain}.enable`);
-  }
-  await session.send('Network.setCacheDisabled', { cacheDisabled: true });
-  await session.send('Emulation.setDeviceMetricsOverride', {
-    width: +args.width, height: +args.height, deviceScaleFactor: +(args.scale ?? 1), mobile: false,
-  });
-  if (args.throttle) {
-    // --throttle <megabits per second>:<latency ms>
-    const [megabits, latency] = args.throttle.split(':').map(Number);
-    await session.send('Network.emulateNetworkConditions', {
-      offline: false, latency,
-      downloadThroughput: (megabits * 1e6) / 8, uploadThroughput: (megabits * 1e6) / 8,
+  for (let run = 0; run < runs; run++) {
+    session.sessionId = undefined;
+    session.listeners.length = 0;
+    const { targetId } = await session.send('Target.createTarget', { url: 'about:blank' }, null);
+    const attached = await session.send('Target.attachToTarget', { targetId, flatten: true }, null);
+    session.sessionId = attached.sessionId;
+    session.listeners.push((method, params) => {
+      if (method === 'Runtime.exceptionThrown') {
+        pendingErrors.push(describeException(session, params.exceptionDetails)
+          .then((text) => report.errors.push(text)));
+      } else if (method === 'Runtime.consoleAPICalled') {
+        const text = params.args.map((arg) => arg.value ?? arg.description).join(' ');
+        if (params.type === 'error') report.errors.push(text);
+        // The page's own log explains a failure, so the report keeps its tail.
+        report.console.push(`${params.type}: ${text}`);
+        if (report.console.length > 60) report.console.shift();
+        if (args.console) console.error('[page]', text);
+      }
     });
+    for (const domain of ['Page', 'Runtime', 'Network', 'Performance']) {
+      await session.send(`${domain}.enable`);
+    }
+    await session.send('Network.setCacheDisabled', { cacheDisabled: true });
+    await session.send('Emulation.setDeviceMetricsOverride', {
+      width: +args.width, height: +args.height, deviceScaleFactor: +(args.scale ?? 1), mobile: false,
+    });
+    if (args.throttle) {
+      // --throttle <megabits per second>:<latency ms>
+      const [megabits, latency] = args.throttle.split(':').map(Number);
+      await session.send('Network.emulateNetworkConditions', {
+        offline: false, latency,
+        downloadThroughput: (megabits * 1e6) / 8, uploadThroughput: (megabits * 1e6) / 8,
+      });
+      report.network = `${megabits} Mbps, ${latency} ms`;
+    }
+    // Stamps the moment the page reports the awaited state, which a poll
+    // from here would only see up to an interval late.
+    await session.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        const wanted = ${JSON.stringify(args.wait)};
+        const check = () => {
+          const root = document.documentElement;
+          if (root && root.getAttribute('data-scene') === wanted && !window.__probeReady) {
+            window.__probeReady = { ms: performance.now(), wall: performance.timeOrigin + performance.now() };
+          }
+        };
+        new MutationObserver(check).observe(document, {
+          attributes: true, subtree: true, attributeFilter: ['data-scene'],
+        });
+        check();
+      })();`,
+    });
+    requests.length = 0;
+    const started = Date.now();
+    await session.send('Page.navigate', { url: report.url });
+    const deadline = started + args.timeout * 1000;
+    while (Date.now() < deadline) {
+      report.state = await session.evaluate(
+        'document.documentElement.getAttribute("data-scene")');
+      if (report.state === args.wait || report.state === 'failed') break;
+      await new Promise((done) => setTimeout(done, 100));
+    }
+    report.waitedMs = Date.now() - started;
+    const ready = await session.evaluate('window.__probeReady ?? null');
+    if (ready) firstFrames.push(+ready.ms.toFixed(1));
+    // What the page fetched after its first frame is not part of reaching it.
+    const before = ready ? requests.filter((request) => request.at <= ready.wall) : [...requests];
+    report.download = describeDownload(root, before, exclude);
+    report.download.afterFirstFrame = requests.length - before.length;
+    if (report.state !== args.wait) break;
+    if (run < runs - 1) await session.send('Target.closeTarget', { targetId }, null);
   }
-  const started = Date.now();
-  await session.send('Page.navigate', { url: report.url });
-  const deadline = started + args.timeout * 1000;
-  while (Date.now() < deadline) {
-    report.state = await session.evaluate(
-      'document.documentElement.getAttribute("data-scene")');
-    if (report.state === args.wait || report.state === 'failed') break;
-    await new Promise((done) => setTimeout(done, 100));
+  if (firstFrames.length > 0) {
+    report.firstFrame = { medianMs: +median(firstFrames).toFixed(1), runsMs: firstFrames };
   }
-  report.waitedMs = Date.now() - started;
   report.status = await session.evaluate(
     'document.querySelector("#status")?.textContent ?? null');
   report.page = await session.evaluate('window.__scene ?? null');
@@ -386,15 +515,6 @@ try {
   if (args.bench && report.state === args.wait) {
     report.bench = await bench(session, +args.bench);
   }
-  const served = requests.filter((request) => request.status === 200);
-  report.download = {
-    files: served.length,
-    bytes: served.reduce((sum, request) => sum + request.bytes, 0),
-    gzipBytes: served.reduce(
-      (sum, request) => sum + gzipSync(readFileSync(join(root, request.path))).length, 0),
-    missing: requests.filter((request) => request.status !== 200).map((request) => request.path),
-    largest: served.sort((a, b) => b.bytes - a.bytes).slice(0, 8),
-  };
   await Promise.all(pendingErrors);
   failed = report.state !== args.wait || report.errors.length > 0;
   // A frame of one flat color means the page reported ready and drew nothing.
@@ -418,5 +538,5 @@ try {
   await new Promise((done) => setTimeout(done, 300));
   rmSync(profile, { recursive: true, force: true });
 }
-console.log(JSON.stringify(report, null, 2));
+console.log(args.summary ? summarize(report) : JSON.stringify(report, null, 2));
 process.exit(failed ? 1 : 0);

@@ -7,10 +7,7 @@ web/flutter_scene_generated/
 web/packages/
 web/scene_assets.json
 web/assets/
-web/main.dart.js*
-web/main_webgpu.dart.js*
-web/bench.dart.js*
-web/bench_webgpu.dart.js*
+web/*.dart.js*
 web/main.wasm*
 web/main.mjs
 web/main.support.js
