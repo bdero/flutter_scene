@@ -2,12 +2,16 @@
 
 import 'dart:math' as math;
 
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'example_action_hint.dart';
+import 'example_bench.dart';
 import 'example_overlay.dart';
 import 'example_panel.dart';
 import 'example_settings.dart';
@@ -20,6 +24,14 @@ import 'quake_camera.dart';
 /// splats and forward-rendered geometry occlude each other, an animated
 /// crop box demonstrates GPU-side cropping, and a Quake-style free camera
 /// (bottom center) explores the room from inside.
+///
+/// A capture that `tool/convert_splat_formats.py` has rewritten opens in each
+/// format the engine reads, loading in two passes so a coarse form shows
+/// first. A tap picks the splat under the cursor, and the panel thins the set
+/// by a splat limit or by its size on screen.
+///
+/// A measured run (`SPLATS_BENCH=1` in the environment) opens every format in
+/// turn and logs its load time, memory and a pick.
 class ExampleSplats extends StatefulWidget {
   const ExampleSplats({super.key});
 
@@ -53,6 +65,18 @@ class _SourceConfig {
   final double orbitHeight;
   final double targetHeight;
 }
+
+/// A file format a capture may be present in, by the suffix that replaces
+/// `.splat` in its asset path.
+const List<({String label, String suffix})> _formats = [
+  (label: '.splat', suffix: '.splat'),
+  (label: 'SPZ', suffix: '.spz'),
+  (label: 'PLY', suffix: '.compressed.ply'),
+  (label: 'SOG', suffix: '.sog'),
+  (label: 'glTF', suffix: '_splats.glb'),
+];
+
+final bool _bench = benchSetting('SPLATS_BENCH') == '1';
 
 const List<_SourceConfig> _sourceConfigs = [
   _SourceConfig(
@@ -144,6 +168,19 @@ class ExampleSplatsState extends State<ExampleSplats> {
   final Map<_SourceConfig, double> _cropExtents = {};
   _SourceConfig? _active;
 
+  // The format the active capture is shown in, an index into [_formats],
+  // and what loading it said.
+  final Map<_SourceConfig, int> _formatOf = {};
+  int get _format => _formatOf[_active] ?? 0;
+  bool _formatLoading = false;
+  String _formatStatus = '';
+  String _picked = 'Tap a splat to pick it';
+  double _splatShare = 1.0;
+  bool _distanceLod = false;
+  Camera _camera = PerspectiveCamera();
+  Size _viewSize = Size.zero;
+  final GlobalKey _captureKey = GlobalKey();
+
   double _opacity = 1.0;
   double _splatScale = 1.0;
   bool _antialiased = true;
@@ -201,8 +238,10 @@ class ExampleSplatsState extends State<ExampleSplats> {
 
     for (final config in _sourceConfigs) {
       try {
-        final component = SplatComponent(
-          await GaussianSplats.fromAsset(config.asset),
+        // Two passes, so a coarse form of the capture shows while the rest
+        // decodes.
+        final component = await SplatComponent.fromPasses(
+          GaussianSplats.passesFromAsset(config.asset),
         );
         _sources[config] = component;
         _sourceNodes[config] = _placeCapture(component, config);
@@ -239,6 +278,137 @@ class ExampleSplatsState extends State<ExampleSplats> {
     scene.add(_sphereNode!);
 
     if (mounted) setState(() => _ready = true);
+    if (_bench) _runBench();
+  }
+
+  // Shows the active capture in [format], loading that file in two passes.
+  // The capture keeps its node, so the view and the settings carry over.
+  Future<void> _setFormat(int format) async {
+    final config = _active;
+    final component = _activeSplats;
+    if (config == null || component == null || _formatLoading) return;
+    final asset = config.asset.replaceFirst(
+      RegExp(r'\.splat$'),
+      _formats[format].suffix,
+    );
+    setState(() {
+      _formatOf[config] = format;
+      _formatLoading = true;
+      _formatStatus = 'Loading ${_formats[format].label}';
+    });
+    final watch = Stopwatch()..start();
+    var passes = 0;
+    var firstMs = 0;
+    try {
+      await for (final splats in GaussianSplats.passesFromAsset(asset)) {
+        if (passes++ == 0) firstMs = watch.elapsedMilliseconds;
+        component.splats = splats;
+        if (!mounted) return;
+        setState(() {
+          _formatStatus = splats.stride > 1
+              ? 'Coarse pass in $firstMs ms, loading the rest'
+              : 'Loaded in ${watch.elapsedMilliseconds} ms';
+        });
+      }
+      if (_bench) {
+        final splats = component.splats;
+        // Positions, scales, rotations, colors and opacity on the CPU, four
+        // RGBA32F texels a splat on the GPU.
+        debugPrint(
+          'SPLATS load format=${_formats[format].label} asset=$asset '
+          'count=${splats.count} passes=$passes first_ms=$firstMs '
+          'total_ms=${watch.elapsedMilliseconds} '
+          'cpu_mb=${(splats.count * 56 / 1048576).toStringAsFixed(0)} '
+          'gpu_mb=${(splats.count * 64 / 1048576).toStringAsFixed(0)}',
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      if (_bench) {
+        debugPrint(
+          'SPLATS load format=${_formats[format].label} failed $error',
+        );
+      }
+      setState(() {
+        _formatStatus =
+            'No ${_formats[format].label} file for this capture. Run '
+            'tool/convert_splat_formats.py on it.';
+      });
+    } finally {
+      if (mounted) setState(() => _formatLoading = false);
+    }
+  }
+
+  Future<void> _pick(Offset position) async {
+    final hit = await scene.pick(
+      _camera,
+      vm.Vector2(position.dx, position.dy),
+      Size2D(_viewSize.width, _viewSize.height),
+      radius: 3,
+    );
+    if (!mounted) return;
+    final p = hit?.worldPosition;
+    setState(() {
+      _picked = hit == null
+          ? 'Nothing under the cursor'
+          : p == null
+          ? 'A mesh, not a splat'
+          : 'Splat ${hit.elementIndex} at (${p.x.toStringAsFixed(2)}, '
+                '${p.y.toStringAsFixed(2)}, ${p.z.toStringAsFixed(2)})';
+    });
+    if (_bench) {
+      final back = p == null
+          ? null
+          : _camera.worldToScreen(p, Size2D(_viewSize.width, _viewSize.height));
+      debugPrint(
+        'SPLATS pick at=(${position.dx.toInt()},${position.dy.toInt()}) '
+        'hit=${hit != null} element=${hit?.elementIndex} '
+        'reprojected=${back == null ? 'none' : '(${back.x.toStringAsFixed(1)},'
+                  '${back.y.toStringAsFixed(1)})'}',
+      );
+    }
+  }
+
+  // Opens every format in turn, captures the view and picks its center.
+  Future<void> _runBench() async {
+    Future<void> frames(int count) async {
+      for (var i = 0; i < count; i++) {
+        await WidgetsBinding.instance.endOfFrame;
+      }
+    }
+
+    for (var format = 0; format < _formats.length; format++) {
+      await _setFormat(format);
+      await frames(20);
+      final splats = _activeSplats!;
+      debugPrint(
+        'SPLATS drawn format=${_formats[format].label} '
+        'drawn=${splats.drawnSplats} of=${splats.splats.count}',
+      );
+      final boundary =
+          _captureKey.currentContext!.findRenderObject()!
+              as RenderRepaintBoundary;
+      final image = await boundary.toImage(pixelRatio: 1.0);
+      final png = await image.toByteData(format: ui.ImageByteFormat.png);
+      final name = 'splats_${_formats[format].label.replaceAll('.', '')}.png';
+      debugPrint(
+        'SPLATS capture ${writeBenchCapture(name, png!.buffer.asUint8List())}',
+      );
+      await _pick(Offset(_viewSize.width / 2, _viewSize.height / 2));
+    }
+    // The level of detail, on the last format loaded.
+    final splats = _activeSplats!;
+    for (final share in const [1.0, 0.25, 0.05]) {
+      splats.maxSplats = share >= 1.0
+          ? 0
+          : (splats.splats.count * share).round();
+      await frames(10);
+      debugPrint(
+        'SPLATS lod share=$share drawn=${splats.drawnSplats} '
+        'of=${splats.splats.count}',
+      );
+    }
+    if (benchSetting('SPLATS_QUIT') == '1') quitBench();
   }
 
   /// Places a capture, recentered on its bounds, flipped upright (training
@@ -275,6 +445,11 @@ class ExampleSplatsState extends State<ExampleSplats> {
     splats.opacity = _opacity;
     splats.splatScale = _splatScale;
     splats.antialiased = _antialiased;
+    splats.maxSplats = _splatShare >= 1.0
+        ? 0
+        : (splats.splats.count * _splatShare).round();
+    // Full detail while the capture is 600 pixels or more across.
+    splats.lodPixelSize = _distanceLod ? 600.0 : 0.0;
     if (!_cropSweep) splats.setCropBox(null);
   }
 
@@ -379,44 +554,11 @@ class ExampleSplatsState extends State<ExampleSplats> {
       child: Stack(
         children: [
           Positioned.fill(
-            child: GestureDetector(
-              onPanUpdate: _freeCamera
-                  ? (details) => setState(() => _freeCam.look(details.delta))
-                  : null,
-              child: SceneView(
-                scene,
-                cameraBuilder: (elapsed) {
-                  _elapsedSeconds = elapsed.inMicroseconds / 1e6;
-                  if (_freeCamera) {
-                    _freeCam.move(_elapsedSeconds);
-                    return _freeCam.camera;
-                  }
-                  final config = _active!;
-                  if (_orbit) {
-                    final t = _elapsedSeconds;
-                    _cameraPosition = vm.Vector3(
-                      math.sin(t * 0.12) * config.orbitRadius,
-                      config.orbitHeight +
-                          math.sin(t * 0.05) * config.orbitHeight * 0.4,
-                      math.cos(t * 0.12) * config.orbitRadius,
-                    );
-                  }
-                  final camera = PerspectiveCamera(
-                    position: _cameraPosition,
-                    target: vm.Vector3(0, config.targetHeight, 0),
-                  );
-                  // Keep the free camera parked on the live view so
-                  // enabling it starts from what is on screen.
-                  _freeCam.syncTo(camera);
-                  return camera;
-                },
-                onTick: (elapsed, deltaSeconds) {
-                  _tickCrop(elapsed);
-                  _tickSphere();
-                  _tickFps(deltaSeconds);
-                  exampleSettings.applyTo(scene);
-                },
-              ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                _viewSize = constraints.biggest;
+                return _buildView();
+              },
             ),
           ),
           ExampleOverlay.bottomLeftPanel(child: _panel()),
@@ -431,6 +573,52 @@ class ExampleSplatsState extends State<ExampleSplats> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildView() {
+    return GestureDetector(
+      onTapUp: (details) => _pick(details.localPosition),
+      onPanUpdate: _freeCamera
+          ? (details) => setState(() => _freeCam.look(details.delta))
+          : null,
+      child: RepaintBoundary(
+        key: _captureKey,
+        child: SceneView(
+          scene,
+          cameraBuilder: (elapsed) {
+            _elapsedSeconds = elapsed.inMicroseconds / 1e6;
+            if (_freeCamera) {
+              _freeCam.move(_elapsedSeconds);
+              return _camera = _freeCam.camera;
+            }
+            final config = _active!;
+            if (_orbit) {
+              final t = _elapsedSeconds;
+              _cameraPosition = vm.Vector3(
+                math.sin(t * 0.12) * config.orbitRadius,
+                config.orbitHeight +
+                    math.sin(t * 0.05) * config.orbitHeight * 0.4,
+                math.cos(t * 0.12) * config.orbitRadius,
+              );
+            }
+            final camera = PerspectiveCamera(
+              position: _cameraPosition,
+              target: vm.Vector3(0, config.targetHeight, 0),
+            );
+            // Keep the free camera parked on the live view so
+            // enabling it starts from what is on screen.
+            _freeCam.syncTo(camera);
+            return _camera = camera;
+          },
+          onTick: (elapsed, deltaSeconds) {
+            _tickCrop(elapsed);
+            _tickSphere();
+            _tickFps(deltaSeconds);
+            exampleSettings.applyTo(scene);
+          },
+        ),
       ),
     );
   }
@@ -464,11 +652,45 @@ class ExampleSplatsState extends State<ExampleSplats> {
               selected: {_active!},
               onSelectionChanged: (s) => _setActive(s.first),
             ),
+          const SizedBox(height: 6),
+          SegmentedButton<int>(
+            expandedInsets: EdgeInsets.zero,
+            showSelectedIcon: false,
+            style: SegmentedButton.styleFrom(
+              foregroundColor: Colors.white70,
+              backgroundColor: Colors.black26,
+              selectedForegroundColor: Colors.white,
+              selectedBackgroundColor: Colors.white24,
+              side: const BorderSide(color: Colors.white24),
+              padding: EdgeInsets.zero,
+              textStyle: const TextStyle(fontSize: 11),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            segments: [
+              for (var i = 0; i < _formats.length; i++)
+                ButtonSegment(value: i, label: Text(_formats[i].label)),
+            ],
+            selected: {_format},
+            onSelectionChanged: _formatLoading
+                ? null
+                : (s) => _setFormat(s.first),
+          ),
+          if (_formatStatus.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                _formatStatus,
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+            ),
           const SizedBox(height: 4),
           ValueListenableBuilder<double>(
             valueListenable: _fps,
             builder: (context, fps, _) => Text(
-              '${splats.splats.count} splats · ${fps.toStringAsFixed(0)} fps',
+              '${splats.drawnSplats} of ${splats.splats.count} splats · '
+              '${fps.toStringAsFixed(0)} fps\n$_picked',
               style: const TextStyle(color: Colors.white70, fontSize: 12),
             ),
           ),
@@ -492,6 +714,33 @@ class ExampleSplatsState extends State<ExampleSplats> {
               _splatScale = v;
               _applyKnobs();
             }),
+          ),
+          _slider(
+            'Splat limit',
+            _splatShare,
+            0.02,
+            1.0,
+            (v) => setState(() {
+              _splatShare = v;
+              _applyKnobs();
+            }),
+          ),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Thin with distance',
+                  style: TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+              ),
+              Switch(
+                value: _distanceLod,
+                onChanged: (v) => setState(() {
+                  _distanceLod = v;
+                  _applyKnobs();
+                }),
+              ),
+            ],
           ),
           GaussianSplatToggleControls(
             antialiased: _antialiased,

@@ -59,6 +59,7 @@ import 'example_explosion.dart';
 import 'example_external_texture.dart';
 import 'example_particles.dart';
 import 'example_planar_mirror.dart';
+import 'example_bench.dart';
 import 'example_points.dart';
 import 'example_splats.dart';
 import 'example_skybox.dart';
@@ -391,8 +392,10 @@ class _MyAppState extends State<MyApp> {
       'Depth Precision': (context) => const ExampleDepthPrecision(),
       'Stress Tests': (context) => const ExampleStressTests(),
     };
-    // `--dart-define=EXAMPLE=<name>` opens straight into that example.
-    const initial = String.fromEnvironment('EXAMPLE');
+    // `--dart-define=EXAMPLE=<name>` opens straight into that example, as
+    // does `EXAMPLE` in the environment of a build that is already made.
+    final initial =
+        benchSetting('EXAMPLE') ?? const String.fromEnvironment('EXAMPLE');
     selectedExample = examples.containsKey(initial)
         ? initial
         : examples.keys.first;
