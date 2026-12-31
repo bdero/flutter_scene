@@ -5,8 +5,7 @@ import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/base/assets.dart';
 import 'package:vector_math/vector_math.dart';
 
-import '../fmat/fmat_emitter.dart'
-    show lightmapEntryName, parallaxEntryName, radianceCubeEntryName;
+import '../fmat/fmat_emitter.dart' show radianceCubeEntryName;
 import 'package:scene_core/src/generated_assets/generated_asset_fetch.dart';
 import 'package:scene_core/src/generated_assets/generated_asset_lookup.dart';
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
@@ -23,6 +22,7 @@ import 'parallax_silhouette.dart';
 import 'physical_material.dart';
 import 'physically_based_material.dart' show AlphaMode, TextureTransform;
 import 'fmat_material.dart';
+import 'surface_layout.dart';
 import 'shader_features.dart'
     show ShaderFeature3D, physicalExtensionFeatureBits;
 import 'package:scene3d/src/material/shader_interface.dart'
@@ -176,25 +176,17 @@ List<String> _variantChunks(_PhysicalAssets assets, String entry) {
 
 String _variantEntry({
   required bool transmissive,
-  required bool lightmapped,
-  required bool parallax,
-}) {
-  final name = transmissive ? 'PhysicalTransmission' : 'PhysicalOpaque';
-  return parallax
-      ? parallaxEntryName(name)
-      : lightmapped
-      ? lightmapEntryName(name)
-      : name;
-}
+  required SurfaceLayout layout,
+}) =>
+    layout.entryName(transmissive ? 'PhysicalTransmission' : 'PhysicalOpaque');
 
-/// Whether the shaders of the variant these flags select have loaded, so
-/// [PhysicalMaterialVariant.fromDescriptor] can prepare it. While they have
-/// not, starts them loading.
+/// Whether the shaders of the variant [transmissive] and [layout] select have
+/// loaded, so [PhysicalMaterialVariant.fromDescriptor] can prepare it. While
+/// they have not, starts them loading.
 @internal
 bool physicalVariantShadersReady({
   required bool transmissive,
-  required bool lightmapped,
-  required bool parallax,
+  required SurfaceLayout layout,
 }) {
   if (debugPhysicalMaterialResourcesReadyOverride case final ready?) {
     return ready;
@@ -207,11 +199,7 @@ bool physicalVariantShadersReady({
   final library = assets.library;
   if (library is! ChunkedShaderLibrary) return true;
   var ready = true;
-  final entry = _variantEntry(
-    transmissive: transmissive,
-    lightmapped: lightmapped,
-    parallax: parallax,
-  );
+  final entry = _variantEntry(transmissive: transmissive, layout: layout);
   for (final chunk in _variantChunks(assets, entry)) {
     if (library.isLoaded(chunk)) continue;
     library.request(chunk);
@@ -220,14 +208,13 @@ bool physicalVariantShadersReady({
   return ready;
 }
 
-/// Whether the variant these flags select is waiting on shaders that are
-/// still to arrive. False once their load failed, when the material draws
-/// with the standard shader for good.
+/// Whether the variant [transmissive] and [layout] select is waiting on
+/// shaders that are still to arrive. False once their load failed, when the
+/// material draws with the standard shader for good.
 @internal
 bool physicalVariantShadersAwaited({
   required bool transmissive,
-  required bool lightmapped,
-  required bool parallax,
+  required SurfaceLayout layout,
 }) {
   if (debugPhysicalMaterialResourcesReadyOverride case final ready?) {
     return !ready;
@@ -236,11 +223,7 @@ bool physicalVariantShadersAwaited({
   if (assets == null) return true;
   final library = assets.library;
   if (library is! ChunkedShaderLibrary) return false;
-  final entry = _variantEntry(
-    transmissive: transmissive,
-    lightmapped: lightmapped,
-    parallax: parallax,
-  );
+  final entry = _variantEntry(transmissive: transmissive, layout: layout);
   return _variantChunks(assets, entry).any(library.awaitsChunk);
 }
 
@@ -368,8 +351,7 @@ class PhysicalMaterialVariant extends FmatMaterial {
     required super.fragmentShader,
     required super.metadata,
     required this.transmissive,
-    required this.lightmapped,
-    required this.parallax,
+    required this.layout,
     required String family,
   }) : super.loaded() {
     fragmentVariantFamilyName = family;
@@ -378,11 +360,14 @@ class PhysicalMaterialVariant extends FmatMaterial {
   /// Whether this variant samples the captured scene color.
   final bool transmissive;
 
+  /// The family of entries this variant draws with.
+  final SurfaceLayout layout;
+
   /// Whether this variant reads its diffuse ambient from a baked lightmap.
-  final bool lightmapped;
+  bool get lightmapped => layout == SurfaceLayout.lightmap;
 
   /// Whether this variant marches parallax occlusion.
-  final bool parallax;
+  bool get parallax => layout == SurfaceLayout.parallax;
 
   @override
   bool get usesLightmapVariant => lightmapped;
@@ -404,31 +389,19 @@ class PhysicalMaterialVariant extends FmatMaterial {
   int get materialShaderFeatureBits =>
       _extensionBits |
       (transmissive ? ShaderFeature3D.transmission.bit : 0) |
-      (parallax
-          ? ShaderFeature3D.parallaxOcclusion.bit
-          : lightmapped
-          ? ShaderFeature3D.lightmap.bit
-          : 0);
+      layout.bit;
 
   /// Creates a prepared variant from already-loaded static resources.
   ///
-  /// [lightmapped] selects the entries that swap the SH diffuse ambient for a
-  /// baked lightmap; only the opaque material ships them.
-  ///
-  /// [parallax] selects the parallax occlusion entries; only the opaque
-  /// material ships them, and without a lightmap axis.
+  /// [layout] selects the family of entries. Only the opaque material ships
+  /// a family past [SurfaceLayout.plain].
   static PhysicalMaterialVariant fromDescriptor(
     PhysicalMaterialDescriptor descriptor, {
-    bool lightmapped = false,
-    bool parallax = false,
+    SurfaceLayout layout = SurfaceLayout.plain,
   }) {
     final transmissive = descriptor.transmission > 0.0;
     final name = transmissive ? 'PhysicalTransmission' : 'PhysicalOpaque';
-    final entry = _variantEntry(
-      transmissive: transmissive,
-      lightmapped: lightmapped,
-      parallax: parallax,
-    );
+    final entry = _variantEntry(transmissive: transmissive, layout: layout);
     final assets = _physicalAssets;
     if (assets == null) {
       throw StateError(
@@ -451,8 +424,7 @@ class PhysicalMaterialVariant extends FmatMaterial {
             fragmentShader: require(entry),
             metadata: metadata,
             transmissive: transmissive,
-            lightmapped: lightmapped,
-            parallax: parallax,
+            layout: layout,
             family: entry,
           )
           ..setShadowFragmentShader(require('${entry}Shadow'))

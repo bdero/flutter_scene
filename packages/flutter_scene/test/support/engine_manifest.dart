@@ -8,8 +8,8 @@ import 'dart:io';
 import 'package:scene3d/src/generated_assets/standard_entries.dart';
 
 /// The entries of the engine bundle [bundle]: its `.shaderbundle.json` and
-/// the standard lit entries the build writes from the feature registry.
-Map<String, dynamic> engineManifest(String bundle) => withStandardEntries(
+/// the entries the build writes from the feature registry.
+Map<String, dynamic> engineManifest(String bundle) => withGeneratedEntries(
   (jsonDecode(File('shaders/$bundle.shaderbundle.json').readAsStringSync())
           as Map)
       .cast<String, Object?>(),
