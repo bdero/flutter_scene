@@ -151,7 +151,10 @@ class XrGamepadState {
 /// as of the current frame.
 ///
 /// The session keeps one state object per source for as long as it is
-/// connected and refills it each frame.
+/// connected and refills it each frame. Read it inside the frame callback
+/// for that frame's values. A runtime may leave poses and joints nothing
+/// reads alone, so the first read after the callback can be a few frames
+/// old.
 /// {@category Input}
 class XrInputSourceState {
   /// A source identified by [id] for the life of the session.

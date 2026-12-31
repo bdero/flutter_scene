@@ -70,6 +70,8 @@ class XrRig {
   final Map<XrHandedness, Node> _targetRays = {};
   final Map<XrHandedness, Node> _hands = {};
   final Map<XrHandedness, List<Node>> _handJoints = {};
+  // The latest frame's input sources.
+  List<XrInputSourceState> _sources = const [];
   final List<RenderView> _allViews = [];
 
   /// The change of basis from the runtime's pose convention into the
@@ -97,22 +99,32 @@ class XrRig {
 
   /// The container for a tracked hand's joint nodes ([handJoints]), created
   /// on first use under [origin] and hidden while the hand is not tracked.
-  Node hand(XrHandedness handedness) => _hands.putIfAbsent(
-    handedness,
-    () => _child('xr_hand_${handedness.name}'),
-  );
+  ///
+  /// A hand's joints are read from the frame only once this or [handJoints]
+  /// has been asked for it.
+  Node hand(XrHandedness handedness) {
+    final existing = _hands[handedness];
+    if (existing != null) return existing;
+    final node = _hands[handedness] = _child('xr_hand_${handedness.name}');
+    // The latest frame went by without this hand being read.
+    for (final source in _sources) {
+      if (source.handedness == handedness) _applyHand(source);
+    }
+    return node;
+  }
 
   /// One node per [XrHandJoint] in enum order, children of [hand].
-  List<Node> handJoints(XrHandedness handedness) =>
-      _handJoints.putIfAbsent(handedness, () {
-        final parent = hand(handedness);
-        final joints = [
-          for (final joint in XrHandJoint.values)
-            Node(name: 'xr_joint_${joint.webName}'),
-        ];
-        joints.forEach(parent.add);
-        return joints;
-      });
+  List<Node> handJoints(XrHandedness handedness) {
+    final parent = hand(handedness);
+    return _handJoints.putIfAbsent(handedness, () {
+      final joints = [
+        for (final joint in XrHandJoint.values)
+          Node(name: 'xr_joint_${joint.webName}'),
+      ];
+      joints.forEach(parent.add);
+      return joints;
+    });
+  }
 
   /// The ray leaving [head] along its forward axis, in world space.
   Ray get gaze =>
@@ -147,6 +159,7 @@ class XrRig {
   }
 
   void _applyInputSources(List<XrInputSourceState> sources) {
+    _sources = sources;
     for (final node in _controllers.values) {
       node.visible = false;
     }
@@ -169,17 +182,21 @@ class XrRig {
         _applyPose(node, grip);
         node.visible = true;
       }
-      final hand = source.hand;
-      if (hand != null && hand.isTracked) {
-        final container = this.hand(source.handedness);
-        container.visible = true;
-        final joints = handJoints(source.handedness);
-        for (var j = 0; j < joints.length; j++) {
-          final tracked = hand.jointTracked[j];
-          joints[j].visible = tracked;
-          if (tracked) _applyPose(joints[j], hand.jointPoses[j]);
-        }
-      }
+      // Reading a hand costs the runtime a query per joint, so one nothing
+      // asked for is left alone.
+      if (_hands.containsKey(source.handedness)) _applyHand(source);
+    }
+  }
+
+  void _applyHand(XrInputSourceState source) {
+    final hand = source.hand;
+    if (hand == null || !hand.isTracked) return;
+    this.hand(source.handedness).visible = true;
+    final joints = handJoints(source.handedness);
+    for (var j = 0; j < joints.length; j++) {
+      final tracked = hand.jointTracked[j];
+      joints[j].visible = tracked;
+      if (tracked) _applyPose(joints[j], hand.jointPoses[j]);
     }
   }
 
