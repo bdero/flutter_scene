@@ -19,7 +19,8 @@ import 'package:flutter_scene/scene.dart'
         AnimationPlayerComponent,
         AnimationStateMachineComponent,
         Camera,
-        CameraComponent;
+        CameraComponent,
+        SequenceDirectorComponent;
 import 'package:flutter_scene_editor/flutter_scene_editor.dart';
 import 'package:flutter_scene_editor_core/flutter_scene_editor_core.dart'
     show CommandException, EditorHost, EventBus, ViewHost;
@@ -1346,8 +1347,9 @@ class _EditorHomeState extends State<_EditorHome> {
             'Render a run of frames of the scene to PNG files, stepped at a '
             'fixed rate so frame k is the same picture every time. Frames '
             'before "start" are stepped through, not drawn. With "play" a '
-            'player\'s clip plays from its start during the capture and the '
-            'scene is put back at rest after. Returns the files and a hash '
+            'player\'s clip or a director\'s sequence plays from its start '
+            'during the capture, camera cuts included, and the scene is put '
+            'back at rest after. Returns the files and a hash '
             'of each frame\'s pixels. With "strip" it also writes strip.png, '
             'frames spread over the run side by side, the quickest way to '
             'read a move without opening every frame.',
@@ -1397,15 +1399,23 @@ class _EditorHomeState extends State<_EditorHome> {
             },
             'play': {
               'type': 'object',
-              'description': 'A clip to play during the capture.',
+              'description':
+                  'What to play during the capture, a clip on a player or a '
+                  'sequence on a director.',
               'properties': {
                 'ref': {
                   'type': 'string',
-                  'description': 'The player node (slash path or id token).',
+                  'description':
+                      'The player or director node (slash path or id '
+                      'token).',
                 },
                 'clip': {'type': 'string', 'description': 'The clip name.'},
+                'sequence': {
+                  'type': 'string',
+                  'description': 'The sequence name.',
+                },
               },
-              'required': ['ref', 'clip'],
+              'required': ['ref'],
             },
           },
           'required': ['dir', 'frames'],
@@ -1597,23 +1607,41 @@ class _EditorHomeState extends State<_EditorHome> {
     // the capture the named player plays, and is put back afterwards.
     LocalId? playerNode;
     AnimationPlayerComponent? player;
+    SequenceDirectorComponent? director;
     String? playClip;
+    String? playSequence;
     var wasEnabled = false;
     final play = args['play'];
     if (play is Map) {
       final ref = play['ref'];
       final clip = play['clip'];
-      if (ref is! String || clip is! String) {
-        throw const ToolError('play needs "ref" and "clip"');
+      final sequence = play['sequence'];
+      if (ref is! String || (clip is String) == (sequence is String)) {
+        throw const ToolError(
+          'play needs "ref" and one of "clip" or "sequence"',
+        );
       }
       playerNode = _nodeForRef(controller, ref).id;
-      player = controller.livePlayerComponent(playerNode);
-      if (player == null || player.clip(clip) == null) {
-        throw ToolError('No clip named "$clip" on a player at "$ref"');
+      if (sequence is String) {
+        director = controller.liveDirectorComponent(playerNode);
+        if (director == null ||
+            !director.sequences.any((s) => s.name == sequence)) {
+          throw ToolError(
+            'No sequence named "$sequence" on a director at "$ref"',
+          );
+        }
+        controller.endSequencePreview(playerNode);
+        wasEnabled = director.enabled;
+        playSequence = sequence;
+      } else {
+        player = controller.livePlayerComponent(playerNode);
+        if (player == null || player.clip(clip as String) == null) {
+          throw ToolError('No clip named "$clip" on a player at "$ref"');
+        }
+        controller.endAnimationPreview(playerNode);
+        wasEnabled = player.enabled;
+        playClip = clip;
       }
-      controller.endAnimationPreview(playerNode);
-      wasEnabled = player.enabled;
-      playClip = clip;
     }
 
     try {
@@ -1629,11 +1657,19 @@ class _EditorHomeState extends State<_EditorHome> {
         subframes: subframes,
         shutter: shutter,
         stripTiles: strip,
+        // Without a camera named, a sequence's own camera cuts are the view.
+        followCameraCuts: director != null && cameraRef is! String,
         onStart: () {
-          if (player == null || playClip == null) return;
-          player
-            ..enabled = true
-            ..play(playClip);
+          if (director != null && playSequence != null) {
+            director
+              ..enabled = true
+              ..play(playSequence);
+          }
+          if (player != null && playClip != null) {
+            player
+              ..enabled = true
+              ..play(playClip);
+          }
         },
       );
       return {
@@ -1655,6 +1691,10 @@ class _EditorHomeState extends State<_EditorHome> {
       if (player != null && playerNode != null) {
         player.enabled = wasEnabled;
         controller.endAnimationPreview(playerNode);
+      }
+      if (director != null && playerNode != null) {
+        director.enabled = wasEnabled;
+        controller.endSequencePreview(playerNode);
       }
     }
   }
@@ -1841,6 +1881,14 @@ class _EditorHomeState extends State<_EditorHome> {
               _requireController.previewAnimationTime(playerNode, clip, t),
           endAnimationPreview: (playerNode) =>
               _requireController.endAnimationPreview(playerNode),
+          previewSequence: (directorNode, sequence, seconds) =>
+              _requireController.previewSequenceTime(
+                directorNode,
+                sequence,
+                seconds,
+              ),
+          endSequencePreview: (directorNode) =>
+              _requireController.endSequencePreview(directorNode),
           setAnimationParameter: (node, param, value) {
             final live = _requireController.liveNode(node);
             if (live == null) return false;

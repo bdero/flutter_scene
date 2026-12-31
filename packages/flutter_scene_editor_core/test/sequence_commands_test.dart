@@ -719,6 +719,8 @@ void main() {
       expect(f.block('a').start.frame, 18);
       expect(f.marker('late').time.frame, 90);
       expect(f.value.roles.single.node, f.hero);
+      // What the reader added for information is not stored.
+      expect(f.value.unknown, isEmpty);
     });
 
     test('a name and a length are set on their own', () {
