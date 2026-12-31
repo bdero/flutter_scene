@@ -57,6 +57,7 @@
 * `buildMaterials(includeDirectories: ...)` lets `.fmat` materials share the app's own GLSL through `#include`.
 * Fix `SceneCanvas` throwing on an empty paragraph laid out without a width, as an empty text field draws one.
 * Fix `SceneCanvas` failing an assertion on a rounded rect, or a clip to one, whose edges are given out of order.
+* Fix `SceneCanvas` and `CanvasRenderer` crashing on Vulkan when a segment gains or loses a clip between frames, on Flutter older than 3.53.
 
 ## 0.25.1
 

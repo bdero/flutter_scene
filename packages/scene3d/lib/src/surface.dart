@@ -52,6 +52,16 @@ class Surface {
 
   final List<_ViewSurface> _views = [];
 
+  /// Whether a shed releases the swapchain color rings along with the
+  /// transient attachments.
+  ///
+  /// For a surface whose color textures render with attachments from its
+  /// transient pool, and whose images outlive their texture. A backend may
+  /// cache a framebuffer per color texture (flutter/flutter#192538), so a
+  /// color texture kept past its attachments would draw into released ones.
+  @internal
+  bool shedsSwapchainColors = false;
+
   _ViewSurface _view(int index) {
     while (_views.length <= index) {
       _views.add(_ViewSurface());
@@ -119,7 +129,7 @@ class Surface {
   int shedViewRenderTargets() {
     var bytes = 0;
     for (final view in _views) {
-      bytes += view.shed();
+      bytes += view.shed(colors: shedsSwapchainColors);
     }
     return bytes;
   }
@@ -227,9 +237,14 @@ class _ViewSurface {
 
   /// Drops every transient attachment and the other sizes' targets,
   /// returning the attachment bytes released. The current swapchain ring
-  /// stays, since the compositor may still be reading its latest texture.
-  int shed() {
+  /// stays, since the compositor may still be reading its latest texture,
+  /// unless [colors] is set.
+  int shed({bool colors = false}) {
     final bytes = residentBytes;
+    if (colors) {
+      dispose();
+      return bytes;
+    }
     while (_sizes.length > 1) {
       _sizes.removeAt(0).release();
     }

@@ -42,8 +42,8 @@ final class CanvasRenderer {
   /// Whether targets render multisampled.
   final bool multisampled;
 
-  final Surface _surface = Surface();
-  final Set<int> _slotsThisFrame = {};
+  final Surface _surface = Surface()..shedsSwapchainColors = true;
+  final Set<int> _ringsThisFrame = {};
   final CanvasEncoder _encoder = CanvasEncoder();
   final vm.Matrix4 _view = vm.Matrix4.zero();
   final List<gpu.HostImage> _presented = [];
@@ -158,7 +158,7 @@ final class CanvasRenderer {
     assert(!_inFrame);
     _inFrame = true;
     _frame++;
-    _slotsThisFrame.clear();
+    _ringsThisFrame.clear();
     uniformTransients.beginFrame();
     instanceTransients.beginFrame();
     rendererSubmissions.beginFrame(
@@ -228,9 +228,18 @@ final class CanvasRenderer {
     final width = _bucket(usedWidth, areaWidth);
     final height = _bucket(usedHeight, areaHeight);
 
+    // A target renders with the same attachments for as long as it lives,
+    // since a backend may cache a framebuffer per color texture
+    // (flutter/flutter#192538). So segments that need a depth-stencil buffer
+    // have a ring of their own, each ring draws its attachments from its own
+    // pool, and a shed releases a ring with them.
+    // TODO(canvas-target-rings): share one ring per slot again once every
+    // supported Flutter has flutter/flutter#197571 (3.53).
+    final needsDepth = records.needsDepth || records.needsStencil;
+    final ring = slot * 2 + (needsDepth ? 1 : 0);
     final target = _surface.getNextSwapchainColorTexture(
       Size2D(width.toDouble(), height.toDouble()),
-      slot,
+      ring,
     );
     final attachment = gpu.ColorAttachment(
       texture: target,
@@ -242,8 +251,8 @@ final class CanvasRenderer {
       ),
     );
     if (multisampled) {
-      final pool = _surface.transientTexturePool(slot);
-      if (_slotsThisFrame.add(slot)) pool.beginFrame();
+      final pool = _surface.transientTexturePool(ring);
+      if (_ringsThisFrame.add(ring)) pool.beginFrame();
       attachment
         ..texture = pool.acquire(
           TransientTextureDescriptor(
@@ -260,9 +269,9 @@ final class CanvasRenderer {
         ..storeAction = gpu.StoreAction.multisampleResolve;
     }
     gpu.DepthStencilAttachment? depth;
-    if (records.needsDepth || records.needsStencil) {
-      final pool = _surface.transientTexturePool(slot);
-      if (_slotsThisFrame.add(slot)) pool.beginFrame();
+    if (needsDepth) {
+      final pool = _surface.transientTexturePool(ring);
+      if (_ringsThisFrame.add(ring)) pool.beginFrame();
       depth = gpu.DepthStencilAttachment(
         texture: pool.acquire(
           TransientTextureDescriptor(
