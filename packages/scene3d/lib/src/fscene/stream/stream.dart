@@ -23,23 +23,49 @@ bool isLazySubtree(Node node) => lazyInstanceOf(node) != null;
 bool isSubtreeLoaded(Node node) =>
     lazyInstanceOf(node) != null && node.children.isNotEmpty;
 
+// The load in flight for a placeholder, which overlapping calls share.
+final Expando<Future<void>> _loading = Expando();
+
+// Counts a placeholder's unloads, so a load that was in flight during one
+// drops its result.
+final Expando<int> _unloads = Expando();
+
 /// Instantiates a lazy placeholder [node]'s prefab content under it.
 ///
 /// [load] resolves the referenced prefab document (the same loader `loadScene`
 /// uses). No-op if [node] is not a lazy placeholder or is already loaded.
+///
+/// Calls that overlap share one load, the first call's. An [unloadSubtree]
+/// while a load is in flight cancels it, and the placeholder stays empty.
 Future<void> loadSubtree(
   Node node, {
   required AsyncPrefabLoader load,
   FsceneComponentRegistry? registry,
   AssetSource? bundle,
-}) async {
+}) {
   final spec = lazyInstanceOf(node);
   if (spec == null) {
     debugPrint('fscene: loadSubtree on a node that is not a lazy placeholder');
-    return;
+    return Future.value();
   }
-  if (node.children.isNotEmpty) return; // already loaded
+  if (node.children.isNotEmpty) return Future.value(); // already loaded
+  final inFlight = _loading[node];
+  if (inFlight != null) return inFlight;
+  late final Future<void> future;
+  future = _load(node, spec, load, registry, bundle).whenComplete(() {
+    if (identical(_loading[node], future)) _loading[node] = null;
+  });
+  return _loading[node] = future;
+}
 
+Future<void> _load(
+  Node node,
+  PrefabInstanceSpec spec,
+  AsyncPrefabLoader load,
+  FsceneComponentRegistry? registry,
+  AssetSource? bundle,
+) async {
+  final unloads = _unloads[node] ?? 0;
   // Expand the instance in isolation at identity. The placeholder already
   // carries the placement, and the
   // realized content inherits the placeholder's frame from its ancestors.
@@ -51,8 +77,8 @@ Future<void> loadSubtree(
     registry: registry,
     bundle: bundle,
   );
-  // Another load of the same placeholder may have finished first.
-  if (node.children.isNotEmpty) return;
+  // Unloaded since, or given content some other way.
+  if ((_unloads[node] ?? 0) != unloads || node.children.isNotEmpty) return;
   for (final child in List<Node>.of(realized.children)) {
     realized.remove(child);
     node.add(child);
@@ -68,6 +94,8 @@ void unloadSubtree(Node node) {
     );
     return;
   }
+  _unloads[node] = (_unloads[node] ?? 0) + 1;
+  _loading[node] = null;
   node.removeAll();
 }
 
