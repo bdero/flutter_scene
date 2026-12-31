@@ -1887,6 +1887,10 @@ base class Node implements SceneGraph {
   /// rendering: ticks components and animation players and refreshes the
   /// [RenderItem]s the render passes iterate.
   ///
+  /// A subtree whose state has not changed since its last walk is stepped
+  /// over. Nodes of a subclass, and nodes with a component that ticks or an
+  /// animation player, are walked every frame.
+  ///
   /// Called by [Scene.update] and [Scene.render]; not normally called
   /// directly. [deltaSeconds] is the elapsed time since the previous
   /// tick. [ancestorsVisible] is whether every ancestor of this node is
