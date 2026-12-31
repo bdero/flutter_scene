@@ -76,6 +76,6 @@ Set `SceneDevTools.enabled = false` before the first `Scene` is created to keep 
 
 - Debug builds only.
 - A view that presents to its own canvas element on the web cannot be captured yet.
-- Key input is not available on the web.
+- Key input is not available on the web. Elsewhere it first reports the app as resumed, so a window that is not in front still routes keys to its focused widget.
 - `pick` tests skinned meshes at their rest pose and skips instanced meshes.
 - A view built from `viewsBuilder` has no single camera, so `--annotate`, `pick` and `--node` do not work on it.
