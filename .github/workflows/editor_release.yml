@@ -142,6 +142,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Only for the sponsor manifest the draft's notes name.
+      - uses: actions/checkout@v7
+        with:
+          path: src
+          sparse-checkout: apps/flutter_scene_editor_app/assets/sponsors
       - uses: actions/download-artifact@v8
         with:
           path: dist
@@ -158,7 +163,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
+          # The draft opens with its title and closing lines in place, so
+          # publishing it only needs the bullets written.
+          VERSION="${TAG#flutter_scene_editor-}"
+          SPONSORS="$(jq -r '[.sponsors[] | "[\(.name)](\(.url)) (\(.tier[:1] | ascii_upcase)\(.tier[1:]))"] | join(", ")' \
+            src/apps/flutter_scene_editor_app/assets/sponsors/sponsors.json)"
+          {
+            echo "- TODO(release-notes): what changed for editor users."
+            echo "- Pairs with flutter_scene $VERSION."
+            if [ -n "$SPONSORS" ]; then
+              echo
+              echo "Development funded by our sponsors, $SPONSORS."
+            fi
+          } > notes.md
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
-              --title "$TAG" --notes "Flutter Scene Editor distribution $TAG" --draft
+              --title "Flutter Scene Editor $VERSION" --notes-file notes.md \
+              --draft --latest=false
           gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
