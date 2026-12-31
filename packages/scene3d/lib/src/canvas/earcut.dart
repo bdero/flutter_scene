@@ -331,7 +331,12 @@ _Node _eliminateHoles(Float64List xy, List<int> holeStarts, _Node outer) {
     if (identical(list, list.next)) list.steiner = true;
     queue.add(_leftmost(list));
   }
-  queue.sort((a, b) => a.x.compareTo(b.x));
+  // Holes whose left ends tie join in input order, whatever the sort does
+  // with equal keys.
+  queue.sort((a, b) {
+    final byX = a.x.compareTo(b.x);
+    return byX != 0 ? byX : a.i.compareTo(b.i);
+  });
   var result = outer;
   for (final hole in queue) {
     result = _eliminateHole(hole, result);

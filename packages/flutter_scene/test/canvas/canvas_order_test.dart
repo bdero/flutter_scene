@@ -103,6 +103,25 @@ void main() {
     expect(_order(root), ['shield', 'hero', 'sword', 'grass', 'rock']);
   });
 
+  test('equal z keeps tree order when most of a layer reorders', () {
+    // Enough moves at once that the order is sorted afresh.
+    final nodes = [for (var i = 0; i < 200; i++) _node('$i', z: i % 2)];
+    final root = Node2D(name: 'root')..addAll(nodes);
+    root.debugMountInto(RenderScene());
+    final order = CanvasOrder()..collect(root);
+    for (var i = 0; i < nodes.length; i++) {
+      nodes[i].zIndex = i < 100 ? 5 : 0;
+    }
+    order.collect(root);
+    expect(
+      [for (final e in order.sorted) (e.drawable as _Mark).label],
+      [
+        for (var i = 100; i < 200; i++) '$i',
+        for (var i = 0; i < 100; i++) '$i',
+      ],
+    );
+  });
+
   test('hidden subtrees and nested layers are skipped', () {
     final nested = _node('nested')..addComponent(CanvasLayer(layer: 1));
     final root = Node2D(name: 'root')

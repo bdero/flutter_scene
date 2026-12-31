@@ -512,6 +512,134 @@ void main() {
         expect(polygon[2], closeTo(2 * 50 * u * t + 50 * t * t, 1e-3));
       }
     });
+
+    PathContour curve(PathVerb verb, List<double> points) => PathContour(
+      Float64List.fromList(points),
+      [verb],
+      Float64List(0),
+      closed: false,
+    );
+
+    test('a flat curve is one segment', () {
+      // Handles on the ends trace the line, which Wang's formula divides.
+      final cubic = curve(PathVerb.cubic, [0, 0, 0, 0, 100, 0, 100, 0]);
+      expect(
+        curveSubdivisions(PathVerb.cubic, cubic.points, 1, 1),
+        greaterThan(17),
+      );
+      expect(flattenContour(cubic, 1), [0, 0, 100, 0]);
+      final quad = curve(PathVerb.quad, [0, 0, 100, 0.01, 100, 0]);
+      expect(
+        curveSubdivisions(PathVerb.quad, quad.points, 1, 1),
+        greaterThan(10),
+      );
+      expect(flattenContour(quad, 1), [0, 0, 100, 0]);
+    });
+
+    test('a flat curve that passes its ends stays divided', () {
+      // The first handle sits behind the start, so the curve backs up.
+      final cubic = curve(PathVerb.cubic, [0, 0, -10, 0, 100, 0, 100, 0]);
+      final count = math.sqrt(3 * 120).ceil();
+      expect(flattenContour(cubic, 1).length, (count + 1) * 2);
+      // A curve back to its start has no chord.
+      final loop = curve(PathVerb.cubic, [0, 0, 40, 0, 40, 0, 0, 0]);
+      expect(flattenContour(loop, 1).length, greaterThan(4));
+    });
+
+    test('flatness is judged in device pixels', () {
+      final cubic = curve(PathVerb.cubic, [0, 0, 30, 0.05, 70, 0.05, 100, 0]);
+      expect(flattenContour(cubic, 1), [0, 0, 100, 0]);
+      expect(flattenContour(cubic, 4).length, greaterThan(4));
+    });
+
+    // The farthest [c] gets from the chord between its ends, sampled.
+    double chordDeviation(PathVerb verb, Float64List c) {
+      final last = c.length - 2;
+      final x0 = c[0], y0 = c[1];
+      final cx = c[last] - x0, cy = c[last + 1] - y0;
+      final lengthSquared = cx * cx + cy * cy;
+      final at = Float64List(2);
+      var worst = 0.0;
+      for (var k = 0; k <= 512; k++) {
+        curvePoint(verb, c, 1, k / 512, at);
+        final dx = at[0] - x0, dy = at[1] - y0;
+        final t = ((dx * cx + dy * cy) / lengthSquared).clamp(0.0, 1.0);
+        final ex = dx - cx * t, ey = dy - cy * t;
+        worst = math.max(worst, math.sqrt(ex * ex + ey * ey));
+      }
+      return worst;
+    }
+
+    test('a curve drawn as its chord stays within a sixteenth of a pixel', () {
+      const tolerance = 1 / 16;
+      final random = math.Random(11);
+      var chords = 0, divided = 0;
+      var closest = 0.0;
+      for (var i = 0; i < 40000; i++) {
+        final verb = i.isEven ? PathVerb.cubic : PathVerb.quad;
+        final scale = const [0.25, 1.0, 3.0, 32.0][i % 4];
+        final x0 = (random.nextDouble() - 0.5) * 1000;
+        final y0 = (random.nextDouble() - 0.5) * 1000;
+        final angle = random.nextDouble() * 2 * math.pi;
+        final length = 1 + random.nextDouble() * 400;
+        final ux = math.cos(angle), uy = math.sin(angle);
+        final c = <double>[x0, y0];
+        for (var k = verb == PathVerb.cubic ? 2 : 1; k > 0; k--) {
+          // Along the chord, a little past its ends at times, and off it by
+          // a hundredth to ten times the tolerance.
+          final along = (random.nextDouble() * 1.2 - 0.1) * length;
+          final off =
+              tolerance /
+              scale *
+              math.pow(10, random.nextDouble() * 3 - 2) *
+              (random.nextBool() ? 1 : -1);
+          c
+            ..add(x0 + ux * along - uy * off)
+            ..add(y0 + uy * along + ux * off);
+        }
+        c
+          ..add(x0 + ux * length)
+          ..add(y0 + uy * length);
+        final points = Float64List.fromList(c);
+        if (!curveFillsAsChord(verb, points, scale)) {
+          divided++;
+          continue;
+        }
+        chords++;
+        final deviation = chordDeviation(verb, points) * scale;
+        expect(deviation, lessThan(tolerance), reason: 'curve $i');
+        closest = math.max(closest, deviation);
+      }
+      expect(chords, greaterThan(4000));
+      expect(divided, greaterThan(4000));
+      // The bound is not slack.
+      expect(closest, greaterThan(tolerance * 0.9));
+    });
+
+    test('the flatness bound is tight', () {
+      // A cubic leaves its chord by 3/4 of its handles' height, a quad by
+      // half its control point's, and the tolerance at scale 2 is 1/32.
+      for (final (verb, limit, c) in [
+        (
+          PathVerb.cubic,
+          4 / 3 / 32,
+          (double h) => <double>[0, 0, 30, h, 70, h, 100, 0],
+        ),
+        (PathVerb.quad, 2 / 32, (double h) => <double>[0, 0, 50, h, 100, 0]),
+      ]) {
+        final under = Float64List.fromList(c(limit * 0.99));
+        final over = Float64List.fromList(c(limit * 1.01));
+        expect(curveFillsAsChord(verb, under, 2), isTrue);
+        expect(curveFillsAsChord(verb, over, 2), isFalse);
+        expect(chordDeviation(verb, under), closeTo(0.99 / 32, 1e-6));
+      }
+    });
+
+    test('only quads and cubics are drawn as chords', () {
+      final flat = Float64List.fromList([0, 0, 50, 0, 100, 0]);
+      expect(curveFillsAsChord(PathVerb.conic, flat, 1), isFalse);
+      expect(curveFillsAsChord(PathVerb.line, flat, 1), isFalse);
+    });
   });
 
   test('a lone point past the rest of a path is noticed', () {

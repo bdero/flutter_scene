@@ -30,6 +30,7 @@ final class CanvasPath {
   double _startX = 0, _startY = 0;
   double _x = 0, _y = 0;
   List<PathContour>? _contours;
+  Rect2D? _bounds;
   int _version = 0;
 
   /// Bumped by every change, so caches of the geometry notice one.
@@ -130,7 +131,9 @@ final class CanvasPath {
 
   /// The bounds of every point, control points included, or [Rect2D.zero]
   /// for an empty path.
-  Rect2D getBounds() {
+  Rect2D getBounds() => _bounds ??= _measure();
+
+  Rect2D _measure() {
     var left = double.infinity, top = double.infinity;
     var right = double.negativeInfinity, bottom = double.negativeInfinity;
     for (final c in contours) {
@@ -178,6 +181,7 @@ final class CanvasPath {
 
   void _changed() {
     _contours = null;
+    _bounds = null;
     _version++;
   }
 }
