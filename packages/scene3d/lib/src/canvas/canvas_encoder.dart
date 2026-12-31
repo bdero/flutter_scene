@@ -722,40 +722,79 @@ final class CanvasEncoder {
         );
         boundScissor = false;
       }
-      final stride =
-          run.kind == CanvasRecordKind.quad ||
-              run.kind == CanvasRecordKind.textAtlas
-          ? kQuadRecordBytes
-          : kShapeRecordFloats * 4;
-      pass.bindVertexBuffer(
-        gpu.BufferView(
-          all.buffer,
-          offsetInBytes: all.offsetInBytes + run.start * kQuadRecordBytes,
-          lengthInBytes: run.count * stride,
-        ),
-        slot: 1,
-      );
-      if (boundItems) _bindItems(pass, records, run, slot: 2);
-      // In a world layer the depth is the scene's, so a blended run that
-      // overlaps itself instead marks the stencil where it draws, failing a
-      // second pass at a sample, then clears its marks in a draw that keeps
-      // the color, leaving the stencil zero as the scene expects.
       if (inWorld && run.preventOverdraw && cutout == null && !keepColor) {
-        pass
-          ..setStencilReference(0)
-          ..setStencilConfig(_markOnce);
-        drawCompat(pass, 6, instanceCount: run.count);
-        pass
-          ..setStencilConfig(_clearMarks)
-          ..setColorBlendEquation(_keepDestination);
-        drawCompat(pass, 6, instanceCount: run.count);
-        pass.setStencilConfig(_noStencil);
+        _drawMarked(pass, records, all, run, equation, items: boundItems);
         boundEquation = null;
         continue;
       }
+      _bindRecords(pass, records, all, run, 0, run.count, items: boundItems);
       drawCompat(pass, 6, instanceCount: run.count);
     }
     if (clips) pass.setStencilConfig(_noStencil);
+  }
+
+  // The most draws marked apart before the marks are cleared, as an eight bit
+  // stencil holds.
+  static const int _maxMarks = 255;
+
+  // Draws an overdraw-prevented [run] of a blended world layer, where the
+  // depth is the scene's. Each draw marks the stencil with a number of its own
+  // and skips the samples already holding it, so it blends once over itself
+  // and over the draws before it. A last draw that keeps the color clears the
+  // marks, leaving the stencil zero as the scene expects.
+  static void _drawMarked(
+    gpu.RenderPass pass,
+    QuadRecordList records,
+    gpu.BufferView all,
+    CanvasRun run,
+    gpu.ColorBlendEquation equation, {
+    required bool items,
+  }) {
+    var next = 0;
+    while (next < run.count) {
+      final first = next;
+      pass
+        ..setStencilConfig(_mark)
+        ..setColorBlendEquation(equation);
+      for (var mark = 1; mark <= _maxMarks && next < run.count; mark++) {
+        final end = records.drawEnd(run, next);
+        pass.setStencilReference(mark);
+        _bindRecords(pass, records, all, run, next, end, items: items);
+        drawCompat(pass, 6, instanceCount: end - next);
+        next = end;
+      }
+      pass
+        ..setStencilReference(0)
+        ..setStencilConfig(_clearMarks)
+        ..setColorBlendEquation(_keepDestination);
+      _bindRecords(pass, records, all, run, first, next, items: items);
+      drawCompat(pass, 6, instanceCount: next - first);
+    }
+    pass.setStencilConfig(_noStencil);
+  }
+
+  // Binds the records of [run] from [first] to [end], with their per-item
+  // values when [items].
+  static void _bindRecords(
+    gpu.RenderPass pass,
+    QuadRecordList records,
+    gpu.BufferView all,
+    CanvasRun run,
+    int first,
+    int end, {
+    required bool items,
+  }) {
+    final slots = _slotsOf(run.kind);
+    final start = run.start + first * slots, count = (end - first) * slots;
+    pass.bindVertexBuffer(
+      gpu.BufferView(
+        all.buffer,
+        offsetInBytes: all.offsetInBytes + start * kQuadRecordBytes,
+        lengthInBytes: count * kQuadRecordBytes,
+      ),
+      slot: 1,
+    );
+    if (items) _bindItems(pass, records, start, count, slot: 2);
   }
 
   static final gpu.StencilConfig _testClip = gpu.StencilConfig(
@@ -769,9 +808,9 @@ final class CanvasEncoder {
     compareFunction: gpu.CompareFunction.equal,
     depthStencilPassOperation: gpu.StencilOperation.decrementClamp,
   );
-  static final gpu.StencilConfig _markOnce = gpu.StencilConfig(
-    compareFunction: gpu.CompareFunction.equal,
-    depthStencilPassOperation: gpu.StencilOperation.incrementClamp,
+  static final gpu.StencilConfig _mark = gpu.StencilConfig(
+    compareFunction: gpu.CompareFunction.notEqual,
+    depthStencilPassOperation: gpu.StencilOperation.setToReferenceValue,
   );
   static final gpu.StencilConfig _clearMarks = gpu.StencilConfig(
     compareFunction: gpu.CompareFunction.notEqual,
@@ -1143,7 +1182,15 @@ final class CanvasEncoder {
         ),
         slot: 2,
       );
-      if (boundItems) _bindItems(pass, records, run, slot: 3);
+      if (boundItems) {
+        _bindItems(
+          pass,
+          records,
+          run.start,
+          run.count * _slotsOf(run.kind),
+          slot: 3,
+        );
+      }
       drawCompat(pass, 6, instanceCount: run.count);
     }
   }
@@ -1154,12 +1201,13 @@ final class CanvasEncoder {
       ? 1
       : 2;
 
-  // Binds the per-item values of [run]'s records at [slot], for a material
-  // that reads them.
+  // Binds the per-item values of [count] record slots from [start] at [slot],
+  // for a material that reads them.
   static void _bindItems(
     gpu.RenderPass pass,
     QuadRecordList records,
-    CanvasRun run, {
+    int start,
+    int count, {
     required int slot,
   }) {
     final items = _uploadItems(records);
@@ -1167,8 +1215,8 @@ final class CanvasEncoder {
     pass.bindVertexBuffer(
       gpu.BufferView(
         items.buffer,
-        offsetInBytes: items.offsetInBytes + run.start * slotBytes,
-        lengthInBytes: run.count * _slotsOf(run.kind) * slotBytes,
+        offsetInBytes: items.offsetInBytes + start * slotBytes,
+        lengthInBytes: count * slotBytes,
       ),
       slot: slot,
     );
