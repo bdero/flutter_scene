@@ -11,6 +11,7 @@
 * Fix cooked textures flattening the alpha of any block with a single color, which banded soft sprites and masks.
 * Light channel masks no longer turn off froxel clustering for the frame.
 * Fix a shadow catcher drawing the directional light's shadow when its node is outside that light's channels.
+* `LightProfile` shapes a `PointLight` or `SpotLight` by direction through `profile`, inside the outer cone on a spot, and `LightProfile.fromIes` reads IES files. Traced global illumination and shadow catchers follow it, and `light_profiles: false` under `lighting_features` compiles it out.
 * Frustum culling stops testing a group of items once the whole group is inside the view.
 * `RenderPassContext.applyShader` reads 32-bit float textures such as scene depth with nearest filtering unless a sampler is named.
 * Opaque draws sort with a stable radix sort, which is faster in scenes with thousands of draws and keeps tied draws in submission order.
