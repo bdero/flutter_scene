@@ -1,5 +1,6 @@
 ## Unreleased
 
+* On the web the tables rect, tube and sphere area lights are shaded with (48 KB gzip) are fetched when a scene first holds one, and `Scene.preload(areaLights: true)` fetches them up front.
 * On the web the KTX2 texture transcoders and the Radiance HDR and OpenEXR decoders are deferred libraries, fetched when a page first loads such a file, which takes about 85 KB gzip out of the script of a page that loads none.
 * `--dart-define=flutter_scene.component_codecs=core` builds an app whose scene documents hold only meshes, levels of detail, material variants, the directional, point and spot lights and cameras, and leaves the code of every other component out of a web script, about 55 KB gzip.
 * A release build no longer carries the scene, texture and material hot reload paths.
