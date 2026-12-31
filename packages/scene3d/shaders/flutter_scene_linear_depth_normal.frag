@@ -21,6 +21,8 @@
 #define FLUTTER_SCENE_NO_VIEW_INFO
 #include <material_varyings.glsl>
 #include <material_inputs.glsl>
+#define FLUTTER_SCENE_SLOTS_UNDISPLACED
+#include <material_slots.glsl>
 
 uniform DepthNormalInfo {
   // xyz: normalized world-space camera forward (eye into the scene).
@@ -123,7 +125,9 @@ void main() {
   // sampling satisfies WebGPU WGSL uniformity without fetching on dielectrics.
   vec2 base_duv_dx = dFdx(base_uv);
   vec2 base_duv_dy = dFdy(base_uv);
-  vec4 mr = texture(metallic_roughness_texture, roughness_uv);
+  vec4 mr = SLOT_TEXTURE(metallic_roughness_texture, roughness_uv, true,
+                         info.roughness_uv_transform,
+                         info.roughness_uv_rotation);
   bool skip_ssr = info.camera_forward.w > 1.5;
   float roughness =
       skip_ssr ? 1.0 : clamp(mr.g * info.camera_forward.w, 0.0, 1.0);
@@ -134,7 +138,8 @@ void main() {
   // v_color plumbed into this unmasked variant.
   if (metallic > 0.001) {
     vec3 sampled_base = SRGBToLinear(
-        textureGrad(base_color_texture, base_uv, base_duv_dx, base_duv_dy).rgb);
+        SLOT_TEXTURE_GRAD(base_color_texture, base_uv, base_duv_dx,
+                          base_duv_dy).rgb);
     base_color = UnpackBaseColor(info.camera_up.w) * sampled_base;
   }
   float packed = PackSsrMaterial(roughness, metallic, base_color);

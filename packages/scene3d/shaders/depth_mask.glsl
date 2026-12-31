@@ -5,6 +5,8 @@
 // material's cutoff. Requires the full-vertex varyings (material_varyings.glsl).
 
 #include <alpha_hash.glsl>
+#define FLUTTER_SCENE_SLOTS_UNDISPLACED
+#include <material_slots.glsl>
 
 uniform MaskInfo {
   // x: alpha cutoff   y: constant alpha factor (the material's base color
@@ -72,9 +74,10 @@ vec4 SampleDepthAlphaMask() {
   bool keep = ParallaxSilhouetteKeeps();
 #endif
   highp vec2 uv = MaterialTextureUv(mask_info.uv_transform, mask_info.uv_rotation);
-  vec4 texel = texture(mask_texture, uv);
-  float alpha =
-      texel.a * mix(1.0, v_color.a, mask_info.params.z) * mask_info.params.y;
+  vec4 texel = SLOT_TEXTURE(mask_texture, uv, true, mask_info.uv_transform,
+                            mask_info.uv_rotation);
+  float alpha = SURFACE_COVERAGE(
+      texel.a, mix(1.0, v_color.a, mask_info.params.z), mask_info.params.y);
   // Compute derivative-based hash threshold in uniform control flow before any
   // discard (including the parallax silhouette discard below).
   float hash_threshold =

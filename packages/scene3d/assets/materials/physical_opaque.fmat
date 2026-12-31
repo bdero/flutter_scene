@@ -67,6 +67,8 @@ material {
 }
 
 fragment {
+#include <material_slots.glsl>
+
   void ApplyFeature(inout MaterialInputs material, int feature, vec4 sampled,
                     vec2 uv) {
     if (feature == 1) {
@@ -141,11 +143,6 @@ fragment {
               -normalize(frag_info.directional_light_direction.xyz)),
           parallax_info.params.z);
     }
-#define SLOT_TEXTURE(tex, uv, transform, rotation)                         \
-  ParallaxSlotTexture(tex, uv, true, parallax_offset, transform,            \
-                      vec4(cos(rotation), sin(rotation), 0.0, 0.0))
-#else
-#define SLOT_TEXTURE(tex, uv, transform, rotation) texture(tex, uv)
 #endif
     vec2 base_uv = ApplyMaterialUvTransform(
         GetUV(material_params.base_color_uv_set),
@@ -160,35 +157,28 @@ fragment {
         material_params.normal_uv_transform,
         material_params.normal_uv_rotation);
 
-    vec4 base = SLOT_TEXTURE(base_color_texture, base_uv,
+    vec4 base = SLOT_TEXTURE_ANGLE(base_color_texture, base_uv,
                              material_params.base_color_uv_transform,
                              material_params.base_color_uv_rotation);
     vec4 vertex_color = GetVertexColor();
     vec3 color = SRGBToLinear(base.rgb) * vertex_color.rgb *
                  material_params.base_color_factor.rgb;
-    float alpha = base.a * vertex_color.a *
-                  material_params.base_color_factor.a;
+    float alpha = SURFACE_COVERAGE(base.a, vertex_color.a,
+                                   material_params.base_color_factor.a);
     // MASK and HASH render opaque; the main pass's coverage pre-draw cuts them.
     if (material_params.alpha_mode == 1 || material_params.alpha_mode == 3) {
       alpha = 1.0;
     }
     material.base_color = vec4(color, alpha);
 
-    vec4 mr = SLOT_TEXTURE(metallic_roughness_texture, mr_uv,
+    vec4 mr = SLOT_TEXTURE_ANGLE(metallic_roughness_texture, mr_uv,
                            material_params.metallic_roughness_uv_transform,
                            material_params.metallic_roughness_uv_rotation);
     material.metallic = clamp(mr.b * material_params.metallic_factor, 0.0, 1.0);
     material.roughness = clamp(mr.g * material_params.roughness_factor,
                                kMinRoughness, 1.0);
-#ifdef FLUTTER_SCENE_PARALLAX_OCCLUSION
-    material.normal = ParallaxPerturbNormal(
-        normal_texture, GetWorldNormal(), v_viewvector, normal_uv,
-        parallax_hit.offset, vec2(material_params.normal_scale));
-#else
-    material.normal = PerturbNormal(normal_texture, GetWorldNormal(),
-                                    v_viewvector, normal_uv,
-                                    material_params.normal_scale);
-#endif
+    material.normal = SLOT_NORMAL(normal_texture, GetWorldNormal(), normal_uv,
+                                  material_params.normal_scale);
     material.emissive = material_params.emissive_factor *
                         material_params.emissive_strength;
 
@@ -225,17 +215,17 @@ fragment {
         material_params.feature_c_uv_transform,
         material_params.feature_c_uv_rotation);
     ApplyFeature(material, material_params.feature_a,
-                 SLOT_TEXTURE(feature_texture_a, feature_a_uv,
+                 SLOT_TEXTURE_ANGLE(feature_texture_a, feature_a_uv,
                               material_params.feature_a_uv_transform,
                               material_params.feature_a_uv_rotation),
                  feature_a_uv);
     ApplyFeature(material, material_params.feature_b,
-                 SLOT_TEXTURE(feature_texture_b, feature_b_uv,
+                 SLOT_TEXTURE_ANGLE(feature_texture_b, feature_b_uv,
                               material_params.feature_b_uv_transform,
                               material_params.feature_b_uv_rotation),
                  feature_b_uv);
     ApplyFeature(material, material_params.feature_c,
-                 SLOT_TEXTURE(feature_texture_c, feature_c_uv,
+                 SLOT_TEXTURE_ANGLE(feature_texture_c, feature_c_uv,
                               material_params.feature_c_uv_transform,
                               material_params.feature_c_uv_rotation),
                  feature_c_uv);

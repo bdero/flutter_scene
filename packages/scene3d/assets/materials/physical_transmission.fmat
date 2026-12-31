@@ -61,6 +61,11 @@ material {
 }
 
 fragment {
+// This material runs no parallax march, so its slots stay where the UVs put
+// them under every define.
+#define FLUTTER_SCENE_SLOTS_UNDISPLACED
+#include <material_slots.glsl>
+
   vec3 VolumeTransmissionRay(vec3 normal, float thickness, float ior) {
     vec3 ray = refract(-GetViewDirection(), normal,
                        1.0 / max(ior, 1.0));
@@ -89,23 +94,30 @@ fragment {
         material_params.transmission_data_uv_transform,
         material_params.transmission_data_uv_rotation);
 
-    vec4 base = texture(base_color_texture, base_uv);
+    vec4 base = SLOT_TEXTURE_ANGLE(base_color_texture, base_uv,
+                                   material_params.base_color_uv_transform,
+                                   material_params.base_color_uv_rotation);
     vec4 vertex_color = GetVertexColor();
     material.base_color = vec4(
         SRGBToLinear(base.rgb) * vertex_color.rgb *
             material_params.base_color_factor.rgb,
-        base.a * vertex_color.a * material_params.base_color_factor.a);
-    vec4 mr = texture(metallic_roughness_texture, mr_uv);
+        SURFACE_COVERAGE(base.a, vertex_color.a,
+                         material_params.base_color_factor.a));
+    vec4 mr = SLOT_TEXTURE_ANGLE(
+        metallic_roughness_texture, mr_uv,
+        material_params.metallic_roughness_uv_transform,
+        material_params.metallic_roughness_uv_rotation);
     material.metallic = clamp(mr.b * material_params.metallic_factor, 0.0, 1.0);
     material.roughness = clamp(mr.g * material_params.roughness_factor,
                                kMinRoughness, 1.0);
-    material.normal = PerturbNormal(normal_texture, GetWorldNormal(),
-                                    v_viewvector, normal_uv,
-                                    material_params.normal_scale);
+    material.normal = SLOT_NORMAL(normal_texture, GetWorldNormal(), normal_uv,
+                                  material_params.normal_scale);
     material.emissive = material_params.emissive_factor *
                         material_params.emissive_strength *
-                        SRGBToLinear(texture(emissive_texture,
-                                             emissive_uv).rgb);
+                        SRGBToLinear(SLOT_TEXTURE_ANGLE(
+                            emissive_texture, emissive_uv,
+                            material_params.emissive_uv_transform,
+                            material_params.emissive_uv_rotation).rgb);
     material.specular_weight = material_params.specular_factor;
     material.specular_color = material_params.specular_color_factor;
     material.ior = material_params.ior;
@@ -126,7 +138,10 @@ fragment {
     material.iridescence_thickness =
         material_params.iridescence_thickness_maximum;
 
-    vec4 data = texture(transmission_data_texture, data_uv);
+    vec4 data = SLOT_TEXTURE_ANGLE(
+        transmission_data_texture, data_uv,
+        material_params.transmission_data_uv_transform,
+        material_params.transmission_data_uv_rotation);
     float transmission = material_params.transmission;
     float thickness = material_params.thickness;
     if (material_params.transmission_texture_kind == 1) transmission *= data.r;
