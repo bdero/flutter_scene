@@ -90,6 +90,7 @@ class GltfDocument {
       skins: skins,
       animations: animations,
       lights: lights,
+      imageBasedLights: imageBasedLights,
       materialsVariants: materialsVariants,
       physicsShapes: physicsShapes,
       physicsMaterials: physicsMaterials,

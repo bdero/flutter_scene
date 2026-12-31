@@ -13,6 +13,7 @@ export 'src/gltf/extensions.dart';
 export 'src/gltf/glb.dart';
 export 'src/gltf/instancing.dart';
 export 'src/gltf/meshopt_decoder.dart';
+export 'src/gltf/pack_document.dart';
 export 'src/gltf/parser.dart';
 export 'src/gltf/primitive_packer.dart';
 export 'src/gltf/types.dart';

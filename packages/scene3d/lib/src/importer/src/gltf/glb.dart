@@ -6,10 +6,18 @@ const int _kChunkJson = 0x4E4F534A; // 'JSON' little-endian
 const int _kChunkBin = 0x004E4942; // 'BIN\0' little-endian
 
 class GlbContents {
-  GlbContents({required this.json, required this.binaryChunk});
+  GlbContents({
+    required this.json,
+    required this.binaryChunk,
+    required this.jsonBytes,
+  });
 
   final Map<String, Object?> json;
   final Uint8List binaryChunk;
+
+  /// The JSON chunk as the file holds it, a view into the file's bytes, for
+  /// handing the document to another thread without encoding it again.
+  final Uint8List jsonBytes;
 }
 
 /// Parse a GLB (binary glTF) blob into its JSON and embedded binary chunks.
@@ -42,6 +50,7 @@ GlbContents parseGlb(Uint8List bytes) {
   }
 
   Map<String, Object?>? json;
+  Uint8List? jsonBytes;
   Uint8List? binaryChunk;
 
   int offset = 12;
@@ -62,9 +71,8 @@ GlbContents parseGlb(Uint8List bytes) {
         if (json != null) {
           throw const FormatException('GLB contains multiple JSON chunks');
         }
-        final jsonText = utf8.decode(
-          bytes.sublist(chunkDataStart, chunkDataEnd),
-        );
+        jsonBytes = Uint8List.sublistView(bytes, chunkDataStart, chunkDataEnd);
+        final jsonText = utf8.decode(jsonBytes);
         json = jsonDecode(jsonText) as Map<String, Object?>;
       case _kChunkBin:
         if (binaryChunk != null) {
@@ -85,7 +93,11 @@ GlbContents parseGlb(Uint8List bytes) {
   if (json == null) {
     throw const FormatException('GLB is missing the required JSON chunk');
   }
-  return GlbContents(json: json, binaryChunk: binaryChunk ?? Uint8List(0));
+  return GlbContents(
+    json: json,
+    binaryChunk: binaryChunk ?? Uint8List(0),
+    jsonBytes: jsonBytes!,
+  );
 }
 
 /// Assembles a GLB (binary glTF) file from its encoded [json] and its

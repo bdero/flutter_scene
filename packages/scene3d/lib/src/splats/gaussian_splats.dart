@@ -8,6 +8,8 @@ import 'package:scene3d/src/render/frame_transients.dart'
     show markUpload, uploadHasLanded;
 import 'package:scene3d/src/splats/splat_codec.dart';
 import 'package:scene3d/src/splats/splat_data.dart';
+import 'package:scene3d/src/splats/splat_decode_task.dart';
+import 'package:scene3d/src/workers/decode_task.dart';
 
 /// A loaded Gaussian splat set, the decoded arrays plus the GPU textures the
 /// splat shaders fetch from.
@@ -132,7 +134,7 @@ class GaussianSplats {
     required bool mirrorZ,
   }) async {
     final sniffed = sniffSplatFormat(bytes, fallback: format);
-    final packed = await compute(decodeSplatsForIsolate, (
+    final packed = await runDecodeTask(const SplatDecodeTask(), (
       bytes: bytes,
       format: sniffed,
       alphaCullThreshold: alphaCullThreshold,

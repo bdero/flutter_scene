@@ -436,3 +436,5 @@ export 'src/terrain/terrain_foliage.dart' show TerrainFoliageRecipe;
 export 'src/terrain/terrain_palette.dart'
     show TerrainAutoshader, TerrainLayer, TerrainPalette;
 export 'src/tone_mapping.dart' show ToneMappingMode;
+export 'src/workers/decode_task.dart'
+    show decodeWorkersEnabled, disableDecodeWorkers, enableDecodeWorkers;
