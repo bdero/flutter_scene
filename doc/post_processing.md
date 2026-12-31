@@ -142,8 +142,10 @@ them, you do not reorder them. From `Scene.render` for one view, in order:
    translucent.
 5. Screen-space reflections refine the lit HDR color in place, when
    enabled.
-6. God rays add volumetric in-scattered light, when enabled (`Scene.godRays`,
-   requires a shadow-casting directional light and a perspective camera).
+6. God rays add volumetric in-scattered light, when enabled (`Scene.godRays`).
+   They show a shadow-casting directional light, tinted by translucent casters
+   that tint their shadows, and each spot light with a
+   `volumetricScattering`, cut by its shadow and patterned by its cookie.
 7. User `CustomRenderPass`es at `RenderStage.afterScene` run, in the order
    added.
 8. Depth of field defocuses the HDR image, when enabled.

@@ -151,6 +151,7 @@ class EnvironmentSettings {
     this.godRaysStepCount = 24,
     this.godRaysMaxDistance = 200.0,
     this.godRaysJitter = 1.0,
+    this.godRaysResolutionScale = 0.5,
     Vector3? godRaysColor,
     this.depthOfFieldEnabled = false,
     this.depthOfFieldFocusDistance = 10.0,
@@ -322,6 +323,7 @@ class EnvironmentSettings {
   int godRaysStepCount;
   double godRaysMaxDistance;
   double godRaysJitter;
+  double godRaysResolutionScale;
   Vector3 godRaysColor;
 
   // Depth of field.
@@ -487,6 +489,7 @@ class EnvironmentSettings {
       godRaysStepCount: rays.stepCount,
       godRaysMaxDistance: rays.maxDistance,
       godRaysJitter: rays.jitter,
+      godRaysResolutionScale: rays.resolutionScale,
       godRaysColor: rays.color.clone(),
       depthOfFieldEnabled: dof.enabled,
       depthOfFieldFocusDistance: dof.focusDistance,
@@ -664,6 +667,7 @@ class EnvironmentSettings {
       ..stepCount = godRaysStepCount
       ..maxDistance = godRaysMaxDistance
       ..jitter = godRaysJitter
+      ..resolutionScale = godRaysResolutionScale
       ..color.setFrom(godRaysColor);
 
     scene.depthOfField
@@ -944,6 +948,7 @@ class EnvironmentSettings {
       godRaysStepCount: d.godRaysStepCount,
       godRaysMaxDistance: _lerp(a.godRaysMaxDistance, b.godRaysMaxDistance, t),
       godRaysJitter: _lerp(a.godRaysJitter, b.godRaysJitter, t),
+      godRaysResolutionScale: d.godRaysResolutionScale,
       godRaysColor: _lerpVec3(a.godRaysColor, b.godRaysColor, t),
       depthOfFieldEnabled: d.depthOfFieldEnabled,
       depthOfFieldFocusDistance: _lerp(

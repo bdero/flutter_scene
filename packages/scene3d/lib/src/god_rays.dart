@@ -54,6 +54,7 @@ class GodRaysSettings {
   /// height, clamped to `0.25..1`. They are then fitted to the full-size
   /// depth, so geometry in front of a beam keeps its edges. Half size (the
   /// default) costs a quarter of the full-size march.
+  // TODO(fscene-god-rays-resolution-scale): save this with a scene's stage.
   double resolutionScale = 0.5;
 
   /// Dither applied to the ray start (in steps) to trade banding for fine
