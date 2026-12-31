@@ -1,457 +1,292 @@
 <p align="center">
-  <a href="https://fscene.dev">
-    <img alt="Flutter Scene" width="220px" src="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/DashColorTransparent.svg">
-  </a>
+  <a href="https://fscene.dev"><img alt="" width="96" src="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/DashColorTransparent.svg"></a>
 </p>
 
 <h1 align="center">Flutter Scene</h1>
 
-<p align="center"><b>A complete 3D game engine for Flutter, built on Flutter GPU</b></p>
-
-<p align="center">Rendering, physics, audio, animation, a scene editor with an MCP server, and a full asset pipeline, on every platform Flutter runs on, web included. Built and maintained by the author of Flutter GPU.</p>
-
 <p align="center">
-  <a title="Pub" href="https://pub.dev/packages/flutter_scene"><img src="https://img.shields.io/pub/v/flutter_scene.svg?style=popout"/></a>
-  <a title="Test" href="https://github.com/bdero/flutter_scene/actions/workflows/flutter.yml?query=event%3Apush+branch%3Amaster"><img src="https://github.com/bdero/flutter_scene/actions/workflows/flutter.yml/badge.svg?branch=master&event=push"/></a>
-  <a title="Codemagic build status" href="https://codemagic.io/app/6a758ce0a34611cf3c8db6ae/smoke-macos/latest_build"><img src="https://api.codemagic.io/apps/6a758ce0a34611cf3c8db6ae/smoke-macos/status_badge.svg"/></a>
-  <a title="Covered by Argos Visual Testing" href="https://app.argos-ci.com/scene/flutter_scene"><img src="https://argos-ci.com/badge.svg" alt="Covered by Argos Visual Testing"/></a>
-  <a title="Discord" href="https://discord.gg/BfGKrcheRj"><img src="https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white"/></a>
-</p>
-
-<p align="center"><a href="https://fscene.dev">Website</a> · <a href="https://fscene.dev/getting-started">Docs</a> · <a href="https://github.com/bdero/flutter_scene/tree/master/examples">Examples App</a> · <a href="#built-with-scene">Games</a> · <a href="https://github.com/bdero/flutter_scene?tab=readme-ov-file#faq">FAQ</a></p>
-
-<p align="center">
-  <img alt="Physically based rendering of the glTF DamagedHelmet sample with image-based lighting in Flutter Scene" width="600px" src="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/HelmetPhase2.webp">
+  <b>Flutter's 3D engine.</b><br>
+  A complete game engine with rendering, physics, audio, and an asset pipeline.<br>
+  You write Dart and ship to every platform Flutter supports.
 </p>
 
 <p align="center">
-  <img alt="Dashsurfers, an endless runner game built with Flutter Scene" width="600px" src="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/dashsurfers_run.webp">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="https://fscene.dev">Website</a> ·
+  <a href="https://fscene.dev/getting-started/">Docs</a> ·
+  <a href="https://fscene.dev/editor/">Editor</a> ·
+  <a href="https://github.com/bdero/flutter_scene/tree/master/examples/flutter_app">Examples</a> ·
+  <a href="https://discord.gg/BfGKrcheRj">Discord</a>
 </p>
 
 <p align="center">
-  <img alt="The Flutter Scene Editor, driven by a coding agent over MCP" width="600px" src="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/editor_mcp.webp">
+  <a href="https://www.youtube.com/watch?v=rVVPM4otiDE"><picture><source type="image/avif" srcset="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/readme/hero.avif"><img alt="A rainy mountain inn, a market hall, a library courtyard, and a tulip, all rendered with Flutter Scene" src="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/readme/hero.webp" width="100%"></picture></a>
 </p>
 
-## At a glance
+<p align="center"><sub>Rendered with Flutter Scene. <a href="https://www.youtube.com/watch?v=rVVPM4otiDE">Watch the 0.25 film</a>.</sub></p>
 
-- **Rendering.** Physically based materials, image-based lighting, directional, point, spot, and area lights with shadows, probe-based global illumination, and a full post-processing stack (bloom, depth of field, fog, god rays, screen-space reflections, color grading, SMAA and TAA). Decals, Gaussian splatting, instancing, LODs, particles, and sky materials.
-- **Games.** Physics (Rapier and box3d backends), positional audio (SoLoud and FMOD), multiplayer over dashwire, skeletal and morph animation with blending, camera controllers, a gameplay kit, raycast picking, and interactive Flutter widgets on 3D surfaces.
-- **Tooling.** A desktop scene editor with an MCP server for agent-driven editing, agent skills for coding assistants, a build-time asset pipeline, and hot reload for models, shaders, textures, and environments.
-- **Formats.** glTF import, the `.fscene` scene document, `.fmat` custom materials in GLSL, KTX2 compressed textures, and HDR/EXR environments.
-- **Platforms.** iOS, Android, macOS, Windows, Linux, and the web, where a built-in WebGL2 backend stands in for Impeller.
+<p align="center">
+  <a href="https://pub.dev/packages/flutter_scene"><img alt="pub.dev version" src="https://img.shields.io/pub/v/flutter_scene.svg"></a>
+  <a href="https://github.com/bdero/flutter_scene/actions/workflows/flutter.yml?query=event%3Apush+branch%3Amaster"><img alt="Flutter CI" src="https://github.com/bdero/flutter_scene/actions/workflows/flutter.yml/badge.svg?branch=master&event=push"></a>
+  <a href="https://codemagic.io/app/6a758ce0a34611cf3c8db6ae/smoke-macos/latest_build"><img alt="Codemagic build status" src="https://api.codemagic.io/apps/6a758ce0a34611cf3c8db6ae/smoke-macos/status_badge.svg"></a>
+  <a href="https://app.argos-ci.com/scene/flutter_scene"><img alt="Covered by Argos Visual Testing" src="https://argos-ci.com/badge.svg"></a>
+</p>
 
-## Built with Scene
+## Rendering
 
-- [Dashsurfers](https://github.com/bdero/dashsurfers), an endless runner with skinned characters, physics, and particles.
-- [Dashmap](https://github.com/bdero/dashmap), a live 3D world map with streaming terrain, OSM buildings, and a physical sky.
-- The [examples app](https://github.com/bdero/flutter_scene/tree/master/examples/flutter_app), 43 runnable feature examples.
+Physically based materials, soft shadows, global illumination, and a full set of post effects. Here is one shot, a pass at a time.
 
-## Why Scene exists
+<p align="center"><picture><source type="image/avif" srcset="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/readme/frame.avif"><img alt="One shot of a courtyard shown as geometry, then normals, then sunlight, then the final frame" src="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/readme/frame.webp" width="100%"></picture></p>
 
-Scene began its life inside the Flutter Engine, as a C++ module for Impeller with a declarative widget interface exposed through a 3D API in the Flutter SDK. Flutter GPU was built initially to set this project free, providing the low-level GPU access needed to develop Scene outside the engine, as an ordinary ecosystem of Dart packages.
+Light takes on the color of whatever it passes through or bounces off.
 
-That origin shapes the project's philosophy. Scene is a full 3D game engine and toolkit that makes Flutter GPU practical to build on, spanning rendering, physics, audio, editor tooling, and asset support across every target Flutter runs on. And the relationship flows both ways by design. Scene's cross-backend render tests are where Flutter GPU regressions get caught, so Impeller and Flutter GPU get better because Scene exists.
+<p align="center">
+  <picture><source type="image/avif" srcset="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/readme/window.avif"><img alt="A stained glass disc casting its colors across paper" src="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/readme/window.webp" width="49%"></picture>
+  <picture><source type="image/avif" srcset="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/readme/flower.avif"><img alt="Sunlight glowing through the petals of a tulip" src="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/readme/flower.webp" width="49%"></picture>
+</p>
 
-The goal has always been to pave the way for advanced graphics in Flutter. In line with the goals set out in Flutter GPU's original design doc, Scene aims to de-fracture, unite, and elevate Flutter's graphics ecosystem, so that building incredible 3D experiences with Flutter and Dart no longer requires engine forks, complicated external renderer integrations, or giving up platforms to get advanced features.
+<p align="center">
+  <picture><source type="image/avif" srcset="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/readme/lamp.avif"><img alt="A red lamp tinting a marble die beside it" src="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/readme/lamp.webp" width="49%"></picture>
+  <picture><source type="image/avif" srcset="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/readme/paint.avif"><img alt="Metallic car paint, brushed metal, and carbon fiber side by side" src="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/readme/paint.webp" width="49%"></picture>
+</p>
 
-Scene is built by the author of Flutter GPU, a former core Flutter engine team member who spent four years on Flutter, most of it building Impeller.
+Write your own materials in GLSL with [`.fmat` files](https://fscene.dev/guides/custom-materials/), which compile for every platform and hot reload as you edit.
 
-## Getting started
+## Quick start
+
+Add the package and set up its asset pipeline.
 
 ```sh
-flutter pub add flutter_scene
+flutter pub add flutter_scene vector_math
 dart run flutter_scene:init
 ```
 
-`init` sets up the asset pipeline, which is the recommended way to use Scene.
-Drop sources under `assets/`, load them by their source path, and render:
+Paste this into `lib/main.dart`. It is a whole app, a gold ring lit by the sky behind it.
 
 ```dart
-final level = await loadScene('assets/level.glb');
-scene.add(level);
-// ...
-SceneView(scene, cameraBuilder: (elapsed) => PerspectiveCamera(...));
-```
+import 'dart:math';
 
-The same code runs on web, and the engine's shaders are compiled for you during
-the build by flutter_scene's own build hook. Rendering goes through Flutter GPU,
-which is off by default, so enable it once per platform (below). The web needs
-nothing.
-
-Impeller, which Flutter GPU builds on, is the default renderer on every native
-platform as of 3.47, so there is nothing to do for it.
-
-### Coding agents
-
-This package ships a set of agent skills so a coding assistant writes idiomatic
-Scene instead of guessing: correct usage and traps, the run-settle-capture
-verification loop, copy-paste look presets, procedural content, and
-performance. `dart run
-flutter_scene:init` offers to install them, and `dart run flutter_scene:skills`
-installs, updates, or checks them on their own without touching your build hook.
-Upgrading Scene can carry newer revisions; `dart run flutter_scene:skills
---check` reports whether any are available.
-
-### Enable Flutter GPU
-
-While developing, pass the flags on the command line:
-
-```sh
-flutter run --enable-flutter-gpu
-```
-
-To turn it on permanently, for every run and for the app you ship, edit the
-platform file:
-
-| Platform | File | Add |
-| --- | --- | --- |
-| iOS | `ios/Runner/Info.plist` | `<key>FLTEnableFlutterGPU</key><true/>` |
-| Android | `android/app/src/main/AndroidManifest.xml`, in `<application>` | `<meta-data android:name="io.flutter.embedding.android.EnableFlutterGPU" android:value="true" />` |
-| macOS | `macos/Runner/Info.plist` | `<key>FLTEnableFlutterGPU</key><true/>` |
-| Web | nothing | |
-
-Windows and Linux set it on the `DartProject` their runner builds.
-
-```c
-// linux/runner/my_application.cc
-g_autoptr(FlDartProject) project = fl_dart_project_new();
-fl_dart_project_set_enable_flutter_gpu(project, TRUE);
-```
-
-```cpp
-// windows/runner/main.cpp
-flutter::DartProject project(L"data");
-project.set_enable_flutter_gpu(true);
-```
-
-### A scene with no assets
-
-The built-in geometry needs no asset pipeline, so a cube renders straight after `flutter pub add flutter_scene`:
-
-```dart
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
-void main() => runApp(const MaterialApp(home: CubeView()));
-
-class CubeView extends StatefulWidget {
-  const CubeView({super.key});
-
-  @override
-  State<CubeView> createState() => _CubeViewState();
+void main() {
+  runApp(
+    WidgetsApp(
+      color: const Color(0xff10141c),
+      builder: (context, _) => const FirstScene(),
+    ),
+  );
 }
 
-class _CubeViewState extends State<CubeView> {
-  final Scene scene = Scene();
-  bool ready = false;
+class FirstScene extends StatefulWidget {
+  const FirstScene({super.key});
 
   @override
-  void initState() {
-    super.initState();
-    // Geometry and materials touch the shader bundle, so build them once the
-    // engine's static resources are up.
-    Scene.initializeStaticResources().then((_) {
-      scene.add(
-        Node(
-          mesh: Mesh(
-            CuboidGeometry(vm.Vector3(1, 1, 1)),
-            PhysicallyBasedMaterial(),
-          ),
-        ),
-      );
-      if (mounted) setState(() => ready = true);
-    });
-  }
+  State<FirstScene> createState() => _FirstSceneState();
+}
+
+class _FirstSceneState extends State<FirstScene> {
+  // The sky is drawn behind the scene and lights it.
+  final sky = PhysicalSkySource()..sunDirection = vm.Vector3(0.6, 0.25, 0.5);
+  late final scene = Scene()
+    ..skybox = Skybox(sky)
+    ..skyEnvironment = SkyEnvironment(sky);
+
+  final gold = PhysicallyBasedMaterial()
+    ..baseColorFactor = vm.Vector4(1.0, 0.71, 0.29, 1.0)
+    ..metallicFactor = 1.0
+    ..roughnessFactor = 0.2;
 
   @override
   Widget build(BuildContext context) {
-    if (!ready) return const SizedBox.expand();
     return SceneView(
       scene,
-      camera: PerspectiveCamera(position: vm.Vector3(2, 2, 4)),
+      cameraBuilder: (elapsed) {
+        final angle = elapsed.inMilliseconds / 2000;
+        return PerspectiveCamera(
+          position: vm.Vector3(sin(angle) * 3, 0.3, cos(angle) * 3),
+        );
+      },
+      children: [
+        SceneMesh(
+          geometry: TorusGeometry(),
+          material: gold,
+          rotation: vm.Quaternion.axisAngle(vm.Vector3(1, 0, 0), 1),
+        ),
+      ],
     );
   }
 }
 ```
 
-The scene's default studio environment lights it, so there is nothing else to set up.
+Then run it. Native platforms need Flutter GPU [turned on](#enable-flutter-gpu), and the web needs nothing.
 
-### Moving a node
+```sh
+flutter run --enable-flutter-gpu   # iOS, Android, macOS, Windows, Linux
+flutter run -d chrome              # web
+```
 
-Every `Node` carries a transform relative to its parent. Read and write it one
-component at a time, or as a whole matrix through `node.localTransform`.
+To load your own model, drop it under `assets/` and use its path. The build converts it to a format that loads fast, and a hot reload picks up your edits.
 
 ```dart
-node.position = vm.Vector3(0, 1, 0);
-node.rotation = vm.Quaternion.axisAngle(vm.Vector3(0, 1, 0), 0.5);
-node.scale = vm.Vector3.all(2);
-node.position += vm.Vector3(0, 0.1, 0);
+scene.add(await loadScene('assets/level.glb'));
 ```
 
-Each getter returns a copy, so `node.position.y = 1` moves nothing. Assign the
-value back instead. Debug builds throw on an edit that cannot reach the node,
-whether it is to a returned copy or to `localTransform` in place.
+[Your first scene](https://fscene.dev/getting-started/your-first-scene/) goes on from here, and the [guides](https://fscene.dev/guides/) cover each part of the engine with live demos.
 
-### Built-in geometry
+## Built for Flutter
 
-Every class below builds vertex data for you and drops into a `Mesh` the same way `CuboidGeometry` does above.
+A scene is a widget. Describe it in `build()` like the rest of your UI, or drive a scene graph directly. Put [live Flutter widgets](https://fscene.dev/guides/widgets/) on 3D surfaces, expose objects to screen readers, and draw 2D sprites, shapes, and text in the same frame.
 
-- Primitives: `CuboidGeometry`, `SphereGeometry`, `IcosphereGeometry`, `CapsuleGeometry`, `CylinderGeometry`, `TorusGeometry`, `PlaneGeometry`, `DiscGeometry`, `RingGeometry`, `WedgeGeometry`.
-- Swept along a path or profile: `ExtrudeGeometry`, `TubeGeometry`, `RibbonGeometry`.
-- Lines and camera-facing quads: `PolylineGeometry`, `LineSegmentsGeometry`, `BillboardGeometry`.
-- Your own vertex data: `MeshGeometry` and `GeometryBuilder`.
+<p align="center"><picture><source type="image/avif" srcset="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/readme/canvas.avif"><img alt="Ribbons of 2D text and shapes refracted through a glass sphere" src="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/readme/canvas.webp" width="100%"></picture></p>
 
-### The asset pipeline
+## A scene editor, and tools for agents
 
-`init` writes a `hook/build.dart` that converts your assets at build time,
-creates `flutter_scene_generated/` with a `.gitignore` for its outputs, and adds
-that one directory to `flutter.assets` in your `pubspec.yaml`. It is safe to run
-again, and it will not overwrite a `hook/build.dart` you wrote yourself. It
-prints a block to paste into your existing `build()` callback instead.
+The [Flutter Scene Editor](https://fscene.dev/editor/) is a desktop app for building scenes by hand. It includes an MCP server, so a coding agent can edit the same scene you have open.
 
-The hook it writes discovers `.glb` and `.fscene` models, `.fmat` materials, and
-loose images under `assets/`, and converts each one:
+<p align="center"><picture><source type="image/avif" srcset="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/readme/editor.avif"><img alt="Lighting a street scene in the Flutter Scene Editor" src="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/readme/editor.webp" width="100%"></picture></p>
 
-```dart
-// hook/build.dart
-import 'package:flutter_scene/build_hooks.dart';
-import 'package:hooks/hooks.dart';
+The package also ships skills that teach coding assistants to write good Scene code. `init` offers to install them, and `dart run flutter_scene:skills` updates them.
 
-void main(List<String> args) async {
-  await build(args, (input, output) async {
-    buildScenes(buildInput: input, buildOutput: output);
-    await buildMaterials(buildInput: input, buildOutput: output);
-  });
-}
+## Packages
+
+`flutter_scene` holds the engine. Add the others when you need them.
+
+| Package | What it adds |
+| --- | --- |
+| [`flutter_scene_rapier`](https://pub.dev/packages/flutter_scene_rapier) | Physics with Rapier, on native platforms and the web |
+| [`flutter_scene_box3d`](https://pub.dev/packages/flutter_scene_box3d) | Physics with box3d |
+| [`flutter_scene_soloud`](https://pub.dev/packages/flutter_scene_soloud) | Positional audio with SoLoud |
+| [`flutter_scene_fmod`](https://pub.dev/packages/flutter_scene_fmod) | Audio with FMOD Studio |
+| [`flutter_scene_input`](https://pub.dev/packages/flutter_scene_input) | Rebindable keyboard, mouse, and gamepad input |
+| [`flutter_scene_net`](https://pub.dev/packages/flutter_scene_net) | Multiplayer, with networked objects as scene nodes |
+| [`flutter_scene_svg`](https://pub.dev/packages/flutter_scene_svg) | SVG drawings on the 2D canvas |
+| [`flutter_scene_xr`](https://pub.dev/packages/flutter_scene_xr) | Headset support through WebXR, in preview |
+
+## Platforms
+
+| iOS | Android | macOS | Windows | Linux | Web |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+
+Scene needs Flutter 3.47.6 or newer, on the stable channel. Native platforms render through [Flutter GPU](https://github.com/flutter/flutter/blob/main/docs/engine/impeller/Flutter-GPU.md). The web uses a WebGL2 backend that comes with the package and works with both the CanvasKit and Skwasm renderers.
+
+### Enable Flutter GPU
+
+`--enable-flutter-gpu` covers `flutter run`. To turn it on for good, including in the app you ship, edit one file per platform.
+
+On **iOS** and **macOS**, in `Runner/Info.plist`, inside the top-level `<dict>`
+
+```xml
+<key>FLTEnableFlutterGPU</key>
+<true/>
 ```
 
-The one line it adds to your `pubspec.yaml`:
+On **Android**, in `android/app/src/main/AndroidManifest.xml`, inside `<application>`
 
-```yaml
-flutter:
-  assets:
-    - flutter_scene_generated/
+```xml
+<meta-data
+    android:name="io.flutter.embedding.android.EnableFlutterGPU"
+    android:value="true" />
 ```
 
-Upgrading from an earlier version, run it again. Generated assets now go into
-that directory on every Flutter release, so re-running `init` migrates the hook
-it wrote and adds the pubspec entry. A hook still asking for a removed asset
-mode fails the build and names its replacement.
+On **Windows**, in `windows/runner/main.cpp`, after `project` is created
 
-From then on, drop sources under `assets/` and load them by source path:
-
-```dart
-final level = await loadScene('assets/level.glb');
-final toon = await loadFmatMaterial('assets/toon.fmat');
-final ground = await loadTexture('assets/ground.png');
+```cpp
+project.set_enable_flutter_gpu(true);
 ```
 
-A `.glb` has to be parsed and unpacked into GPU-ready form every time the app
-loads it. The pipeline does that work once, at build time, into the `.fsceneb`
-format the engine reads directly, so loading a model at runtime costs far less.
-Prefer it for anything that ships with your app. It is also how `.fmat` custom
-materials and block-compressed textures with full mip chains reach you, and
-editing any source reconverts just that source and hot reloads it.
+On **Linux**, in `linux/runner/my_application.cc`, after `project` is created
 
-Loose images cook to the engine's own `.fstex` by default. For a smaller
-download, cook color textures to standard ETC1S KTX2 instead, several times
-smaller at some cost in quality:
-
-```dart
-buildTextures(
-  buildInput: input,
-  buildOutput: output,
-  textures: ['assets/ground.png', 'assets/ground_normal.png'],
-  encoding: const TextureEncoding.etc1s(quality: 128),
-  // Normal maps keep more detail in the default encoding.
-  encodings: {'assets/ground_normal.png': TextureEncoding.universal},
-);
+```c
+fl_dart_project_set_enable_flutter_gpu(project, TRUE);
 ```
 
-Keep your sources in version control. The generated directory holds compiled
-output tied to the Flutter engine that built it, which is why the hook manages
-its `.gitignore` for you.
+## Built with Scene
 
-For a model that only exists once the app is running, because you download it or
-the user supplies it, import the `.glb` directly with
-`Node.fromGlbAsset('assets/model.glb')`. That needs no hook, and it parses the
-glTF on every load, so prefer the pipeline whenever the model ships with you.
+- [Dashsurfers](https://github.com/bdero/dashsurfers), an endless runner with physics and particles.
+- [Dashmap](https://github.com/bdero/dashmap), a 3D world map with streaming terrain and buildings.
+- [Dashcraft](https://github.com/bdero/dashcraft), a voxel building game.
+- The [examples app](https://github.com/bdero/flutter_scene/tree/master/examples/flutter_app), with about 50 small demos to copy from.
 
-### Where to go next
+## All features
 
-[fscene.dev](https://fscene.dev) carries the full documentation. [Your first
-scene](https://fscene.dev/getting-started/your-first-scene/) renders something on
-screen from here, and the [guides](https://fscene.dev/guides/) cover each
-subsystem in depth with live demos, including [assets and
-loading](https://fscene.dev/guides/assets-and-loading/), [materials](https://fscene.dev/guides/materials/),
-[lighting and environment](https://fscene.dev/guides/lighting-and-environment/),
-[animation](https://fscene.dev/guides/animation/), and [cameras](https://fscene.dev/guides/cameras/).
-The [API reference](https://fscene.dev/api/flutter_scene/latest/) documents every
-public symbol.
+<details>
+<summary>Show the full list</summary>
 
-## Requirements
+#### Rendering
 
-Flutter Scene is pre-1.0 and evolving quickly. Minor releases can carry breaking changes, and every change is documented in the [CHANGELOG](https://github.com/bdero/flutter_scene/blob/master/packages/flutter_scene/CHANGELOG.md).
+- Physically based materials with clearcoat, sheen, anisotropy, and transmission, lit by image-based lighting (prefiltered radiance plus spherical-harmonic diffuse), with a built-in procedural studio environment so an imported model looks good with zero lighting setup.
+- Sky materials with live IBL rebaking, HDR/EXR environment import, smooth environment cross-fades, and parallax-corrected reflection probes.
+- Directional, point, spot, and rect area lights, shaded through per-view froxel clustering so a scene scales to many lights, with light channels to control what each light touches.
+- Shadows from directional, spot, and point lights. Cascaded directional shadows with percentage-closer soft shadows and screen-space contact shadows, cube-face point shadows, cached shadow tiles for static geometry, and alpha-masked casters.
+- Global illumination from a world-space irradiance probe field with probe visibility and offline or progressive baking, plus screen-space indirect light and ground-truth ambient occlusion.
+- A full post-processing stack, with HDR tone mapping, physical camera exposure, automatic eye adaptation, bloom with lens flares, fog, god rays, screen-space reflections, depth of field with bokeh, film-look color grading from `.cube` LUTs, chromatic aberration, and radial screen distortion.
+- Anti-aliasing with FXAA, SMAA, and temporal anti-aliasing, geometric specular anti-aliasing, and resolution scaling.
+- Projected box decals, 3D Gaussian splatting from `.ply` and `.splat` captures, instanced rendering, automatic geometry LODs, mesh chunking at import, and an allocation-light frame loop.
+- A particle system driven by configurable emitter and behavior modules.
+- Terrain with sculpting and painting, up to 32 textured layers, continuous level of detail, holes, colliders, and automatic foliage.
 
-- Flutter 3.47.6 (stable) or newer. Rendering is built on [Flutter GPU](https://github.com/flutter/flutter/blob/main/docs/engine/impeller/Flutter-GPU.md), which every platform except the web needs turned on once (see [Enable Flutter GPU](#enable-flutter-gpu)).
-- On native platforms rendering runs on [Impeller](https://docs.flutter.dev/perf/impeller#availability), Flutter's default renderer on every native platform as of 3.47. The web has no Impeller, so the package ships its own WebGL2 backend and runs there without flags.
+#### Materials and shaders
 
-## Features
+- A custom-material workflow (`.fmat`) covering fragment, vertex, and sky stages, with per-instance attributes, engine inputs, and shader hot reload.
+- Per-frame scene inputs for custom shaders, including scene depth, world position, and shadow data, plus a depth-aware and shadow-aware custom post-pass API.
+- Barycentric wireframe helpers and a noise library with matched CPU and GPU implementations.
 
-### Rendering
+#### Assets and animation
 
-* Physically based materials with clearcoat, sheen, anisotropy, and transmission, lit by image-based lighting (prefiltered radiance plus spherical-harmonic diffuse), with a built-in procedural studio environment so an imported model looks good with zero lighting setup.
-* Sky materials with live IBL rebaking, HDR/EXR environment import, smooth environment cross-fades, and parallax-corrected reflection probes.
-* Directional, point, spot, and rect area lights, shaded through per-view froxel clustering so a scene scales to many lights, with light channels to control what each light touches.
-* Shadows from directional, spot, and point lights. Cascaded directional shadows with percentage-closer soft shadows and screen-space contact shadows, cube-face point shadows, cached shadow tiles for static geometry, and alpha-masked casters.
-* Global illumination from a world-space irradiance probe field with probe visibility and offline or progressive baking, plus screen-space indirect light and ground-truth ambient occlusion.
-* A full post-processing stack, with HDR tone mapping, physical camera exposure, automatic eye adaptation, bloom with lens flares, fog, god rays, screen-space reflections, depth of field with bokeh, film-look color grading from `.cube` LUTs, chromatic aberration, and radial screen distortion.
-* Anti-aliasing with FXAA, SMAA, and temporal anti-aliasing, geometric specular anti-aliasing, and resolution scaling.
-* Projected box decals, 3D Gaussian splatting from `.ply` and `.splat` captures, instanced rendering, automatic geometry LODs, mesh chunking at import, and an allocation-light frame loop.
-* A particle system driven by configurable emitter and behavior modules.
-* Terrain with sculpting and painting, up to 32 textured layers, continuous level of detail, holes, colliders, and automatic foliage.
-* Terrain with sculpting and painting, up to 32 textured layers, continuous level of detail, holes, colliders, and automatic foliage.
+- glTF (`.glb` and multi-buffer `.gltf`) import at runtime, or pre-converted at build time into the engine's `.fsceneb` format through build hooks, loaded by source path. Sparse accessors, `KHR_materials_variants` with instant switching, and `KHR_texture_basisu`.
+- The `.fscene`/`.fsceneb` scene description format, human-readable as text and fast to load as binary, with prefabs and declarative components.
+- KTX2 compressed textures with full mip chains, `.fstex` texture builds, standard ETC1S (Basis Universal) texture builds and transcoding, and HDR/EXR environment decoding.
+- Skinned meshes, morph targets, and a blended animation system with declarative per-clip playback control.
+- Hot reload for models, shaders, textures, environments, and scene documents.
 
-### Materials and shaders
+#### App integration
 
-* A custom-material workflow (`.fmat`) covering fragment, vertex, and sky stages, with per-instance attributes, engine inputs, and shader hot reload.
-* Per-frame scene inputs for custom shaders, including scene depth, world position, and shadow data, plus a depth-aware and shadow-aware custom post-pass API.
-* Barycentric wireframe helpers and a noise library with matched CPU and GPU implementations.
+- A `SceneView` widget with both an imperative scene-graph API and a fully declarative widget API (`SceneNode`, `SceneMesh`, and `SceneModel` with async loading placeholders).
+- Orbit, fly, and follow camera controllers, raycast picking, and interactive Flutter widgets embedded on 3D surfaces.
+- A gameplay kit (`package:flutter_scene/kit.dart`) with a camera boom, character controller, day/night cycle, water surface, audio, pooling, and debug components.
+- Screen-reader accessibility, exposing scene content through Flutter semantics.
+- Render-target control, split-screen and multi-view layouts, synchronous frame capture as `ui.Image`, and platform textures (video, camera preview) as material inputs.
+- Geometry readback, procedural geometry builders with derivation operations, and a GPU memory report with explicit release.
+- Agent skills that teach coding assistants idiomatic Scene, installed by `dart run flutter_scene:init`.
 
-### Assets and animation
-
-* glTF (`.glb` and multi-buffer `.gltf`) import at runtime, or pre-converted at build time into the engine's `.fsceneb` format through build hooks, loaded by source path. Sparse accessors, `KHR_materials_variants` with instant switching, and `KHR_texture_basisu`.
-* The `.fscene`/`.fsceneb` scene description format, human-readable as text and fast to load as binary, with prefabs and declarative components.
-* KTX2 compressed textures with full mip chains, `.fstex` texture builds, standard ETC1S (Basis Universal) texture builds and transcoding, and HDR/EXR environment decoding.
-* Skinned meshes, morph targets, and a blended animation system with declarative per-clip playback control.
-* Hot reload for models, shaders, textures, environments, and scene documents.
-
-### App integration
-
-* A `SceneView` widget with both an imperative scene-graph API and a fully declarative widget API (`SceneNode`, `SceneMesh`, and `SceneModel` with async loading placeholders).
-* Orbit, fly, and follow camera controllers, raycast picking, and interactive Flutter widgets embedded on 3D surfaces.
-* A gameplay kit (`package:flutter_scene/kit.dart`) with a camera boom, character controller, day/night cycle, water surface, audio, pooling, and debug components.
-* Screen-reader accessibility, exposing scene content through Flutter semantics.
-* Render-target control, split-screen and multi-view layouts, synchronous frame capture as `ui.Image`, and platform textures (video, camera preview) as material inputs.
-* Geometry readback, procedural geometry builders with derivation operations, and a GPU memory report with explicit release.
-* Agent skills that teach coding assistants idiomatic Scene, installed by `dart run flutter_scene:init`.
-
-### Ecosystem
-
-* Physics through [`flutter_scene_rapier`](https://pub.dev/packages/flutter_scene_rapier) or [`flutter_scene_box3d`](https://pub.dev/packages/flutter_scene_box3d), both implementing the engine's shared physics contract.
-* Positional audio through [`flutter_scene_soloud`](https://pub.dev/packages/flutter_scene_soloud) or [`flutter_scene_fmod`](https://pub.dev/packages/flutter_scene_fmod).
-* Multiplayer through [`flutter_scene_net`](https://pub.dev/packages/flutter_scene_net), binding replicated state to scene nodes over [`dashwire`](https://pub.dev/packages/dashwire).
-* Rebindable input actions through [`flutter_scene_input`](https://pub.dev/packages/flutter_scene_input), covering keyboard, mouse, gamepads, and pointer lock.
-* The Flutter Scene Editor, a desktop scene-editing app with an MCP server for agent-driven editing, in development in this repository.
-
-## Gallery
-
-<p align="center">
-  <img alt="A 3D platformer game running on Flutter Scene" width="600px" src="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/dashgameported2.webp">
-</p>
-
-<p align="center">
-  <img alt="Depth of field and bloom post-processing on a glTF model" width="600px" src="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/DamagedHelmet2.webp">
-</p>
-
-<p align="center">
-  <img alt="Rigid-body physics through flutter_scene_rapier" width="600px" src="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/dash_physics.webp">
-</p>
-
-<p align="center">
-  <img alt="Instanced rendering of thousands of animated meshes" width="600px" src="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/hexagons3.webp">
-</p>
-
-<p align="center">
-  <img alt="A custom sky material written in GLSL through the .fmat format" width="600px" src="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/menger_sky.webp">
-</p>
-
-<p align="center">
-  <img alt="Skinned, animated glTF characters cloned across a scene" width="600px" src="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/cloning.webp">
-</p>
-
-<p align="center">
-  <img alt="3D Gaussian splatting rendered as a scene node" width="600px" src="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/gaussian_splats_strawberry.webp">
-</p>
-
-<p align="center">
-  <img alt="Dashmap, a streaming 3D world map built on Flutter Scene" width="600px" src="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/dashmap.webp">
-</p>
+</details>
 
 ## FAQ
 
-### **Q:** What platforms does this package support?
+### Is it ready for production?
 
-On native platforms `flutter_scene` runs anywhere [Impeller](https://docs.flutter.dev/perf/impeller#availability) does. On the web it runs on a built-in WebGL2 backend.
+Companies are building products with it today, and it runs on stable Flutter. It is still before 1.0, so a minor release can change an API, and the [changelog](https://github.com/bdero/flutter_scene/blob/master/packages/flutter_scene/CHANGELOG.md) lists every change.
 
-Every native platform needs Flutter GPU turned on. Impeller, which it builds on, is already the default everywhere. [Enable Flutter GPU](#enable-flutter-gpu) has the file and the key for each.
+### Can I load a model my users provide?
 
-On the web, no flags are needed; it works under both the CanvasKit and Skwasm renderers.
+Yes. `Node.fromGlbAsset` and `Node.fromGlbBytes` import a `.glb` while the app runs, with no build step. For models that ship with your app, `loadScene` is faster.
 
-|         Platform | Status                          |
-| ---------------: | :------------------------------ |
-|              iOS | 🟢 Supported                     |
-|          Android | 🟢 Supported                     |
-|              Web | 🟢 Supported                     |
-|            MacOS | 🟢 Supported                     |
-|          Windows | 🟢 Supported |
-|            Linux | 🟢 Supported |
-| Custom embedders | 🟢 Supported                     |
+### Where did Scene come from?
 
-### **Q:** How does web support work?
+It began inside the Flutter engine as part of Impeller. Flutter GPU was built so that Scene could live outside the engine as an ordinary Dart package. Both come from the same engineer, who spent four years on the Flutter team, most of it building Impeller, and maintains Scene today.
 
-Impeller and Flutter GPU aren't available on the web, so `flutter_scene` ships a built-in WebGL2 backend (a drop-in for `flutter_gpu`) and renders through it there. It works under both the CanvasKit and Skwasm web renderers, with no extra flags or configuration.
+## Contributing
 
-A browser can take the graphics context away, most often when a phone runs low on memory. Scenes recover on their own when it comes back, and `graphicsContextLost` in `package:flutter_scene/gpu.dart` reports it meanwhile.
+Bug reports and pull requests are welcome on [GitHub](https://github.com/bdero/flutter_scene), and [Discord](https://discord.gg/BfGKrcheRj) is the place for questions. These commands run the examples from a clone.
 
-A browser can take the graphics context away, most often when a phone runs low on memory. Scenes recover on their own when it comes back, and `graphicsContextLost` in `package:flutter_scene/gpu.dart` reports it meanwhile.
+```sh
+flutter pub get
+cd examples/flutter_app
+flutter create . --platforms=macos,ios,android,linux,windows,web --project-name example_app
+flutter run --enable-flutter-gpu
+```
 
 ## Sponsors
 
-Scene's development is funded by its sponsors, listed in full at [fscene.dev/sponsors](https://fscene.dev/sponsors/). Anyone can sponsor through [GitHub Sponsors](https://github.com/sponsors/bdero), from $5 a month. Company tiers are at [fscene.dev/sponsors](https://fscene.dev/sponsors/).
+Sponsors fund Scene's development. You can [sponsor on GitHub](https://github.com/sponsors/bdero) from $5 a month, and [fscene.dev/sponsors](https://fscene.dev/sponsors/) has the company tiers.
 
 ### Silver
 
-<a href="https://primio.dev"><picture><source media="(prefers-color-scheme: dark)" srcset="https://fscene.dev/sponsors/primio-on-dark.png"><img alt="Primio" src="https://fscene.dev/sponsors/primio-badge.png" height="64"></picture></a>
+<p><a href="https://primio.dev"><img alt="Primio" src="https://fscene.dev/sponsors/primio-badge.png" width="312"></a></p>
 
 ### Infrastructure
 
-- [Codemagic](https://codemagic.io) (macOS CI on Apple silicon)
-- [Argos](https://argos-ci.com) (visual regression testing)
-
-To sponsor Scene, write to x@bdero.me.
-
-## Repository
-
-This repository is a [pub workspace](https://dart.dev/tools/pub/workspaces) containing the engine, its companion packages, and the example apps:
-
-| Path | Description |
-| --- | --- |
-| [`packages/flutter_scene`](https://github.com/bdero/flutter_scene/tree/master/packages/flutter_scene) | The 3D engine, including the glTF importer, the `.fscene` format, and the web (WebGL2) backend. Published to pub.dev as [`flutter_scene`](https://pub.dev/packages/flutter_scene). |
-| [`packages/flutter_scene_rapier`](https://github.com/bdero/flutter_scene/tree/master/packages/flutter_scene_rapier) | Rapier physics backend, shipping prebuilt native binaries and a wasm module. Published to pub.dev as [`flutter_scene_rapier`](https://pub.dev/packages/flutter_scene_rapier). |
-| [`packages/flutter_scene_box3d`](https://github.com/bdero/flutter_scene/tree/master/packages/flutter_scene_box3d) | box3d physics backend. Published to pub.dev as [`flutter_scene_box3d`](https://pub.dev/packages/flutter_scene_box3d). |
-| [`packages/flutter_scene_soloud`](https://github.com/bdero/flutter_scene/tree/master/packages/flutter_scene_soloud) | SoLoud audio backend. Published to pub.dev as [`flutter_scene_soloud`](https://pub.dev/packages/flutter_scene_soloud). |
-| [`packages/flutter_scene_fmod`](https://github.com/bdero/flutter_scene/tree/master/packages/flutter_scene_fmod) | FMOD Studio audio backend. Published to pub.dev as [`flutter_scene_fmod`](https://pub.dev/packages/flutter_scene_fmod). |
-| [`packages/flutter_scene_net`](https://github.com/bdero/flutter_scene/tree/master/packages/flutter_scene_net) | Multiplayer on [`dashwire`](https://pub.dev/packages/dashwire), binding replicated state to scene nodes with interpolated transforms and in-app hosting. Published to pub.dev as [`flutter_scene_net`](https://pub.dev/packages/flutter_scene_net). |
-| [`packages/flutter_scene_input`](https://github.com/bdero/flutter_scene/tree/master/packages/flutter_scene_input) | Rebindable input actions for keyboard, mouse, gamepads, and pointer lock, with contexts, rebinding, and scene drivers. Published to pub.dev as [`flutter_scene_input`](https://pub.dev/packages/flutter_scene_input). |
-| [`packages/scene`](https://github.com/bdero/flutter_scene/tree/master/packages/scene) | The engine-agnostic `.fscene` document core and the physics contract the backends implement. Published to pub.dev as [`scene`](https://pub.dev/packages/scene). |
-| [`packages/flutter_scene_codegen`](https://github.com/bdero/flutter_scene/tree/master/packages/flutter_scene_codegen) | Static extraction and code generation for annotated components. A development-time tool, not published. |
-| [`packages/flutter_scene_editor_core`](https://github.com/bdero/flutter_scene/tree/master/packages/flutter_scene_editor_core), [`packages/flutter_scene_editor`](https://github.com/bdero/flutter_scene/tree/master/packages/flutter_scene_editor), [`packages/flutter_scene_mcp`](https://github.com/bdero/flutter_scene/tree/master/packages/flutter_scene_mcp) | The Flutter Scene Editor stack (headless command core, Flutter UI, and MCP tool surface). Shipped as the desktop app under `apps/`, not as pub.dev libraries. In active development. |
-| [`apps/flutter_scene_editor_app`](https://github.com/bdero/flutter_scene/tree/master/apps/flutter_scene_editor_app) | The standalone Flutter Scene Editor desktop app. |
-| [`examples/flutter_app`](https://github.com/bdero/flutter_scene/tree/master/examples/flutter_app) | Runnable example app with 43 feature examples. |
-
-The remaining `examples/` folders are dev-only test harnesses (the web-backend smoke test, deterministic smoke renders, and a CPU stress bench).
-
-To run the example app from a fresh clone:
-
-```sh
-flutter pub get                                             # resolves the workspace
-
-cd examples/flutter_app
-flutter create . --platforms=macos,ios,android,linux,windows,web  # generate gitignored platform stubs
-flutter run --enable-flutter-gpu                              # native; add `-d <device>` if needed
-flutter run -d chrome                                         # web
-```
-
-Pass `--dart-define=FLUTTER_SCENE_PROFILE=true` to print 120-frame render graph, culling, encoding, instance packing, binding, byte, draw, and instance summaries. Multiple active `RenderView`s share the counters.
+[Codemagic](https://codemagic.io) provides the macOS build machines, and [Argos](https://argos-ci.com) provides visual regression testing.
