@@ -2468,6 +2468,79 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
       ),
     );
   }, preload: loadSmokeMaterials),
+  // Screen-space reflections from a camera close to a mirror floor. The red
+  // wall reflects behind a thin green plank and a thin yellow pillar, which
+  // must reflect at their own size instead of as wide bands. A mirror panel
+  // leaning toward the camera reflects the blue mat at its foot, with rays
+  // that travel back toward the camera. Guards the march's hit test in both
+  // ray directions across backends.
+  SmokeScene('screen_space_reflections', () {
+    final scene = Scene();
+    scene.environmentIntensity = 0.3;
+    scene.screenSpaceReflections.enabled = true;
+    PhysicallyBasedMaterial mirror() => PhysicallyBasedMaterial()
+      ..baseColorFactor = vm.Vector4(0.6, 0.6, 0.62, 1)
+      ..metallicFactor = 1.0
+      ..roughnessFactor = 0.04
+      ..vertexColorWeight = 0.0;
+    // Too rough to trace reflections of its own.
+    Node emissiveBox(vm.Vector3 size, vm.Vector3 at, vm.Vector4 color) => Node(
+      mesh: Mesh(
+        CuboidGeometry(size),
+        PhysicallyBasedMaterial()
+          ..baseColorFactor = color
+          ..emissiveFactor = color
+          ..emissiveStrength = 1.5
+          ..metallicFactor = 0.0
+          ..roughnessFactor = 1.0
+          ..vertexColorWeight = 0.0,
+      ),
+    )..localTransform = vm.Matrix4.translation(at);
+    scene.add(Node(mesh: Mesh(PlaneGeometry(width: 30, depth: 30), mirror())));
+    scene.add(
+      emissiveBox(
+        vm.Vector3(4.0, 1.6, 0.4),
+        vm.Vector3(0, 0.8, -2.5),
+        vm.Vector4(0.9, 0.15, 0.12, 1),
+      ),
+    );
+    scene.add(
+      emissiveBox(
+        vm.Vector3(3.0, 0.05, 0.05),
+        vm.Vector3(0.2, 0.45, 0.6),
+        vm.Vector4(0.15, 0.85, 0.2, 1),
+      ),
+    );
+    scene.add(
+      emissiveBox(
+        vm.Vector3(0.06, 1.3, 0.06),
+        vm.Vector3(-0.9, 0.65, 0.2),
+        vm.Vector4(0.95, 0.85, 0.15, 1),
+      ),
+    );
+    // The panel stands on its bottom edge and leans 20 degrees forward.
+    scene.add(
+      Node(mesh: Mesh(CuboidGeometry(vm.Vector3(0.9, 1.0, 0.04)), mirror()))
+        ..localTransform =
+            vm.Matrix4.translation(vm.Vector3(1.3, 0, 1.3)) *
+            vm.Matrix4.rotationX(0.35) *
+            vm.Matrix4.translation(vm.Vector3(0, 0.5, 0)),
+    );
+    scene.add(
+      emissiveBox(
+        vm.Vector3(0.9, 0.02, 1.6),
+        vm.Vector3(1.3, 0.01, 2.15),
+        vm.Vector4(0.15, 0.35, 0.95, 1),
+      ),
+    );
+    return (
+      scene: scene,
+      camera: PerspectiveCamera(
+        position: vm.Vector3(0.6, 0.35, 5.5),
+        target: vm.Vector3(0, 0.4, -0.5),
+      ),
+    );
+  }, fullCoverage: true),
   // Lens flares off the bloom chain: a single intense emissive card in a
   // dim scene must bloom and cast a ghost chain through the screen center
   // plus a halo ring. Guards the whole bloom pyramid (its only golden) and
