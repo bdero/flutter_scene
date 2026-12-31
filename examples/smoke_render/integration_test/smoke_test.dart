@@ -3871,6 +3871,8 @@ void main() {
       ..lineTo(60, 200)
       ..lineTo(-60, 240);
 
+    // The capture's width, which a narrow screen makes less than its height.
+    var captureWidth = 0;
     Future<Float64List> coverage(void Function(DrawList2D list) draw) async {
       final scene = Scene()
         ..environment = EnvironmentMap.empty()
@@ -3893,6 +3895,7 @@ void main() {
         ),
       );
       final (rgba, width, height) = await _captureView(tester, scene);
+      captureWidth = width;
       final out = Float64List(width * height);
       for (var i = 0; i < out.length; i++) {
         out[i] = rgba.getUint8(i * 4) / 255;
@@ -3955,9 +3958,11 @@ void main() {
         smoothEdges: true,
       ),
     );
-    final size = math.sqrt(crossed.length).round();
+    final captureHeight = crossed.length ~/ captureWidth;
     double at(double x, double y) =>
-        crossed[(size ~/ 2 + y.floor()) * size + size ~/ 2 + x.floor()];
+        crossed[(captureHeight ~/ 2 + y.floor()) * captureWidth +
+            captureWidth ~/ 2 +
+            x.floor()];
     // The loop's diagonals cross at (0, 220), in list pixels, y down.
     final crossing = at(0, 220), single = at(-30, 210);
 
@@ -3968,10 +3973,12 @@ void main() {
       'area ratio ${area.toStringAsFixed(4)}, crossing '
       '${crossing.toStringAsFixed(3)} single ${single.toStringAsFixed(3)}',
     );
-    // A capture finer than the render (a Retina Mac) averages even hard
-    // edges, so compare by ratio.
+    // A capture coarser than the render (a dense screen) resamples it, which
+    // softens hard edges and hides most of a ramp one render pixel wide, so
+    // compare by ratio, and expect less of one there.
     expect(partial, greaterThan(hardPartial * 1.3));
-    expect(softError, lessThan(hardError * 0.75));
+    final dense = tester.view.devicePixelRatio != 1;
+    expect(softError, lessThan(hardError * (dense ? 0.9 : 0.5)));
     expect((area - 1).abs(), lessThan(0.02));
     expect(single, closeTo(0.5, 0.03));
     expect(crossing, closeTo(single, 0.02));

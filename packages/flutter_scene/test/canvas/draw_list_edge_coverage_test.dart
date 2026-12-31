@@ -112,6 +112,17 @@ void main() {
       ..scale(2, 2)
       ..drawCanvasPath(line, color, strokeWidth: 6, smoothEdges: true);
     expect(halfWidth(scaled), closeTo(2 * 2.75, 1e-6));
+    // A list in logical pixels on a denser target narrows by a target
+    // pixel, whether its curve scale says so or only its pixel ratio does.
+    final dense = DrawList2D()
+      ..layerPixelRatio = 2.5
+      ..drawCanvasPath(line, color, strokeWidth: 6, smoothEdges: true);
+    expect(halfWidth(dense), closeTo(3 - 0.5 / 2.5, 1e-6));
+    final denseCurves = DrawList2D()
+      ..layerPixelRatio = 2.5
+      ..curveScale = 2.5
+      ..drawCanvasPath(line, color, strokeWidth: 6, smoothEdges: true);
+    expect(halfWidth(denseCurves), closeTo(3 - 0.5 / 2.5, 1e-6));
   });
 
   test('a stroke ramp points away from the stroke', () {

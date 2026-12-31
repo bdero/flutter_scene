@@ -1448,11 +1448,15 @@ final class DrawList2D {
       return true;
     }
     // A smoothed stroke is a pixel narrower, and its ramps restore the
-    // width. One thinner than a pixel keeps a sliver for them to leave.
+    // width. One thinner than a pixel keeps a sliver for them to leave. The
+    // pixel is the target's, which a list in logical pixels knows by its
+    // pixel ratio where [curveScale] was left alone.
+    final pixels =
+        basis * math.max(1, (layerPixelRatio ?? devicePixelRatio) / curveScale);
     final width = resolveEdges
         ? math.max(
-            math.max(strokeWidth, kMinStrokePixels / basis) - 1 / basis,
-            _kSmoothedStrokeSliver / basis,
+            math.max(strokeWidth, kMinStrokePixels / basis) - 1 / pixels,
+            _kSmoothedStrokeSliver / pixels,
           )
         : math.max(strokeWidth, kMinStrokePixels / basis);
     final key = (width, join, cap, miterLimit, bucket);
