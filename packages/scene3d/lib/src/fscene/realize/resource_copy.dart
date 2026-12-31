@@ -99,13 +99,7 @@ LocalId copyResourceInto(
         ),
       );
     case BoneMapResource():
-      dest.addResource(
-        BoneMapResource(
-          resourceId,
-          name: res.name,
-          entries: Map.of(res.entries),
-        ),
-      );
+      dest.addResource(res.copyWith(id: resourceId));
     case AnimationStateMachineResource():
       for (final state in res.states) {
         final clip = state.clip;

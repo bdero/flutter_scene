@@ -977,4 +977,80 @@ void main() {
             as ScalarCurveLane;
     expect(lane.keys.single.frame, 12);
   });
+
+  test('edits keep fields the engine does not know', () {
+    const extra = {'dev.example.note': 'kept'};
+    final session = EditorSession.empty();
+    final id = session.document.newId();
+    session.document.addResource(
+      AnimationClipResource(
+        id,
+        name: 'walk',
+        unknown: extra,
+        events: [AnimationEventKey(30, 'step', unknown: extra)],
+        tracks: [
+          AnimationTrackSpec(
+            targetPath: 'lamp',
+            property: 'components.pointLight.intensity',
+            unknown: extra,
+            data: KeyframedTrackData(
+              unknown: extra,
+              lanes: [
+                ScalarCurveLane(
+                  '',
+                  unknown: extra,
+                  keys: [
+                    ScalarKey(0, 1, unknown: extra),
+                    ScalarKey(30, 2, unknown: extra),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    session.run('setAnimationClipMetadata', {
+      'clipId': id.toToken(),
+      'name': 'stroll',
+      'frameRate': 120,
+    });
+    session.run('setAnimationTrackFlags', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'muted': true,
+    });
+    session.run('moveAnimationKeys', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'frames': [60],
+      'delta': 10,
+    });
+    session.run('insertAnimationKey', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'key': {'f': 100, 'v': 3.0},
+    });
+    session.run('deleteAnimationKeys', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'frames': [100],
+    });
+
+    final edited = clip(session, id);
+    expect(edited.name, 'stroll');
+    expect(edited.unknown, extra);
+    expect(edited.events.single.frame, 60);
+    expect(edited.events.single.unknown, extra);
+    final track = edited.tracks.single;
+    expect(track.muted, isTrue);
+    expect(track.unknown, extra);
+    expect(track.data.unknown, extra);
+    final lane =
+        (track.data as KeyframedTrackData).lanes.single as ScalarCurveLane;
+    expect(lane.unknown, extra);
+    expect(lane.keys.map((k) => k.frame), [0, 70]);
+    expect(lane.keys.map((k) => k.unknown), everyElement(extra));
+  });
 }

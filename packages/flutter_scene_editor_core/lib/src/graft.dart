@@ -219,11 +219,7 @@ ResourceSpec _copyResource(ResourceSpec r, _Remap remap) => switch (r) {
     unknown: e.unknown,
   ),
   AnimationClipResource clip => remapAnimationClip(clip, remap),
-  BoneMapResource b => BoneMapResource(
-    remap(b.id),
-    name: b.name,
-    entries: Map.of(b.entries),
-  ),
+  BoneMapResource b => b.copyWith(id: remap(b.id)),
   AnimationStateMachineResource m => remapStateMachine(m, remap),
 };
 

@@ -196,44 +196,31 @@ AnimationClipResource _regrid(AnimationClipResource clip, FrameRate rate) {
     tracks.add(
       _copyTrack(
         track,
-        data: KeyframedTrackData(
-          lanes: [
-            for (final lane in data.lanes)
-              switch (lane) {
-                ScalarCurveLane() => ScalarCurveLane(
-                  lane.lane,
-                  keys: [
-                    for (final k in lane.keys)
-                      ScalarKey(
-                        move(k.frame, what),
-                        k.v,
-                        interp: k.interp,
-                        inTangent: handle(k.inTangent),
-                        outTangent: handle(k.outTangent),
-                      ),
-                  ],
-                ),
-                RotationCurveLane() => RotationCurveLane(
-                  keys: [
-                    for (final k in lane.keys)
-                      RotationKey(
-                        move(k.frame, what),
-                        k.q,
-                        interp: k.interp,
-                        inTangent: handle(k.inTangent),
-                        outTangent: handle(k.outTangent),
-                      ),
-                  ],
-                ),
-                DiscreteCurveLane() => DiscreteCurveLane(
-                  keys: [
-                    for (final k in lane.keys)
-                      DiscreteKey(move(k.frame, what), k.value),
-                  ],
-                ),
-              },
-          ],
-        ),
+        data: data.withLanes([
+          for (final lane in data.lanes)
+            switch (lane) {
+              ScalarCurveLane() => lane.withKeys([
+                for (final k in lane.keys)
+                  k.copyWith(
+                    frame: move(k.frame, what),
+                    inTangent: handle(k.inTangent),
+                    outTangent: handle(k.outTangent),
+                  ),
+              ]),
+              RotationCurveLane() => lane.withKeys([
+                for (final k in lane.keys)
+                  k.copyWith(
+                    frame: move(k.frame, what),
+                    inTangent: handle(k.inTangent),
+                    outTangent: handle(k.outTangent),
+                  ),
+              ]),
+              DiscreteCurveLane() => lane.withKeys([
+                for (final k in lane.keys)
+                  k.copyWith(frame: move(k.frame, what)),
+              ]),
+            },
+        ]),
       ),
     );
   }
@@ -245,11 +232,7 @@ AnimationClipResource _regrid(AnimationClipResource clip, FrameRate rate) {
     tracks: tracks,
     events: [
       for (final e in clip.events)
-        AnimationEventKey(
-          move(e.frame, 'Event "${e.name}"'),
-          e.name,
-          payload: e.payload,
-        ),
+        e.withFrame(move(e.frame, 'Event "${e.name}"')),
     ],
   );
 }
@@ -313,6 +296,30 @@ List<T> _sortedKeys<T>(List<T> keys, int Function(T) time) {
   return sorted;
 }
 
+// A lane holding [keys], keeping what the lane it replaces carries beyond
+// its keys.
+ScalarCurveLane _scalarLane(
+  AnimationCurveLane? existing,
+  String name,
+  List<ScalarKey> keys,
+) => existing is ScalarCurveLane
+    ? existing.withKeys(keys)
+    : ScalarCurveLane(name, keys: keys);
+
+RotationCurveLane _rotationLane(
+  AnimationCurveLane? existing,
+  List<RotationKey> keys,
+) => existing is RotationCurveLane
+    ? existing.withKeys(keys)
+    : RotationCurveLane(keys: keys);
+
+DiscreteCurveLane _discreteLane(
+  AnimationCurveLane? existing,
+  List<DiscreteKey> keys,
+) => existing is DiscreteCurveLane
+    ? existing.withKeys(keys)
+    : DiscreteCurveLane(keys: keys);
+
 // Replaces (or creates) the named lane in a keyframed track's lane list.
 KeyframedTrackData _withLane(
   AnimationTrackSpec track,
@@ -344,7 +351,9 @@ KeyframedTrackData _withLane(
   } else {
     lanes.add(built);
   }
-  return KeyframedTrackData(lanes: lanes);
+  return data is KeyframedTrackData
+      ? data.withLanes(lanes)
+      : KeyframedTrackData(lanes: lanes);
 }
 
 final createAnimationClip = CommandEntry(
@@ -720,28 +729,31 @@ final setAnimationKeys = CommandEntry(
     if (raw is! List) {
       throw const CommandException('keys must be a list');
     }
-    final AnimationCurveLane? lane;
-    if (raw.isEmpty) {
-      lane = null;
-    } else if (laneName == 'q') {
-      lane = RotationCurveLane(
-        keys: _sortedKeys(raw.map(_decodeRotationKey).toList(), (k) => k.frame),
-      );
-    } else if (laneName == 'v') {
-      lane = DiscreteCurveLane(
-        keys: _sortedKeys(raw.map(_decodeDiscreteKey).toList(), (k) => k.frame),
-      );
-    } else {
-      lane = ScalarCurveLane(
+    // TODO(animation-unknown-keys): a key this replaces loses fields the
+    // engine does not know; carry them when the new key sits on its frame.
+    AnimationCurveLane? build(AnimationCurveLane? existing) {
+      if (raw.isEmpty) return null;
+      if (laneName == 'q') {
+        return _rotationLane(
+          existing,
+          _sortedKeys(raw.map(_decodeRotationKey).toList(), (k) => k.frame),
+        );
+      }
+      if (laneName == 'v') {
+        return _discreteLane(
+          existing,
+          _sortedKeys(raw.map(_decodeDiscreteKey).toList(), (k) => k.frame),
+        );
+      }
+      return _scalarLane(
+        existing,
         laneName,
-        keys: _sortedKeys(raw.map(_decodeScalarKey).toList(), (k) => k.frame),
+        _sortedKeys(raw.map(_decodeScalarKey).toList(), (k) => k.frame),
       );
     }
+
     final tracks = List.of(clip.tracks)
-      ..[index] = _copyTrack(
-        track,
-        data: _withLane(track, laneName, (_) => lane),
-      );
+      ..[index] = _copyTrack(track, data: _withLane(track, laneName, build));
     return _replaceClip(
       'Set animation keys',
       clip,
@@ -785,7 +797,7 @@ final insertAnimationKey = CommandEntry(
             : <RotationKey>[];
         keys.removeWhere((k) => k.frame == frame);
         keys.add(_decodeRotationKey(raw));
-        return RotationCurveLane(keys: _sortedKeys(keys, (k) => k.frame));
+        return _rotationLane(existing, _sortedKeys(keys, (k) => k.frame));
       }
       if (laneName == 'v') {
         final keys = existing is DiscreteCurveLane
@@ -793,14 +805,14 @@ final insertAnimationKey = CommandEntry(
             : <DiscreteKey>[];
         keys.removeWhere((k) => k.frame == frame);
         keys.add(_decodeDiscreteKey(raw));
-        return DiscreteCurveLane(keys: _sortedKeys(keys, (k) => k.frame));
+        return _discreteLane(existing, _sortedKeys(keys, (k) => k.frame));
       }
       final keys = existing is ScalarCurveLane
           ? List.of(existing.keys)
           : <ScalarKey>[];
       keys.removeWhere((k) => k.frame == frame);
       keys.add(_decodeScalarKey(raw));
-      return ScalarCurveLane(laneName, keys: _sortedKeys(keys, (k) => k.frame));
+      return _scalarLane(existing, laneName, _sortedKeys(keys, (k) => k.frame));
     });
     final tracks = List.of(clip.tracks)
       ..[index] = _copyTrack(track, data: data);
@@ -840,15 +852,13 @@ final deleteAnimationKeys = CommandEntry(
       switch (existing) {
         case ScalarCurveLane():
           final keys = existing.keys.where((k) => !frames.contains(k.frame));
-          return keys.isEmpty
-              ? null
-              : ScalarCurveLane(existing.lane, keys: List.of(keys));
+          return keys.isEmpty ? null : existing.withKeys(List.of(keys));
         case RotationCurveLane():
           final keys = existing.keys.where((k) => !frames.contains(k.frame));
-          return keys.isEmpty ? null : RotationCurveLane(keys: List.of(keys));
+          return keys.isEmpty ? null : existing.withKeys(List.of(keys));
         case DiscreteCurveLane():
           final keys = existing.keys.where((k) => !frames.contains(k.frame));
-          return keys.isEmpty ? null : DiscreteCurveLane(keys: List.of(keys));
+          return keys.isEmpty ? null : existing.withKeys(List.of(keys));
         case null:
           return null;
       }
@@ -876,7 +886,7 @@ ScalarCurveLane _keyedScalarLane(
       : <ScalarKey>[];
   keys.removeWhere((k) => k.frame == frame);
   keys.add(ScalarKey(frame, value));
-  return ScalarCurveLane(laneName, keys: _sortedKeys(keys, (k) => k.frame));
+  return _scalarLane(existing, laneName, _sortedKeys(keys, (k) => k.frame));
 }
 
 final keyAnimationValue = CommandEntry(
@@ -940,7 +950,7 @@ final keyAnimationValue = CommandEntry(
               : <DiscreteKey>[];
           keys.removeWhere((k) => k.frame == frame);
           keys.add(DiscreteKey(frame, coercePropertyValue(value)));
-          return DiscreteCurveLane(keys: _sortedKeys(keys, (k) => k.frame));
+          return _discreteLane(existing, _sortedKeys(keys, (k) => k.frame));
         });
       case Map() when value.containsKey('r'):
         data = scalarLanes({
@@ -968,7 +978,7 @@ final keyAnimationValue = CommandEntry(
               ),
             ),
           );
-          return RotationCurveLane(keys: _sortedKeys(keys, (k) => k.frame));
+          return _rotationLane(existing, _sortedKeys(keys, (k) => k.frame));
         });
       case Map() when value.containsKey('w'):
         data = scalarLanes({
@@ -1054,44 +1064,31 @@ final moveAnimationKeys = CommandEntry(
     final lanes = [
       for (final lane in data.lanes)
         switch (lane) {
-          ScalarCurveLane() => ScalarCurveLane(
-            lane.lane,
-            keys: settle(
+          ScalarCurveLane() => lane.withKeys(
+            settle(
               lane.keys,
               (k) => k.frame,
-              (k) => ScalarKey(
-                shifted(k.frame),
-                k.v,
-                interp: k.interp,
-                inTangent: k.inTangent,
-                outTangent: k.outTangent,
-              ),
+              (k) => k.copyWith(frame: shifted(k.frame)),
             ),
           ),
-          RotationCurveLane() => RotationCurveLane(
-            keys: settle(
+          RotationCurveLane() => lane.withKeys(
+            settle(
               lane.keys,
               (k) => k.frame,
-              (k) => RotationKey(
-                shifted(k.frame),
-                k.q,
-                interp: k.interp,
-                inTangent: k.inTangent,
-                outTangent: k.outTangent,
-              ),
+              (k) => k.copyWith(frame: shifted(k.frame)),
             ),
           ),
-          DiscreteCurveLane() => DiscreteCurveLane(
-            keys: settle(
+          DiscreteCurveLane() => lane.withKeys(
+            settle(
               lane.keys,
               (k) => k.frame,
-              (k) => DiscreteKey(shifted(k.frame), k.value),
+              (k) => k.copyWith(frame: shifted(k.frame)),
             ),
           ),
         },
     ];
     final tracks = List.of(clip.tracks)
-      ..[index] = _copyTrack(track, data: KeyframedTrackData(lanes: lanes));
+      ..[index] = _copyTrack(track, data: data.withLanes(lanes));
     return _replaceClip(
       'Move animation keys',
       clip,
@@ -1206,6 +1203,7 @@ final setBoneMapEntries = CommandEntry(
       id,
       name: optionalString(params, 'name') ?? existing.name,
       entries: _stringEntries(params['entries']),
+      unknown: existing.unknown,
     );
     return Transaction(
       name: 'Edit bone map',
@@ -1455,6 +1453,10 @@ final setStateMachineData = CommandEntry(
       states: parsed.states,
       transitions: parsed.transitions,
       defaultState: parsed.defaultState,
+      // TODO(animation-unknown-keys): the states, transitions and parameters
+      // are rebuilt from the params, so fields the engine does not know
+      // survive only on the machine itself.
+      unknown: existing.unknown,
     );
     return Transaction(
       name: 'Edit state machine',
