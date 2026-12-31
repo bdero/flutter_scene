@@ -1102,4 +1102,199 @@ void main() {
     expect(lane.keys.map((k) => k.frame), [0, 70]);
     expect(lane.keys.map((k) => k.unknown), everyElement(extra));
   });
+
+  group('a call that cannot do what it says fails', () {
+    late EditorSession session;
+    late LocalId id;
+    setUp(() {
+      session = EditorSession.empty();
+      id = createClip(session);
+      session.run('addAnimationTrack', {
+        'clipId': id.toToken(),
+        'property': 'components.pointLight.intensity',
+      });
+      session.run('setAnimationKeys', {
+        'clipId': id.toToken(),
+        'track': 0,
+        'keys': [
+          {'f': 0, 'v': 1.0},
+          {'f': 30, 'v': 2.0},
+        ],
+      });
+    });
+
+    void refused(String command, Map<String, Object?> params, String says) {
+      expect(
+        () => session.run(command, {'clipId': id.toToken(), ...params}),
+        throwsA(
+          isA<CommandException>().having(
+            (e) => e.message,
+            'message',
+            contains(says),
+          ),
+        ),
+        reason: '$command $params',
+      );
+    }
+
+    test('a param the command does not have', () {
+      refused('setAnimationKeys', {
+        'track': 0,
+        'keys': const [],
+        'times': const [],
+      }, 'has no param "times"');
+      refused('setAnimationClipMetadata', {'fps': 30}, 'has no param "fps"');
+      // The same holds inside a batch, and nothing is left changed.
+      expect(
+        () => session.runAll([
+          CommandCall('setAnimationTrackFlags', {
+            'clipId': id.toToken(),
+            'track': 0,
+            'mute': true,
+          }),
+        ]),
+        throwsA(isA<BatchException>()),
+      );
+      expect(clip(session, id).tracks.single.muted, isFalse);
+    });
+
+    test('an edit that names nothing to change', () {
+      refused('setAnimationTrackFlags', {'track': 0}, 'muted, locked');
+      refused('setAnimationTrackBinding', {'track': 0}, 'target, a path');
+      refused('setAnimationClipMetadata', const {}, 'to change');
+      expect(
+        () => session.run('createAnimationClip', {'name': ''}),
+        throwsA(isA<CommandException>()),
+      );
+    });
+
+    test('a frame with no key on it', () {
+      refused('deleteAnimationKeys', {
+        'track': 0,
+        'frames': [0, 12],
+      }, 'No key on frame 12');
+      refused('moveAnimationKeys', {
+        'track': 0,
+        'frames': [7],
+        'delta': 1,
+      }, 'No key on frame 7');
+      final lane =
+          (clip(session, id).tracks.single.data as KeyframedTrackData)
+                  .lanes
+                  .single
+              as ScalarCurveLane;
+      expect(lane.keys.map((k) => k.frame), [0, 30]);
+    });
+
+    test('two keys on one frame', () {
+      refused('setAnimationKeys', {
+        'track': 0,
+        'keys': [
+          {'f': 5, 'v': 1.0},
+          {'f': 5, 'v': 2.0},
+        ],
+      }, 'Two keys sit on frame 5');
+    });
+
+    test('a lane the track cannot play', () {
+      refused('setAnimationKeys', {
+        'track': 0,
+        'lane': 'bogus',
+        'keys': [
+          {'f': 0, 'v': 1.0},
+        ],
+      }, 'Unknown lane');
+      // A stepped lane beside the number lane the track already has.
+      refused('insertAnimationKey', {
+        'track': 0,
+        'lane': 'v',
+        'key': {'f': 0, 'v': true},
+      }, 'cannot share a track');
+      session.run('addAnimationTrack', {
+        'clipId': id.toToken(),
+        'property': 'transform.trs.r',
+        'path': 'bone',
+      });
+      refused('keyAnimationValue', {
+        'track': 1,
+        'frame': 0,
+        'value': {'x': 0.0, 'y': 90.0, 'z': 0.0},
+      }, 'A rotation track has one lane');
+    });
+
+    test('a key edit on imported samples', () {
+      seedSampledTrack(
+        session,
+        id,
+        property: 'components.pointLight.intensity',
+        times: [0, 1],
+        values: [1, 2],
+      );
+      final edits = <(String, Map<String, Object?>)>[
+        ('setAnimationKeys', {'keys': const <Object?>[]}),
+        (
+          'insertAnimationKey',
+          {
+            'key': {'f': 0, 'v': 1.0},
+          },
+        ),
+        (
+          'deleteAnimationKeys',
+          {
+            'frames': [0],
+          },
+        ),
+        ('keyAnimationValue', {'frame': 0, 'value': 1.0}),
+      ];
+      for (final (command, params) in edits) {
+        refused(command, {'track': 0, ...params}, 'imported samples');
+      }
+      // The samples are still there.
+      expect(clip(session, id).tracks.single.data, isA<SampledTrackData>());
+    });
+
+    test('a bone map entry that is not a name', () {
+      expect(
+        () => session.run('createBoneMap', {
+          'name': 'rig',
+          'entries': {'Hips': 3},
+        }),
+        throwsA(isA<CommandException>()),
+      );
+    });
+  });
+
+  test('deleting with no lane clears the frame on every lane at once', () {
+    final session = EditorSession.empty();
+    final id = createClip(session);
+    session.run('addAnimationTrack', {
+      'clipId': id.toToken(),
+      'property': 'transform.trs.t',
+      'path': 'bone',
+    });
+    for (final frame in [0, 30]) {
+      session.run('keyAnimationValue', {
+        'clipId': id.toToken(),
+        'track': 0,
+        'frame': frame,
+        'value': {'x': 1.0, 'y': 2.0, 'z': 3.0},
+      });
+    }
+    session.run('deleteAnimationKeys', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'frames': [30],
+    });
+    KeyframedTrackData data() =>
+        clip(session, id).tracks.single.data as KeyframedTrackData;
+    expect(data().lanes, hasLength(3));
+    for (final lane in data().lanes) {
+      expect((lane as ScalarCurveLane).keys.map((k) => k.frame), [0]);
+    }
+    // One step, so one undo brings all three keys back.
+    session.undo();
+    for (final lane in data().lanes) {
+      expect((lane as ScalarCurveLane).keys.map((k) => k.frame), [0, 30]);
+    }
+  });
 }

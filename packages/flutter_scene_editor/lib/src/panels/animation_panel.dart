@@ -799,22 +799,12 @@ class _AnimationPanelState extends State<AnimationPanel>
   Future<void> _deleteKey(int trackIndex, double t) async {
     final clip = _activeClip;
     if (clip == null || !_clipEditable) return;
-    final track = clip.tracks[trackIndex];
-    if (track.data case KeyframedTrackData(:final lanes)) {
-      for (final lane in lanes) {
-        final laneName = switch (lane) {
-          ScalarCurveLane(:final lane) => lane,
-          RotationCurveLane() => 'q',
-          DiscreteCurveLane() => 'v',
-        };
-        await controller.run('deleteAnimationKeys', {
-          'clipId': editing.clipId!.toToken(),
-          'track': trackIndex,
-          'lane': laneName,
-          'frames': [clip.frameRate.nearestFrame(t)],
-        });
-      }
-    }
+    // One step for the whole diamond, every lane that has a key there.
+    await controller.run('deleteAnimationKeys', {
+      'clipId': editing.clipId!.toToken(),
+      'track': trackIndex,
+      'frames': [clip.frameRate.nearestFrame(t)],
+    });
   }
 
   Future<void> _commitKeyDrag() async {

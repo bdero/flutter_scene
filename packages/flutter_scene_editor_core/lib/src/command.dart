@@ -171,6 +171,22 @@ class CommandException implements Exception {
   String toString() => 'CommandException: $message';
 }
 
+/// Refuses [params] that [entry] does not declare. A misspelled or outdated
+/// name would otherwise be dropped and the command would report success
+/// having done less than it was asked.
+void rejectUnknownParams(CommandEntry entry, Map<String, Object?> params) {
+  final declared = {for (final spec in entry.paramSchema) spec.name};
+  final unknown = [
+    for (final key in params.keys)
+      if (!declared.contains(key) && !entry.hostParams.contains(key)) key,
+  ];
+  if (unknown.isEmpty) return;
+  throw CommandException(
+    '${entry.name} has no param "${unknown.join('", "')}". Its params are '
+    '${declared.isEmpty ? 'none' : declared.join(', ')}.',
+  );
+}
+
 /// A registered command.
 class CommandEntry {
   /// Declares a command.
@@ -183,6 +199,7 @@ class CommandEntry {
     this.kind = CommandKind.document,
     this.applicable = _always,
     this.batchable = true,
+    this.hostParams = const [],
   }) : perform = null;
 
   /// Declares an asynchronous command that acts on the host rather than the
@@ -195,6 +212,7 @@ class CommandEntry {
     this.perform,
     this.category = '',
     this.applicable = _always,
+    this.hostParams = const [],
   }) : kind = CommandKind.application,
        batchable = false,
        execute = _refuseSync;
@@ -230,6 +248,10 @@ class CommandEntry {
   /// The parameter declarations, the single source of truth from which the
   /// MCP schema and the UI descriptors are derived.
   final List<ParamSpec> paramSchema;
+
+  /// Params an in-process caller passes as live objects, which have no wire
+  /// form and so stay out of [paramSchema].
+  final List<String> hostParams;
 
   /// Whether the command can run given [ctx] and [params] (Blender's poll()).
   final bool Function(CommandContext ctx, Map<String, Object?> params)

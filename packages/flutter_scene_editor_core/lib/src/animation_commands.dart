@@ -321,24 +321,70 @@ DiscreteCurveLane _discreteLane(
     : DiscreteCurveLane(keys: keys);
 
 // Replaces (or creates) the named lane in a keyframed track's lane list.
+String _laneName(AnimationCurveLane lane) => switch (lane) {
+  ScalarCurveLane(:final lane) => lane,
+  RotationCurveLane() => 'q',
+  DiscreteCurveLane() => 'v',
+};
+
+const _scalarLaneNames = {'', 'x', 'y', 'z', 'w', 'r', 'g', 'b', 'a'};
+
+// A sampled track holds imported payloads, which a key edit would throw
+// away, so key edits take a keyframed track only.
+KeyframedTrackData _requireKeyframed(AnimationTrackSpec track) {
+  final data = track.data;
+  if (data is KeyframedTrackData) return data;
+  throw CommandException(
+    'The ${track.property} track holds imported samples. Convert it with '
+    'convertAnimationTrackToKeyframed before editing its keys.',
+  );
+}
+
+// Refuses a lane the track cannot play. A quaternion is one lane, a stepped
+// value one discrete lane, and anything else one scalar lane for each
+// component, so the three kinds never share a track.
+void _checkLane(AnimationTrackSpec track, String laneName) {
+  final data = _requireKeyframed(track);
+  final isRotation = track.property == AnimationTrackProperties.rotation;
+  final isScalar =
+      _scalarLaneNames.contains(laneName) || int.tryParse(laneName) != null;
+  if (laneName != 'q' && laneName != 'v' && !isScalar) {
+    throw CommandException(
+      'Unknown lane "$laneName". A lane is "q" (a rotation), "v" (a stepped '
+      'value), x, y, z, w, r, g, b, a, a morph target index, or empty for a '
+      'plain number.',
+    );
+  }
+  if (isRotation && laneName != 'q') {
+    throw const CommandException(
+      'A rotation track has one lane, "q", holding quaternion keys',
+    );
+  }
+  String kind(String name) => name == 'q' || name == 'v' ? name : 'scalar';
+  for (final lane in data.lanes) {
+    final other = _laneName(lane);
+    if (kind(other) != kind(laneName)) {
+      throw CommandException(
+        'The ${track.property} track already has lane "$other", which '
+        'lane "$laneName" cannot share a track with',
+      );
+    }
+  }
+}
+
 KeyframedTrackData _withLane(
   AnimationTrackSpec track,
   String laneName,
   AnimationCurveLane? Function(AnimationCurveLane? existing) build,
 ) {
+  _checkLane(track, laneName);
   final data = track.data;
   final lanes = data is KeyframedTrackData
       ? List<AnimationCurveLane>.of(data.lanes)
       : <AnimationCurveLane>[];
   var index = -1;
   for (var i = 0; i < lanes.length; i++) {
-    final lane = lanes[i];
-    final name = switch (lane) {
-      ScalarCurveLane(:final lane) => lane,
-      RotationCurveLane() => 'q',
-      DiscreteCurveLane() => 'v',
-    };
-    if (name == laneName) {
+    if (_laneName(lanes[i]) == laneName) {
       index = i;
       break;
     }
@@ -391,9 +437,13 @@ final createAnimationClip = CommandEntry(
   ],
   execute: (ctx, params) {
     final loopName = optionalString(params, 'loop');
+    final name = requireString(params, 'name');
+    if (name.isEmpty) {
+      throw const CommandException('A clip name cannot be empty.');
+    }
     final clip = AnimationClipResource(
       ctx.document.newId(),
-      name: requireString(params, 'name'),
+      name: name,
       frameRate: _optionalFrameRate(params) ?? FrameRate.fps60,
       duration: _optionalDuration(params),
       loop: loopName == null
@@ -470,6 +520,16 @@ final setAnimationClipMetadata = CommandEntry(
       throw const CommandException('A clip name cannot be empty.');
     }
     final rate = _optionalFrameRate(params);
+    final clearDuration = optionalBool(params, 'clearDuration') ?? false;
+    if (name == null &&
+        rate == null &&
+        loopName == null &&
+        !clearDuration &&
+        _optionalDuration(params) == null) {
+      throw const CommandException(
+        'Give a name, frameRate, duration, clearDuration or loop to change',
+      );
+    }
     final edit = _replaceClip(
       'Edit animation clip',
       clip,
@@ -477,7 +537,7 @@ final setAnimationClipMetadata = CommandEntry(
         rate == null ? clip : _regrid(clip, rate),
         name: name,
         duration: _optionalDuration(params),
-        clearDuration: optionalBool(params, 'clearDuration') ?? false,
+        clearDuration: clearDuration,
         loop: loopName == null
             ? null
             : AnimationLoopMode.values.asNameMap()[loopName] ??
@@ -638,12 +698,13 @@ final setAnimationTrackFlags = CommandEntry(
     final clip = _requireClip(ctx, requireResourceId(params, 'clipId'));
     final index = requireInt(params, 'track');
     final track = _requireTrack(clip, index);
+    final muted = optionalBool(params, 'muted');
+    final locked = optionalBool(params, 'locked');
+    if (muted == null && locked == null) {
+      throw const CommandException('Give muted, locked, or both');
+    }
     final tracks = List.of(clip.tracks)
-      ..[index] = _copyTrack(
-        track,
-        muted: optionalBool(params, 'muted'),
-        locked: optionalBool(params, 'locked'),
-      );
+      ..[index] = _copyTrack(track, muted: muted, locked: locked);
     return _replaceClip(
       'Set track flags',
       clip,
@@ -686,12 +747,20 @@ final setAnimationTrackBinding = CommandEntry(
     if (target != null && ctx.document.node(target) == null) {
       throw CommandException('Node not found: ${target.toToken()}');
     }
+    final clearTarget = optionalBool(params, 'clearTarget') ?? false;
+    final path = optionalString(params, 'path');
+    if (target == null && !clearTarget && path == null) {
+      throw const CommandException('Give a target, a path, or clearTarget');
+    }
+    if (target != null && clearTarget) {
+      throw const CommandException('Give a target or clearTarget, not both');
+    }
     final tracks = List.of(clip.tracks)
       ..[index] = _copyTrack(
         track,
         target: target,
-        clearTarget: optionalBool(params, 'clearTarget') ?? false,
-        targetPath: optionalString(params, 'path'),
+        clearTarget: clearTarget,
+        targetPath: path,
       );
     _rejectDoubleDriving(tracks, index);
     return _replaceClip(
@@ -736,6 +805,13 @@ final setAnimationKeys = CommandEntry(
     }
     // TODO(animation-unknown-keys): a key this replaces loses fields the
     // engine does not know; carry them when the new key sits on its frame.
+    final seen = <int>{};
+    for (final entry in raw) {
+      final frame = _keyFrame(entry);
+      if (!seen.add(frame)) {
+        throw CommandException('Two keys sit on frame $frame');
+      }
+    }
     AnimationCurveLane? build(AnimationCurveLane? existing) {
       if (raw.isEmpty) return null;
       if (laneName == 'q') {
@@ -831,7 +907,9 @@ final insertAnimationKey = CommandEntry(
 
 final deleteAnimationKeys = CommandEntry(
   name: 'deleteAnimationKeys',
-  doc: 'Delete the keys at the given frames from a lane.',
+  doc:
+      'Delete the keys on the given frames, from one lane or, with no lane '
+      'given, from every lane of the track. Each frame must hold a key.',
   category: 'Animation',
   paramSchema: const [
     ParamSpec(name: 'clipId', type: ParamType.resourceRef, label: 'Clip'),
@@ -851,25 +929,44 @@ final deleteAnimationKeys = CommandEntry(
     if (track.locked) {
       throw const CommandException('Track is locked');
     }
-    final laneName = optionalString(params, 'lane') ?? '';
+    final laneName = optionalString(params, 'lane');
     final frames = _frameSet(params);
-    final data = _withLane(track, laneName, (existing) {
-      switch (existing) {
-        case ScalarCurveLane():
-          final keys = existing.keys.where((k) => !frames.contains(k.frame));
-          return keys.isEmpty ? null : existing.withKeys(List.of(keys));
-        case RotationCurveLane():
-          final keys = existing.keys.where((k) => !frames.contains(k.frame));
-          return keys.isEmpty ? null : existing.withKeys(List.of(keys));
-        case DiscreteCurveLane():
-          final keys = existing.keys.where((k) => !frames.contains(k.frame));
-          return keys.isEmpty ? null : existing.withKeys(List.of(keys));
-        case null:
-          return null;
+    final data = _requireKeyframed(track);
+    if (laneName != null) _checkLane(track, laneName);
+    final hit = <int>{};
+    List<T> kept<T>(List<T> keys, int Function(T) frameOf) {
+      final out = <T>[];
+      for (final key in keys) {
+        if (frames.contains(frameOf(key))) {
+          hit.add(frameOf(key));
+        } else {
+          out.add(key);
+        }
       }
-    });
+      return out;
+    }
+
+    final lanes = <AnimationCurveLane>[];
+    for (final lane in data.lanes) {
+      if (laneName != null && _laneName(lane) != laneName) {
+        lanes.add(lane);
+        continue;
+      }
+      final next = switch (lane) {
+        ScalarCurveLane() => lane.withKeys(kept(lane.keys, (k) => k.frame)),
+        RotationCurveLane() => lane.withKeys(kept(lane.keys, (k) => k.frame)),
+        DiscreteCurveLane() => lane.withKeys(kept(lane.keys, (k) => k.frame)),
+      };
+      final empty = switch (next) {
+        ScalarCurveLane(:final keys) => keys.isEmpty,
+        RotationCurveLane(:final keys) => keys.isEmpty,
+        DiscreteCurveLane(:final keys) => keys.isEmpty,
+      };
+      if (!empty) lanes.add(next);
+    }
+    _requireEveryFrameHit(frames, hit, index, laneName);
     final tracks = List.of(clip.tracks)
-      ..[index] = _copyTrack(track, data: data);
+      ..[index] = _copyTrack(track, data: data.withLanes(lanes));
     return _replaceClip(
       'Delete animation keys',
       clip,
@@ -877,6 +974,22 @@ final deleteAnimationKeys = CommandEntry(
     );
   },
 );
+
+// A frame named by a caller that holds no key is a mistake to report, not a
+// request that happens to change nothing.
+void _requireEveryFrameHit(
+  Set<int> frames,
+  Set<int> hit,
+  int track,
+  String? laneName,
+) {
+  final missing = frames.difference(hit).toList()..sort();
+  if (missing.isEmpty) return;
+  throw CommandException(
+    'No key on frame ${missing.join(', ')} of track $track'
+    '${laneName == null ? '' : ', lane "$laneName"'}',
+  );
+}
 
 // Inserts or replaces a scalar key at [frame] on [laneName], preserving
 // nothing from any existing key on that frame.
@@ -921,9 +1034,7 @@ final keyAnimationValue = CommandEntry(
       throw const CommandException('A key cannot sit before frame 0');
     }
     final value = params['value'];
-    var data = track.data is KeyframedTrackData
-        ? track.data as KeyframedTrackData
-        : KeyframedTrackData();
+    var data = _requireKeyframed(track);
     KeyframedTrackData scalarLanes(Map<String, double> components) {
       var next = data;
       for (final entry in components.entries) {
@@ -1045,6 +1156,7 @@ final moveAnimationKeys = CommandEntry(
 
     // Keys stay one to a frame. Where a moved key lands on another, the
     // moved one wins, and of two moved keys the later.
+    final hit = <int>{};
     List<T> settle<T>(
       List<T> keys,
       int Function(T) frameOf,
@@ -1056,6 +1168,7 @@ final moveAnimationKeys = CommandEntry(
       }
       for (final key in keys) {
         if (!frames.contains(frameOf(key))) continue;
+        hit.add(frameOf(key));
         final moved = move(key);
         byFrame[frameOf(moved)] = moved;
       }
@@ -1092,6 +1205,7 @@ final moveAnimationKeys = CommandEntry(
           ),
         },
     ];
+    _requireEveryFrameHit(frames, hit, index, null);
     final tracks = List.of(clip.tracks)
       ..[index] = _copyTrack(track, data: data.withLanes(lanes));
     return _replaceClip(
@@ -1139,7 +1253,12 @@ Map<String, String> _stringEntries(Object? raw) {
   }
   return {
     for (final entry in raw.entries)
-      if (entry.value is String) '${entry.key}': entry.value as String,
+      '${entry.key}': entry.value is String
+          ? entry.value as String
+          : throw CommandException(
+              'Entry "${entry.key}" must map to a node name, got '
+              '${entry.value}',
+            ),
   };
 }
 
