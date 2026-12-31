@@ -10,6 +10,7 @@ import 'package:vector_math/vector_math.dart';
 import 'carving.dart';
 import 'game.dart';
 import 'interface.dart';
+import 'menu.dart';
 
 /// What each quality tier means for this game, all in one place.
 ///
@@ -312,7 +313,15 @@ class World {
   late final _Stone _sliding = _Stone('SlidingSlab', _stone);
   late final List<_Offcut> _offcuts = [
     for (var i = 0; i < 6; i++)
-      _Offcut(_Stone('Offcut$i', _buildStone()..alphaMode = AlphaMode.blend)),
+      _Offcut(
+        _Stone(
+          'Offcut$i',
+          // It fades as it sinks, and keeps its shadow until then.
+          _buildStone()
+            ..alphaMode = AlphaMode.blend
+            ..castsShadowWhenTranslucent = true,
+        ),
+      ),
   ];
   int _nextOffcut = 0;
 
@@ -1288,7 +1297,9 @@ class World {
 
   final Node _word = Node(name: 'Word');
   late final List<_LetterCut> _letters = [
-    for (final stone in title.stones) _LetterCut(stone, _buildStone()),
+    for (final stone in title.stones)
+      // A letter fades in and out, and keeps its shadow while it does.
+      _LetterCut(stone, _buildStone()..castsShadowWhenTranslucent = true),
   ];
   double _em = 1;
 
@@ -1443,11 +1454,10 @@ class World {
   /// Whether the last run is written up, and can be left.
   bool get isWritten => page.isWritten;
 
+  final MenuStack _menu = MenuStack();
   late final List<_MenuRig> _menuRigs = [
-    for (var i = 0; i < 4; i++) _MenuRig(MenuStone(i), type, () => _tones),
+    for (final stone in _menu.stones) _MenuRig(stone, type, () => _tones),
   ];
-  int _menuCount = 0;
-  bool _isFromCairn = true;
 
   /// The cairn's top stone as the menu was opened, which colors its stones.
   int _menuStone = 0;
@@ -1459,44 +1469,30 @@ class World {
   double _menuEdge = double.negativeInfinity;
 
   /// The stone that has the focus, counting from the top.
-  int menuFocus = 0;
+  int get menuFocus => _menu.focus;
+  set menuFocus(int value) => _menu.focus = value;
 
   /// Where each stone of the open menu is, in pixels from the view's top left.
   final List<Rect2D> menuPlaces = [];
 
-  /// Builds a menu of [items], out of the cairn itself or up from the water
-  /// beside it. Stones already standing roll over to what is new.
+  /// Builds a menu of [items], or rolls the stones already standing over to
+  /// what is new.
   void showMenu(
     List<MenuItem> items, {
-    required bool fromCairn,
+    required Arrival arrival,
     int direction = 1,
   }) {
-    final isOpening = _menuCount == 0;
-    if (isOpening) {
-      _isFromCairn = fromCairn;
-      _menuStone = game.slabs.length - 1;
-    }
-    _menuCount = items.length;
-    menuFocus = min(menuFocus, items.length - 1);
-    for (final (i, rig) in _menuRigs.indexed) {
-      final stone = rig.stone;
-      final isIn = i < items.length;
-      stone.wait = isOpening ? 0.07 * (items.length - 1 - i) : 0;
-      stone.isWanted = isIn;
-      if (isIn) stone.take(items[i], direction: direction);
-      if (isIn) stone.width.target = stone.lengthFor(items[i], type);
-      if (stone.out.value < 0.05) stone.width.snap(stone.width.target);
-    }
+    if (_menu.isHidden) _menuStone = game.slabs.length - 1;
+    _menu.show(
+      items,
+      arrival: arrival,
+      lengthOf: (stone, item) => stone.lengthFor(item, type),
+      fromBothSides: _isTall,
+      direction: direction,
+    );
   }
 
-  void hideMenu() {
-    _menuCount = 0;
-    for (final (i, rig) in _menuRigs.indexed) {
-      rig.stone
-        ..wait = 0.05 * i
-        ..isWanted = false;
-    }
-  }
+  void hideMenu() => _menu.hide();
 
   /// The notch under [x] pixels from the view's left on stone number [index].
   int notchUnder(double x, int index) {
@@ -1509,8 +1505,6 @@ class World {
   /// Presses the focused stone, which gives a little under the hand.
   void pressMenu() => _menuRigs[menuFocus].stone.press.impulse(-5);
 
-  static const double _thick = 0.8;
-
   void _moveMenu(double dt) {
     final w = viewSize.width, h = viewSize.height;
     final toWorld = _zoom.value / h;
@@ -1519,7 +1513,7 @@ class World {
     // Between the cairn and the near plane, clear of both.
     final depth = _cameraDistance - (_cameraDistance - _lens.near) * 0.46;
 
-    final isLow = !_isFromCairn;
+    final isLow = _menu.arrival == Arrival.raised;
     // Notes are penciled to the left of the stones that need them.
     final hasNotes = _menuRigs.any((rig) => rig.stone.hasNote);
     final side = _isTall
@@ -1529,7 +1523,9 @@ class World {
               : max(-w * 0.25, hasNotes ? unit * 1.75 + 124 - w / 2 : -w));
     final level = isLow
         ? h / 2 - safeBottom - 34
-        : (_isTall ? h * 0.45 - safeBottom : unit * _thick * _cosE * 2 + 10);
+        : (_isTall
+              ? h * 0.45 - safeBottom
+              : unit * MenuStone.thick * _cosE * 2 + 10);
     _menuAt.target.setValues(side, level);
     _menuEdge = _menuRigs.fold(-w, (edge, rig) {
       final MenuStone(:isWanted, :width) = rig.stone;
@@ -1537,9 +1533,7 @@ class World {
           ? max(edge, side + (width.target / 2 + 0.35) * unit)
           : edge;
     });
-    if (_menuRigs.every((rig) => rig.stone.out.value < 0.01)) {
-      _menuAt.snap(_menuAt.target);
-    }
+    if (_menu.isHidden) _menuAt.snap(_menuAt.target);
     final Vector2(:x, y: bottom) = _menuAt.update(dt);
     final right = _camera.right, over = _camera.up, ahead = _camera.forward;
     final up = Vector3(0, 1, 0);
@@ -1549,31 +1543,28 @@ class World {
         over * (bottom * toWorld) +
         ahead * depth;
 
+    final tall = unit * _cosE;
+    _menu
+      ..isCalm = reducedMotion
+      ..shoveReach = (w / 2 + (_isTall ? x.abs() : x)) / unit + 2.6
+      ..raiseReach = (h / 2 - bottom) / tall + 4
+      ..update(dt);
+
     menuPlaces.clear();
-    var standing = 0.0, shown = 0.0;
-    final slabs = game.slabs;
-    for (var i = _menuRigs.length - 1; i >= 0; i--) {
-      final rig = _menuRigs[i], stone = rig.stone;
-      stone.wait -= dt;
-      if (stone.wait <= 0) stone.out.target = stone.isWanted ? 1 : 0;
-      stone
-        ..focus.target = stone.isWanted && i == menuFocus ? 1 : 0
-        ..update(dt);
-      final out = stone.out.value, there = saturate(out);
-      shown = max(shown, there);
-      rig.node.visible = out > 0.01 || stone.out.target > 0;
-      final tall = _thick * stone.tallness * (1 + stone.press.value * 0.5);
-      final middle = standing + tall / 2;
-      standing += tall * there;
+    var shown = 0.0;
+    final near = Vector3(sin(_yaw), 0, cos(_yaw));
+    for (final (i, rig) in _menuRigs.indexed) {
+      final stone = rig.stone, middle = stone.middle;
+      shown = max(shown, saturate(stone.out.value));
       stone.end.setValues(
-        x + (stone.slide - stone.width.value / 2) * unit,
-        bottom - middle * unit * _cosE,
+        x + (middle.x - stone.width.value / 2) * unit,
+        bottom - middle.y * tall,
       );
       if (stone.isWanted) {
-        final y = stone.end.y;
-        final half = Vector2(stone.width.value * unit, _thick * unit * _cosE);
-        menuPlaces.insert(
-          0,
+        // Where it is going to be, so a press lands on a stone still moving.
+        final y = bottom - stone.rest * tall;
+        final half = Vector2(stone.width.value * unit, MenuStone.thick * tall);
+        menuPlaces.add(
           Rect2D.fromLTRB(
             w / 2 + x - half.x / 2,
             h / 2 + y - half.y / 2,
@@ -1582,31 +1573,19 @@ class World {
           ),
         );
       }
-      if (!rig.node.visible) continue;
+      rig.node.visible = stone.isShown;
+      if (!stone.isShown) continue;
 
-      final focus = stone.focus.value;
-      final end =
-          foot +
-          up * (middle * scale) +
-          right * ((stone.slide + 0.05 * quirk(i, 5.3)) * scale) -
-          ahead * (0.25 * focus * scale);
-      final from = max(0, slabs.length - 1 - i);
-      final home = slabs[from];
-      final start = _isFromCairn
-          ? Vector3(home.x, home.middle, home.z)
-          : end - up * (4 * scale);
-      // Out of the cairn first and only then across, on an arc.
-      final arc = sin(pi * there) * (_isFromCairn ? 0.6 : 0.0);
-      final small = _isFromCairn ? 0.5 : scale;
-      final roll = stone.turn.value * pi / 2;
-      final yaw = _yaw * (_isFromCairn ? out : 1) + 0.035 * quirk(i, 3.3);
+      final yaw = _yaw + stone.yaw, give = scale * stone.squash;
       rig.node
-        ..position = start + (end - start) * out + up * arc
-        ..scale = Vector3.all(small + (scale - small) * out)
+        ..position =
+            foot + (right * middle.x + up * middle.y + near * middle.z) * scale
+        ..scale = Vector3(scale, give, give)
         ..rotation =
             Quaternion.axisAngle(up, yaw) *
-            Quaternion.axisAngle(Vector3(1, 0, 0), roll);
-      rig.facing = Matrix3.rotationY(yaw)..multiply(Matrix3.rotationX(roll));
+            Quaternion.axisAngle(Vector3(1, 0, 0), stone.roll);
+      rig.facing = Matrix3.rotationY(yaw)
+        ..multiply(Matrix3.rotationX(stone.roll));
       _showRig(rig, max(0, _menuStone - i));
     }
     // The sun dims a little and the lens finds the stones in hand.
@@ -1624,10 +1603,14 @@ class World {
       if (look.isPrint) {
         final body = rig.printBody = _PrintBlock(
           long,
-          _thick,
+          MenuStone.thick,
           _stoneColor(index),
         );
-        final peg = rig.printPeg = _PrintBlock(0.3, 0.38, _stoneColor(40));
+        final peg = rig.printPeg = _PrintBlock(
+          MenuStone.pegWidth,
+          MenuStone.pegSize,
+          _stoneColor(40),
+        );
         rig.body.mesh = Mesh(body.mesh, _flatInk);
         rig.peg.mesh = Mesh(peg.mesh, _flatInk);
       } else {
@@ -1639,17 +1622,14 @@ class World {
           bottom: 0,
           height: size,
         );
-        final body = block(long, _thick), peg = block(0.3, 0.38);
+        final body = block(long, MenuStone.thick),
+            peg = block(MenuStone.pegWidth, MenuStone.pegSize);
         rig.body.mesh = _meshOf([(body, index)], _stone, at: false);
         rig.peg.mesh = _meshOf([(peg, 40)], _stone, at: false);
       }
       rig.color = _ink(_stoneColor(index), 1);
     }
-    rig.body.scale = Vector3(
-      stone.width.value / _MenuRig.length,
-      1 + stone.press.value * 0.5,
-      1,
-    );
+    rig.body.scale = Vector3(stone.width.value / _MenuRig.length, 1, 1);
     if (look.isPrint) {
       // Held up to the light, so they print a little paler than the cairn.
       Vector4 tone(Vector3 out) =>
@@ -1659,18 +1639,10 @@ class World {
       rig.printPeg!.shade(tone);
     }
     final pegOut = max(0.0, stone.pegOut.value);
-    // The peg rides the groove on whichever face is in front.
-    final front = stone.turns * pi / 2;
     rig.peg
       ..visible = pegOut > 0.02
       ..scale = Vector3.all(max(0.02, pegOut))
-      ..position = Matrix3.rotationX(-front).transformed(
-        Vector3(
-          stone.notchX(stone.peg.value, stone.item?.notches.length ?? 0),
-          -MenuStone.grooveY - 0.02,
-          _thick / 2 + 0.03,
-        ),
-      );
+      ..position = stone.pegPlace;
     for (final (i, face) in rig.faces.indexed) {
       // From this far above, a face is out of sight once it has turned well
       // under or well over the back.
@@ -2383,7 +2355,7 @@ class _MenuRig {
         ..rotation = Quaternion.axisAngle(Vector3(1, 0, 0), turn)
         ..position = Matrix3.rotationX(
           turn,
-        ).transformed(Vector3(0, 0, World._thick / 2 + 0.006));
+        ).transformed(Vector3(0, 0, MenuStone.thick / 2 + 0.006));
       faces.add(face);
       node.add(face);
     }

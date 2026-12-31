@@ -1247,7 +1247,7 @@ class MenuStone {
 
   final int index;
 
-  /// Out of the cairn (0) and into the menu (1).
+  /// Out of view (0) and in its place (1).
   final Spring out = Spring.withResponse(response: 0.62, dampingRatio: 0.68);
   final Spring width = Spring.withResponse(
     response: 0.45,
@@ -1266,6 +1266,54 @@ class MenuStone {
   double wait = 0;
   bool isWanted = false;
 
+  /// Whether any of it could be in view.
+  bool get isShown => out.value > 0.01 || out.target > 0;
+
+  /// How much room the stones above leave for it.
+  final Spring presence = Spring.withResponse(response: 0.45);
+
+  /// Where the stack has put its middle, and how far around it is turned.
+  final Vector3 middle = Vector3.zero();
+  double yaw = 0;
+
+  /// How high its middle is once everything has settled, and how far it is
+  /// above the stone below.
+  double rest = 0, gap = double.infinity;
+
+  /// The side of its square end, and how far the peg stands out of the groove.
+  static const double thick = 0.8;
+  static const double pegWidth = 0.3, pegSize = 0.38;
+  static const double _pegOutward = thick / 2 + 0.03;
+
+  /// How far around it has rolled.
+  double get roll => turn.value * pi / 2;
+
+  /// How much it gives under a press, across its end both ways so that it is
+  /// the same however it is turned.
+  double get squash => max(0.75, 1 + press.value * 0.5);
+
+  /// Which face the peg is on, in quarter turns, and how many stops it has.
+  int _pegFace = 0, _pegStops = 0;
+
+  /// Where the peg is before the stone is rolled, from its middle.
+  Vector3 get pegPlace => Matrix3.rotationX(-_pegFace * pi / 2).transformed(
+    Vector3(notchX(peg.value, _pegStops), -grooveY - 0.02, _pegOutward),
+  );
+
+  /// How far the stone reaches above and below its middle as it is turned now,
+  /// with the peg, which swings out past the corners when it rolls.
+  ({double above, double below}) get reach {
+    final c = cos(roll), s = sin(roll), spread = c.abs() + s.abs();
+    final body = thick / 2 * spread;
+    final out = max(0.0, pegOut.value), at = pegPlace;
+    if (out < 0.02) return (above: body * squash, below: body * squash);
+    final y = at.y * c - at.z * s, half = pegSize / 2 * out * spread;
+    return (
+      above: max(body, y + half) * squash,
+      below: max(body, half - y) * squash,
+    );
+  }
+
   /// The middle of its left end, in pixels from the middle of the view.
   final Vector2 end = Vector2.zero();
 
@@ -1278,7 +1326,7 @@ class MenuStone {
   bool get hasNote => isWanted && item?.note != null;
 
   /// How far it slides out when it has the focus.
-  double get slide => (item?.note != null ? 0.13 : 0.3) * focus.value;
+  final Spring slide = Spring.withResponse(response: 0.34, dampingRatio: 0.5);
 
   /// Carves [next] on the coming face and rolls to it, or changes the face in
   /// place when only a peg moves.
@@ -1293,9 +1341,8 @@ class MenuStone {
     }
     turn.target = turns.toDouble();
     if (out.value <= 0.05) turn.snap(turns.toDouble());
-    peg.target = next.notch.toDouble();
     level.target = next.level.toDouble();
-    pegOut.target = next.picture == Picture.groove ? 1 : 0;
+    if (next.picture == Picture.groove) peg.target = next.notch.toDouble();
   }
 
   /// How deep the carving on each face is, so words come up out of the stone.
@@ -1318,20 +1365,36 @@ class MenuStone {
     return saturate(1 - 1.6 * min(away, 4 - away));
   }
 
-  /// How tall it stands while turning, as a multiple of its height at rest.
-  double get tallness {
-    final angle = turn.value * pi / 2;
-    return max(1, cos(angle).abs() + sin(angle).abs());
-  }
-
   void update(double dt) {
     final note = item?.note;
     final isOut = isWanted && out.value > 0.8;
+    // The peg goes in before it comes out of another face.
+    final hasGroove = item?.picture == Picture.groove;
+    if (hasGroove && pegOut.value < 0.02) {
+      _pegFace = turns;
+      _pegStops = item!.notches.length;
+    }
+    // It waits for the stone to stop rolling, or the stone would ride up on it.
+    final isStill =
+        (turn.value - turns).abs() < 0.04 && turn.velocity.abs() < 0.8;
+    final isOnFace = hasGroove && (turns - _pegFace) % 4 == 0;
+    pegOut.target = isOnFace && (isStill || pegOut.target > 0) ? 1 : 0;
+    slide.target = focus.target * (item?.note != null ? 0.13 : 0.3);
     // A note is rubbed out before another is written in its place.
     _noted.target = isOut && note == _note ? 1 : 0;
     if (note != _note && _noted.value < 0.02) _note = note ?? '';
     for (final spring in [
-      out, width, turn, focus, press, peg, pegOut, level, _noted, //
+      out,
+      width,
+      turn,
+      focus,
+      press,
+      peg,
+      pegOut,
+      level,
+      presence,
+      slide,
+      _noted, //
     ]) {
       spring.update(dt);
     }

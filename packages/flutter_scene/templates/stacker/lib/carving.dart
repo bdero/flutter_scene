@@ -322,7 +322,9 @@ class TitleStones {
         final stands = stone._isStanding;
         stone.height.target = stands ? 0 : -0.75;
         stone.turn.target = stands ? stone.lean : 1.3 + stone.lean;
-        stone.alpha.target = stands ? 1 : 0;
+        // Knocked over, it stays solid until the water has most of it, so
+        // its shadow goes under with it.
+        stone.alpha.target = stands || stone.height.value > -0.3 ? 1 : 0;
       }
       stone
         ..height.update(dt)
