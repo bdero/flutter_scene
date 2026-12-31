@@ -49,7 +49,13 @@ dart compile js -O4 -Ddart.vm.product=true -o web/viewer.dart.js web/viewer.dart
 
 `tools/standalone_web/probe.mjs --gzip --summary --exclude 'scene\.'` lists what the page downloads before its first frame, file by file, with the model left out of the total.
 
-The viewer calls `Scene.preload(effects: false, shaderVariants: false)`, so it fetches the shaders it draws with and leaves the rest for first use. `web/deferred.dart` is the page test for that: it turns effects on while the scene is showing and fails if a frame it shows is missing a draw.
+Two more pages sit beside it to show where a page's bytes go. `web/minimal.dart` is one lit mesh with nothing loaded from a file, the engine's fixed cost, and `web/stage.dart` is the viewer with no model to load. `page.html?page=<name>` opens any compiled page, with `&backend=webgpu` for its WebGPU build.
+
+The three are compiled with `-Dflutter_scene.component_codecs=core`, which keeps the code for meshes, lights and cameras and leaves the other components a scene file can hold out of the script.
+
+`tools/standalone_web/script_size.mjs` says where a script's bytes come from, by package, library and class, out of the file `dart compile js --dump-info=json` writes. `--why <text>` lists what keeps a library in the script, and `--units` what each deferred part holds.
+
+The viewer calls `Scene.preload(effects: false, shaderVariants: false)`, so it fetches the shaders it draws with and leaves the rest for first use. `web/deferred.dart` is the page test for that: it turns effects on while the scene is showing and fails if a frame it shows is missing a draw, and it loads a KTX2 texture and an HDR image, whose decoders are parts of the script fetched on first use.
 
 ## Benchmark page
 

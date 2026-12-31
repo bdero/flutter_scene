@@ -1,5 +1,8 @@
 ## Unreleased
 
+* On the web the KTX2 texture transcoders and the Radiance HDR and OpenEXR decoders are deferred libraries, fetched when a page first loads such a file, which takes about 85 KB gzip out of the script of a page that loads none.
+* `--dart-define=flutter_scene.component_codecs=core` builds an app whose scene documents hold only meshes, levels of detail, material variants, the directional, point and spot lights and cameras, and leaves the code of every other component out of a web script, about 55 KB gzip.
+* A release build no longer carries the scene, texture and material hot reload paths.
 * A run of draws of one mesh and material reuses the shaders and pipeline the first one found, which takes 10 to 17% off the script time of a frame with ten thousand static draws on the web.
 * `--dart-define=flutter_scene.web_backend=auto` builds a web app with both backends, which picks WebGPU when the browser hands out an adapter and WebGL2 otherwise. Each backend is a deferred library, so a page fetches only the one it runs. `gpuBackendName` says which. `flutter_scene.webgpu=true` stays the smallest build.
 * On the web the engine's shaders ship in parts, one for each lit shader variant and screen-space effect. `Scene.preload(effects: false, shaderVariants: false)` fetches each part when a scene first draws with it, which takes a model viewer's shader download from 1.4 MB to about 110 KB gzip. Both default to fetching everything up front, as before.

@@ -29,7 +29,7 @@ import 'package:scene3d/src/material/physical_material.dart';
 import 'package:scene3d/src/material/physically_based_material.dart';
 import 'package:scene3d/src/material/fmat_material.dart';
 import 'package:scene3d/src/material/unlit_material.dart';
-import 'package:scene3d/src/texture/basisu/basis_ktx2_loader.dart';
+import 'package:scene3d/src/texture/ktx2_loading.dart';
 import 'package:scene3d/src/texture/encoded_image.dart';
 import 'package:scene3d/src/render/mip_sampling_probe.dart';
 import 'package:scene3d/src/texture/mipmap.dart';
@@ -377,7 +377,7 @@ class ResourceRealizer {
     // KTX2 block payloads carry their own mip chain and transcode off the main
     // isolate; the rest build one here, also off the main isolate.
     if (payload?.format == 'ktx2') {
-      return gpuTextureFromAnyKtx2Async(bytes, content: content);
+      return loadKtx2Texture(bytes, content: content);
     }
     if (payload?.format == 'rgba8') {
       final width = payload!.width;

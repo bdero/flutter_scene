@@ -8,8 +8,7 @@ import '../asset_helpers.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 
 import '../render/mip_sampling_probe.dart';
-import 'basisu/basis_ktx2.dart' show looksLikeKtx2;
-import 'basisu/basis_ktx2_loader.dart' show gpuTextureFromAnyKtx2Async;
+import 'ktx2_loading.dart' show loadKtx2Texture, looksLikeKtx2;
 import 'data_texture.dart';
 import 'encoded_image.dart';
 import 'ktx2/ktx2.dart' show Ktx2FormatException;
@@ -333,7 +332,7 @@ class Texture2D implements TextureSource {
   }) async {
     if (looksLikeKtx2(bytes)) {
       return Texture2D._(
-        await gpuTextureFromAnyKtx2Async(
+        await loadKtx2Texture(
           bytes,
           content: content,
           mipmaps: sampling.mipmaps,

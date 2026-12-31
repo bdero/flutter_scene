@@ -46,9 +46,61 @@ import 'package:scene3d/src/mesh.dart';
 final List<void Function(FsceneComponentRegistry registry)>
 hostComponentCodecRegistrars = [];
 
+/// Whether this build keeps only the codecs of meshes, levels of detail,
+/// material variants, the directional, point and spot lights and cameras
+/// (`--dart-define=flutter_scene.component_codecs=core`).
+///
+/// A scene document may hold any component, so a script that loads one
+/// carries the code of every component the format knows. A web page whose
+/// scenes are models and lights sets this to leave the rest (particles,
+/// trails, splats, terrain, area lights, probes and volumes, audio, physics)
+/// out of its script. A component of a type left out is skipped when a
+/// document is realized, with a message naming this switch.
+const bool coreComponentCodecsOnly =
+    String.fromEnvironment('flutter_scene.component_codecs') == 'core';
+
+/// The component types [coreComponentCodecsOnly] leaves without a codec.
+const Set<String> componentTypesBeyondCore = {
+  'particleEmitter',
+  'meshParticleEmitter',
+  'trail',
+  'splat',
+  'rectAreaLight',
+  'reflectionProbe',
+  'terrain',
+  'environmentVolume',
+  'irradianceVolume',
+  'audioSource',
+  'audioListener',
+  'audioEngine',
+  'physicsWorld',
+  'rigidBody',
+  'collider',
+  'fixedJoint',
+  'sphericalJoint',
+  'revoluteJoint',
+  'prismaticJoint',
+  'genericJoint',
+  'characterController',
+};
+
 /// Registers the component codecs the format ships with (mesh, directional
 /// light, camera) into [registry].
 void registerBuiltinComponentCodecs(FsceneComponentRegistry registry) {
+  if (coreComponentCodecsOnly) {
+    registry
+      ..register(LodCodec())
+      ..register(MeshCodec())
+      ..register(MaterialsVariantsCodec())
+      ..register(DirectionalLightCodec())
+      ..register(PointLightCodec())
+      ..register(SpotLightCodec())
+      ..register(CameraCodec());
+    for (final register in hostComponentCodecRegistrars) {
+      register(registry);
+    }
+    return;
+  }
   registry
     // Registered before the mesh codec so serialize claims a particle
     // emitter, trail, LOD, or splat component (all subclass the mesh

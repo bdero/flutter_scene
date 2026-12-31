@@ -11,7 +11,7 @@ import 'package:scene_core/src/generated_assets/generated_asset_lookup.dart';
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import '../hot_reload/hot_reload_coordinator.dart';
-import 'basisu/basis_ktx2_loader.dart';
+import 'ktx2_loading.dart';
 import 'texture2d.dart';
 
 const String _textureAssetMarker = 'flutter_scene/texture/';
@@ -260,25 +260,25 @@ Future<TextureSource> loadTexture(
     key,
     () => _TextureCacheEntry(() async {
       final source = _ReloadableTextureSource(
-        await gpuTextureFromAnyKtx2Async(await loadBytes(key)),
+        await loadKtx2Texture(await loadBytes(key)),
       );
       var loadedKey = key;
-      HotReloadCoordinator.instance.registerTexture(
-        source,
-        assetKey: key,
-        bundle: assetBundle,
-        resolveAssetKey: () async => (await TextureRegistry.load(
-          bundle: bundle,
-        )).resolveKey(sourcePath, package: package),
-        onReload: (assetKey) async {
-          source._swap(
-            await gpuTextureFromAnyKtx2Async(await loadBytes(assetKey)),
-          );
-          if (assetKey == loadedKey) return;
-          _rekeyCachedTexture(source, from: loadedKey, to: assetKey);
-          loadedKey = assetKey;
-        },
-      );
+      if (kDebugMode) {
+        HotReloadCoordinator.instance.registerTexture(
+          source,
+          assetKey: key,
+          bundle: assetBundle,
+          resolveAssetKey: () async => (await TextureRegistry.load(
+            bundle: bundle,
+          )).resolveKey(sourcePath, package: package),
+          onReload: (assetKey) async {
+            source._swap(await loadKtx2Texture(await loadBytes(assetKey)));
+            if (assetKey == loadedKey) return;
+            _rekeyCachedTexture(source, from: loadedKey, to: assetKey);
+            loadedKey = assetKey;
+          },
+        );
+      }
       return source;
     }()),
   );

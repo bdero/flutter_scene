@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Scene page</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #e9ebee; }
+      #scene { display: block; width: 100vw; height: 100vh; touch-action: none; }
+      #status {
+        position: fixed; left: 12px; top: 10px; margin: 0;
+        font: 12px/1.4 ui-monospace, monospace; color: #3b4047;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <pre id="status"></pre>
+    <script>
+      // ?page=<name> picks the compiled page, and ?backend=webgpu or
+      // ?backend=auto its build for that backend.
+      const query = new URLSearchParams(location.search);
+      const backend = query.get('backend');
+      const script = document.createElement('script');
+      script.src = (query.get('page') ?? 'viewer')
+          + (backend === 'webgpu' ? '_webgpu' : backend === 'auto' ? '_auto' : '')
+          + '.dart.js';
+      document.body.append(script);
+    </script>
+  </body>
+</html>
