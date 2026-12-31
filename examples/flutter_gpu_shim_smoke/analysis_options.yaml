@@ -2,8 +2,6 @@ include: package:flutter_lints/flutter.yaml
 
 analyzer:
   exclude:
-    # flatc-generated reader for the Shaders tab.
-    - lib/src/shader_bundle_generated.dart
     - build/**
     - android/**
     - ios/**

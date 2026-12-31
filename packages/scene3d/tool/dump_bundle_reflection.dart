@@ -9,7 +9,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 
 void main(List<String> args) {
   if (args.isEmpty) {

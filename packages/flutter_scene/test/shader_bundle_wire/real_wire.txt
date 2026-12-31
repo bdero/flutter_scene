@@ -1,0 +1,235 @@
+format_version: 3
+shaders: 3
+  shader name="WireKernel"
+    metal_ios:
+      stage: 2
+      entrypoint: "wire_compute_main"
+      inputs: null
+      uniform_structs: 1
+        struct name="KernelInfo" ext_res_0=0 set=0 binding=0 size_in_bytes=8 fields=2
+          field name="count" type=6 offset_in_bytes=0 element_size_in_bytes=4 total_size_in_bytes=4 array_elements=0 vec_size=1 columns=1
+          field name="scale" type=10 offset_in_bytes=4 element_size_in_bytes=4 total_size_in_bytes=4 array_elements=0 vec_size=1 columns=1
+      uniform_textures: null
+      shader: 1001 bytes crc32=5c29e617
+      storage_buffers: 3
+        buffer name="Source" ext_res_0=1 set=0 binding=1 access=1 size_in_bytes=0 runtime_array_stride=4
+        buffer name="Destination" ext_res_0=2 set=0 binding=2 access=2 size_in_bytes=0 runtime_array_stride=4
+        buffer name="Totals" ext_res_0=3 set=0 binding=3 access=0 size_in_bytes=4 runtime_array_stride=4
+      workgroup_size: 8 4 2
+    metal_desktop:
+      stage: 2
+      entrypoint: "wire_compute_main"
+      inputs: null
+      uniform_structs: 1
+        struct name="KernelInfo" ext_res_0=0 set=0 binding=0 size_in_bytes=8 fields=2
+          field name="count" type=6 offset_in_bytes=0 element_size_in_bytes=4 total_size_in_bytes=4 array_elements=0 vec_size=1 columns=1
+          field name="scale" type=10 offset_in_bytes=4 element_size_in_bytes=4 total_size_in_bytes=4 array_elements=0 vec_size=1 columns=1
+      uniform_textures: null
+      shader: 1001 bytes crc32=5c29e617
+      storage_buffers: 3
+        buffer name="Source" ext_res_0=1 set=0 binding=1 access=1 size_in_bytes=0 runtime_array_stride=4
+        buffer name="Destination" ext_res_0=2 set=0 binding=2 access=2 size_in_bytes=0 runtime_array_stride=4
+        buffer name="Totals" ext_res_0=3 set=0 binding=3 access=0 size_in_bytes=4 runtime_array_stride=4
+      workgroup_size: 8 4 2
+    opengl_es:
+      stage: 2
+      entrypoint: "wire_compute_main"
+      inputs: null
+      uniform_structs: 1
+        struct name="KernelInfo" ext_res_0=0 set=0 binding=0 size_in_bytes=8 fields=2
+          field name="count" type=6 offset_in_bytes=0 element_size_in_bytes=4 total_size_in_bytes=4 array_elements=0 vec_size=1 columns=1
+          field name="scale" type=10 offset_in_bytes=4 element_size_in_bytes=4 total_size_in_bytes=4 array_elements=0 vec_size=1 columns=1
+      uniform_textures: null
+      shader: 857 bytes crc32=eb6eaf0c
+      storage_buffers: 3
+        buffer name="Source" ext_res_0=1 set=0 binding=1 access=1 size_in_bytes=0 runtime_array_stride=4
+        buffer name="Destination" ext_res_0=2 set=0 binding=2 access=2 size_in_bytes=0 runtime_array_stride=4
+        buffer name="Totals" ext_res_0=3 set=0 binding=3 access=0 size_in_bytes=4 runtime_array_stride=4
+      workgroup_size: 8 4 2
+    opengl_desktop:
+      stage: 2
+      entrypoint: "wire_compute_main"
+      inputs: null
+      uniform_structs: 1
+        struct name="KernelInfo" ext_res_0=0 set=0 binding=0 size_in_bytes=8 fields=2
+          field name="count" type=6 offset_in_bytes=0 element_size_in_bytes=4 total_size_in_bytes=4 array_elements=0 vec_size=1 columns=1
+          field name="scale" type=10 offset_in_bytes=4 element_size_in_bytes=4 total_size_in_bytes=4 array_elements=0 vec_size=1 columns=1
+      uniform_textures: null
+      shader: 854 bytes crc32=9171223d
+      storage_buffers: 3
+        buffer name="Source" ext_res_0=1 set=0 binding=1 access=1 size_in_bytes=0 runtime_array_stride=4
+        buffer name="Destination" ext_res_0=2 set=0 binding=2 access=2 size_in_bytes=0 runtime_array_stride=4
+        buffer name="Totals" ext_res_0=3 set=0 binding=3 access=0 size_in_bytes=4 runtime_array_stride=4
+      workgroup_size: 8 4 2
+    vulkan:
+      stage: 2
+      entrypoint: "wire_compute_main"
+      inputs: null
+      uniform_structs: 1
+        struct name="KernelInfo" ext_res_0=0 set=0 binding=0 size_in_bytes=8 fields=2
+          field name="count" type=6 offset_in_bytes=0 element_size_in_bytes=4 total_size_in_bytes=4 array_elements=0 vec_size=1 columns=1
+          field name="scale" type=10 offset_in_bytes=4 element_size_in_bytes=4 total_size_in_bytes=4 array_elements=0 vec_size=1 columns=1
+      uniform_textures: null
+      shader: 1600 bytes crc32=2db955c3
+      storage_buffers: 3
+        buffer name="Source" ext_res_0=1 set=0 binding=1 access=1 size_in_bytes=0 runtime_array_stride=4
+        buffer name="Destination" ext_res_0=2 set=0 binding=2 access=2 size_in_bytes=0 runtime_array_stride=4
+        buffer name="Totals" ext_res_0=3 set=0 binding=3 access=0 size_in_bytes=4 runtime_array_stride=4
+      workgroup_size: 8 4 2
+  shader name="WireVertex"
+    metal_ios:
+      stage: 0
+      entrypoint: "wire_vertex_main"
+      inputs: 3
+        input name="texture_coords" location=1 set=0 binding=0 type=9 bit_width=32 vec_size=2 columns=1 offset=12
+        input name="color" location=2 set=0 binding=0 type=9 bit_width=32 vec_size=4 columns=1 offset=20
+        input name="position" location=0 set=0 binding=0 type=9 bit_width=32 vec_size=3 columns=1 offset=0
+      uniform_structs: 1
+        struct name="FrameInfo" ext_res_0=0 set=0 binding=0 size_in_bytes=192 fields=4
+          field name="mvp" type=10 offset_in_bytes=0 element_size_in_bytes=64 total_size_in_bytes=64 array_elements=0 vec_size=4 columns=4
+          field name="tint" type=10 offset_in_bytes=64 element_size_in_bytes=16 total_size_in_bytes=16 array_elements=0 vec_size=4 columns=1
+          field name="offsets" type=10 offset_in_bytes=80 element_size_in_bytes=8 total_size_in_bytes=48 array_elements=3 vec_size=2 columns=1
+          field name="time" type=10 offset_in_bytes=128 element_size_in_bytes=4 total_size_in_bytes=4 array_elements=0 vec_size=1 columns=1
+      uniform_textures: null
+      shader: 859 bytes crc32=d6b7f668
+      storage_buffers: null
+      workgroup_size: null
+    metal_desktop:
+      stage: 0
+      entrypoint: "wire_vertex_main"
+      inputs: 3
+        input name="texture_coords" location=1 set=0 binding=0 type=9 bit_width=32 vec_size=2 columns=1 offset=12
+        input name="color" location=2 set=0 binding=0 type=9 bit_width=32 vec_size=4 columns=1 offset=20
+        input name="position" location=0 set=0 binding=0 type=9 bit_width=32 vec_size=3 columns=1 offset=0
+      uniform_structs: 1
+        struct name="FrameInfo" ext_res_0=0 set=0 binding=0 size_in_bytes=192 fields=4
+          field name="mvp" type=10 offset_in_bytes=0 element_size_in_bytes=64 total_size_in_bytes=64 array_elements=0 vec_size=4 columns=4
+          field name="tint" type=10 offset_in_bytes=64 element_size_in_bytes=16 total_size_in_bytes=16 array_elements=0 vec_size=4 columns=1
+          field name="offsets" type=10 offset_in_bytes=80 element_size_in_bytes=8 total_size_in_bytes=48 array_elements=3 vec_size=2 columns=1
+          field name="time" type=10 offset_in_bytes=128 element_size_in_bytes=4 total_size_in_bytes=4 array_elements=0 vec_size=1 columns=1
+      uniform_textures: null
+      shader: 859 bytes crc32=d6b7f668
+      storage_buffers: null
+      workgroup_size: null
+    opengl_es:
+      stage: 0
+      entrypoint: "wire_vertex_main"
+      inputs: 3
+        input name="texture_coords" location=1 set=0 binding=0 type=9 bit_width=32 vec_size=2 columns=1 offset=12
+        input name="color" location=2 set=0 binding=0 type=9 bit_width=32 vec_size=4 columns=1 offset=20
+        input name="position" location=0 set=0 binding=0 type=9 bit_width=32 vec_size=3 columns=1 offset=0
+      uniform_structs: 1
+        struct name="FrameInfo" ext_res_0=0 set=0 binding=0 size_in_bytes=192 fields=4
+          field name="mvp" type=10 offset_in_bytes=0 element_size_in_bytes=64 total_size_in_bytes=64 array_elements=0 vec_size=4 columns=4
+          field name="tint" type=10 offset_in_bytes=64 element_size_in_bytes=16 total_size_in_bytes=16 array_elements=0 vec_size=4 columns=1
+          field name="offsets" type=10 offset_in_bytes=80 element_size_in_bytes=8 total_size_in_bytes=48 array_elements=3 vec_size=2 columns=1
+          field name="time" type=10 offset_in_bytes=128 element_size_in_bytes=4 total_size_in_bytes=4 array_elements=0 vec_size=1 columns=1
+      uniform_textures: null
+      shader: 678 bytes crc32=88c4cba8
+      storage_buffers: null
+      workgroup_size: null
+    opengl_desktop:
+      stage: 0
+      entrypoint: "wire_vertex_main"
+      inputs: 3
+        input name="texture_coords" location=1 set=0 binding=0 type=9 bit_width=32 vec_size=2 columns=1 offset=12
+        input name="color" location=2 set=0 binding=0 type=9 bit_width=32 vec_size=4 columns=1 offset=20
+        input name="position" location=0 set=0 binding=0 type=9 bit_width=32 vec_size=3 columns=1 offset=0
+      uniform_structs: 1
+        struct name="FrameInfo" ext_res_0=0 set=0 binding=0 size_in_bytes=192 fields=4
+          field name="mvp" type=10 offset_in_bytes=0 element_size_in_bytes=64 total_size_in_bytes=64 array_elements=0 vec_size=4 columns=4
+          field name="tint" type=10 offset_in_bytes=64 element_size_in_bytes=16 total_size_in_bytes=16 array_elements=0 vec_size=4 columns=1
+          field name="offsets" type=10 offset_in_bytes=80 element_size_in_bytes=8 total_size_in_bytes=48 array_elements=3 vec_size=2 columns=1
+          field name="time" type=10 offset_in_bytes=128 element_size_in_bytes=4 total_size_in_bytes=4 array_elements=0 vec_size=1 columns=1
+      uniform_textures: null
+      shader: 724 bytes crc32=69fdf097
+      storage_buffers: null
+      workgroup_size: null
+    vulkan:
+      stage: 0
+      entrypoint: "wire_vertex_main"
+      inputs: 3
+        input name="texture_coords" location=1 set=0 binding=0 type=9 bit_width=32 vec_size=2 columns=1 offset=12
+        input name="color" location=2 set=0 binding=0 type=9 bit_width=32 vec_size=4 columns=1 offset=20
+        input name="position" location=0 set=0 binding=0 type=9 bit_width=32 vec_size=3 columns=1 offset=0
+      uniform_structs: 1
+        struct name="FrameInfo" ext_res_0=0 set=0 binding=0 size_in_bytes=192 fields=4
+          field name="mvp" type=10 offset_in_bytes=0 element_size_in_bytes=64 total_size_in_bytes=64 array_elements=0 vec_size=4 columns=4
+          field name="tint" type=10 offset_in_bytes=64 element_size_in_bytes=16 total_size_in_bytes=16 array_elements=0 vec_size=4 columns=1
+          field name="offsets" type=10 offset_in_bytes=80 element_size_in_bytes=8 total_size_in_bytes=48 array_elements=3 vec_size=2 columns=1
+          field name="time" type=10 offset_in_bytes=128 element_size_in_bytes=4 total_size_in_bytes=4 array_elements=0 vec_size=1 columns=1
+      uniform_textures: null
+      shader: 1520 bytes crc32=77b4b351
+      storage_buffers: null
+      workgroup_size: null
+  shader name="WireFragment"
+    metal_ios:
+      stage: 1
+      entrypoint: "wire_fragment_main"
+      inputs: null
+      uniform_structs: 1
+        struct name="FragInfo" ext_res_0=0 set=0 binding=64 size_in_bytes=32 fields=2
+          field name="base_color" type=10 offset_in_bytes=0 element_size_in_bytes=16 total_size_in_bytes=16 array_elements=0 vec_size=4 columns=1
+          field name="exposure" type=10 offset_in_bytes=16 element_size_in_bytes=4 total_size_in_bytes=4 array_elements=0 vec_size=1 columns=1
+      uniform_textures: 2
+        texture name="albedo" ext_res_0=0 set=0 binding=65
+        texture name="detail" ext_res_0=1 set=0 binding=66
+      shader: 860 bytes crc32=5d0d6457
+      storage_buffers: null
+      workgroup_size: null
+    metal_desktop:
+      stage: 1
+      entrypoint: "wire_fragment_main"
+      inputs: null
+      uniform_structs: 1
+        struct name="FragInfo" ext_res_0=0 set=0 binding=64 size_in_bytes=32 fields=2
+          field name="base_color" type=10 offset_in_bytes=0 element_size_in_bytes=16 total_size_in_bytes=16 array_elements=0 vec_size=4 columns=1
+          field name="exposure" type=10 offset_in_bytes=16 element_size_in_bytes=4 total_size_in_bytes=4 array_elements=0 vec_size=1 columns=1
+      uniform_textures: 2
+        texture name="albedo" ext_res_0=0 set=0 binding=65
+        texture name="detail" ext_res_0=1 set=0 binding=66
+      shader: 860 bytes crc32=5d0d6457
+      storage_buffers: null
+      workgroup_size: null
+    opengl_es:
+      stage: 1
+      entrypoint: "wire_fragment_main"
+      inputs: null
+      uniform_structs: 1
+        struct name="FragInfo" ext_res_0=64 set=0 binding=64 size_in_bytes=32 fields=2
+          field name="base_color" type=10 offset_in_bytes=0 element_size_in_bytes=16 total_size_in_bytes=16 array_elements=0 vec_size=4 columns=1
+          field name="exposure" type=10 offset_in_bytes=16 element_size_in_bytes=4 total_size_in_bytes=4 array_elements=0 vec_size=1 columns=1
+      uniform_textures: 2
+        texture name="albedo" ext_res_0=65 set=0 binding=65
+        texture name="detail" ext_res_0=66 set=0 binding=66
+      shader: 504 bytes crc32=e6b3688c
+      storage_buffers: null
+      workgroup_size: null
+    opengl_desktop:
+      stage: 1
+      entrypoint: "wire_fragment_main"
+      inputs: null
+      uniform_structs: 1
+        struct name="FragInfo" ext_res_0=64 set=0 binding=64 size_in_bytes=32 fields=2
+          field name="base_color" type=10 offset_in_bytes=0 element_size_in_bytes=16 total_size_in_bytes=16 array_elements=0 vec_size=4 columns=1
+          field name="exposure" type=10 offset_in_bytes=16 element_size_in_bytes=4 total_size_in_bytes=4 array_elements=0 vec_size=1 columns=1
+      uniform_textures: 2
+        texture name="albedo" ext_res_0=65 set=0 binding=65
+        texture name="detail" ext_res_0=66 set=0 binding=66
+      shader: 547 bytes crc32=2d2319bc
+      storage_buffers: null
+      workgroup_size: null
+    vulkan:
+      stage: 1
+      entrypoint: "wire_fragment_main"
+      inputs: null
+      uniform_structs: 1
+        struct name="FragInfo" ext_res_0=64 set=0 binding=64 size_in_bytes=32 fields=2
+          field name="base_color" type=10 offset_in_bytes=0 element_size_in_bytes=16 total_size_in_bytes=16 array_elements=0 vec_size=4 columns=1
+          field name="exposure" type=10 offset_in_bytes=16 element_size_in_bytes=4 total_size_in_bytes=4 array_elements=0 vec_size=1 columns=1
+      uniform_textures: 2
+        texture name="albedo" ext_res_0=65 set=0 binding=65
+        texture name="detail" ext_res_0=66 set=0 binding=66
+      shader: 1028 bytes crc32=25d9e478
+      storage_buffers: null
+      workgroup_size: null

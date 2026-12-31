@@ -1,0 +1,222 @@
+format_version: 3
+shaders: 10
+  shader name=""
+    metal_ios: null
+    metal_desktop: null
+    opengl_es:
+      stage: 1
+      entrypoint: "eeeeeeeee"
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: 0 bytes crc32=00000000
+      storage_buffers: null
+      workgroup_size: null
+    opengl_desktop: null
+    vulkan:
+      stage: 0
+      entrypoint: ""
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: 13 bytes crc32=978f6d2e
+      storage_buffers: null
+      workgroup_size: 0 2 3
+  shader name="n"
+    metal_ios: null
+    metal_desktop: null
+    opengl_es:
+      stage: 1
+      entrypoint: "eeeeeeee"
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: 1 bytes crc32=b8b2cf7f
+      storage_buffers: null
+      workgroup_size: null
+    opengl_desktop: null
+    vulkan:
+      stage: 0
+      entrypoint: "é"
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: 14 bytes crc32=f73564d8
+      storage_buffers: null
+      workgroup_size: 1 2 3
+  shader name="nn"
+    metal_ios: null
+    metal_desktop: null
+    opengl_es:
+      stage: 1
+      entrypoint: "eeeeeee"
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: 2 bytes crc32=e7b025d9
+      storage_buffers: null
+      workgroup_size: null
+    opengl_desktop: null
+    vulkan:
+      stage: 0
+      entrypoint: "éé"
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: 15 bytes crc32=2c923fe6
+      storage_buffers: null
+      workgroup_size: 2 2 3
+  shader name="nnn"
+    metal_ios: null
+    metal_desktop: null
+    opengl_es:
+      stage: 1
+      entrypoint: "eeeeee"
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: 3 bytes crc32=76e3fca7
+      storage_buffers: null
+      workgroup_size: null
+    opengl_desktop: null
+    vulkan:
+      stage: 0
+      entrypoint: "ééé"
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: 16 bytes crc32=271c9edb
+      storage_buffers: null
+      workgroup_size: 3 2 3
+  shader name="nnnn"
+    metal_ios: null
+    metal_desktop: null
+    opengl_es:
+      stage: 1
+      entrypoint: "eeeee"
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: 4 bytes crc32=d7c70cb8
+      storage_buffers: null
+      workgroup_size: null
+    opengl_desktop: null
+    vulkan:
+      stage: 0
+      entrypoint: "éééé"
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: 17 bytes crc32=765f2e08
+      storage_buffers: null
+      workgroup_size: 4 2 3
+  shader name="nnnnn"
+    metal_ios: null
+    metal_desktop: null
+    opengl_es:
+      stage: 1
+      entrypoint: "eeee"
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: 5 bytes crc32=0afea8bc
+      storage_buffers: null
+      workgroup_size: null
+    opengl_desktop: null
+    vulkan:
+      stage: 0
+      entrypoint: "ééééé"
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: 18 bytes crc32=484c7fb3
+      storage_buffers: null
+      workgroup_size: 5 2 3
+  shader name="nnnnnn"
+    metal_ios: null
+    metal_desktop: null
+    opengl_es:
+      stage: 1
+      entrypoint: "eee"
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: 6 bytes crc32=5cc675b5
+      storage_buffers: null
+      workgroup_size: null
+    opengl_desktop: null
+    vulkan:
+      stage: 0
+      entrypoint: "éééééé"
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: 19 bytes crc32=754daa84
+      storage_buffers: null
+      workgroup_size: 6 2 3
+  shader name="nnnnnnn"
+    metal_ios: null
+    metal_desktop: null
+    opengl_es:
+      stage: 1
+      entrypoint: "ee"
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: 7 bytes crc32=9025d04f
+      storage_buffers: null
+      workgroup_size: null
+    opengl_desktop: null
+    vulkan:
+      stage: 0
+      entrypoint: "ééééééé"
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: 20 bytes crc32=b501f0a2
+      storage_buffers: null
+      workgroup_size: 7 2 3
+  shader name="nnnnnnnn"
+    metal_ios: null
+    metal_desktop: null
+    opengl_es:
+      stage: 1
+      entrypoint: "e"
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: 8 bytes crc32=0de60a47
+      storage_buffers: null
+      workgroup_size: null
+    opengl_desktop: null
+    vulkan:
+      stage: 0
+      entrypoint: "éééééééé"
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: 21 bytes crc32=1e08fb7c
+      storage_buffers: null
+      workgroup_size: 8 2 3
+  shader name="nnnnnnnnn"
+    metal_ios: null
+    metal_desktop: null
+    opengl_es:
+      stage: 1
+      entrypoint: ""
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: 9 bytes crc32=0b31b55d
+      storage_buffers: null
+      workgroup_size: null
+    opengl_desktop: null
+    vulkan:
+      stage: 0
+      entrypoint: "ééééééééé"
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: 22 bytes crc32=f8989bc3
+      storage_buffers: null
+      workgroup_size: 9 2 3

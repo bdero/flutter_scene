@@ -17,7 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/gpu.dart'
     show graphicsContextLost, recoverLostGraphicsContext;
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 import 'package:scene_core/src/gpu/web/webgl/_webgl.dart' show WebGlContext;
 import 'package:vector_math/vector_math.dart';
 import 'package:web/web.dart' as web;
@@ -51,7 +51,7 @@ Future<void> _loseAndRestore() async {
   await _until(false);
 }
 
-// Uint64 reflection fields are left out so dart2js can build it too.
+// Carries names and sources only, which is all these tests reflect.
 ByteData _bundle() {
   fb.ShaderObjectBuilder shader(
     String name,

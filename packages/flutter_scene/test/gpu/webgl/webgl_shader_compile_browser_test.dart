@@ -15,7 +15,7 @@ import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
 import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
-import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 import 'package:scene_core/src/gpu/web/webgl/_webgl.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:web/web.dart' as web;

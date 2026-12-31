@@ -4,9 +4,8 @@ import 'dart:js_interop';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 import 'package:web/web.dart' as web;
-
-import 'src/shader_bundle_generated.dart' as fb;
 
 const String _bundleAsset = 'assets/base.shaderbundle';
 

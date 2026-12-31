@@ -18,7 +18,7 @@ import 'dart:typed_data';
 import 'package:hooks/hooks.dart';
 
 import 'package:scene_core/src/gpu/shared/wgsl_bindings.dart';
-import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 import 'shader_text.dart';
 import 'spirv_constant_arrays.dart';
 import 'spirv_storage_access.dart';

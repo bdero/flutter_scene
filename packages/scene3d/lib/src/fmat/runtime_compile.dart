@@ -29,7 +29,7 @@ import 'package:scene3d/src/fmat/fmat_emitter.dart'
         materialSamplesEnvironment,
         radianceCubeEntryName,
         textEntryName;
-import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 import 'package:scene3d/src/importer/build_cache.dart';
 import 'package:scene3d/src/shader_reflection/shader_diagnostics.dart';
 

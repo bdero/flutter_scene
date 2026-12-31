@@ -3,7 +3,7 @@
 
 import 'dart:convert';
 
-import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 
 /// Problems in [bundle] by entry name, one sentence each. [glsl] maps entry
 /// names to the GLSL each was compiled from, when known. Only the backends

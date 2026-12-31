@@ -2,7 +2,7 @@
 library;
 
 import 'package:scene3d/src/fmat/target_shader_bundle.dart';
-import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 import 'package:flutter_test/flutter_test.dart';
 
 fb.BackendShaderObjectBuilder _backend(int byte) =>

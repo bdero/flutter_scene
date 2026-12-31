@@ -13,7 +13,7 @@ import 'package:hooks/hooks.dart';
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
 import 'package:scene_core/src/gpu/shared/sidecar_hash.dart';
 import 'package:scene_core/src/shader_variants/analysis/read_recorded_calls.dart';
-import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 import 'package:scene3d/src/fmat/shader_bundle_lint.dart';
 import 'package:scene3d/src/fmat/target_shader_bundle.dart';
 import 'package:scene3d/src/generated_assets/build_engine_assets.dart'

@@ -1,0 +1,112 @@
+format_version: 3
+shaders: 2
+  shader name="Shared"
+    metal_ios:
+      stage: 0
+      entrypoint: "main"
+      inputs: 3
+        input name="position" location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+        input name="position" location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+        input name="position" location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+      uniform_structs: null
+      uniform_textures: 2
+        texture name="shared" ext_res_0=0 set=0 binding=0
+        texture name="shared" ext_res_0=0 set=0 binding=0
+      shader: 40 bytes crc32=5200ed67
+      storage_buffers: null
+      workgroup_size: null
+    metal_desktop:
+      stage: 0
+      entrypoint: "main"
+      inputs: 3
+        input name="position" location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+        input name="position" location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+        input name="position" location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+      uniform_structs: null
+      uniform_textures: 2
+        texture name="shared" ext_res_0=0 set=0 binding=0
+        texture name="shared" ext_res_0=0 set=0 binding=0
+      shader: 40 bytes crc32=5200ed67
+      storage_buffers: null
+      workgroup_size: null
+    opengl_es:
+      stage: 0
+      entrypoint: null
+      inputs: 1
+        input name="position" location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+      uniform_structs: null
+      uniform_textures: 1
+        texture name="shared" ext_res_0=0 set=0 binding=0
+      shader: null
+      storage_buffers: null
+      workgroup_size: null
+    opengl_desktop: null
+    vulkan:
+      stage: 0
+      entrypoint: "main"
+      inputs: 3
+        input name="position" location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+        input name="position" location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+        input name="position" location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+      uniform_structs: null
+      uniform_textures: 2
+        texture name="shared" ext_res_0=0 set=0 binding=0
+        texture name="shared" ext_res_0=0 set=0 binding=0
+      shader: 40 bytes crc32=5200ed67
+      storage_buffers: null
+      workgroup_size: null
+  shader name="Shared"
+    metal_ios:
+      stage: 0
+      entrypoint: "main"
+      inputs: 3
+        input name="position" location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+        input name="position" location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+        input name="position" location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+      uniform_structs: null
+      uniform_textures: 2
+        texture name="shared" ext_res_0=0 set=0 binding=0
+        texture name="shared" ext_res_0=0 set=0 binding=0
+      shader: 40 bytes crc32=5200ed67
+      storage_buffers: null
+      workgroup_size: null
+    metal_desktop:
+      stage: 0
+      entrypoint: "main"
+      inputs: 3
+        input name="position" location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+        input name="position" location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+        input name="position" location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+      uniform_structs: null
+      uniform_textures: 2
+        texture name="shared" ext_res_0=0 set=0 binding=0
+        texture name="shared" ext_res_0=0 set=0 binding=0
+      shader: 40 bytes crc32=5200ed67
+      storage_buffers: null
+      workgroup_size: null
+    opengl_es:
+      stage: 0
+      entrypoint: null
+      inputs: 1
+        input name="position" location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+      uniform_structs: null
+      uniform_textures: 1
+        texture name="shared" ext_res_0=0 set=0 binding=0
+      shader: null
+      storage_buffers: null
+      workgroup_size: null
+    opengl_desktop: null
+    vulkan:
+      stage: 0
+      entrypoint: "main"
+      inputs: 3
+        input name="position" location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+        input name="position" location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+        input name="position" location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+      uniform_structs: null
+      uniform_textures: 2
+        texture name="shared" ext_res_0=0 set=0 binding=0
+        texture name="shared" ext_res_0=0 set=0 binding=0
+      shader: 40 bytes crc32=5200ed67
+      storage_buffers: null
+      workgroup_size: null

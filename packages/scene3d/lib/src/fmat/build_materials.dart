@@ -28,7 +28,7 @@ import 'fmat_emitter.dart'
         depthSurfaceEntryName,
         emitCanvasGlsl,
         materialDepthSurfaceKinds;
-import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 import 'depth_surface_fallback.dart';
 import 'framework_shaders.dart';
 import 'shader_bundle_lint.dart';

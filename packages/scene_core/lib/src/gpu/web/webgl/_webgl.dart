@@ -23,7 +23,7 @@ import '../../shared/shader_library_sources.dart';
 import '../../api/_gpu.dart';
 import '../bitmap_presentation.dart';
 import '../retained_contents.dart';
-import '../shader_bundle_generated.dart' as fb;
+import '../shader_bundle.dart' as fb;
 
 part 'backend.dart';
 part 'buffer.dart';
