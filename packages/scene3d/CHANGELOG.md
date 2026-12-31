@@ -39,6 +39,7 @@
 * A glTF node name ending in `-col` or `-convcol` (any letter case) gives its mesh a triangle-mesh or convex-hull collider on the next offline import, and `-colonly` or `-convcolonly` also stops the mesh drawing.
 * Fix colliders getting the wrong rotation on nodes that are both rotated and scaled.
 * Fix convex-hull and triangle-mesh colliders turning into a default box inside prefab instances.
+* Fix overlapping `loadSubtree` calls for one placeholder adding its content twice, and an `unloadSubtree` during a load leaving it loaded.
 * Fix the motion vectors of meshes with morph targets, of characters whose mesh node is not at the origin, and of double-sided meshes seen from behind.
 * `RenderPassContext.drawObjects`, the selection outline and the depth conflict checks draw only the instances in view, cut to the mesh's `drawSelector`, as the color pass does.
 * `RenderPassContext.primaryView` says whether a custom pass draws for a screen view.

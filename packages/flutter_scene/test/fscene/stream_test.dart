@@ -72,6 +72,63 @@ void main() {
     expect(live.children, hasLength(1));
   });
 
+  test(
+    'an unload while a load is in flight leaves the placeholder empty',
+    () async {
+      final host = SceneDocument();
+      host
+          .createNode(name: 'placeholder', root: true)
+          .instance = PrefabInstanceSpec(
+        source: const AssetRef('p'),
+        load: LoadPolicy.lazy,
+      );
+      final live = realizeScene(host).getChildByName('placeholder')!;
+
+      final stale = loadSubtree(live, load: (_) async => _prefab());
+      unloadSubtree(live);
+      await stale;
+      expect(live.children, isEmpty);
+
+      // A load started after the unload is its own, and the stale one ending
+      // does not take it down.
+      final first = loadSubtree(live, load: (_) async => _prefab());
+      unloadSubtree(live);
+      final second = loadSubtree(live, load: (_) async => _prefab());
+      await Future.wait([first, second]);
+      expect(live.children, hasLength(1));
+    },
+  );
+
+  test(
+    'a failed load reaches every waiting caller and can be retried',
+    () async {
+      final host = SceneDocument();
+      host
+          .createNode(name: 'placeholder', root: true)
+          .instance = PrefabInstanceSpec(
+        source: const AssetRef('p'),
+        load: LoadPolicy.lazy,
+      );
+      final live = realizeScene(host).getChildByName('placeholder')!;
+
+      var loads = 0;
+      Future<SceneDocument> failing(AssetRef _) async {
+        loads++;
+        throw StateError('missing');
+      }
+
+      final a = loadSubtree(live, load: failing);
+      final b = loadSubtree(live, load: failing);
+      await expectLater(a, throwsStateError);
+      await expectLater(b, throwsStateError);
+      expect(loads, 1);
+      expect(live.children, isEmpty);
+
+      await loadSubtree(live, load: (_) async => _prefab());
+      expect(live.children, hasLength(1));
+    },
+  );
+
   test('eager instances still expand alongside a lazy one', () {
     final prefab = SceneDocument();
     prefab.createNode(name: 'eagerContent', root: true);
