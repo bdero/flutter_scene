@@ -49,5 +49,6 @@ export 'src/gpu/gpu.dart'
         SamplerAddressMode,
         // Value types a caller-declared vertex layout and index buffer need.
         IndexType,
+        PrimitiveType,
         VertexFormat,
         VertexStepMode;
