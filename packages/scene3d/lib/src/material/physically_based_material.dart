@@ -17,6 +17,9 @@ import 'package:scene3d/src/material/physical_material.dart';
 import 'package:scene3d/src/material/texture_transform_cache.dart';
 import 'package:scene3d/src/fmat/fmat_ast.dart' show DepthSurfaceKind;
 import 'package:scene3d/src/generated_assets/material_features.dart';
+import 'package:scene3d/src/generated_assets/standard_entries.dart'
+    show SurfacePass;
+import 'package:scene3d/src/material/surface_layout.dart';
 import 'package:scene3d/src/material/parallax_shaders.dart';
 import 'package:scene3d/src/material/parallax_silhouette.dart';
 import 'package:scene3d/src/shader_variants/engine_sources.dart';
@@ -244,7 +247,7 @@ class PhysicallyBasedMaterial extends Material {
     _definedFeatures = _featureBitsOf(_definition);
     if (normalTexture != null) _requireFeature(_normalMapFeature);
     _variantKey = _computeVariantKey();
-    _setStandardShaderNames(lightmapped: false, parallax: false);
+    _setStandardShaderNames(SurfaceLayout.plain);
     _requestPhysicalAssetsIfNeeded();
   }
 
@@ -1525,8 +1528,7 @@ class PhysicallyBasedMaterial extends Material {
       (_usesPhysicalVariant &&
           physicalVariantShadersAwaited(
             transmissive: _usesTransmissionVariant,
-            lightmapped: _usesLightmapVariant,
-            parallax: _usesParallaxVariant,
+            layout: _surfaceLayout,
           )) ||
       (_wantsParallax && !parallaxShaderLibraryReady);
 
@@ -1610,23 +1612,25 @@ class PhysicallyBasedMaterial extends Material {
   bool get _usesTransmissionVariant =>
       (_variantKey & _transmissionFeature) != 0;
 
-  // The standard-path entries, swapped when a lightmap is bound so the
-  // shader that samples it is also the one the lightmap is bound to, and when
-  // parallax turns on.
-  bool _standardShaderNamesLightmapped = false;
-  bool _standardShaderNamesParallax = false;
+  // The family of entries this material draws with now. A feature whose
+  // shaders have not arrived, or that another one overrides, is not in it.
+  SurfaceLayout get _surfaceLayout => _usesParallaxVariant
+      ? SurfaceLayout.parallax
+      : _usesLightmapVariant
+      ? SurfaceLayout.lightmap
+      : SurfaceLayout.plain;
+
+  // The family the standard-path entries are set to, swapped when a lightmap
+  // is bound so the shader that samples it is also the one the lightmap is
+  // bound to, and when parallax turns on.
+  SurfaceLayout _standardLayout = SurfaceLayout.plain;
 
   void _updateStandardShaderNames() {
-    final lightmapped = _usesLightmapVariant;
-    if (lightmapped && _wantsParallax) _warnParallaxLightmap();
-    final parallax = _usesParallaxVariant;
-    if (lightmapped == _standardShaderNamesLightmapped &&
-        parallax == _standardShaderNamesParallax) {
-      return;
-    }
-    _standardShaderNamesLightmapped = lightmapped;
-    _standardShaderNamesParallax = parallax;
-    _setStandardShaderNames(lightmapped: lightmapped, parallax: parallax);
+    if (_usesLightmapVariant && _wantsParallax) _warnParallaxLightmap();
+    final layout = _surfaceLayout;
+    if (layout == _standardLayout) return;
+    _standardLayout = layout;
+    _setStandardShaderNames(layout);
   }
 
   // A lightmap wins over parallax, which has no lightmap entries, since
@@ -1642,42 +1646,24 @@ class PhysicallyBasedMaterial extends Material {
     );
   }
 
-  // The standard entry families, shared by every material on them.
-  static final FragmentVariants _standardFamily = _family('Standard', 0);
-  static final FragmentVariants _lightmapFamily = _family(
-    'StandardLightmap',
-    ShaderFeature3D.lightmap.bit,
-  );
-  static final FragmentVariants _parallaxFamily = _family(
-    'StandardParallax',
-    ShaderFeature3D.parallaxOcclusion.bit,
-  );
+  // The standard entry families, shared by every material on them and made
+  // when one first draws with them.
+  static final Map<SurfaceLayout, FragmentVariants> _standardFamilies = {};
 
-  static FragmentVariants _family(String prefix, int material) =>
-      FragmentVariants.named(
-        withDebugViewTwins(standardFragmentVariants(prefix, material)),
-        family: prefix,
+  static FragmentVariants _standardFamily(SurfaceLayout layout) =>
+      _standardFamilies[layout] ??= FragmentVariants.named(
+        withDebugViewTwins(
+          standardFragmentVariants(layout.standardPrefix, layout.bit),
+        ),
+        family: layout.standardPrefix,
       );
 
-  void _setStandardShaderNames({
-    required bool lightmapped,
-    required bool parallax,
-  }) {
-    setFragmentVariantFamily(
-      parallax
-          ? _parallaxFamily
-          : lightmapped
-          ? _lightmapFamily
-          : _standardFamily,
-    );
+  void _setStandardShaderNames(SurfaceLayout layout) {
+    setFragmentVariantFamily(_standardFamily(layout));
   }
 
   @override
-  int get materialShaderFeatureBits => _standardShaderNamesParallax
-      ? ShaderFeature3D.parallaxOcclusion.bit
-      : _standardShaderNamesLightmapped
-      ? ShaderFeature3D.lightmap.bit
-      : 0;
+  int get materialShaderFeatureBits => _standardLayout.bit;
 
   @override
   EnvironmentMap drawEnvironment(Lighting lighting) =>
@@ -1691,10 +1677,10 @@ class PhysicallyBasedMaterial extends Material {
       return;
     }
     final lightmapped = _usesLightmapVariant;
+    final layout = _surfaceLayout;
     if (!physicalVariantShadersReady(
       transmissive: _usesTransmissionVariant,
-      lightmapped: lightmapped,
-      parallax: _usesParallaxVariant,
+      layout: layout,
     )) {
       // Draws with the standard shader until its shaders arrive. A scene
       // holds its frames while the load is in flight, so this shows only if
@@ -1712,15 +1698,12 @@ class PhysicallyBasedMaterial extends Material {
     }
     final descriptor = _toDescriptor();
     final prepared = _preparedVariant;
-    final parallax = _usesParallaxVariant;
     if (prepared == null ||
         prepared.transmissive != _usesTransmissionVariant ||
-        prepared.lightmapped != lightmapped ||
-        prepared.parallax != parallax) {
+        prepared.layout != layout) {
       _preparedVariant = PhysicalMaterialVariant.fromDescriptor(
         descriptor,
-        lightmapped: lightmapped,
-        parallax: parallax,
+        layout: layout,
       );
     } else {
       prepared.updateDescriptor(descriptor);
@@ -2311,7 +2294,7 @@ class PhysicallyBasedMaterial extends Material {
       transientsBuffer,
       lighting,
     );
-    if (_standardShaderNamesParallax) {
+    if (_standardLayout == SurfaceLayout.parallax) {
       _bindParallaxInfo(pass, shader, transientsBuffer);
     }
   }
@@ -2331,14 +2314,15 @@ class PhysicallyBasedMaterial extends Material {
   );
 
   // The silhouette entries in the parallax bundle, by pass.
-  static gpu.Shader? _silhouetteShader(String name) =>
-      loadedParallaxShaderLibrary?[name];
+  static gpu.Shader? _silhouetteShader(SurfacePass pass) =>
+      loadedParallaxShaderLibrary?[pass.entryName(
+        SurfaceLayout.parallax.suffix,
+      )];
 
   @internal
   @override
-  gpu.Shader? get coverageSurfaceShader => _usesParallaxSilhouette
-      ? _silhouetteShader('ParallaxCoverageFragment')
-      : null;
+  gpu.Shader? get coverageSurfaceShader =>
+      _usesParallaxSilhouette ? _silhouetteShader(SurfacePass.coverage) : null;
 
   @internal
   @override
@@ -2364,9 +2348,9 @@ class PhysicallyBasedMaterial extends Material {
   gpu.Shader? depthSurfaceShader(DepthSurfaceKind kind) {
     if (!_usesParallaxSilhouette) return null;
     return _silhouetteShader(switch (kind) {
-      DepthSurfaceKind.linearDepth => 'ParallaxLinearDepthFragment',
-      DepthSurfaceKind.linearDepthNormal => 'ParallaxLinearDepthNormalFragment',
-      DepthSurfaceKind.shadow => 'ParallaxDepthOnlyFragment',
+      DepthSurfaceKind.linearDepth => SurfacePass.linearDepth,
+      DepthSurfaceKind.linearDepthNormal => SurfacePass.linearDepthNormal,
+      DepthSurfaceKind.shadow => SurfacePass.depthOnly,
     });
   }
 
@@ -2390,10 +2374,7 @@ class PhysicallyBasedMaterial extends Material {
       orthographic: orthographic,
     );
     // The depth-and-normal pass leaves the roughness map to a surface shader.
-    if (identical(
-      shader,
-      _silhouetteShader('ParallaxLinearDepthNormalFragment'),
-    )) {
+    if (identical(shader, _silhouetteShader(SurfacePass.linearDepthNormal))) {
       final roughness = resolveTextureSource(metallicRoughnessTexture);
       pass.bindTexture(
         shader.cachedUniformSlot('metallic_roughness_texture'),
@@ -2428,10 +2409,7 @@ class PhysicallyBasedMaterial extends Material {
       final sampleBaseColorForSsr =
           receiveScreenSpaceReflections &&
           metallicFactor > 0.001 &&
-          identical(
-            shader,
-            _silhouetteShader('ParallaxLinearDepthNormalFragment'),
-          );
+          identical(shader, _silhouetteShader(SurfacePass.linearDepthNormal));
       final resolvedBaseColor = sampleBaseColorForSsr
           ? resolveTextureSource(baseColorTexture)
           : null;

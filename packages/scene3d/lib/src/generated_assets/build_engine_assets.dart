@@ -367,7 +367,7 @@ Future<void> _buildEngineShaderBundle({
     );
   }
   // The entries the build writes from the feature registry are inputs too.
-  stampBuffer.write(' generated=${jsonEncode(standardManifestEntries(id))}');
+  stampBuffer.write(' generated=${jsonEncode(generatedManifestEntries(id))}');
   final stamp = stampBuffer.toString();
 
   final tree = GeneratedAssetTree.open(
@@ -446,7 +446,7 @@ Future<void> _buildEngineShaderBundle({
   // The compiler resolves a manifest entry's `file` against its working
   // directory, which it only reads: flutter_scene's own root, or the directory
   // of the debug-view wrappers.
-  var manifest = withStandardEntries(
+  var manifest = withGeneratedEntries(
     (jsonDecode(manifestFile.readAsStringSync()) as Map)
         .cast<String, Object?>(),
     id,

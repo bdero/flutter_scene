@@ -1,18 +1,1 @@
-{
-  "ParallaxCoverageFragment": {
-    "type": "fragment",
-    "file": "shaders/flutter_scene_parallax_coverage.frag"
-  },
-  "ParallaxDepthOnlyFragment": {
-    "type": "fragment",
-    "file": "shaders/flutter_scene_parallax_depth_only.frag"
-  },
-  "ParallaxLinearDepthFragment": {
-    "type": "fragment",
-    "file": "shaders/flutter_scene_parallax_linear_depth.frag"
-  },
-  "ParallaxLinearDepthNormalFragment": {
-    "type": "fragment",
-    "file": "shaders/flutter_scene_parallax_linear_depth_normal.frag"
-  }
-}
+{}

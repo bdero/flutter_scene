@@ -16,6 +16,8 @@ import 'package:scene3d/src/fmat/fmat.dart';
 import 'package:scene3d/src/generated_assets/build_engine_assets.dart'
     show isParallaxSilhouetteEntry, wrapEngineManifest;
 import 'package:scene3d/src/generated_assets/material_features.dart';
+import 'package:scene3d/src/generated_assets/standard_entries.dart'
+    show SurfacePass;
 import 'package:scene3d/src/render/pass_camera.dart';
 import 'package:scene3d/src/texture/build_textures.dart'
     show packParallaxHeight;
@@ -172,11 +174,12 @@ void main() {
         ...twinEntry['defines'] as List,
       ], reason: name);
     }
-    for (final name in silhouette) {
-      final wrapper = File(
-        (manifest[name]! as Map)['file'] as String,
-      ).readAsStringSync();
-      expect(wrapper, contains('#define FLUTTER_SCENE_PARALLAX_SILHOUETTE\n'));
+    // Each silhouette entry is one define over the masked pass it cuts.
+    for (final pass in SurfacePass.values) {
+      final entry = manifest[pass.entryName('Parallax')]! as Map;
+      expect(entry['file'], pass.sourceFile, reason: pass.name);
+      expect(entry['defines'], ['FLUTTER_SCENE_PARALLAX_SILHOUETTE']);
+      expect(File(entry['file'] as String).existsSync(), isTrue);
     }
   });
 
