@@ -265,6 +265,7 @@ export 'src/light.dart'
         SpotCookiePattern,
         SpotLight,
         TubeAreaLight;
+export 'src/light_profile.dart' show LightProfile;
 export 'src/render/custom_render_pass.dart'
     show
         ComputeDispatch,

@@ -10,6 +10,7 @@ import 'package:vector_math/vector_math.dart';
 import 'package:scene3d/src/camera.dart';
 import 'package:scene3d/src/fog.dart';
 import 'package:scene3d/src/generated_assets/lighting_features.dart';
+import 'package:scene3d/src/light_profile.dart';
 import 'package:scene3d/src/material/environment.dart';
 import 'package:scene3d/src/material/shader_features.dart';
 import 'package:scene3d/src/render/irradiance_field.dart';
@@ -827,6 +828,7 @@ class PointLight {
     this.shadowCasterFaces = ShadowCasterFaces.front,
     this.channelMask = 0xFF,
     this.shadowCasterChannelMask = 0xFF,
+    this.profile,
   }) : color = color ?? Vector3(1.0, 1.0, 1.0);
 
   /// Linear RGB color of the light. Flutter colors are sRGB; set one with
@@ -839,6 +841,13 @@ class PointLight {
 
   /// Scalar multiplier applied to [color]; the radiance at unit distance.
   double intensity;
+
+  /// How bright the light is in each direction, such as an IES file's. Null
+  /// is a uniform point light.
+  ///
+  /// It is measured from the owning node's -Y, straight down for an unturned
+  /// node, so turn the node to aim it. [intensity] scales it.
+  LightProfile? profile;
 
   /// World-space distance at which the light's influence smoothly reaches
   /// zero. `0` means infinite range (pure inverse-square falloff, clamped
@@ -1163,8 +1172,17 @@ class SpotLight {
     this.cookieStrength = 1.0,
     this.channelMask = 0xFF,
     this.shadowCasterChannelMask = 0xFF,
+    this.profile,
   }) : color = color ?? Vector3(1.0, 1.0, 1.0),
        direction = direction ?? Vector3(0.0, -1.0, 0.0);
+
+  /// How bright the light is in each direction around [direction], such as an
+  /// IES file's.
+  ///
+  /// When set it is the beam: it replaces the inner/outer cone falloff. The
+  /// outer cone still sets the shadow map's frustum, so keep it wide enough to
+  /// cover the lit part of the profile.
+  LightProfile? profile;
 
   /// Linear RGB color of the light. Flutter colors are sRGB; set one with
   /// [setColor].

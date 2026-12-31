@@ -60,7 +60,9 @@ layout(binding = 4) readonly buffer Materials {
 }
 materials;
 
-// Four per punctual light, the lit shader's first four parameter texels.
+// Five per punctual light: the lit shader's first four parameter texels, then
+// its light profile's first element here (-1 = none) and the direction of the
+// profile's azimuth 0. The profiles follow the lights.
 layout(binding = 5) readonly buffer Lights {
   vec4 data[];
 }
@@ -266,6 +268,12 @@ vec3 SkyRadiance(vec3 direction) {
          info.params.x;
 }
 
+vec4 LightProfileTexel(int first, int texel) {
+  return lights.data[first + texel];
+}
+
+#include <light_profile.glsl>
+
 // The lit shader's punctual light loop, Lambert only, each light with a
 // traced shadow ray.
 // TODO(gi-trace-lights): rect area lights add nothing. Sample one point on
@@ -276,10 +284,11 @@ vec3 PunctualIrradiance(vec3 position, vec3 normal) {
   vec3 sum = vec3(0.0);
   int count = int(info.scene.y);
   for (int i = 0; i < count; i++) {
-    vec4 l0 = lights.data[i * 4];
-    vec4 l1 = lights.data[i * 4 + 1];
-    vec4 l2 = lights.data[i * 4 + 2];
-    vec4 l3 = lights.data[i * 4 + 3];
+    vec4 l0 = lights.data[i * 5];
+    vec4 l1 = lights.data[i * 5 + 1];
+    vec4 l2 = lights.data[i * 5 + 2];
+    vec4 l3 = lights.data[i * 5 + 3];
+    vec4 l4 = lights.data[i * 5 + 4];
     float type = l0.w;
     if (type > 2.5) continue;
     vec3 radiance = l1.rgb;
@@ -300,7 +309,12 @@ vec3 PunctualIrradiance(vec3 position, vec3 normal) {
                   max(pow(max(dist_sq, source_radius * source_radius),
                           l3.z * 0.5),
                       1e-4);
-      if (type > 1.5) {
+      if (l4.x > -0.5) {
+        float profile = LightProfileIntensity(int(l4.x + 0.5), l2.xyz, l4.yzw,
+                                              -to_light);
+        if (profile <= 0.0) continue;
+        radiance *= profile;
+      } else if (type > 1.5) {
         float cone = clamp(dot(normalize(l2.xyz), -to_light) * l2.w + l3.x,
                            0.0, 1.0);
         if (cone <= 0.0) continue;

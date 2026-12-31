@@ -532,6 +532,14 @@ highp vec4 FetchPunctualTexel(int light_index, int col) {
   return textureLod(punctual_lights, uv, 0.0);
 }
 
+// A light profile's texel, twelve to a row of the light texture.
+highp vec4 LightProfileTexel(int first_row, int texel) {
+  int line = texel / 12;
+  return FetchPunctualTexel(first_row + line, texel - line * 12);
+}
+
+#include <light_profile.glsl>
+
 // Reads the full texel of entry `j` in the light-index texture (`j` decomposed
 // to a texel with the width/height in punctual_dims.yz). A froxel-table entry
 // carries its records offset in .r and light count in .g; a record carries a

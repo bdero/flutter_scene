@@ -12,6 +12,8 @@ import 'package:scene3d/src/components/spot_light_component.dart';
 import 'package:scene3d/src/components/tube_area_light_component.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/light.dart' show SpotCookiePattern;
+import 'package:scene3d/src/light_profile.dart';
+import 'package:scene3d/src/node.dart';
 import 'package:scene3d/src/render/projection_params.dart';
 import 'package:scene3d/src/render/bvh.dart';
 import 'package:scene3d/src/render/light_culling.dart';
@@ -40,7 +42,7 @@ const int kMaxFroxelLights = 255;
 //   col 1: color.rgb * intensity, inverse range (0 = infinite)
 //   col 2: direction.xyz, spot angular scale
 //   col 3: spot angular offset, shadow slot (-1 = none), falloff exponent,
-//          unused
+//          source radius (an area light's height)
 //   col 4-7: world -> spot-clip matrix for a shadow-casting spot. A
 //          shadow-casting point light instead packs its face-depth mapping and
 //          sampling parameters here (col 4: depth scale/offset, normal bias,
@@ -50,12 +52,39 @@ const int kMaxFroxelLights = 255;
 //          extent zw), or a point light's two tiles' top-left corners.
 //   col 9: a spot's depth bias, normal bias, softness, and inverse tile
 //          resolution, or a point light's tile extent in xy.
+//   col 10: a spot's procedural cookie (pattern, scale, rotation, strength).
+//   col 11: light profile row (-1 = none), then the world direction of its
+//          azimuth 0, zero for a round one. Its axis is col 2, which a point
+//          light uses for nothing else.
+// Light profiles follow the light rows (see [LightProfile.packed]).
 // The shader reads these by computed UV, sidestepping the GLSL ES 1.00 ban on
 // dynamically indexing a uniform array in a fragment shader. The shadow data
 // rides here rather than in its own texture so no extra sampler is needed
 // (the lit shader is at the backend's sampler limit).
 const int _texelsPerLight = 12;
 const int _floatsPerLight = _texelsPerLight * 4;
+
+/// Floats from one light's row to the next in [PunctualLightBuffer.packLights].
+/// The rows of light profiles follow the lights, so the packed length does not
+/// tell.
+@internal
+const int kPunctualLightStride = _floatsPerLight;
+
+/// The float in a light's row where its light profile's texel starts.
+@internal
+const int kPunctualProfileOffset = 44;
+
+// A light profile's rows after the light rows: two filled rows of samples per
+// azimuth.
+const int _rowsPerProfileColumn = kProfilePolarSamples ~/ _floatsPerLight;
+
+// A point light's profile is measured from its node's -Y.
+final Vector3 _pointProfileAxis = Vector3(0.0, -1.0, 0.0);
+
+// The rows lopsided profiles may fill, 32 of them, which keeps the texture
+// within every device's size limit. Further ones are packed round.
+const int _maxLopsidedProfileRows =
+    32 * kProfileAzimuthSamples * _rowsPerProfileColumn;
 
 // The per-object light-index buffer is packed into a 2D texture at most this
 // many texels wide (each texel one light index in .r), so a large scene's
@@ -121,7 +150,8 @@ class PunctualLighting {
   /// range, or the scene disabled it).
   final PunctualLightBuffer? internalBuffer;
 
-  /// All scene lights, one per row (RGBA32F, `paramsCount` rows), or null when
+  /// All scene lights, one per row, then any light profiles' rows
+  /// (RGBA32F, `paramsCount` rows), or null when
   /// there are none.
   final gpu.Texture? paramsTexture;
 
@@ -285,11 +315,15 @@ class FroxelLighting {
 
 /// The packed light parameters plus the culling inputs derived from them.
 class _PackedLights {
-  _PackedLights(this.params, this.count, this.cullables);
+  _PackedLights(this.params, this.count, this.cullables, {required this.rows});
 
   final Float32List params;
   final int count;
   final List<CullableLight> cullables;
+
+  /// Rows in [params]: the [count] light rows, then the light
+  /// profiles' rows.
+  final int rows;
 }
 
 /// Builds the per-frame punctual lighting: the parameters texture holding every
@@ -425,7 +459,7 @@ class PunctualLightBuffer {
 
     final paramsTexture = _paramsRing.upload(
       _texelsPerLight,
-      count,
+      packed.rows,
       packed.params,
     );
 
@@ -440,7 +474,7 @@ class PunctualLightBuffer {
       _pendingBvh = bvh;
       return PunctualLighting._lazyPerObject(
         paramsTexture: paramsTexture,
-        paramsCount: count,
+        paramsCount: packed.rows,
         spotShadowCount: spotTileCount,
         pointShadowTileCount: pointTileCount,
         rectAreaLightCount: totalAreaLights,
@@ -457,7 +491,7 @@ class PunctualLightBuffer {
     return PunctualLighting(
       paramsTexture: paramsTexture,
       indexTexture: perObject.texture,
-      paramsCount: count,
+      paramsCount: packed.rows,
       indexWidth: perObject.width,
       indexHeight: perObject.height,
       spotShadowCount: spotTileCount,
@@ -1138,7 +1172,60 @@ class PunctualLightBuffer {
         areas.length +
         sphereAreas.length +
         tubeAreas.length;
-    final floats = Float32List(count * _floatsPerLight);
+    // Light profiles ride after the light rows, each packed once. A light's
+    // texel 11.x names its profile's first row (-1: none).
+    final profiles = <LightProfile, ({int row, Float32List samples})>{};
+    var rows = count;
+    var lopsidedRows = 0;
+    for (final profile in [
+      for (final c in points) ?c.light.profile,
+      for (final c in spots) ?c.light.profile,
+    ]) {
+      if (profiles.containsKey(profile)) continue;
+      var samples = profile.packed;
+      if (!profile.isRound) {
+        final size = samples.length ~/ _floatsPerLight;
+        if (lopsidedRows + size > _maxLopsidedProfileRows) {
+          samples = profile.packedRound;
+        } else {
+          lopsidedRows += size;
+        }
+      }
+      profiles[profile] = (row: rows, samples: samples);
+      rows += samples.length ~/ _floatsPerLight;
+    }
+    final floats = Float32List(rows * _floatsPerLight);
+    for (var r = 0; r < count; r++) {
+      floats[r * _floatsPerLight + kPunctualProfileOffset] = -1.0;
+    }
+    for (final (:row, :samples) in profiles.values) {
+      floats.setAll(row * _floatsPerLight, samples);
+    }
+    void writeProfile(
+      int base,
+      LightProfile? profile,
+      Node node,
+      Vector3 direction,
+    ) {
+      final placed = profiles[profile];
+      if (placed == null) return;
+      final (:axis, :front) = lightProfileFrame(
+        node.globalTransform.getRotation(),
+        direction,
+      );
+      floats
+        ..[base + 8] = axis.x
+        ..[base + 9] = axis.y
+        ..[base + 10] = axis.z
+        ..[base + kPunctualProfileOffset] = placed.row.toDouble();
+      if (placed.samples.length > kProfilePolarSamples) {
+        floats
+          ..[base + kPunctualProfileOffset + 1] = front.x
+          ..[base + kPunctualProfileOffset + 2] = front.y
+          ..[base + kPunctualProfileOffset + 3] = front.z;
+      }
+    }
+
     final cullables = <CullableLight>[];
     var row = 0;
 
@@ -1178,6 +1265,7 @@ class PunctualLightBuffer {
       floats[base + 13] = -1.0;
       floats[base + 14] = math.max(light.falloffExponent, 0.0);
       floats[base + 15] = math.max(light.radius, 0.0);
+      writeProfile(base, light.profile, component.node, _pointProfileAxis);
       cullables.add(
         CullableLight(
           row,
@@ -1216,6 +1304,7 @@ class PunctualLightBuffer {
       floats[base + 13] = -1.0;
       floats[base + 14] = math.max(light.falloffExponent, 0.0);
       floats[base + 15] = math.max(light.radius, 0.0);
+      writeProfile(base, light.profile, component.node, light.direction);
       // Projected cookie/gobo: when a procedural pattern is configured, write
       // the spot projection matrix into cols 4..7 (shared with shadow stamping
       // if the spot also casts shadows) and cookie params into col 10 (pattern,
@@ -1336,6 +1425,6 @@ class PunctualLightBuffer {
       row++;
     }
 
-    return _PackedLights(floats, count, cullables);
+    return _PackedLights(floats, count, cullables, rows: rows);
   }
 }
