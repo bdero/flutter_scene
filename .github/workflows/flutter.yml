@@ -361,6 +361,25 @@ jobs:
           --root examples/web_standalone/web
           --path '/deferred.html${{ matrix.query }}' --min-colors 100
           ${{ matrix.chrome }}
+      # One build that picks its backend when the page starts, on a browser
+      # with WebGPU and on one without. It needs the WGSL, so it rides the
+      # WebGPU lane.
+      - name: Pick the backend when the page starts
+        if: matrix.backend == 'webgpu'
+        run: |
+          (cd examples/web_standalone && dart compile js -O4 \
+            -Ddart.vm.product=true -Dflutter_scene.web_backend=auto \
+            -o web/viewer_auto.dart.js web/viewer.dart)
+          node tools/standalone_web/probe.mjs --summary \
+            --root examples/web_standalone/web \
+            --path '/viewer.html?backend=auto' --gzip --min-colors 50 \
+            --exclude 'flutter_logo|scene\.' --status webgpu \
+            ${{ matrix.chrome }}
+          node tools/standalone_web/probe.mjs --summary \
+            --root examples/web_standalone/web \
+            --path '/viewer.html?backend=auto' --gzip --min-colors 50 \
+            --exclude 'flutter_logo|scene\.' --status webgl2 \
+            --without-webgpu api ${{ matrix.chrome }}
       - name: Fetch the base budget
         if: github.event_name == 'pull_request'
         run: git fetch --depth=1 origin "${{ github.base_ref }}"

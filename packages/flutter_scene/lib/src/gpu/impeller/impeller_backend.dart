@@ -1188,6 +1188,9 @@ final class _ImpellerGpuHost extends GpuHost {
 // ---------------------------------------------------------------------------
 
 final class _ImpellerBackend extends GpuBackend {
+  @override
+  String get name => 'impeller';
+
   ImpellerGpuContext? _context;
   late final _ImpellerGpuHost _host = _ImpellerGpuHost(this);
 

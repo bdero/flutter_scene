@@ -154,6 +154,9 @@ final class _WebGpuBackend extends GpuBackend {
   @override
   bool get isInitialized => _initialized;
 
+  @override
+  String get name => 'webgpu';
+
   /// The context once the device is acquired, for entry points that are
   /// asynchronous anyway and so may run before startup finishes.
   Future<_WebGpuContext> _ready() async {

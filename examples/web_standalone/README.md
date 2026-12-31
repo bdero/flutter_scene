@@ -21,7 +21,7 @@ The build command compiles the engine's shaders, the scenes it is given, and eve
 
 ## WebGPU
 
-The backend is chosen when the page is compiled, so each build ships only one. Add the WGSL to the asset build and compile a second script:
+The backend is chosen when the page is compiled by default, so each build ships only one. Add the WGSL to the asset build and compile a second script:
 
 ```sh
 dart run scene3d:build --output web --scene assets_src/dash.glb --webgpu
@@ -29,6 +29,14 @@ dart compile js -O2 -Ddart.vm.product=true -Dflutter_scene.webgpu=true -o web/ma
 ```
 
 Then open `http://localhost:8000/?backend=webgpu`.
+
+A third build carries both and picks when the page starts, WebGPU where the browser hands out an adapter and WebGL2 otherwise. Each backend is a deferred part of the script, so the page fetches the one it runs:
+
+```sh
+dart compile js -O4 -Ddart.vm.product=true -Dflutter_scene.web_backend=auto -o web/viewer_auto.dart.js web/viewer.dart
+```
+
+Then open `http://localhost:8000/viewer.html?backend=auto`, which shows the backend it picked. `gpu.gpuBackendName` reads it in code.
 
 ## Viewer page
 

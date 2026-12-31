@@ -7,6 +7,8 @@
 //       [--wait ready] [--screenshot out.png] [--timeout 120] [--bench <seconds>]
 //       [--min-colors 200] [--gzip] [--throttle <Mbps>:<latency ms>]
 //       [--runs <count>] [--exclude <regex>] [--include <regex>] [--summary]
+//       [--without-webgpu api|adapter] [--status <text>]
+//       [--profile <out.cpuprofile>]
 //       [--chrome <binary>] [--flag=--some-chrome-flag ...]
 //
 // The page reports progress through `data-scene` on its root element. The
@@ -18,6 +20,14 @@
 // --include counts only the paths it matches (one package's share). --runs
 // repeats the cold load and reports the median time to the first frame.
 // --summary prints a table instead of the JSON report.
+//
+// --without-webgpu makes the page see a browser with no WebGPU (`api`, no
+// `navigator.gpu`) or one that hands out no adapter (`adapter`), which is how
+// a build that picks its backend at run time is checked for its fallback.
+// --status fails unless the page's #status element reads the text given.
+//
+// --profile samples the main thread over the --bench window, writes the
+// profile for DevTools, and lists the functions with the most self time.
 import { spawn, spawnSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -285,9 +295,33 @@ function processMemory(ids) {
   return byType;
 }
 
+// The functions of a CPU profile with the most self time, as a share of the
+// samples taken while the page was not idle.
+function hottest(profile, count) {
+  const self = new Map();
+  const byId = new Map(profile.nodes.map((node) => [node.id, node]));
+  let busy = 0;
+  for (let i = 0; i < profile.samples.length; i++) {
+    const frame = byId.get(profile.samples[i]).callFrame;
+    const delta = profile.timeDeltas[i] ?? 0;
+    if (frame.functionName === '(idle)' || frame.functionName === '(program)') continue;
+    busy += delta;
+    const name = frame.functionName || `(anonymous ${frame.url.split('/').pop()}:${frame.lineNumber + 1})`;
+    self.set(name, (self.get(name) ?? 0) + delta);
+  }
+  return [...self.entries()].sort((a, b) => b[1] - a[1]).slice(0, count).map(([name, micros]) => ({
+    name, selfMs: +(micros / 1000).toFixed(1), share: +(micros / busy).toFixed(4),
+  }));
+}
+
 // Lets the page settle, then watches [seconds] of frames.
 async function bench(session, seconds) {
   await new Promise((done) => setTimeout(done, 3000));
+  if (args.profile) {
+    await session.send('Profiler.enable');
+    await session.send('Profiler.setSamplingInterval', { interval: 200 });
+    await session.send('Profiler.start');
+  }
   const before = await pageMetrics(session);
   const cpuBefore = await processCpu(session);
   const stamps = await session.evaluate(`new Promise((done) => {
@@ -301,6 +335,12 @@ async function bench(session, seconds) {
   })`);
   const after = await pageMetrics(session);
   const cpuAfter = await processCpu(session);
+  let hot;
+  if (args.profile) {
+    const { profile } = await session.send('Profiler.stop');
+    writeFileSync(args.profile, JSON.stringify(profile));
+    hot = hottest(profile, 40);
+  }
   const intervals = [];
   for (let i = 1; i < stamps.length; i++) intervals.push(stamps[i] - stamps[i - 1]);
   intervals.sort((a, b) => a - b);
@@ -325,6 +365,7 @@ async function bench(session, seconds) {
     jsHeapMb: +(settled.JSHeapUsedSize / 1048576).toFixed(1),
     jsHeapTotalMb: +(settled.JSHeapTotalSize / 1048576).toFixed(1),
     residentMb: processMemory(cpuAfter.ids),
+    ...(hot ? { hottest: hot } : {}),
   };
 }
 
@@ -470,6 +511,13 @@ try {
       });
       report.network = `${megabits} Mbps, ${latency} ms`;
     }
+    if (args['without-webgpu']) {
+      await session.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: args['without-webgpu'] === 'adapter'
+          ? `if (navigator.gpu) navigator.gpu.requestAdapter = async () => null;`
+          : `Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined });`,
+      });
+    }
     // Stamps the moment the page reports the awaited state, which a poll
     // from here would only see up to an interval late.
     await session.send('Page.addScriptToEvaluateOnNewDocument', {
@@ -522,6 +570,10 @@ try {
   }
   await Promise.all(pendingErrors);
   failed = report.state !== args.wait || report.errors.length > 0;
+  if (args.status && report.status !== args.status) {
+    report.errors.push(`The page reports "${report.status}", not "${args.status}".`);
+    failed = true;
+  }
   // A frame of one flat color means the page reported ready and drew nothing.
   if (args['min-colors'] && report.frame.distinctColors < +args['min-colors']) {
     report.errors.push(`The frame has ${report.frame.distinctColors} colors.`);

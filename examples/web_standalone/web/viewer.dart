@@ -1,4 +1,5 @@
 import 'package:scene3d/browser.dart';
+import 'package:scene3d/gpu.dart' as gpu;
 import 'package:scene3d/scene.dart';
 import 'package:vector_math/vector_math.dart';
 import 'package:web/web.dart' as web;
@@ -25,6 +26,8 @@ Future<void> _run(web.Element root) async {
   // Before the first scene, since WebGPU acquires its device here. The page
   // fetches the shaders it draws with and leaves the rest for first use.
   await Scene.preload(effects: false, shaderVariants: false);
+  // Which backend drew matters to a build that picks one when it starts.
+  web.document.querySelector('#status')?.textContent = gpu.gpuBackendName;
   final scene = Scene()..environment = EnvironmentMap.studio();
 
   scene.add(

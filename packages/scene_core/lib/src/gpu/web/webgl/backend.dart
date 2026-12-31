@@ -8,6 +8,12 @@ final class _WebGlBackend extends GpuBackend {
   Future<void> initialize() async {}
 
   @override
+  bool get executesImmediately => true;
+
+  @override
+  String get name => 'webgl2';
+
+  @override
   GpuContext get context => webGlContext;
 
   @override
