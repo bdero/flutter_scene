@@ -69,6 +69,7 @@
 * `Scene.renderQuality` scales to the device more fully. With `adaptive` on and no `tier` set, the governor now moves in both directions, steps in proportion to the overrun, and lowers the tier once render scale reaches `tierStepRenderScale`, so effects go before resolution bottoms out. `changes` notifies when the effective tier or scale moves, `tier.pick(low:, medium:, high:)` reads a per-tier value, `maxPixelRatio` caps a dense display, and `lastDecision` and `RenderStats.framesPerSecond` say what happened.
 * Fix adaptive quality reading a `SceneView.maxFrameRate` cap as a permanent overrun, and measuring during warm-up, loading, the first window after a resume and on-demand idle gaps.
 * Adaptive quality decides about once a second on a slow device instead of every 30 frames, treats a run of very slow frames as slow instead of paused, and cannot lower quality during the first two seconds of running or in a window that built a pipeline.
+* Fix a `CanvasGradient` stop brighter than 1 wrapping to another hue. It now bakes as full brightness.
 * `Scene.timeScale` slows or stops the scene's own tick, for slow motion and hit stop, and `Scene.maxTickDelta` (0.25 s) bounds one step after a hitch.
 * `SceneView` stops ticking while the app is in the background and resumes without a time jump. `pauseWhenBackgrounded: false` keeps it running.
 * `dart run flutter_scene:dev quality` reads and sets the quality state, and the dev service also runs in a profile build made with `--dart-define=flutter_scene.dev_service=true`.
