@@ -33,6 +33,7 @@ import 'example_configurator.dart';
 import 'example_dice_shadows.dart';
 import 'example_dicom.dart';
 import 'example_kit.dart';
+import 'example_light_profiles.dart';
 import 'example_lights.dart';
 import 'example_spot_shadow.dart';
 import 'example_fscene.dart';
@@ -226,6 +227,10 @@ final Map<String, ExampleSettings Function()> settingsDefaults = {
     ..vignette.radius = 0.75
     ..vignette.smoothness = 0.5,
   'Auto Exposure': () => ExampleSettings()..lightIntensity = 7.0,
+  // Only the lamps light the wall.
+  'Light Profiles (IES)': () => ExampleSettings()
+    ..directionalLightEnabled = false
+    ..environmentIntensity = 0.05,
   'Stress Tests': () => ExampleSettings()..directionalLightEnabled = false,
   // A cinematic grade for the dark materialize stage: no key light (the
   // effect's own emissives and the environment carry it), bloom for the hot
@@ -291,6 +296,7 @@ class _MyAppState extends State<MyApp> {
       'Configurator': (context) => const ExampleConfigurator(),
       'Lights': (context) => const ExampleLights(),
       'Area Lights': (context) => const ExampleAreaLights(),
+      'Light Profiles (IES)': (context) => const ExampleLightProfiles(),
       'Reflection Probes': (context) => const ExampleReflectionProbes(),
       'Planar Mirror': (context) => const ExamplePlanarMirror(),
       'Spot Shadow': (context) => const ExampleSpotShadow(),
