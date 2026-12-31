@@ -55,7 +55,8 @@ hostComponentCodecRegistrars = [];
 /// scenes are models and lights sets this to leave the rest (particles,
 /// trails, splats, terrain, area lights, probes and volumes, audio, physics)
 /// out of its script. A component of a type left out is skipped when a
-/// document is realized, with a message naming this switch.
+/// document is realized, with a message naming this switch. Environment
+/// resources, which only environment volumes read, are not realized either.
 const bool coreComponentCodecsOnly =
     String.fromEnvironment('flutter_scene.component_codecs') == 'core';
 

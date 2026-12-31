@@ -8,6 +8,8 @@ import 'package:vector_math/vector_math.dart';
 import 'package:scene3d/src/asset_helpers.dart';
 import 'package:scene3d/src/environment_settings.dart';
 import 'package:scene/scene.dart';
+import 'package:scene3d/src/fscene/realize/builtin_codecs.dart'
+    show coreComponentCodecsOnly;
 import 'package:scene3d/src/fscene/realize/fmat_overrides.dart';
 import 'package:scene3d/src/fscene/realize/stage.dart'
     show EnvironmentAssetLoader, realizeEnvironmentSettings;
@@ -315,7 +317,8 @@ class ResourceRealizer {
     // Environments are GPU-bound and async (they build prefilter cubes and may
     // load image assets), so realize them here and cache the result for the
     // synchronous component realize path.
-    if (!includeEnvironments) return;
+    // Only environment volumes read these, and a core build has none.
+    if (!includeEnvironments || coreComponentCodecsOnly) return;
     for (final resource in document.resources.values) {
       if (resource is EnvironmentResource &&
           !_environments.containsKey(resource.id)) {
