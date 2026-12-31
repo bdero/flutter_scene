@@ -1,0 +1,80 @@
+name: published consumer check
+
+# Builds a new app against the packages as pub.dev serves them, on the oldest
+# Flutter flutter_scene's pubspec allows and on the current stable. The
+# workspace always builds from local source, so nothing else exercises what a
+# consumer installs. Dispatch it after a release is published.
+
+on:
+  workflow_dispatch:
+    inputs:
+      flutter_scene_version:
+        description: "flutter_scene version on pub.dev (latest when empty)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  floor:
+    name: Read the Flutter floor
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.floor.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: packages/flutter_scene/pubspec.yaml
+          sparse-checkout-cone-mode: false
+      - id: floor
+        run: |
+          version="$(sed -nE 's/^  flutter: *">=([0-9.]+)".*/\1/p' packages/flutter_scene/pubspec.yaml)"
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.target }} on Flutter ${{ matrix.flutter }}
+    needs: floor
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        flutter: [floor, stable]
+        target: [web, linux, macos]
+        include:
+          - { target: web, runner: ubuntu-latest }
+          - { target: linux, runner: ubuntu-latest }
+          - { target: macos, runner: macos-latest }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: tool/consumer_check
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ matrix.flutter == 'floor' && needs.floor.outputs.version || '' }}
+      - run: flutter --version
+      - name: Install Linux desktop build deps
+        if: matrix.target == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+      - name: Create the app
+        env:
+          VERSION: ${{ inputs.flutter_scene_version }}
+        run: |
+          flutter create --platforms=${{ matrix.target }} --project-name consumer_check "$RUNNER_TEMP/consumer_check"
+          cd "$RUNNER_TEMP/consumer_check"
+          flutter pub add "flutter_scene${VERSION:+:$VERSION}" vector_math
+          cp "$GITHUB_WORKSPACE/tool/consumer_check/main.dart" lib/main.dart
+          rm -rf test
+          flutter pub deps --style=compact | grep -E '^- (flutter_scene|scene|scene3d|scene_core|scene_text) '
+      - name: Analyze
+        working-directory: ${{ runner.temp }}/consumer_check
+        run: flutter analyze
+      - name: Build
+        working-directory: ${{ runner.temp }}/consumer_check
+        run: flutter build ${{ matrix.target }} ${{ matrix.target != 'web' && '--debug' || '' }}
