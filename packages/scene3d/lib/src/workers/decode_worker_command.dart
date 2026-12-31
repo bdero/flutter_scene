@@ -45,6 +45,10 @@ Future<int> runDecodeWorkerCommand(List<String> arguments) async {
     stderr.writeln('Could not find package:scene3d/decode_worker.dart.');
     return 70;
   }
+  // The entry point lives in the engine's package, which has no package
+  // configuration of its own once it is a dependency, so the compiler is
+  // pointed at the one this command runs under.
+  final packages = await Isolate.packageConfig;
   final output = File(results['output'] as String);
   output.parent.createSync(recursive: true);
   // The compiler ships with the SDK this command runs on, a Flutter SDK's
@@ -55,6 +59,7 @@ Future<int> runDecodeWorkerCommand(List<String> arguments) async {
     '-O2',
     '--no-source-maps',
     '-Ddart.vm.product=true',
+    if (packages != null) '--packages=${packages.toFilePath()}',
     '-o',
     output.path,
     entry.toFilePath(),
