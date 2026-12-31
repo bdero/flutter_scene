@@ -6,10 +6,13 @@ import 'package:scene_core/src/generated_assets/generated_assets.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_core/src/shader_variants/shader_key.dart';
 import 'package:scene_core/src/shader_variants/shader_variant_set.dart';
+import 'package:scene3d/src/chunked_shader_library.dart';
 import 'package:scene3d/src/material/shader_features.dart';
 import 'package:scene3d/src/material/shader_interface.dart'
     show markEngineShaderLibrary;
 import 'package:scene3d/src/shader_variants/variant_index.dart';
+import 'package:scene3d/src/shaders.dart'
+    show chunkedBaseShaderLibrary, litShadersLoadOnFirstUse;
 
 /// The id the link hook records the variants bundle and its index under.
 const String _variantsId = 'variants';
@@ -32,6 +35,29 @@ final class ExactShaderVariants {
   /// Whether [entry] names one of these variants.
   bool holds(String entry) => _names.contains(entry);
 
+  /// Whether [entry]'s shader is in a chunk that has yet to arrive.
+  bool awaits(String entry) => switch (library) {
+    final ChunkedShaderLibrary chunked => chunked.awaits(entry),
+    _ => false,
+  };
+
+  /// Starts [entry]'s chunk loading when it has yet to arrive, and returns
+  /// whether it had.
+  bool requestIfAwaited(String entry) {
+    final library = this.library;
+    if (library is! ChunkedShaderLibrary || !library.awaits(entry)) {
+      return false;
+    }
+    library.request(library.chunkOf(entry)!);
+    return true;
+  }
+
+  /// Completes when the chunk loads in flight settle, or null with none.
+  Future<void>? get pendingLoad => switch (library) {
+    final ChunkedShaderLibrary chunked => chunked.pendingLoad,
+    _ => null,
+  };
+
   /// The distinct first-lane bits the variants hold out of [mask].
   Set<int> featureBitSets(int mask) => {
     for (final variants in _byFamily.values)
@@ -48,6 +74,25 @@ final class ExactShaderVariants {
 }
 
 ExactShaderVariants? _loaded;
+
+/// The chunk loads in flight for the base bundle and the app's own variants,
+/// or null with none. The same future while the same loads are in flight.
+@internal
+Future<void>? get shaderChunksLoad {
+  final base = chunkedBaseShaderLibrary?.pendingLoad;
+  final own = _loaded?.pendingLoad;
+  if (base == null || own == null) return base ?? own;
+  if (!identical(base, _bothBase) || !identical(own, _bothOwn)) {
+    _bothBase = base;
+    _bothOwn = own;
+    _both = Future.wait([base, own]).then<void>((_) {});
+  }
+  return _both;
+}
+
+Future<void>? _both;
+Future<void>? _bothBase;
+Future<void>? _bothOwn;
 
 /// The app's own shader variants once they have loaded, or null when the app
 /// ships none or they are still loading.
@@ -160,9 +205,26 @@ Future<void> loadExactShaderVariants({AssetSource? bundle}) async {
               index.materialStamps[key])
             key,
     };
-    final library = await gpu.loadShaderLibraryAsync(bundleKey);
-    if (library == null) return;
-    markEngineShaderLibrary(library);
+    final core = await gpu.loadShaderLibraryAsync(bundleKey);
+    if (core == null) return;
+    markEngineShaderLibrary(core);
+    var library = core;
+    // A target that fetches its shaders gets one chunk a variant.
+    final chunkKeys = assets.chunkKeysOf(
+      GeneratedAssetFamily.shaderBundle,
+      _variantsId,
+      package: engineAssetPackage,
+    );
+    if (chunkKeys.isNotEmpty) {
+      final chunked = ChunkedShaderLibrary(
+        core: core,
+        chunkKeys: chunkKeys,
+        chunkOf: (entry) => entry,
+        onLoaded: markEngineShaderLibrary,
+      );
+      if (!litShadersLoadOnFirstUse) await chunked.load(chunked.chunks);
+      library = chunked;
+    }
     _loaded = exactShaderVariantsFrom(
       index,
       library,

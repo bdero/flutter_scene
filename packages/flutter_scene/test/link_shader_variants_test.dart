@@ -159,6 +159,14 @@ void main() {
         stamp: 'generic one',
         target: 'metalDesktop',
       )
+      // And the one a web build would have.
+      ..recordFile(
+        family: GeneratedAssetFamily.shaderBundle,
+        id: 'base',
+        uri: base,
+        stamp: 'generic one',
+        target: 'openglEs',
+      )
       ..save();
   });
 
@@ -175,6 +183,7 @@ void main() {
     String? source,
     Uri? shared,
     Map<String, Object> defines = const {},
+    bool web = false,
   }) {
     _write(
       build,
@@ -201,6 +210,8 @@ void main() {
         assetsFromLinking: const [],
         recordedUsesFile: build.uri.resolve('recorded_uses.json'),
       );
+    // A web build has no code assets, and so names no target OS.
+    if (web) return builder.build();
     CodeAssetExtension(
       targetArchitecture: Architecture.arm64,
       targetOS: OS.macOS,
@@ -397,7 +408,7 @@ void main() {
               '$generatedAssetsDirectory/$generatedManifestFileName',
             ),
           ).readAsStringSync(),
-        )!.entries.single.stamp,
+        )!.entries.first.stamp,
       );
       expect(
         [for (final v in index.variants) v.entry],
@@ -918,6 +929,79 @@ fragment {
       input: input('generic', const ['ambient_occlusion']),
       output: LinkOutputBuilder(),
     );
+    expect(variantEntries(), isEmpty);
+  }, timeout: const Timeout(Duration(minutes: 10)));
+
+  test('a web build writes one chunk a variant, and a smaller plan drops the '
+      'chunks it no longer has', () async {
+    List<GeneratedAssetEntry> chunks() => [
+      for (final entry in manifest().entries)
+        if (entry.family == GeneratedAssetFamily.shaderBundle &&
+            entry.id.startsWith('$shaderVariantsId#'))
+          entry,
+    ];
+    List<String> indexed() => [
+      for (final variant in ShaderVariantIndex.decode(
+        fileOf(
+          variantEntries().firstWhere(
+            (e) => e.family == GeneratedAssetFamily.shaderVariants,
+          ),
+        ).readAsStringSync(),
+      )!.variants)
+        variant.entry,
+    ];
+
+    await linkShaderVariants(
+      input: input('exact', const ['directional_light'], web: true),
+      output: LinkOutputBuilder(),
+    );
+    expect(indexed(), hasLength(4));
+    expect(
+      {for (final chunk in chunks()) chunk.id},
+      {for (final entry in indexed()) '$shaderVariantsId#$entry'},
+    );
+    // The part every page loads holds none of them.
+    final core = fileOf(
+      variantEntries().firstWhere(
+        (e) => e.family == GeneratedAssetFamily.shaderBundle,
+      ),
+    );
+    expect(fb.ShaderBundle(core.readAsBytesSync()).shaders, isEmpty);
+    final first = [for (final chunk in chunks()) fileOf(chunk)];
+    for (final chunk in chunks()) {
+      final shader = fb.ShaderBundle(
+        fileOf(chunk).readAsBytesSync(),
+      ).shaders!.single;
+      expect('$shaderVariantsId#${shader.name}', chunk.id);
+      expect(shader.openglEs, isNotNull);
+      expect(shader.metalDesktop, isNull);
+    }
+
+    // A second run with the same plan writes nothing.
+    final built = first.first.lastModifiedSync();
+    await linkShaderVariants(
+      input: input('exact', const ['directional_light'], web: true),
+      output: LinkOutputBuilder(),
+    );
+    expect(first.first.lastModifiedSync(), built);
+    expect(chunks(), hasLength(4));
+
+    await linkShaderVariants(
+      input: input('exact', const ['ambient_occlusion'], web: true),
+      output: LinkOutputBuilder(),
+    );
+    expect(chunks(), hasLength(2));
+    expect(
+      {for (final chunk in chunks()) chunk.id},
+      {for (final entry in indexed()) '$shaderVariantsId#$entry'},
+    );
+    expect(first.where((file) => file.existsSync()), isEmpty);
+
+    await linkShaderVariants(
+      input: input('generic', const ['ambient_occlusion'], web: true),
+      output: LinkOutputBuilder(),
+    );
+    expect(chunks(), isEmpty);
     expect(variantEntries(), isEmpty);
   }, timeout: const Timeout(Duration(minutes: 10)));
 }

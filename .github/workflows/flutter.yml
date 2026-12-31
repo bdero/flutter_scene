@@ -534,3 +534,8 @@ jobs:
         env:
           CHROME_EXTRA_FLAGS: --use-angle=swiftshader --enable-unsafe-swiftshader --no-sandbox
         run: tools/shader_variants/run_web.sh
+      # The same scenes with every shader fetched when a draw first needs it.
+      - name: Run it with shaders fetched on first use
+        env:
+          CHROME_EXTRA_FLAGS: --use-angle=swiftshader --enable-unsafe-swiftshader --no-sandbox
+        run: tools/shader_variants/run_web.sh --dart-define=SHADERS_ON_FIRST_USE=true

@@ -123,6 +123,18 @@ An app that builds its own `.fmat` materials sets the same list as `flutter_scen
 
 `light_profiles: false` removes `PointLight.profile` and `SpotLight.profile`. A light that has one then draws as a plain point or spot light.
 
+## On the web
+
+A web build writes each variant as its own file, the generic ones and your own, and each screen-space effect's shaders as another, so a page can fetch only what it draws with.
+
+```dart
+await Scene.preload(effects: false, shaderVariants: false);
+```
+
+- Called before the first `Scene` exists, this leaves each file to be fetched when a draw or an effect first needs it. Without it, or with the defaults, everything is fetched before the first frame.
+- A scene holds its last frame while a shader arrives, so nothing is shown half drawn. A draw whose variant is on its way uses a loaded one that draws the same when there is one.
+- `Scene.shownFrameCount` stays at zero until the first frame is up, for a loading screen.
+
 ## Warming up
 
 A pipeline compiles the first time something draws with it, which can stall a frame. Warm-up compiles them ahead of time, offscreen.

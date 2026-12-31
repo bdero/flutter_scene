@@ -172,11 +172,12 @@ final class FragmentVariants {
           in exact?.variantsOf(family) ?? const <ShaderVariant>[]) {
         // A set holds one variant per key. The app's own is the same shader
         // with what the family never uses left out, so it takes the place
-        // of a declared one, as long as its bundle holds it.
+        // of a declared one, as long as its bundle holds it or is still to
+        // fetch it.
         final declared = _features.indexOf(variant.features);
         if (declared >= 0) {
           final shader = exact!.library[variant.name];
-          if (shader == null) continue;
+          if (shader == null && !exact.awaits(variant.name)) continue;
           _names[declared] = variant.name;
           _loaded[declared] = shader;
           continue;
@@ -306,7 +307,7 @@ final class FragmentVariants {
     final name = _names[_declared[variant.index]];
     if (name == null) return false;
     final exact = _exact;
-    if (exact != null && exact.holds(name)) return false;
+    if (exact != null && exact.holds(name)) return exact.requestIfAwaited(name);
     final library = chunkedBaseShaderLibrary;
     if (library == null || !library.awaits(name)) return false;
     library.request(library.chunkOf(name)!);
