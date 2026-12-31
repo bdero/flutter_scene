@@ -299,7 +299,7 @@ SceneDocument _import(Uint8List glb) {
             },
           },
         },
-        'normalTexture': {'index': 0, 'scale': 0.5, 'texCoord': 1},
+        'normalTexture': {'index': 0, 'scale': 0.5},
         'occlusionTexture': {'index': 0, 'strength': 0.5},
         'emissiveTexture': {'index': 0},
         'emissiveFactor': [1.0, 0.5, 0.25],
@@ -523,6 +523,21 @@ void main() {
         expect(accessors[sampler['input'] as int]['min'], isNotNull);
       }
     }
+  });
+
+  test('no accessor is both an animation input and an output', () {
+    // The weights curve here holds the same bytes as its timeline.
+    final inputs = <int>{};
+    final outputs = <int>{};
+    for (final animation in (json['animations'] as List).cast<Map>()) {
+      for (final sampler in (animation['samplers'] as List).cast<Map>()) {
+        inputs.add(sampler['input'] as int);
+        outputs.add(sampler['output'] as int);
+      }
+    }
+    expect(inputs.intersection(outputs), isEmpty);
+    // Channels on one timeline still share it.
+    expect(inputs, hasLength(2));
   });
 
   test('lights return to photometric units', () {

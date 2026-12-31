@@ -30,9 +30,11 @@ void expectUnitCube(MeshData mesh, {required int vertices}) {
 void main() {
   test('every corpus file stays small', () {
     final files = Directory('../../examples/assets_src/formats').listSync();
-    expect(files, hasLength(8));
+    // The folder also holds the FBX and USD conversion corpus, which has a
+    // binary FBX in it.
+    expect(files.length, greaterThanOrEqualTo(8));
     for (final file in files.cast<File>()) {
-      expect(file.lengthSync(), lessThan(4096), reason: file.path);
+      expect(file.lengthSync(), lessThan(32768), reason: file.path);
     }
   });
 

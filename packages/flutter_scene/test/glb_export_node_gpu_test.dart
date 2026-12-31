@@ -7,7 +7,6 @@ import 'package:flutter_scene/export.dart';
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene/scene.dart';
-import 'package:scene3d/src/importer/in_memory_import.dart';
 
 import 'support/gpu_available.dart';
 

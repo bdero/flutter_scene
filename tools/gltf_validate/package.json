@@ -1,0 +1,9 @@
+{
+  "name": "gltf-validate",
+  "private": true,
+  "description": "Checks the engine's glTF exports with the glTF validator.",
+  "type": "module",
+  "dependencies": {
+    "gltf-validator": "2.0.0-dev.3.10"
+  }
+}

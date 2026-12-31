@@ -1,6 +1,6 @@
 ---
 name: flutter_scene-idioms
-version: 41
+version: 42
 description: Write correct flutter_scene code. Use this whenever building 3D with the flutter_scene Dart/Flutter engine (rendering a scene, geometry, materials, lighting, loading a .glb model, animation, custom shaders). It corrects the wrong assumptions models carry from three.js, Godot, and Unity, and names the APIs and traps that are specific to this engine.
 ---
 
@@ -103,6 +103,15 @@ The two interoperate. A mostly-declarative scene can drop to an imperative node 
 Models trained on older or thinner information assume flutter_scene has no lighting, no shadows, and no post-processing. It has all of it. Before hand-rolling any of these, know they exist: **directional/point/spot/area lights, shadows (PCSS, contact shadows), GTAO ambient occlusion, screen-space reflections, parallax-corrected reflection probes, SSGI, an irradiance probe field (screen-space or compute ray-traced), depth of field, god rays, fog, auto exposure, LUT color grading, bloom, lens flares, MSAA/SMAA/FXAA, tone mapping, instancing, LOD.** See `references/what-exists.md` for the full surface with the class names.
 
 Low-end and GLES-class GPUs (Raspberry Pi, web, integrated Linux) get a budget, not a different engine: `scene.renderQuality.tier` (`RenderQualityTier.low`, `medium`, `high`; null picks the platform default) decides what `AntiAliasingMode.auto` and the scene color capture budget resolve to, and `scene.renderQuality.adaptive = true` lowers the render scale and then the tier from measured frame periods when frames overrun `targetFrameRate`. Transmissive (glass) materials are the expensive thing on such devices; `scene.sceneColorCaptureBatches = 1` makes them all share one capture.
+
+## Assets in and out
+
+- **glTF is the native format.** `Node.fromGlbBytes` at run time, `loadScene('assets/model.glb')` for one cooked by `buildScenes`. GPU instancing, AVIF and WebP textures, Draco, meshopt, KTX2, punctual lights, material variants and the physical material extensions all import.
+- **OBJ, STL and PLY come through `package:scene_formats`** (`readObj`, `readStl`, `readPlyMesh`), each returning `MeshData` for `MeshGeometry.fromMeshData`. Do not write a parser.
+- **FBX and USD have no runtime reader.** Run `dart run flutter_scene:convert assets/model.fbx` (needs Blender 5.0 or newer), commit the `.glb` it writes beside the source, and load with `loadScene('assets/model.fbx')`.
+- **Export exists.** `package:flutter_scene/export.dart` has `exportNodeToGlb(node)` and `exportGlb(document)`. `scene_formats` adds `writeUsdz` and `writeSceneStl`.
+- **Loads cancel and report progress.** Pass `cancelToken: LoadCancelToken()` and `onProgress:` to `loadScene` or `Node.fromGlbBytes`. A cancelled load throws `LoadCancelledException`, so catch it. `SceneModel` cancels by itself when it unmounts and takes `onProgress`.
+- **On the web, call `await enableDecodeWorkers()` at startup** after serving the script from `dart run flutter_scene:decode_worker`, so a large model does not stall frames. It returns false and changes nothing when the script is absent.
 
 ## Traps that fail silently (wrong pixels, no error)
 
