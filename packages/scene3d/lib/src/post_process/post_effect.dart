@@ -1,6 +1,8 @@
 import 'dart:typed_data';
 
+import 'package:scene_core/src/base/foundation.dart' show internal;
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene3d/src/render/custom_render_pass.dart' show RenderInput;
 import 'package:scene3d/src/shader_uniform_bindings.dart';
 import 'package:scene3d/src/render/frame_transients.dart';
 
@@ -48,6 +50,22 @@ enum PostInsertion {
 /// } frame;
 /// ```
 ///
+/// ## Scene depth
+///
+/// Pass `inputs: {RenderInput.depth}` to also read the scene's depth. The
+/// engine then draws its depth prepass and binds it to a
+/// `sampler2D scene_depth`, whose red channel holds the planar view depth of
+/// the nearest surface in world units, or the far depth where nothing drew.
+/// Read it with `textureLod(scene_depth, uv, 0.0)`, since it is not
+/// filtered. A shader that declares a `PostDepthInfo` block gets the
+/// camera's depth range with it:
+///
+/// ```glsl
+/// uniform PostDepthInfo {
+///   vec4 depth_params; // x far depth, y near depth
+/// } depth_info;
+/// ```
+///
 /// Declare your own uniform blocks and textures and set them by name with
 /// [setUniformBlock] / [setTexture], exactly like `ShaderMaterial`; the
 /// std140 packing rules are the same (see `doc/materials.md`).
@@ -62,7 +80,28 @@ class PostEffect {
     this.insertion = PostInsertion.beforeTonemap,
     this.enabled = true,
     this.useFrameInfo = false,
-  }) : _fragmentShader = fragmentShader;
+    this.inputs = const {},
+  }) : assert(
+         inputs.every((input) => input == RenderInput.depth),
+         'A PostEffect reads RenderInput.depth only; use a CustomRenderPass '
+         'for the other inputs.',
+       ),
+       _fragmentShader = fragmentShader;
+
+  /// The engine buffers the shader reads besides the color. Only
+  /// [RenderInput.depth] is available to a post effect; a `CustomRenderPass`
+  /// reaches the rest.
+  final Set<RenderInput> inputs;
+
+  /// Readies the effect for a frame, returning false to sit this frame out
+  /// (an effect whose shader is still loading).
+  @internal
+  bool prepare() => true;
+
+  /// The load a [prepare] that returned false waits on, so the scene can
+  /// repaint when it lands.
+  @internal
+  Future<void>? get pendingLoad => null;
 
   gpu.Shader? _fragmentShader;
 
