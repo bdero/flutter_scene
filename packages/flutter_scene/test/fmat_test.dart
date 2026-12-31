@@ -1096,10 +1096,7 @@ fragment {
       expect(m.vertexSourceLine, greaterThan(0));
     });
 
-    test(
-      'velocity variant evaluates the hook with both poses of the read parameters',
-      () {
-        final material = parseFmat('''
+    const waveHeader = '''
 material {
   name: "Wave",
   shading_model: unlit,
@@ -1109,47 +1106,163 @@ material {
     { type: vec3, name: offset, default: [0.0, 0.0, 0.0] },
   ],
 }
+''';
+    const waveFragment = '''
+fragment {
+  void Surface(inout MaterialInputs material) { PrepareMaterial(material); }
+}
+''';
+
+    test('velocity variant carries the parameters the hook reads', () {
+      final material = parseFmat('''
+$waveHeader
 vertex {
   float sway(float value) { return sin(value); }
   void Vertex(inout VertexInputs vertex) {
     vertex.world_position.x += sway(material_params.phase) + material_params.offset.x;
-    // A mention in a comment or string does not count as a read.
+    // A mention in a comment does not count as a read.
     // material_params.unused
   }
 }
-fragment {
-  void Surface(inout MaterialInputs material) { PrepareMaterial(material); }
-}
+$waveFragment
 ''');
-        final velocity = emitVertexGlsl(material)['WaveVelocityVertex']!;
-        expect(velocity, contains('uniform VelocityMaterialParams'));
-        expect(velocity, contains('float current_phase;'));
-        expect(velocity, contains('float previous_phase;'));
-        expect(velocity, contains('vec3 current_offset;'));
-        expect(velocity, contains('vec3 previous_offset;'));
-        expect(velocity, isNot(contains('current_unused')));
-        expect(velocity, isNot(contains('previous_unused')));
-        expect(velocity, contains('#define FLUTTER_SCENE_VELOCITY_phase'));
-        expect(
-          velocity,
-          contains(
-            'vertex.world_position.x += sway(FLUTTER_SCENE_VELOCITY_phase) '
-            '+ FLUTTER_SCENE_VELOCITY_offset.x;',
-          ),
+      final velocity = emitVertexGlsl(material)['WaveVelocityVertex']!;
+      expect(velocity, contains('uniform VelocityMaterialParams'));
+      expect(velocity, contains('float current_phase;'));
+      expect(velocity, contains('float previous_phase;'));
+      expect(velocity, contains('vec3 current_offset;'));
+      expect(velocity, contains('vec3 previous_offset;'));
+      expect(velocity, isNot(contains('current_unused')));
+      expect(velocity, isNot(contains('previous_unused')));
+      // The hook is spliced as written and reads a plain struct, filled with
+      // one frame's values at a time.
+      expect(
+        velocity,
+        contains('VelocityMaterialParamsFrame material_params;'),
+      );
+      expect(
+        velocity,
+        contains(
+          'vertex.world_position.x += sway(material_params.phase) '
+          '+ material_params.offset.x;',
+        ),
+      );
+      expect(
+        velocity,
+        contains(
+          'material_params.phase = velocity_material_params.previous_phase;',
+        ),
+      );
+      expect(
+        velocity,
+        contains(
+          '#define MATERIAL_PARAMS_KEEP_ALIVE '
+          '(velocity_material_params.current_phase)',
+        ),
+      );
+      expect(velocity, isNot(contains('uniform MaterialParams')));
+      expect(buildSidecar(material)['velocity_parameters'], [
+        'phase',
+        'offset',
+      ]);
+    });
+
+    test('velocity variant carries every parameter of an opaque hook', () {
+      // One names the block without a member, the other includes a file.
+      for (final hook in [
+        '''
+  #define P material_params
+  void Vertex(inout VertexInputs vertex) {
+    vertex.world_position.x += P.phase;
+  }''',
+        '''
+  #include <wind.glsl>
+  void Vertex(inout VertexInputs vertex) {
+    vertex.world_position.x += Wind(vertex.world_position);
+  }''',
+      ]) {
+        final material = parseFmat(
+          '$waveHeader\nvertex {\n$hook\n}\n$waveFragment',
         );
-        expect(
-          velocity,
-          contains(
-            '#define MATERIAL_PARAMS_KEEP_ALIVE (FLUTTER_SCENE_VELOCITY_phase)',
-          ),
-        );
-        expect(velocity, isNot(contains('uniform MaterialParams')));
         expect(buildSidecar(material)['velocity_parameters'], [
           'phase',
+          'unused',
           'offset',
-        ]);
-      },
-    );
+        ], reason: hook);
+        final velocity = emitVertexGlsl(material)['WaveVelocityVertex']!;
+        expect(velocity, contains('float previous_unused;'), reason: hook);
+      }
+    });
+
+    test('a hook that reads no parameter gets no velocity block', () {
+      final material = parseFmat('''
+$waveHeader
+vertex {
+  void Vertex(inout VertexInputs vertex) { vertex.world_position.y += 1.0; }
+}
+$waveFragment
+''');
+      final velocity = emitVertexGlsl(material)['WaveVelocityVertex']!;
+      expect(velocity, isNot(contains('uniform VelocityMaterialParams')));
+      expect(
+        velocity,
+        contains('void SelectVelocityMaterialParams(bool previous) {\n}'),
+      );
+      expect(buildSidecar(material)['velocity_parameters'], isEmpty);
+    });
+
+    test('a hook that does not displace gets no velocity variant', () {
+      final material = parseFmat('''
+material {
+  name: "Wave",
+  shading_model: unlit,
+  vertex_displaces_position: false,
+  parameters: [ { type: float, name: phase, default: 0.0 } ],
+}
+vertex {
+  void Vertex(inout VertexInputs vertex) { vertex.uv.x += material_params.phase; }
+}
+$waveFragment
+''');
+      expect(emitVertexGlsl(material).keys, {
+        'WaveUnskinnedVertex',
+        'WaveSkinnedVertex',
+        'WaveUnskinnedDepthVertex',
+      });
+      final sidecar = buildSidecar(material);
+      expect((sidecar['vertex']! as Map).keys, [
+        'unskinned',
+        'skinned',
+        'depth',
+      ]);
+      expect(sidecar, isNot(contains('velocity_parameters')));
+      expect(sidecar, isNot(contains('vertex_reads_camera_position')));
+    });
+
+    test('the sidecar says when the hook reads the camera position', () {
+      Map<String, Object?> sidecarOf(String body) => buildSidecar(
+        parseFmat('''
+$waveHeader
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    $body
+  }
+}
+$waveFragment
+'''),
+      );
+      expect(
+        sidecarOf(
+          'vertex.world_position.y -= '
+          'distance(vertex.world_position, vertex.camera_position);',
+        )['vertex_reads_camera_position'],
+        isTrue,
+      );
+      expect(
+        sidecarOf('vertex.world_position.y += 1.0; // camera_position'),
+        isNot(contains('vertex_reads_camera_position')),
+      );
+    });
 
     test(
       'velocity variant carries feature parameters from the vertex hook',
@@ -1177,8 +1290,7 @@ fragment {
         expect(
           velocity,
           contains(
-            '#define feature_pulse '
-            '(FLUTTER_SCENE_VELOCITY_fmat_feature_pulse > 0.5)',
+            '#define feature_pulse (material_params.fmat_feature_pulse > 0.5)',
           ),
         );
         expect(buildSidecar(material)['velocity_parameters'], [

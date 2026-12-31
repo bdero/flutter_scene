@@ -146,6 +146,29 @@ fragment {
 }
 ''';
 
+const _aliasedHook = '''
+material {
+  name: "RuntimeAliasedHook",
+  shading_model: unlit,
+  parameters: [
+    { type: float, name: sway, default: 0.0 },
+    { type: float, name: unread, default: 0.0 },
+  ],
+}
+vertex {
+  #define P material_params
+  void Vertex(inout VertexInputs vertex) {
+    vertex.world_position.x += P.sway;
+  }
+}
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = vec4(1.0);
+    PrepareMaterial(material);
+  }
+}
+''';
+
 void main() async {
   Uri? impellerc;
   try {
@@ -286,6 +309,55 @@ void main() async {
     expect(metadata['depth_test'], 'always');
     expect(metadata['culling'], 'front');
     expect(metadata['engine_inputs'], ['scene_depth']);
+  }, skip: skip);
+
+  test(
+    'compiles a vertex hook that names its parameters through a macro',
+    () async {
+      final result = await compiler.compile(
+        _aliasedHook,
+        fileName: 'alias.fmat',
+      );
+      final metadata = (result.sidecar['RuntimeAliasedHook'] as Map)
+          .cast<String, Object?>();
+      expect((metadata['vertex'] as Map)['velocity'], isNotNull);
+      expect(metadata['velocity_parameters'], ['sway', 'unread']);
+    },
+    skip: skip,
+  );
+
+  test('drops a velocity vertex variant that fails to build', () async {
+    // Twice the block is more than one stage may declare, which only the
+    // velocity variant asks for.
+    const count = 60;
+    final source =
+        '''
+material {
+  name: "RuntimeWideHook",
+  shading_model: unlit,
+  parameters: [
+${[for (var i = 0; i < count; i++) '    { type: mat4, name: m$i },'].join('\n')}
+  ],
+}
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    vec4 p = vec4(vertex.world_position, 1.0);
+${[for (var i = 0; i < count; i++) '    p = material_params.m$i * p;'].join('\n')}
+    vertex.world_position = p.xyz;
+  }
+}
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = vec4(1.0);
+    PrepareMaterial(material);
+  }
+}
+''';
+    final result = await compiler.compile(source, fileName: 'wide.fmat');
+    final metadata = (result.sidecar['RuntimeWideHook'] as Map)
+        .cast<String, Object?>();
+    expect((metadata['vertex'] as Map).keys, ['unskinned', 'skinned', 'depth']);
+    expect(metadata, isNot(contains('velocity_parameters')));
   }, skip: skip);
 
   test('reports GLSL errors as FmatCompileException', () async {

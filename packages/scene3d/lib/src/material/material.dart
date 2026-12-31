@@ -973,19 +973,35 @@ abstract class Material {
     TransientWriter transientsBuffer,
   ) {}
 
-  /// The vertex shader that evaluates this material's vertex-stage
-  /// displacement at both the current and previous frame for the velocity
-  /// pass, or null when the engine's position/transform velocity is exact.
+  /// The vertex shader that runs this material's vertex stage at this frame
+  /// and at the last one for the velocity pass, or null when the engine's
+  /// motion vectors already cover [geometry].
   ///
   /// A `.fmat` material with a displacing `vertex { }` hook returns its
   /// generated velocity variant for unskinned geometry.
   @internal
   gpu.Shader? velocityVertexShaderForGeometry(Geometry geometry) => null;
 
+  // TODO(vertex-stage-velocity): let a material opt out, for a hook whose
+  // motion is too small to pay a second draw for. That needs a `.fmat` key.
+  /// Whether this material's vertex stage may have moved [geometry]'s
+  /// vertices since the last frame with the node standing still, which takes
+  /// a draw in the velocity pass.
+  ///
+  /// [frameSerial] counts the frames a scene drew, negative when there is
+  /// none to count. [cameraMoved] is whether the view's camera changed
+  /// position.
+  @internal
+  bool vertexStageMoved(
+    Geometry geometry, {
+    required int frameSerial,
+    required bool cameraMoved,
+  }) => false;
+
   /// Binds the vertex-stage uniforms of [velocityVertexShaderForGeometry].
   ///
-  /// [frameSerial] advances once per rendered frame so a material snapshots
-  /// its previous frame's parameters once rather than once per view or item.
+  /// [frameSerial] is as in [vertexStageMoved], so the material keeps one
+  /// set of last-frame parameters per frame, whatever draws it.
   @internal
   void bindVelocityVertexStage(
     gpu.RenderPass pass,

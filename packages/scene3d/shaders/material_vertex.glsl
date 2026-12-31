@@ -45,7 +45,7 @@ struct VertexInputs {
 // vertex and fragment stages assign matching interpolant locations. The body
 // includes (flutter_scene_*_body.glsl) write these in main().
 //
-// A velocity vertex variant suppresses these: it pairs with VelocityFragment,
+// A velocity vertex variant suppresses these. It pairs with VelocityFragment,
 // whose inputs must take the leading interpolant slots.
 #ifndef FLUTTER_SCENE_VELOCITY_VERTEX
 out vec3 v_position; // world-space position

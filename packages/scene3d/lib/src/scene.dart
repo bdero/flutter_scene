@@ -2525,6 +2525,9 @@ base class Scene implements SceneGraph {
   final List<CustomHistoryStore> _liveCustomHistoryStores = [];
   final Map<int, Matrix4> _screenPreviousViewProj = {};
   final Expando<Matrix4> _offscreenPreviousViewProj = Expando('custom_prev_vp');
+  // Counts the frames that drew, leaving out the ones held, so a material
+  // can tell its last frame's vertex-stage parameters from older ones.
+  int _drawnFrameSerial = 0;
   final Map<int, Vector3> _screenPreviousCameraPosition = {};
   final Expando<Vector3> _offscreenPreviousCameraPosition = Expando(
     'custom_prev_camera_position',
@@ -3514,6 +3517,7 @@ base class Scene implements SceneGraph {
     required TransientWriter transientsBuffer,
     required bool pacingFrame,
   }) {
+    _drawnFrameSerial++;
     // The frame draws from here on, so the joint matrices the tick computed
     // (here or in update()) upload now, not on frames held above.
     renderScene.flushJointUploads();
@@ -5868,6 +5872,9 @@ base class Scene implements SceneGraph {
                 (currentJitteredViewProjection ??
                     camera.getViewTransform(pixelSize)))
           : null;
+      // What a material's vertex stage may have moved a still mesh by.
+      final velocityPreviousCameraPosition =
+          taaState?.previousCameraPosition ?? viewPreviousCameraPosition;
       if (wantDepthPrepass) {
         // Ambient occlusion evaluates its chain (depth prepass, occlusion,
         // blur) at one resolution so depth is sampled 1:1 (a half-resolution
@@ -5923,6 +5930,8 @@ base class Scene implements SceneGraph {
             currentJitterNdc: currentJitterNdc,
             previousJitterNdc: prevJitterNdc,
             primaryView: viewIndex >= 0,
+            frameSerial: _drawnFrameSerial,
+            previousCameraPosition: velocityPreviousCameraPosition,
           ),
         );
       }
@@ -5946,11 +5955,8 @@ base class Scene implements SceneGraph {
             skinnedMotion:
                 temporalAntiAliasing.skinnedMotion || wantCustomVelocity,
             publishWhenStill: wantCustomVelocity,
-            frameSerial: renderStats.activeFrame?.frameIndex ?? -1,
-            previousCameraPosition:
-                taaState?.previousCameraPosition ??
-                viewPreviousCameraPosition ??
-                camera.position,
+            frameSerial: _drawnFrameSerial,
+            previousCameraPosition: velocityPreviousCameraPosition,
           ),
         );
       }

@@ -95,7 +95,11 @@ class DepthPrepass extends RenderGraphPass {
     Vector2? currentJitterNdc,
     Vector2? previousJitterNdc,
     bool primaryView = false,
+    int frameSerial = -1,
+    Vector3? previousCameraPosition,
   }) : _primaryView = primaryView,
+       _frameSerial = frameSerial,
+       _previousCameraPosition = previousCameraPosition,
        _cullingFrustum = cullingFrustum,
        _camera = camera,
        _renderScene = renderScene,
@@ -121,6 +125,11 @@ class DepthPrepass extends RenderGraphPass {
   final Vector2 _previousJitterNdc;
   final bool _primaryView;
   final Frustum? _cullingFrustum;
+
+  // What [itemNeedsVelocity] asks a material's vertex stage about, the count
+  // of drawn frames and where the camera was last frame (null on its first).
+  final int _frameSerial;
+  final Vector3? _previousCameraPosition;
 
   final Camera _camera;
   final RenderScene _renderScene;
@@ -216,6 +225,10 @@ class DepthPrepass extends RenderGraphPass {
         _previousViewProjection != null &&
         !canvasMoves &&
         gpu.gpuHost.capabilities.multipleColorAttachments;
+    final previousCameraPosition = _previousCameraPosition;
+    final cameraMoved =
+        previousCameraPosition != null &&
+        previousCameraPosition != _camera.position;
     _renderScene.cull(frustum, (item) {
       if (!item.drawsColor) return;
       if ((item.layers & _layerMask) == 0) return;
@@ -228,7 +241,12 @@ class DepthPrepass extends RenderGraphPass {
         if (item.isMoving) mrtHasMoving = true;
       } else {
         regularItems.add(item);
-        if (_writeVelocity && itemNeedsVelocity(item)) {
+        if (_writeVelocity &&
+            itemNeedsVelocity(
+              item,
+              frameSerial: _frameSerial,
+              cameraMoved: cameraMoved,
+            )) {
           fallbackMovingItems.add(item);
         }
       }

@@ -15,6 +15,8 @@ import 'package:scene3d/src/render/depth_prepass.dart'
         kPrepassMovingItemsBlackboardKey,
         kVelocityHandledBlackboardKey;
 import 'package:scene3d/src/render/frame_transients.dart';
+import 'package:scene3d/src/render/instance_packing.dart'
+    show bindSingleInstanceData;
 import 'package:scene3d/src/render/canvas_world_encoding.dart'
     show encodeCanvasWorldVelocity, hasCanvasWorld;
 import 'package:scene3d/src/render/render_graph.dart';
@@ -31,14 +33,22 @@ import 'package:scene3d/src/render/uniform_slots.dart';
 /// Render-graph blackboard key for the screen-space velocity buffer.
 const String kVelocityBlackboardKey = 'velocity';
 
-/// Whether [item] must be drawn by [VelocityPass]: a moving node or skinned
-/// deformation, or a static node whose unskinned `.fmat` material displaces
-/// vertices in a `vertex { }` hook and can animate through its parameters.
+/// Whether [VelocityPass] draws [item]. It moved or deformed, or it stands
+/// still while its material's vertex stage moves its vertices (see
+/// [Material.vertexStageMoved], which takes [frameSerial] and [cameraMoved]).
 @internal
-bool itemNeedsVelocity(RenderItem item) =>
+bool itemNeedsVelocity(
+  RenderItem item, {
+  required int frameSerial,
+  required bool cameraMoved,
+}) =>
     item.needsVelocity ||
     (item.instanceTransforms == null &&
-        item.material.velocityVertexShaderForGeometry(item.geometry) != null);
+        item.material.vertexStageMoved(
+          item.geometry,
+          frameSerial: frameSerial,
+          cameraMoved: cameraMoved,
+        ));
 
 final gpu.SamplerOptions _nearestClamp = gpu.SamplerOptions(
   minFilter: gpu.MinMagFilter.nearest,
@@ -75,9 +85,14 @@ final VertexLayoutDescriptor _kSkinnedVelocityLayout = VertexLayoutDescriptor(
 ///
 /// Static objects are not rendered into this buffer; their motion is
 /// reconstructed analytically in the TAA resolve pass from camera motion and
-/// linear depth. A static node whose `.fmat` material displaces vertices in a
-/// `vertex { }` hook is drawn too, because animating a material parameter can
-/// move its vertices without touching the node transform.
+/// linear depth. A static node is drawn too on a frame its `.fmat` material's
+/// `vertex { }` hook moved its vertices, by a parameter the hook reads or by
+/// the camera position.
+// TODO(vertex-stage-velocity): three cases still report only the node's
+// motion. An instanced mesh needs the hook run per instance with each
+// instance's previous transform. A skinned mesh with a hook needs a skinned
+// velocity variant. A hook driven by a vertex attribute or a vertex texture
+// needs last frame's copy of it bound beside this frame's.
 class VelocityPass extends RenderGraphPass {
   VelocityPass({
     Camera? camera,
@@ -93,7 +108,7 @@ class VelocityPass extends RenderGraphPass {
     Frustum? cullingFrustum,
     bool skinnedMotion = true,
     bool publishWhenStill = false,
-    int frameSerial = 0,
+    int frameSerial = -1,
     Vector3? previousCameraPosition,
   }) : _camera = camera,
        _cameraForward = cameraForward,
@@ -132,8 +147,8 @@ class VelocityPass extends RenderGraphPass {
   // for a pass that declared the velocity input.
   final bool _publishWhenStill;
 
-  // Advanced once per rendered frame, so a material snapshots the previous
-  // frame's vertex-stage parameters once even across multiple views.
+  // Counts drawn frames, so a material keeps one set of last-frame
+  // parameters per frame across views. Negative with no frame to count.
   final int _frameSerial;
 
   // The previous frame's camera position, for vertex hooks that displace
@@ -203,31 +218,30 @@ class VelocityPass extends RenderGraphPass {
     context.blackboard.set(kVelocityBlackboardKey, texture);
   }
 
-  // Draws one unskinned item whose material displaces vertices in a `.fmat`
-  // vertex hook, evaluating the hook at the current and previous poses in the
-  // generated velocity variant. Returns the pipeline left bound.
+  // Draws one unskinned item through its material's velocity variant, which
+  // runs the `.fmat` vertex hook at this frame and at the last one. It takes
+  // the color variant's vertex layout. Returns the pipeline left bound.
   gpu.RenderPipeline? _drawMaterialVelocity(
     RenderGraphContext context,
     gpu.RenderPass renderPass,
     RenderItem item,
     gpu.Shader materialVertex,
     gpu.BufferView frameInfoView,
-    gpu.BufferView materialInfoView,
     gpu.Texture? linearDepth,
     gpu.RenderPipeline? boundPipeline,
   ) {
     final geometry = item.geometry;
-    final attributes = item.material.vertexAttributesFor(materialVertex);
-    final instanceSchema = item.material.instanceAttributes;
-    final vertexLayout = geometry.velocityVertexLayoutFor(
-      instanceSchema,
-      attributes,
-    );
-    if (vertexLayout == null) return boundPipeline;
+    final material = item.material;
+    final attributes = material.vertexAttributesFor(materialVertex);
+    final instanceSchema = material.instanceAttributes;
+    geometry.useVertexAttributes(attributes);
     final pipeline = resolvePipeline(
       materialVertex,
       _fragmentShader,
-      vertexLayout: vertexLayout,
+      vertexLayout: geometry.instancedVertexLayoutFor(
+        instanceSchema,
+        attributes,
+      ),
     );
     if (!identical(boundPipeline, pipeline)) {
       renderPass.clearBindings();
@@ -246,38 +260,31 @@ class VelocityPass extends RenderGraphPass {
         sampler: _nearestClamp,
       );
     }
-    renderPass.bindUniform(
-      materialVertex.cachedUniformSlot('VelocityMaterialInfo'),
-      materialInfoView,
-    );
-    renderPass.setPrimitiveType(geometry.primitiveType);
-
-    geometry.useVertexAttributes(attributes);
-    geometry.bindGeometryBuffers(renderPass);
-    final attributeFloats = instanceSchema?.floatCount ?? 0;
-    final recordFloats = 36 + attributeFloats;
-    final scratch = _ensureInstanceScratch(recordFloats);
-    scratch.setRange(0, 16, item.worldTransform.storage);
-    scratch.setRange(
+    _materialInfo.setRange(
+      0,
       16,
-      32,
       (item.isMoving ? item.previousWorldTransform : item.worldTransform)
           .storage,
     );
-    scratch[32] = 1.0;
-    scratch[33] = 1.0;
-    scratch[34] = 1.0;
-    scratch[35] = 1.0;
-    if (attributeFloats > 0) {
-      scratch.fillRange(36, recordFloats, 0.0);
-    }
-    renderPass.bindVertexBuffer(
-      instanceTransients.emplaceTyped(
-        Float32List.sublistView(scratch, 0, recordFloats),
-      ),
-      slot: geometry.vertexStreamCount,
+    _materialInfo[16] = _previousCameraPosition.x;
+    _materialInfo[17] = _previousCameraPosition.y;
+    _materialInfo[18] = _previousCameraPosition.z;
+    renderPass.bindUniform(
+      materialVertex.cachedUniformSlot('VelocityMaterialInfo'),
+      context.transientsBuffer.emplace(ByteData.sublistView(_materialInfo)),
     );
-    item.material.bindVelocityVertexStage(
+    renderPass.setPrimitiveType(geometry.primitiveType);
+
+    geometry.bindGeometryBuffers(renderPass);
+    // One record with no per-instance source, so declared attributes read
+    // zero as in the color pass.
+    bindSingleInstanceData(
+      renderPass,
+      item.worldTransform,
+      slot: geometry.vertexStreamCount,
+      attributeFloats: instanceSchema?.floatCount ?? 0,
+    );
+    material.bindVelocityVertexStage(
       renderPass,
       materialVertex,
       context.transientsBuffer,
@@ -292,6 +299,9 @@ class VelocityPass extends RenderGraphPass {
     geometry.useVertexAttributes(VertexAttributeSchema.none);
     return pipeline;
   }
+
+  // The last frame's model transform, then its camera position.
+  static final Float32List _materialInfo = Float32List(20);
 
   @override
   void execute(RenderGraphContext context) {
@@ -313,6 +323,8 @@ class VelocityPass extends RenderGraphPass {
     final preculledMoving = context.blackboard.get<List<RenderItem>>(
       kPrepassMovingItemsBlackboardKey,
     );
+    final cameraMoved =
+        camera != null && camera.position != _previousCameraPosition;
     final List<RenderItem> movingItems;
     if (preculledMoving != null) {
       movingItems = preculledMoving;
@@ -321,7 +333,13 @@ class VelocityPass extends RenderGraphPass {
       _renderScene.cull(frustum, (item) {
         if (!item.drawsColor) return;
         if ((item.layers & _layerMask) == 0) return;
-        if (!itemNeedsVelocity(item)) return;
+        if (!itemNeedsVelocity(
+          item,
+          frameSerial: _frameSerial,
+          cameraMoved: cameraMoved,
+        )) {
+          return;
+        }
         movingItems.add(item);
       }, additionalPlanes: _cullingPlanes);
     }
@@ -398,13 +416,6 @@ class VelocityPass extends RenderGraphPass {
     }
     final frameInfoView = context.transientsBuffer.emplace(
       ByteData.sublistView(frameInfoData),
-    );
-    final materialInfoData = Float32List(4);
-    materialInfoData[0] = _previousCameraPosition.x;
-    materialInfoData[1] = _previousCameraPosition.y;
-    materialInfoData[2] = _previousCameraPosition.z;
-    final materialInfoView = context.transientsBuffer.emplace(
-      ByteData.sublistView(materialInfoData),
     );
 
     final skinnedModelInfo = Float32List(4);
@@ -519,7 +530,6 @@ class VelocityPass extends RenderGraphPass {
           item,
           materialVertex,
           frameInfoView,
-          materialInfoView,
           linearDepth,
           boundPipeline,
         );

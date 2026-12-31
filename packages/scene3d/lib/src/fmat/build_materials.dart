@@ -588,6 +588,8 @@ Future<void> _buildMaterials({
     final manifest = <String, Object?>{};
     // Each material's own depth-pass entries, mapped to the material.
     final depthSurfaceOwners = <String, String>{};
+    // Each material's velocity vertex entry, mapped to the material.
+    final velocityVertexOwners = <String, String>{};
     // What the runtime binds for each entry it knows the bindings of.
     final boundResources = <String, List<String>>{};
     for (final materialPath in materialPaths) {
@@ -660,6 +662,9 @@ Future<void> _buildMaterials({
           'type': 'vertex',
           'file': vertFileName,
         };
+        if (vertexEntry == velocityVertexEntryName(compiled.sidecar)) {
+          velocityVertexOwners[vertexEntry] = entryName;
+        }
       });
 
       sidecars[entryName] = textVariants
@@ -671,8 +676,8 @@ Future<void> _buildMaterials({
     // Compile, with flutter_scene's shaders/ on the include path so the
     // generated shaders' framework `#include`s resolve directly (no copies).
     // A failed compile leaves the last good bundle in place. A material whose
-    // own depth passes are all that fails is rebuilt without them, so a depth
-    // pass can never fail an app's build.
+    // own depth passes or velocity vertex variant are all that fails is
+    // rebuilt without them, so neither can ever fail an app's build.
     while (true) {
       try {
         await buildTargetShaderBundle(
@@ -690,21 +695,34 @@ Future<void> _buildMaterials({
           // and index, not as a standalone shader bundle.
           copyToGeneratedTree: false,
         );
-        _lintMaterialBundle(
-          bundleFile,
-          manifest,
-          generatedDir,
-          depthSurfaceOwners,
-          boundResources,
-        );
+        _lintMaterialBundle(bundleFile, manifest, generatedDir, {
+          ...depthSurfaceOwners,
+          ...velocityVertexOwners,
+        }, boundResources);
         break;
       } catch (error) {
-        final failing = materialsFailingOnlyInDepthPasses(
-          error,
-          depthSurfaceOwners,
-          manifest.keys.toSet(),
-        );
-        if (failing == null) rethrow;
+        final blamed = entriesFailingOnlyIn(error, {
+          ...depthSurfaceOwners.keys,
+          ...velocityVertexOwners.keys,
+        }, manifest.keys.toSet());
+        if (blamed == null) rethrow;
+        for (final entry in blamed) {
+          final material = velocityVertexOwners.remove(entry);
+          if (material == null) continue;
+          manifest.remove(entry);
+          sidecars[material] = withoutVelocityVertex(
+            (sidecars[material]! as Map).cast<String, Object?>(),
+          );
+          stderr.writeln(
+            'flutter_scene: material "$material" ships without its velocity '
+            'vertex variant, so its motion vectors follow its node and not '
+            'its vertex stage. The variant failed to build:\n$error',
+          );
+        }
+        final failing = {
+          for (final entry in blamed)
+            if (depthSurfaceOwners[entry] case final material?) material,
+        };
         for (final material in failing) {
           depthSurfaceOwners.removeWhere((entry, owner) {
             if (owner != material) return false;
@@ -827,13 +845,14 @@ Future<void> _buildMaterials({
 }
 
 /// Checks the compiled [bundleFile] for shapes that build but misbehave on
-/// some backends. A problem in a material's own depth passes throws, so the
-/// caller drops them like a failed compile; any other is reported.
+/// some backends. A problem in a material's own depth passes or velocity
+/// vertex variant ([droppableOwners]) throws, so the caller drops them like a
+/// failed compile; any other is reported.
 void _lintMaterialBundle(
   File bundleFile,
   Map<String, Object?> manifest,
   Directory generatedDir,
-  Map<String, String> depthSurfaceOwners,
+  Map<String, String> droppableOwners,
   Map<String, List<String>> boundResources,
 ) {
   final glsl = <String, String>{
@@ -847,12 +866,12 @@ void _lintMaterialBundle(
     boundResources,
   );
   if (problems.isEmpty) return;
-  final inDepthPasses = {
+  final droppable = {
     for (final entry in problems.entries)
-      if (depthSurfaceOwners.containsKey(entry.key)) entry.key: entry.value,
+      if (droppableOwners.containsKey(entry.key)) entry.key: entry.value,
   };
-  if (inDepthPasses.isNotEmpty) {
-    throw StateError(describeLintProblems(inDepthPasses));
+  if (droppable.isNotEmpty) {
+    throw StateError(describeLintProblems(droppable));
   }
   stderr.writeln(
     'flutter_scene: material shaders that may misbehave on some backends:\n'

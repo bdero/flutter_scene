@@ -162,6 +162,8 @@ class FmatMaterial extends Material implements HotReloadableFmat {
        _velocityParameterNames = _parseVelocityParameterNames(
          metadata['velocity_parameters'],
        ),
+       _vertexReadsCameraPosition =
+           metadata['vertex_reads_camera_position'] == true,
        _features = _parseFeatures(metadata['features']),
        _skipsOcclusion = sidecarSkipsOcclusion(metadata),
        parameters = fragmentShader == null
@@ -266,9 +268,6 @@ class FmatMaterial extends Material implements HotReloadableFmat {
     final wasRenderOrder = renderOrder;
     final wasBlendState = blendState;
     _vertexShaders = vertexShaders;
-    _velocityParameterNames = _parseVelocityParameterNames(
-      metadata['velocity_parameters'],
-    );
     updateFromMetadata(fragmentShader, metadata);
     _setWhileLoading = 0;
     if (set & _setBlending != 0) super.blending = wasBlending;
@@ -847,46 +846,89 @@ class FmatMaterial extends Material implements HotReloadableFmat {
     return _vertexShaders?['velocity'];
   }
 
-  // Previous frame's material parameter block and the packed current/previous
-  // pair bound by the velocity variant for [_velocityFrameSerial].
-  int _velocityFrameSerial = -1;
-  ByteData? _velocityPreviousBlock;
-  ByteData? _velocityPackedBlock;
-  List<String>? _velocityParameterNames;
+  // The parameters the velocity variant carries, from the sidecar.
+  List<String> _velocityParameterNames;
 
-  // The sidecar's velocity-stage parameter subset, or null when the sidecar
-  // predates it (then every uniform parameter is packed).
-  static List<String>? _parseVelocityParameterNames(Object? raw) {
-    if (raw is! List) return null;
-    return [
+  // Whether the hook may read the camera position, from the sidecar.
+  bool _vertexReadsCameraPosition;
+
+  static List<String> _parseVelocityParameterNames(Object? raw) => [
+    if (raw is List)
       for (final name in raw)
         if (name is String) name,
-    ];
-  }
+  ];
+
+  // The frame the parameter history below was last advanced to.
+  int _velocityFrameSerial = -1;
+
+  // The parameter block as that frame first saw it, and as the frame before
+  // did. The latter is null unless the two frames are consecutive, so a
+  // material that sat out some frames comes back without motion.
+  ByteData? _velocityCurrentBlock;
+  ByteData? _velocityPreviousBlock;
+  bool _velocityParametersChanged = false;
+  VelocityParameterBlock? _velocityBlock;
+  gpu.Shader? _velocityBlockShader;
 
   void _resetVelocityParams() {
     _velocityFrameSerial = -1;
+    _velocityCurrentBlock = null;
     _velocityPreviousBlock = null;
-    _velocityPackedBlock = null;
+    _velocityParametersChanged = false;
+    _velocityBlock = null;
+    _velocityBlockShader = null;
   }
 
-  ByteData? _velocityBlockForFrame(int frameSerial) {
-    final current = parameters.snapshotBlock();
-    if (current == null) return null;
-    if (_velocityFrameSerial != frameSerial) {
-      final previous = _velocityPreviousBlock;
-      _velocityPackedBlock = parameters.packVelocityBlock(
-        previous,
-        parameterNames: _velocityParameterNames,
-      );
-      _velocityPreviousBlock = current;
-      _velocityFrameSerial = frameSerial;
-      return _velocityPackedBlock;
-    }
-    return _velocityPackedBlock ??= parameters.packVelocityBlock(
-      _velocityPreviousBlock,
-      parameterNames: _velocityParameterNames,
+  VelocityParameterBlock? _velocityBlockFor(gpu.Shader shader) {
+    if (identical(shader, _velocityBlockShader)) return _velocityBlock;
+    _velocityBlockShader = shader;
+    if (_velocityParameterNames.isEmpty) return _velocityBlock = null;
+    final slot = shader.cachedUniformSlot(kVelocityMaterialParamsBlock);
+    return _velocityBlock = parameters.velocityBlock(
+      _velocityParameterNames,
+      sizeInBytes: slot.sizeInBytes ?? 0,
+      offsetOf: slot.getMemberOffsetInBytes,
     );
+  }
+
+  // Moves the parameter history on to [frameSerial], once per frame. A
+  // negative serial is a render with no frame to count, which has no history.
+  // TODO(vertex-stage-velocity): a material two scenes draw in turn never sees
+  // consecutive serials, so its parameters add no motion. Keep a history per
+  // scene to cover it.
+  void _advanceVelocityHistory(int frameSerial, gpu.Shader shader) {
+    if (frameSerial >= 0 && frameSerial == _velocityFrameSerial) return;
+    final block = _velocityBlockFor(shader);
+    final consecutive =
+        frameSerial >= 0 && frameSerial == _velocityFrameSerial + 1;
+    _velocityFrameSerial = frameSerial;
+    if (block == null || frameSerial < 0) {
+      _velocityCurrentBlock = _velocityPreviousBlock = null;
+      _velocityParametersChanged = false;
+      return;
+    }
+    final last = consecutive ? _velocityCurrentBlock : null;
+    _velocityCurrentBlock = parameters.snapshotBlock(
+      reuse:
+          _velocityPreviousBlock ??
+          (consecutive ? null : _velocityCurrentBlock),
+    );
+    _velocityPreviousBlock = last;
+    _velocityParametersChanged = last != null && block.differsFrom(last);
+  }
+
+  @override
+  @internal
+  bool vertexStageMoved(
+    Geometry geometry, {
+    required int frameSerial,
+    required bool cameraMoved,
+  }) {
+    final shader = velocityVertexShaderForGeometry(geometry);
+    if (shader == null) return false;
+    _advanceVelocityHistory(frameSerial, shader);
+    return _velocityParametersChanged ||
+        (cameraMoved && _vertexReadsCameraPosition);
   }
 
   @override
@@ -897,11 +939,12 @@ class FmatMaterial extends Material implements HotReloadableFmat {
     TransientWriter transientsBuffer, {
     required int frameSerial,
   }) {
-    final velocityBlock = _velocityBlockForFrame(frameSerial);
-    if (velocityBlock != null) {
+    _advanceVelocityHistory(frameSerial, vertexShader);
+    final block = _velocityBlockFor(vertexShader);
+    if (block != null) {
       pass.bindUniform(
         vertexShader.cachedUniformSlot(kVelocityMaterialParamsBlock),
-        transientsBuffer.emplace(velocityBlock),
+        transientsBuffer.emplace(block.pack(_velocityPreviousBlock)),
       );
     }
     parameters.bindVertexSamplers(pass, vertexShader);
@@ -1175,6 +1218,8 @@ class FmatMaterial extends Material implements HotReloadableFmat {
     _velocityParameterNames = _parseVelocityParameterNames(
       metadata['velocity_parameters'],
     );
+    _vertexReadsCameraPosition =
+        metadata['vertex_reads_camera_position'] == true;
     _usesPlanarReflection = parsePlanarReflectionInput(
       metadata['engine_inputs'],
     );

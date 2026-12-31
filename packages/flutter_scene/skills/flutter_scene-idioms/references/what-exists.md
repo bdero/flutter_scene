@@ -348,6 +348,9 @@ at once and loads in the background: set parameters right away, read them only a
 `MaterialParameters` (typed, reflection-backed, throws on wrong type/name): `setFloat`, `setInt`,
 `setVec2/3/4`, `setMat4`, `setColor(name, Color)`, `setTexture(name, gpu.Texture, {sampler})`,
 `operator []=`, `parameterNames`, `samplerNames`, `hasUniformBlock`.
+A `vertex { }` hook's displacement reaches the motion vectors (TAA, `RenderInput.velocity`) only
+through a `material_params` value it reads or `camera_position`. Animate it by setting a parameter
+each frame, not through a vertex texture or attribute. Unskinned, non-instanced meshes only.
 
 ### Textures
 
