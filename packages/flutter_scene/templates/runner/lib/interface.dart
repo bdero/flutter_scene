@@ -189,7 +189,15 @@ class SignPainter {
   double time = 0;
   late DrawList2D list;
 
-  Rgba paint(Color color, [double alpha = 1]) => Rgba(
+  /// Has the last word on each color, for a scene that grades its own.
+  Rgba Function(Rgba color)? tone;
+
+  Rgba _toned(double r, double g, double b, double alpha) {
+    final color = Rgba(r, g, b, alpha);
+    return tone?.call(color) ?? color;
+  }
+
+  Rgba paint(Color color, [double alpha = 1]) => _toned(
     color.r * (1 - 0.3 * night),
     color.g * (1 - 0.36 * night),
     color.b * (1 - 0.16 * night),
@@ -197,7 +205,7 @@ class SignPainter {
   );
 
   Rgba light(Color color, [double alpha = 1]) =>
-      Rgba(color.r * gain, color.g * gain, color.b * gain, alpha);
+      _toned(color.r * gain, color.g * gain, color.b * gain, alpha);
 
   Color blend(Color a, Color b, double t) => Color.lerp(a, b, saturate(t))!;
 

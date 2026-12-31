@@ -78,7 +78,6 @@ class Fidelity {
   late final double flare = tier.pick(low: 0, medium: 0, high: 0.3);
   late final double shafts = tier.pick(low: 0, medium: 0, high: 0.22);
   late final double haze = tier.pick(low: 0.0032, medium: 0.0055, high: 0.006);
-  late final double contrast = tier.pick(low: 1.1, medium: 1.04, high: 1.04);
   late final double vignette = tier.pick(low: 0, medium: 0.22, high: 0.26);
 
   /// Seconds between bakes of the sky's light.
@@ -181,8 +180,16 @@ class Hour {
 
 double _mix(double a, double b, double t) => a + (b - a) * t;
 
-Rgba _paint(Color color, [double alpha = 1, double glow = 1]) =>
-    Rgba(color.r * glow, color.g * glow, color.b * glow, alpha);
+/// The print's color grade. It is worked into every color drawn, since a grade
+/// over the finished picture costs a slow device more than anything it draws.
+/// All it does is linear, so it holds through blending and fog.
+Vector3 _grade(Vector3 light, [double saturation = 1.04]) {
+  final pushed = (light - Vector3.all(0.18)) * 1.1 + Vector3.all(0.18);
+  final gray = pushed.dot(Vector3(0.2126, 0.7152, 0.0722));
+  final graded = Vector3.all(gray) * (1 - saturation) + pushed * saturation;
+  Vector3.max(graded, Vector3.zero(), graded);
+  return graded;
+}
 
 Quaternion _turn(double x, double y, double z, double angle) =>
     Quaternion.axisAngle(Vector3(x, y, z), angle);
@@ -206,10 +213,41 @@ class _Surface {
   final PhysicallyBasedMaterial lit = PhysicallyBasedMaterial();
   final UnlitMaterial flat = UnlitMaterial();
 
-  /// Colors the print for the hour with [tint].
-  void ink(Vector3 tint) {
-    final base = color.toLinearRgb()..multiply(tint);
-    flat.baseColorFactor = Vector4(base.x, base.y, base.z, 1);
+  // The colors this surface shows, in the light of an upward face. White
+  // stands for the canyon, which has its own at every corner.
+  late final List<Vector3> _samples = [
+    for (final shown
+        in color == Palette.white
+            ? [Palette.sand, Palette.desert, ...Palette.strata]
+            : [color])
+      shown.toLinearRgb()..multiply(shade(0, 1, 0)),
+  ];
+  late final List<Vector3> _printed = [
+    for (final sample in _samples) _press(sample),
+  ];
+
+  // Graded, and never quite black, so a tint can still bring a channel up.
+  static Vector3 _press(Vector3 light) {
+    final graded = _grade(light);
+    Vector3.max(graded, Vector3.all(0.003), graded);
+    return graded;
+  }
+
+  /// Colors the print for [light], a multiple of the golden light it was baked
+  /// in, and drains it to [saturation].
+  ///
+  /// A grade is not a tint, so this is the tint that brings what the surface
+  /// shows nearest to being graded in that light.
+  void ink(Vector3 light, double saturation) {
+    final reach = Vector3.zero(), weight = Vector3.zero();
+    for (final (i, sample) in _samples.indexed) {
+      final printed = _printed[i];
+      final wanted = _grade(sample.clone()..multiply(light), saturation);
+      reach.add(wanted..multiply(printed));
+      weight.add(printed.clone()..multiply(printed));
+    }
+    reach.divide(weight);
+    flat.baseColorFactor = Vector4(reach.x, reach.y, reach.z, 1);
   }
 
   static final Vector3 _sun = Vector3(0.36, 0.5, -0.78);
@@ -221,18 +259,22 @@ class _Surface {
         Vector3(0.36, 0.33, 0.43) * (0.8 + 0.2 * y);
   }
 
-  /// [geometry] with its shading multiplied into its colors.
-  static MeshGeometry bake(MeshGeometry geometry) {
+  /// [geometry] with this color, its shading and the print's grade worked into
+  /// its own colors.
+  MeshGeometry bake(MeshGeometry geometry) {
+    final base = color.toLinearRgb();
     final data = geometry.extractMeshData();
     final normals = data.normals!;
     final colors = data.colors ?? Float32List(data.vertexCount * 4)
       ..fillRange(0, data.colors == null ? data.vertexCount * 4 : 0, 1);
     for (var i = 0; i < data.vertexCount; i++) {
       final n = i * 3;
-      final light = shade(normals[n], normals[n + 1], normals[n + 2]);
-      for (var channel = 0; channel < 3; channel++) {
-        colors[i * 4 + channel] *= light[channel];
-      }
+      final light = shade(normals[n], normals[n + 1], normals[n + 2])
+        ..multiply(base)
+        ..multiply(
+          Vector3(colors[i * 4], colors[i * 4 + 1], colors[i * 4 + 2]),
+        );
+      _press(light).copyIntoArray(colors, i * 4);
     }
     return MeshGeometry.fromArrays(
       positions: data.positions,
@@ -255,7 +297,7 @@ class _Dressed {
 
   final MeshGeometry geometry;
   final _Surface surface;
-  late final MeshGeometry printed = _Surface.bake(geometry);
+  late final MeshGeometry printed = surface.bake(geometry);
   late final Mesh mesh;
 
   void wear({required bool print}) => mesh.primitives.first
@@ -442,7 +484,7 @@ class World {
       ..godRays.intensity = 0
       ..godRays.density = 0.35
       ..godRays.maxDistance = 90;
-    post.colorGrading.enabled = true;
+    post.colorGrading.contrast = 1.04;
     post.vignette.intensity = post.bloom.intensity = 0;
     post.bloom.threshold = 1.05;
     post.bloom.lensFlare
@@ -502,7 +544,7 @@ class World {
     Node solid(_Sketch sketch) => Node(name: 'Rock')
       ..mesh = sketch.fine
           ? Mesh(sketch.build(), rock.lit)
-          : Mesh(_Surface.bake(sketch.build()), rock.flat)
+          : Mesh(rock.bake(sketch.build()), rock.flat)
       // Rock holds still, so its shadows are kept between frames.
       ..shadowStatic = true;
     _canyon = [for (var i = 0; i <= _pieceCount; i++) Node(name: 'Canyon')];
@@ -650,9 +692,9 @@ class World {
       ..color = h.light
       ..intensity = h.power;
     _sky
-      ..zenithColor = h.top
-      ..horizonColor = h.horizon
-      ..groundColor = h.haze
+      ..zenithColor = _tone(h.top)
+      ..horizonColor = _tone(h.horizon)
+      ..groundColor = _tone(h.haze)
       ..sunDirection = Vector3(side, moonlit ? 0.4 : slope(h.sun), -1)
       ..sunColor = h.light * (moonlit ? 0.12 : 0.05 * h.power);
     // A little gray keeps rock in the shade from soaking up the sky's hue.
@@ -677,11 +719,11 @@ class World {
     final shafts = f.shafts * math.min(1, h.power / 6) * follow;
     scene
       ..environmentIntensity = h.fill
-      ..fog.color = h.haze
+      ..fog.color = _tone(h.haze)
       ..fog.density = ease(scene.fog.density, f.haze);
     post.colorGrading
-      ..saturation = 1.04 - 0.55 * ending
-      ..contrast = ease(post.colorGrading.contrast, f.contrast);
+      ..enabled = !f.printed
+      ..saturation = _saturation;
     bool shows(double strength) => strength > 0.01;
     bloom.enabled = shows(bloom.intensity = ease(bloom.intensity, f.bloom));
     flare.enabled = shows(
@@ -700,10 +742,31 @@ class World {
   // The print has no lights, so its inks change with the hour instead. Shards
   // keep their own glow.
   void _inkTheHour(Hour h) {
-    final tint = _lightOf(h)..divide(_goldenLight);
+    final light = _lightOf(h)..divide(_goldenLight);
     for (final surface in _Surface.all) {
-      surface.ink(surface == _glow ? Vector3.all(3.4) : tint);
+      surface.ink(surface == _glow ? Vector3.all(3.4) : light, _saturation);
     }
+  }
+
+  // Color drains away as a run ends.
+  double get _saturation => 1.04 - 0.55 * ending;
+
+  // A color of the scene, graded here when nothing grades the picture.
+  Vector3 _tone(Vector3 light) =>
+      fidelity.printed ? _grade(light, _saturation) : light;
+
+  /// [color] as paint for the canvas layers that stand in the scene.
+  Rgba paint(Color color, [double alpha = 1, double glow = 1]) =>
+      tone(Rgba(color.r * glow, color.g * glow, color.b * glow, alpha));
+
+  /// The same for a color that is mixed already.
+  Rgba tone(Rgba color) {
+    if (!fidelity.printed) return color;
+    final graded = _tone(color.toLinearRgb());
+    double encode(double level) => level <= 0.0031308
+        ? level * 12.92
+        : 1.055 * math.pow(level, 1 / 2.4) - 0.055;
+    return Rgba(encode(graded.x), encode(graded.y), encode(graded.z), color.a);
   }
 
   static Vector3 _lightOf(Hour h) =>
@@ -777,7 +840,7 @@ class World {
     final light = _light.direction;
     final reach = Vector2(light.x, light.z) / -light.y;
     final strength = 0.42 * math.min(1, _light.intensity / 5);
-    final paint = _paint(const Color(0xFF33306E), strength);
+    final paint = this.paint(const Color(0xFF33306E), strength);
     void cast(Cast shape, double x, double y, {double lift = 0}) {
       if (y > 14 || y < -75) return;
       list.strip(shape.steps, (t, second) {
@@ -818,7 +881,7 @@ class World {
     // A soft contact that shrinks as the runner leaves the ground.
     for (final size in const [0.42, 0.3, 0.18]) {
       final near = size / (1 + run.height);
-      final soft = _paint(const Color(0xFF33306E), 0.16);
+      final soft = this.paint(const Color(0xFF33306E), 0.16);
       list.box(
         run.x - near,
         -near * 0.7,
@@ -1072,6 +1135,7 @@ class _Scarf {
   final Float32List _normals = Float32List(_count * 6);
   final Float32List _colors = Float32List(_count * 8);
   final _Surface _cloth = _Surface(Palette.cream);
+  final Vector3 _dye = Palette.cream.toLinearRgb();
   final List<Spring3> _joints = [
     for (var i = 0; i < _count; i++)
       Spring3.withResponse(response: 0.06 + 0.006 * i, dampingRatio: 0.5),
@@ -1120,10 +1184,9 @@ class _Scarf {
         edge.copyIntoArray(_points, index);
         normal.copyIntoArray(_normals, index);
         final up = normal.y < 0 ? -1.0 : 1.0;
-        final light = _Surface.shade(
-          normal.x * up,
-          normal.y * up,
-          normal.z * up,
+        final light = _Surface._press(
+          _Surface.shade(normal.x * up, normal.y * up, normal.z * up)
+            ..multiply(_dye),
         );
         _colors.setAll((i * 2 + side) * 4, [light.x, light.y, light.z, 1]);
       }
@@ -1258,6 +1321,8 @@ class CanvasArt {
   final Spring _flap = Spring.withResponse(response: 1.4, dampingRatio: 0.18);
   double _bestAge = 9, _bestAt = 0, _landAge = 9;
 
+  Rgba _paint(Color color, [double alpha = 1, double glow = 1]) =>
+      world.paint(color, alpha, glow);
   SundownRun get _run => world.run;
   double get _time => world.time;
   double get _night => world.hour.night;
@@ -1581,6 +1646,7 @@ class CanvasArt {
     ..time = world.calm ? 0 : _time
     ..night = _night
     ..shine = world.shine
+    ..tone = world.tone
     ..halo = 0.2
     ..soft = world.fidelity.antiAliasing == AntiAliasingMode.none
     ..gain = _mix(1, 1.35, world.shine);
@@ -1950,10 +2016,7 @@ class _Pool {
   _Pool(Scene scene, String name, MeshGeometry geometry, _Surface surface)
     : _meshes = [
         InstancedMesh(geometry: geometry, material: surface.lit),
-        InstancedMesh(
-          geometry: _Surface.bake(geometry),
-          material: surface.flat,
-        ),
+        InstancedMesh(geometry: surface.bake(geometry), material: surface.flat),
       ],
       _nodes = [Node(name: name), Node(name: name)] {
     for (final (i, mesh) in _meshes.indexed) {
