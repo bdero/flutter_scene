@@ -2,6 +2,7 @@ import 'package:scene3d/src/geometry/geometry.dart';
 import 'package:scene3d/src/geometry/morph_targets.dart';
 import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/mesh_draw.dart';
+import 'package:scene3d/src/pre_pass_epoch.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
 /// Represents a single part of a [Mesh], containing both [Geometry] and [Material] properties.
@@ -18,19 +19,35 @@ import 'package:vector_math/vector_math.dart' as vm;
 /// {@category Geometry}
 base class MeshPrimitive implements MeshDrawSource {
   /// Pairs [geometry] with the [material] used to shade it.
-  MeshPrimitive(this.geometry, this.material);
+  MeshPrimitive(Geometry geometry, Material material)
+    : _geometry = geometry,
+      _material = material;
 
   /// The vertex/index data drawn by this primitive.
   ///
   /// Assigning a new geometry while the owning node is in a scene takes effect
   /// on the next frame.
-  Geometry geometry;
+  Geometry get geometry => _geometry;
+  set geometry(Geometry value) {
+    if (identical(_geometry, value)) return;
+    _geometry = value;
+    PrePassEpoch.bump();
+  }
+
+  Geometry _geometry;
 
   /// The shader and per-material parameters used to render [geometry].
   ///
   /// Assigning a new material while the owning node is in a scene takes effect
   /// on the next frame.
-  Material material;
+  Material get material => _material;
+  set material(Material value) {
+    if (identical(_material, value)) return;
+    _material = value;
+    PrePassEpoch.bump();
+  }
+
+  Material _material;
 
   /// Whether this primitive draws in the opaque/translucent color passes.
   /// Defaults to `true`.
@@ -39,7 +56,14 @@ base class MeshPrimitive implements MeshDrawSource {
   /// node or the primitive hides it. Independent of [castsShadow]; a
   /// primitive can stay invisible while still casting a shadow.
   /// {@category Geometry}
-  bool visible = true;
+  bool get visible => _visible;
+  set visible(bool value) {
+    if (_visible == value) return;
+    _visible = value;
+    PrePassEpoch.bump();
+  }
+
+  bool _visible = true;
 
   /// Whether this primitive casts shadows. Defaults to `true`.
   ///
@@ -47,7 +71,14 @@ base class MeshPrimitive implements MeshDrawSource {
   /// [visible], so a primitive can render while opting out of
   /// self-shadowing, or stay invisible while still casting a shadow.
   /// {@category Geometry}
-  bool castsShadow = true;
+  bool get castsShadow => _castsShadow;
+  set castsShadow(bool value) {
+    if (_castsShadow == value) return;
+    _castsShadow = value;
+    PrePassEpoch.bump();
+  }
+
+  bool _castsShadow = true;
 
   /// Picks the instances and index range each draw uses, or null to draw
   /// everything. See [MeshDrawSelector].
