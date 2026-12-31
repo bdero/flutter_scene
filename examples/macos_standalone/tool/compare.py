@@ -25,7 +25,7 @@ def build():
                    cwd=METAL, check=True, stdout=sys.stderr)
 
 
-def run(backend, args=(), env=None):
+def run(backend, args=(), env=None, *, expected_rows=6):
     folder, binary = APPS[backend]
     rows = []
     first_ms = None
@@ -43,7 +43,7 @@ def run(backend, args=(), env=None):
                 rows.append(row)
             else:
                 print(line.rstrip(), file=sys.stderr)
-        if process.wait() or first_ms is None or len(rows) != 6:
+        if process.wait() or first_ms is None or len(rows) != expected_rows:
             raise RuntimeError(f'Incomplete {backend} run')
     return dict(backend=backend, first_ms=first_ms, rows=rows)
 

@@ -11,6 +11,7 @@ import 'package:scene_core/gpu_backend.dart' as gpu;
 import 'orrery.dart';
 import 'instanced_city.dart';
 import 'stress_scenes.dart';
+import 'tiled_terrain.dart';
 
 const benchmarkWarmup = 30, benchmarkSamples = 180, _depth = 3;
 const benchmarkWidth = 960, benchmarkHeight = 540;
@@ -42,6 +43,9 @@ Future<void> runOffscreenBenchmark(
   String backend, {
   List<CityCulling> city = const [],
   CityVisibility? visibility,
+  bool terrain = false,
+  bool merged = false,
+  DrawTiles? drawTiles,
   BenchSubmission Function(BenchSubmission Function())? frameScope,
   Future<void> Function(String, gpu.Texture)? capture,
   BenchSubmission Function(FrameCompletion Function()) submit = _submit,
@@ -56,7 +60,9 @@ Future<void> runOffscreenBenchmark(
     ),
   );
   try {
-    final workloads = city.isEmpty
+    final workloads = terrain
+        ? ['terrain_16k']
+        : city.isEmpty
         ? ['orrery', ...comparisonScenarios, 'lights_256_10k']
         : [for (final mode in city) 'city_${mode.name}'];
     for (final name in workloads) {
@@ -64,7 +70,13 @@ Future<void> runOffscreenBenchmark(
       final Camera camera;
       final void Function(int) animate;
       InstancedCity? towers;
-      if (city.isNotEmpty) {
+      TiledTerrain? tiles;
+      if (terrain) {
+        tiles = TiledTerrain(drawTiles: drawTiles, merged: merged);
+        scene = tiles.scene;
+        camera = tiles.camera;
+        animate = tiles.animate;
+      } else if (city.isNotEmpty) {
         final model = InstancedCity(
           gpuCulling: name == 'city_gpu',
           visibility: visibility,
@@ -169,7 +181,7 @@ Future<void> runOffscreenBenchmark(
 
       try {
         await batch(0, 1);
-        if (name == 'orrery') {
+        if (terrain || name == 'orrery') {
           stdout.writeln('OFFSCREEN_READY');
           await stdout.flush();
         }
@@ -223,6 +235,7 @@ Future<void> runOffscreenBenchmark(
       } finally {
         await Future.wait(pending);
         scene.dispose();
+        tiles?.dispose();
       }
     }
   } finally {

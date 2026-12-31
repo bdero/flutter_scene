@@ -19,6 +19,9 @@ final class MetalGpuTiming {
 
   final _clock = Stopwatch()..start();
   int _mappingReuses = 0;
+  int _directDraws = 0, _indexedDraws = 0, _maxDirect = 0;
+  int _packetCalls = 0, _packetDraws = 0, _batchDraws = 0;
+
   int _uploadTicks = 0, _submitTicks = 0, _encoderTicks = 0;
   int _uploadBytes = 0,
       _commits = 0,
@@ -42,6 +45,12 @@ final class MetalGpuTiming {
     'memorylessAttachments': _memoryless,
     'skippedBindings': _skipped,
     'offsetOnlyBindings': _offsets,
+    'directDraws': _directDraws,
+    'indexedDraws': _indexedDraws,
+    'maxDirectPerPass': _maxDirect,
+    'packetCalls': _packetCalls,
+    'packetDraws': _packetDraws,
+    'batchDraws': _batchDraws,
   };
 
   /// Sum of the command buffer intervals, not a CPU-to-GPU latency or a
@@ -168,11 +177,20 @@ final class _Commands extends CommandBuffer {
         ..storeAction = _stores[a.stencilStoreAction.index];
     }
     _hasWork = true;
-    return active = _Pass(
+    final stream = context.automaticStream;
+    if (stream?._pass != null) {
+      throw StateError('A packet stream requires sequential render passes');
+    }
+    final pass = active = _Pass(
       context,
       renderTarget,
       cmd.makeRenderCommandEncoder(descriptor: d)!,
     );
+    if (stream != null) {
+      stream._pass = pass;
+      pass._streaming = stream;
+    }
+    return pass;
   }
 
   @override
@@ -378,9 +396,17 @@ final class _Pass extends RenderPass {
   }
 
   void _end() {
-    if (_streaming != null) throw StateError('Cannot end a streaming pass');
-    _encoder.endEncoding();
-    _ended = true;
+    final stream = _streaming;
+    if (stream != null && !identical(stream, context.automaticStream)) {
+      throw StateError('Cannot end a streaming pass');
+    }
+    try {
+      stream?._flush();
+    } finally {
+      stream?._detach();
+      _encoder.endEncoding();
+      _ended = true;
+    }
   }
 
   final blend = <int, _Blend>{};
@@ -732,9 +758,17 @@ final class _Pass extends RenderPass {
     }
   }
 
+  int _directInPass = 0;
+  void _countDirect(MetalGpuTiming timing, int count) {
+    timing._directDraws += count;
+    _directInPass += count;
+    timing._maxDirect = math.max(timing._maxDirect, _directInPass);
+  }
+
   @override
   void draw(int vertexCount, {int instanceCount = 1}) {
     _prepare();
+    if (context.timing case final timing?) _countDirect(timing, 1);
     if (_streaming case final stream?) {
       return stream._draw(vertexCount, instanceCount);
     }
@@ -750,6 +784,7 @@ final class _Pass extends RenderPass {
   void drawIndexed(int indexCount, {int instanceCount = 1}) {
     _prepare();
     final view = indices!;
+    if (context.timing case final timing?) timing._indexedDraws++;
     if (_streaming case final stream?) {
       return stream._draw(indexCount, instanceCount, indices: view);
     }

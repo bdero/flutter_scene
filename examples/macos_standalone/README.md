@@ -417,6 +417,53 @@ or `--runs 1` for a smoke test.
   Flutter starts its normal macOS host window. The Dart CLI is headless.
   Host overhead affects both metrics.
 
+### Full Scene packet benchmark
+
+Run from this directory on macOS with Flutter, Dart, Python 3 and the Xcode
+command line tools. Keep Metal API validation disabled for timing.
+
+```sh
+python3 tool/compare_scene_packets.py
+python3 tool/compare_scene_packets.py --report build/scene-packets.json
+```
+
+Use `--no-build` only with the matching release hosts. This benchmark uses
+`lib/metal_compare.dart` in the Flutter app. The individual draw benchmark
+builds a different entry point in the same app.
+
+The first experiment runs the six standard workloads in all six orders
+of Flutter GPU, direct Dart Metal and the general packet stream. Both
+standalone modes enable all five Metal frame optimizations. Each Metal
+run records non-indexed and indexed draw counts, the maximum number of
+non-indexed draws in any pass, encoder calls and the number of draws that
+actually used each packet path. A pass with fewer than two non-indexed
+draws cannot combine draws using `MetalVertexBatch`.
+
+The second experiment uses a separate [rotating terrain](../stress_scenes/lib/tiled_terrain.dart)
+with a physically based material, directional lighting and a shadow map.
+It deliberately issues one draw for each of 128 × 128 tiles in both shadow
+and color passes, plus a final fullscreen draw. This isolates a case with
+two long runs of compatible draws. The same geometry also permits a merged
+control with three draws per frame. Each of seven paths occupies every
+launch position once.
+
+| Mode | Work performed |
+| --- | --- |
+| `flutter` | Scene through Flutter GPU |
+| `metal` | Scene through Dart Metal |
+| `packets` | General stream around all Scene passes, including indexed draws |
+| `fixed` | Rebuild one batch per terrain pipeline from individual tile views |
+| `bulk` | Rebuild the packets for each contiguous tile range in one call |
+| `replay` | Reuse the tile packets while Scene updates transforms and uniforms |
+| `merged` | Submit the entire terrain vertex range once per pass on Dart Metal |
+
+The table shows median offscreen FPS, medians of frame CPU and Metal GPU
+p50s, and Scene pass CPU time. GPU intervals may overlap. The runner checks
+the workload, per-path coverage and the last completed RGBA frame of each
+workload after timing. It uses the existing narrow orrery tolerance from
+`compare_optimizations.py` and requires exact matches everywhere else.
+Readbacks are inside the Flutter app sandbox and removed after comparison.
+
 ### Isolating Metal optimizations
 
 From this directory, run the [comparison](tool/compare_optimizations.py)

@@ -282,6 +282,82 @@ void main() {
         },
       );
 
+      test(
+        'automatic stream drains each pass and reports every draw',
+        () async {
+          final stream = MetalCommandStream.open(library, capacity: 3);
+          addTearDown(stream.dispose);
+          final done = Completer<gpu.CompletionStatus>();
+          final timed = backend.timeGpuWork(
+            () => stream.encodePasses(backend, () {
+              final commands = context.createCommandBuffer();
+              final first = begin(commands);
+              expect(MetalVertexBatch.pipelineOf(first), same(pipeline));
+              first.bindVertexBuffer(views.first);
+              first.draw(3);
+              first.bindIndexBuffer(small, .int16);
+              first.drawIndexed(3);
+              final second = begin(commands);
+              second.bindVertexBuffer(views[1]);
+              second.draw(3);
+              second.bindVertexBuffer(views[2]);
+              second.draw(3);
+              commands.submit(completionCallback: done.complete);
+            }),
+          );
+          expect(await done.future, gpu.CompletionStatus.successful);
+          final metrics = timed.timing.metrics;
+          expect(metrics['directDraws'], 3);
+          expect(metrics['indexedDraws'], 1);
+          expect(metrics['maxDirectPerPass'], 2);
+          expect(metrics['packetDraws'], 4);
+          expect(metrics['packetCalls'], greaterThanOrEqualTo(2));
+          expect(await backend.readTextureAsync(color), [
+            for (var i = 0; i < 4; i++) ...[255, 128, 0, 255],
+          ]);
+        },
+      );
+
+      test(
+        'automatic stream rejects overlapping passes and unwinds on failure',
+        () async {
+          final stream = MetalCommandStream.open(library);
+          addTearDown(stream.dispose);
+          final unfinished = context.createCommandBuffer();
+          expect(
+            () => stream.encodePasses(backend, () {
+              final pass = begin(unfinished);
+              expect(stream.dispose, throwsStateError);
+              expect(
+                () => stream.encodePasses(backend, () {}),
+                throwsStateError,
+              );
+              expect(
+                () => begin(context.createCommandBuffer()),
+                throwsStateError,
+              );
+              pass.bindVertexBuffer(views.first);
+              pass.draw(3);
+            }),
+            throwsStateError,
+          );
+          expect(() => unfinished.submit(), throwsStateError);
+          // The stream and backend must both be reusable after the error.
+          final done = Completer<gpu.CompletionStatus>();
+          stream.encodePasses(backend, () {
+            final recovered = context.createCommandBuffer();
+            final pass = begin(recovered);
+            pass.bindVertexBuffer(views.last);
+            pass.draw(3);
+            recovered.submit(completionCallback: done.complete);
+          });
+          expect(await done.future, gpu.CompletionStatus.successful);
+          expect(await backend.readTextureAsync(color), [
+            for (var i = 0; i < 4; i++) ...[255, 255, 0, 255],
+          ]);
+        },
+      );
+
       test('a failed stream prevents partial submission', () {
         final stream = MetalCommandStream.open(library);
         addTearDown(stream.dispose);

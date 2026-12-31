@@ -57,6 +57,42 @@ final class MetalCommandStream extends _PacketBuffer {
   final _resources = Set<_Buffer>.identity();
   _Pass? _pass;
   int _used = 0, _calls = 0;
+  bool _automatic = false;
+
+  /// Stream all sequential render passes opened and submitted synchronously
+  /// by [render]. Each pass and each immediate state change drains the stream.
+  T encodePasses<T>(MetalBackend backend, T Function() render) {
+    final context = backend._context;
+    if (_disposed ||
+        _automatic ||
+        _pass != null ||
+        context.automaticStream != null) {
+      throw StateError('Expected an idle stream and Metal backend');
+    }
+    _automatic = true;
+    context.automaticStream = this;
+    _native.reset();
+    _calls = 0;
+    try {
+      final result = render();
+      if (_pass != null) throw StateError('Render pass left open');
+      return result;
+    } finally {
+      context.automaticStream = null;
+      _automatic = false;
+      if (_pass case final pass?) {
+        _detach();
+        pass._end();
+      }
+    }
+  }
+
+  void _detach() {
+    _pass!._streaming = null;
+    _pass = null;
+    _used = 0;
+    _resources.clear();
+  }
 
   /// Record synchronously on an open Metal pass. A full stream or another
   /// encoder operation (e.g. a texture or pipeline change) drains packets in
@@ -65,6 +101,7 @@ final class MetalCommandStream extends _PacketBuffer {
   ({int calls, int nativeUs}) encode(RenderPass pass, void Function() record) {
     final render = pass as _Pass;
     if (_disposed ||
+        _automatic ||
         _pass != null ||
         render._streaming != null ||
         render._ended) {
@@ -83,10 +120,7 @@ final class MetalCommandStream extends _PacketBuffer {
       complete = true;
       return (calls: _calls, nativeUs: _native.elapsedMicroseconds);
     } finally {
-      render._streaming = null;
-      _pass = null;
-      _used = 0;
-      _resources.clear();
+      _detach();
       // Earlier chunks may already be on the encoder. Close it and prevent
       // the owning command buffer from submitting a partial frame.
       if (!complete) render._end();
@@ -117,6 +151,7 @@ final class MetalCommandStream extends _PacketBuffer {
       throw RangeError('Draw counts must fit in uint32');
     }
     final pass = _pass!;
+    if (pass.context.timing case final timing?) timing._packetDraws++;
     var op = _Op.draw;
     if (indices != null) {
       final short = pass.indexType == .int16;
@@ -163,13 +198,16 @@ final class MetalCommandStream extends _PacketBuffer {
       if (!buffer.isValid) throw StateError('Released buffer');
     }
     _submit(_pass!, _used ~/ 4);
+    if (_pass!.context.timing case final timing?) timing._packetCalls++;
     _calls++;
     _used = 0;
     _resources.clear();
   }
 
   void dispose() {
-    if (_pass != null) throw StateError('Cannot dispose an active stream');
+    if (_pass != null || _automatic) {
+      throw StateError('Cannot dispose an active stream');
+    }
     if (_disposed) return;
     _dispose();
   }
@@ -180,6 +218,10 @@ final class MetalCommandStream extends _PacketBuffer {
 /// [capacity] counts draws. Each draw still emits a vertex binding and a Metal
 /// draw. Use [MetalCommandStream] for mixed states, buffers or indexed draws.
 final class MetalVertexBatch extends _PacketBuffer {
+  /// Identify the current pipeline when recording inside a Scene geometry.
+  static RenderPipeline pipelineOf(RenderPass pass) =>
+      (pass as _Pass).pipeline ?? (throw StateError('No pipeline bound'));
+
   MetalVertexBatch.open(
     String library, {
     required RenderPipeline pipeline,
@@ -317,7 +359,12 @@ final class MetalVertexBatch extends _PacketBuffer {
       render._buffers[(true, _index)] = (buffer.native, lastOffset);
     }
     final timing = render.context.timing;
-    if (timing != null) timing._offsets += _length - 1;
+    if (timing != null) {
+      timing._offsets += _length - 1;
+      timing._batchDraws += _length;
+      timing._packetCalls++;
+      render._countDirect(timing, _length);
+    }
     return (calls: 1, nativeUs: _native.elapsedMicroseconds);
   }
 

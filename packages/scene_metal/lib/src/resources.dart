@@ -38,6 +38,7 @@ final class _Context extends GpuContext {
   final device =
       MTLCreateSystemDefaultDevice() ?? (throw StateError('No Metal device'));
   MetalGpuTiming? timing;
+  MetalCommandStream? automaticStream;
   late final queue = device.makeCommandQueue()!;
   final samplers = <Object, MTLSamplerState>{};
   static final _defaultSampler = SamplerOptions();

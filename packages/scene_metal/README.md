@@ -87,6 +87,28 @@ can be reused with a new command buffer. See the
 [draw comparison](../../examples/macos_standalone/README.md#individual-draw-calls)
 for the AOT benchmark and validation steps.
 
+### Streaming a Scene frame
+
+Use `encodePasses` to capture buffer changes and direct and indexed draws
+when Scene owns the passes. It accepts a synchronous producer of sequential
+render passes on one backend. For example, wrap the call to
+`scene.renderViewsToTargets` and await the returned frame outside the scope.
+
+```dart
+final frame = stream.encodePasses(backend, () => scene.renderViewsToTargets(views));
+await frame.whenGpuDone;
+```
+
+Submit all commands before returning from the callback. Nested recording,
+overlapping render passes and disposing a busy stream are rejected. An
+unfinished pass is closed and its command buffer cannot be submitted.
+Commands already committed to Metal remain submitted.
+
+The general stream preserves the order of state changes. A frame can
+require several packet calls even with few draws. For a known compatible
+range inside a custom geometry, use `MetalVertexBatch.pipelineOf(pass)`
+to key a separate batch per pipeline. Choose one recording method per pass.
+
 ### Reusing draw packets
 
 For repeated direct draws from one vertex buffer, `MetalVertexBatch` resolves
