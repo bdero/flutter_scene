@@ -46,6 +46,7 @@
 * `SceneDevCommands.register` exposes an app's own commands to those tools, and `SceneDevTools.enabled` turns the debug service off. Release and profile builds carry none of it.
 * Small text drawn from glyph curves costs up to a third less GPU time, with the same pixels.
 * `PhysicallyBasedMaterial.castsShadowWhenTranslucent` keeps a blended material's shadow, so a mesh that fades in or out does not lose it.
+* Fix the far shadow cascades lagging behind a directional light that turns every frame, then jumping when it stopped or had turned 5 degrees.
 * `TextGeometry.extrude` builds a text layout as a solid mesh with the holes in letters cut through, and `TextBevel` rounds or chamfers its front edge. `TextGeometry.extrudeGlyphs` builds a solid and a position for each letter, to animate them one at a time.
 
 ## 0.25.3

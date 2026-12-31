@@ -51,6 +51,7 @@
 * `dart run flutter_scene:init --template <name>` writes a complete starter game under `lib/` and a flutter_scene section to `AGENTS.md`. The templates are `stacker` (a one-tap stacking game), `runner` (a three-lane runner) and `arena` (top-down survival), each with its own vector interface and bundled typefaces, a difficulty ramp, pause and settings screens and a saved best score. Each draws three quality tiers from one table, and its low tier uses no lit materials.
 * Small text drawn from glyph curves costs up to a third less GPU time, with the same pixels.
 * `PhysicallyBasedMaterial.castsShadowWhenTranslucent` keeps a blended material's shadow, so a mesh that fades in or out does not lose it.
+* Fix the far shadow cascades lagging behind a directional light that turns every frame, then jumping when it stopped or had turned 5 degrees.
 * `TextGeometry.extrude` builds a text layout as a solid mesh with the holes in letters cut through, and `TextBevel` rounds or chamfers its front edge. `TextGeometry.extrudeGlyphs` builds a solid and a position for each letter, to animate them one at a time.
 
 ## 0.25.3

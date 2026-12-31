@@ -53,6 +53,9 @@ class ShadowCascadeCacheEntry {
 
   /// Whether the tile has ever been rendered with the current parameters.
   bool hasContent = false;
+
+  /// The plan that last rendered the tile, counted by its cache.
+  int renderedPlan = 0;
 }
 
 /// A static tile the shadow pass must (re)render this frame.
@@ -93,9 +96,11 @@ class ShadowCachePlan {
 /// camera can move and turn inside the slack before a cascade must
 /// re-render. Stale tiles (a static caster appeared or vanished, or the light
 /// turned by up to [maxDirectionLagDegrees]) refresh at most
-/// [maxAmortizedRefreshes] per frame, nearest cascade first, so streaming
-/// worlds and a stepped sun never pay for every cascade at once. A stale tile
-/// keeps sampling through the matrix it was rendered with until it refreshes.
+/// [maxAmortizedRefreshes] per frame, the tile that has waited longest first
+/// and the nearest of those, so streaming worlds and a moving sun never pay
+/// for every cascade at once and no cascade is passed over while the sun keeps
+/// moving. A stale tile keeps sampling through the matrix it was rendered with
+/// until it refreshes.
 class DirectionalShadowCache {
   /// How much larger than the ideal bounding sphere each tile is rendered.
   /// Costs ~13% effective resolution; buys re-render-free camera movement
@@ -121,6 +126,7 @@ class DirectionalShadowCache {
   int _casterChannelMask = 0xFF;
   int _renderedShadowRevision = -1;
   ShadowRefreshMode _refreshMode = ShadowRefreshMode.everyFrame;
+  int _plans = 0;
 
   /// The depth attachment every tile refresh renders with, allocated lazily by
   /// the shadow pass and dropped with the tiles on a resolution change.
@@ -201,10 +207,11 @@ class DirectionalShadowCache {
       _renderedShadowRevision = light.shadowRevision;
     }
 
-    final refreshes = <ShadowTileRefresh>[];
-    final effective = <ShadowCascade>[];
-    var amortized = 0;
-    for (var i = 0; i < idealCascades.length; i++) {
+    _plans++;
+    final count = idealCascades.length;
+    final refresh = List<bool>.filled(count, false);
+    final waiting = <int>[];
+    for (var i = 0; i < count; i++) {
       final ideal = idealCascades[i];
       final entry = _entries[i];
       final center = ideal.center ?? Vector3.zero();
@@ -226,19 +233,31 @@ class DirectionalShadowCache {
           !onDemand &&
           (entry.renderedSignature != staticSignature ||
               entry.direction.distanceToSquared(dir) > 1e-10);
-      var refresh = false;
+      // Unusable (first render, coverage drift, a large turn, or a parameter
+      // change) must render this frame or the cascade has no shadows.
       if (!fits) {
-        // Unusable (first render, coverage drift, a large turn, or a
-        // parameter change): must render this frame or the cascade has no
-        // shadows.
-        refresh = true;
-      } else if (stale && amortized < maxAmortizedRefreshes) {
-        // Usable but stale: refresh a bounded number per frame,
-        // nearest cascade first (this loop runs near-to-far).
-        refresh = true;
-        amortized++;
+        refresh[i] = true;
+      } else if (stale) {
+        waiting.add(i);
       }
-      if (refresh) {
+    }
+    // Usable but stale tiles take turns, so a light that turns every frame
+    // reaches the far cascades too. Among tiles of one age the nearest wins.
+    waiting.sort((a, b) {
+      final age = _entries[a].renderedPlan.compareTo(_entries[b].renderedPlan);
+      return age != 0 ? age : a.compareTo(b);
+    });
+    for (final i in waiting.take(maxAmortizedRefreshes)) {
+      refresh[i] = true;
+    }
+
+    final refreshes = <ShadowTileRefresh>[];
+    final effective = <ShadowCascade>[];
+    for (var i = 0; i < count; i++) {
+      final ideal = idealCascades[i];
+      final entry = _entries[i];
+      if (refresh[i]) {
+        final center = ideal.center ?? Vector3.zero();
         entry.center.setFrom(center);
         entry.radius = ideal.radius;
         entry.boxSize = ideal.radius * slackFactor * 2.0;
@@ -252,6 +271,7 @@ class DirectionalShadowCache {
         entry.renderedSignature = staticSignature;
         entry.direction.setFrom(dir);
         entry.hasContent = true;
+        entry.renderedPlan = _plans;
         refreshes.add(ShadowTileRefresh(i, entry));
       }
       effective.add(
