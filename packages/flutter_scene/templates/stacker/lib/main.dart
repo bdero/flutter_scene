@@ -541,6 +541,7 @@ class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
     final safe = MediaQuery.paddingOf(context);
     world
       ..viewSize = MediaQuery.sizeOf(context)
+      ..pixelRatio = MediaQuery.devicePixelRatioOf(context)
       ..safeTop = safe.top
       ..safeBottom = safe.bottom;
     final isAtRest = _menu == Menu.none && _game.phase == Phase.title;

@@ -30,7 +30,8 @@ Rgba mixInk(Rgba a, Rgba b, double t) => Rgba(
 /// moonlight and cools the paper, which stays pale enough to write on.
 class Tones {
   Tones(this.ink, this.night, {required this.isPrint})
-    : paper = mixInk(Palette.chalk, Palette.moonlight, 0.55 * night),
+    : _exposure = null,
+      paper = mixInk(Palette.chalk, Palette.moonlight, 0.55 * night),
       pageInk = mixInk(Palette.plum, const Rgba.fromArgb32(0xFF22264E), night),
       quiet = mixInk(Palette.slate, const Rgba.fromArgb32(0xFF4A5488), night),
       red = mixInk(
@@ -38,7 +39,10 @@ class Tones {
         const Rgba.fromArgb32(0xFF9A5C7E),
         0.6 * night,
       ),
-      sun = mixInk(Palette.apricot, Palette.sunCream, 0.4 + 0.3 * night);
+      sun = mixInk(Palette.apricot, Palette.sunCream, 0.4 + 0.3 * night) {
+    ruled = mixInk(paper, quiet, 0.16);
+    margin = mixInk(paper, red, 0.4);
+  }
 
   /// How dark it is, from 0 to 1.
   final double night;
@@ -47,9 +51,72 @@ class Tones {
   final Rgba ink;
   final Rgba paper, pageInk, quiet, red, sun;
 
+  /// The lines printed on a page, mixed with its paper so they are opaque.
+  late final Rgba ruled, margin;
+
   /// Whether fills sit a hair off their outlines, as a quick print leaves them.
   final bool isPrint;
   double get slip => isPrint ? 1 : 0;
+
+  final double? _exposure;
+
+  Tones._(
+    this.ink,
+    this.paper,
+    this.pageInk,
+    this.quiet,
+    this.red,
+    this.sun,
+    this._exposure, {
+    required this.night,
+    required this.isPrint,
+  });
+
+  /// The same tones for a layer the scene lights, brightened by as much as
+  /// [exposure] and the tone mapping will take from them.
+  Tones inScene(double exposure) {
+    Rgba seen(Rgba color) => _beforeToneMapping(color, exposure);
+    return Tones._(
+        seen(ink),
+        seen(paper),
+        seen(pageInk),
+        seen(quiet),
+        seen(red),
+        seen(sun),
+        exposure,
+        night: night,
+        isPrint: isPrint,
+      )
+      ..ruled = seen(ruled)
+      ..margin = seen(margin);
+  }
+
+  /// [color] as it has to be given to a layer drawn in these tones.
+  Rgba seen(Rgba color) => switch (_exposure) {
+    final exposure? => _beforeToneMapping(color, exposure),
+    null => color,
+  };
+}
+
+// Undoes the scene's neutral tone mapping, all but the slight fading it gives
+// to the brightest colors.
+Rgba _beforeToneMapping(Rgba color, double exposure) {
+  double decode(double v) =>
+      v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4).toDouble();
+  double encode(double v) =>
+      v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4).toDouble() - 0.055;
+  var (r, g, b) = (decode(color.r), decode(color.g), decode(color.b));
+  // Highlights roll off above this, and never quite reach white.
+  const start = 0.76, room = 1 - start;
+  final peak = max(r, max(g, b));
+  if (peak > start) {
+    final full = room * room / (1 - min(peak, 0.985)) - room + start;
+    (r, g, b) = (r * full / peak, g * full / peak, b * full / peak);
+  }
+  final low = min(r, min(g, b));
+  final lift = low < 0.04 ? sqrt(max(0, low) / 6.25) - low : 0.04;
+  double back(double v) => encode((v + lift) / exposure);
+  return Rgba(back(r), back(g), back(b), color.a);
 }
 
 /// The voice a line is set in.
@@ -75,6 +142,12 @@ class Lettering {
     );
   }
 
+  /// Whether words are drawn as pictures of themselves, kept from frame to
+  /// frame, instead of solved from their curves at every pixel. Far cheaper on
+  /// a slow GPU, and a picture can still move, roll and fade.
+  bool isKept = false;
+  final Map<TextLayout, CanvasPath> _paths = Map.identity();
+
   // Everything is laid out once at this size and scaled where it is drawn.
   static const double _em = 100;
 
@@ -98,9 +171,10 @@ class Lettering {
     ),
   ]);
 
-  static _Cut _cutOf(Voice voice) => switch (voice) {
+  // Blended in the scene's light, dark letters come out a little thin.
+  _Cut _cutOf(Voice voice) => switch (voice) {
     Voice.carved => (optical: 48, weight: 640, soft: 100, wonk: 0),
-    Voice.quiet => (optical: 18, weight: 430, soft: 60, wonk: 1),
+    Voice.quiet => (optical: 18, weight: isKept ? 490 : 430, soft: 60, wonk: 1),
   };
 
   FontCollection _faceOf(Voice voice) =>
@@ -137,21 +211,24 @@ class Lettering {
     double y,
     double size,
     Rgba color,
-    double align,
-  ) {
+    double align, {
+    bool isHuge = false,
+  }) {
     if (color.a <= 0.003) return;
-    final scale = size / _em;
+    final scale = size / _em, top = -layout.lines.first.baseline;
     list
       ..save()
       ..translate(x - layout.width * scale * align, y)
-      ..scale(scale)
-      ..drawText(
-        layout,
-        y: -layout.lines.first.baseline,
-        color: color,
-        lane: TextLane.curves,
-      )
-      ..restore();
+      ..scale(scale);
+    if (isKept) {
+      final path = _paths[layout] ??= CanvasPath()..addText(layout, y: top);
+      // The score is too large to keep a picture of every cut, and at its size
+      // a filled outline costs as little.
+      list.drawCanvasPath(path, color, raster: !isHuge, smoothEdges: isHuge);
+    } else {
+      list.drawText(layout, y: top, color: color, lane: TextLane.curves);
+    }
+    list.restore();
   }
 
   /// How many cuts a numeral has between its lightest and its heaviest.
@@ -189,7 +266,7 @@ class Lettering {
     void cut(int which, double share) {
       final layout = _numeral(text, which);
       final faded = color.withAlpha(color.a * share);
-      _draw(list, layout, x, y, size, faded, 0.5);
+      _draw(list, layout, x, y, size, faded, 0.5, isHuge: true);
     }
 
     // The lower cut stays whole until the upper one covers it.
@@ -253,6 +330,38 @@ class Lettering {
 }
 
 typedef _Cut = ({double optical, double weight, double soft, double wonk});
+
+/// The space between an oval and a smaller one, [width] wide. Filled, it shades
+/// only the ring, where a stroked circle shades its whole square.
+CanvasPath ringPath(double rx, double ry, double width) {
+  final half = width / 2;
+  Rect2D oval(double by) =>
+      Rect2D.fromLTRB(-rx - by, -ry - by, rx + by, ry + by);
+  return CanvasPath(fillType: PathFillType2D.evenOdd)
+    ..addOval(oval(half))
+    ..addOval(oval(-half));
+}
+
+/// The same for a rounded box, [radius] to the middle of the band.
+CanvasPath boxRingPath(double hw, double hh, double radius, double width) {
+  final path = CanvasPath(fillType: PathFillType2D.evenOdd);
+  for (final by in [width / 2, -width / 2]) {
+    final x = hw + by, y = hh + by, r = max(0.0, radius + by);
+    const w = sqrt1_2;
+    path
+      ..moveTo(-x + r, -y)
+      ..lineTo(x - r, -y)
+      ..conicTo(x, -y, x, -y + r, w)
+      ..lineTo(x, y - r)
+      ..conicTo(x, y, x - r, y, w)
+      ..lineTo(-x + r, y)
+      ..conicTo(-x, y, -x, y - r, w)
+      ..lineTo(-x, -y + r)
+      ..conicTo(-x, -y, -x + r, -y, w)
+      ..close();
+  }
+  return path;
+}
 
 /// A fixed oddity between -1 and 1 for thing number [index], one per [seed].
 double quirk(int index, double seed) => sin(index * seed + seed);
@@ -712,13 +821,12 @@ class NotebookPage {
   ];
 
   // Torn by hand along a ruler, so the edges wander but the corners hold.
-  CanvasPath _sheet(double grow) {
+  CanvasPath _addSheet(CanvasPath path, double grow, Vector2 by) {
     final w = width / 2 + grow, h = height / 2 + grow;
-    final path = CanvasPath();
     var n = 0;
     void side(Vector2 from, Vector2 to, Vector2 out) {
       for (var i = 0; i < 16; i++) {
-        final at = from + (to - from) * (i / 16) + out * _edge[n++];
+        final at = from + (to - from) * (i / 16) + out * _edge[n++] + by;
         n == 1 ? path.moveTo(at.x, at.y) : path.lineTo(at.x, at.y);
       }
     }
@@ -731,17 +839,29 @@ class NotebookPage {
   }
 
   (double, double)? _sheetSize;
-  late CanvasPath _face;
+  late CanvasPath _face, _shadow;
+  double _shadowGap = -1;
 
   void _drawSheet(DrawList2D list, Tones tones, double away) {
     if (_sheetSize != (width, height)) {
       _sheetSize = (width, height);
-      _face = _sheet(0);
+      _face = _addSheet(CanvasPath(), 0, Vector2.zero());
+      _shadowGap = -1;
     }
     // The shadow closes in as the page comes down to rest.
     final gap = 5 + 40 * away.abs();
+    if (tones.isPrint) {
+      // Only what shows past the sheet, since a slow GPU pays for the rest.
+      if ((gap - _shadowGap).abs() > 0.01) {
+        _shadowGap = gap;
+        final by = Vector2(gap, gap * 1.4);
+        final path = CanvasPath(fillType: PathFillType2D.evenOdd);
+        _shadow = _addSheet(_addSheet(path, 0, by), -4, Vector2.zero());
+      }
+      list.drawCanvasPath(_shadow, tones.pageInk.withAlpha(0.16));
+    }
     for (final (spread, alpha) in [(1.0, 0.16), (0.45, 0.14)]) {
-      if (tones.isPrint && spread < 1) continue;
+      if (tones.isPrint) break;
       list
         ..save()
         ..translate(gap * spread, gap * 1.4 * spread)
@@ -749,12 +869,12 @@ class NotebookPage {
         ..restore();
     }
     list.drawCanvasPath(_face, tones.paper);
-    final rule = tones.quiet.withAlpha(0.16);
+
     for (var y = -height / 2 + 34; y < height / 2 - 14; y += 24) {
       list.drawLine(
         Vector2(-width / 2 + 12, y),
         Vector2(width / 2 - 12, y + 0.6 * quirk(y.round(), 1.1)),
-        rule,
+        tones.ruled,
         width: 1,
       );
     }
@@ -762,7 +882,7 @@ class NotebookPage {
     list.drawLine(
       Vector2(margin, -height / 2 + 8),
       Vector2(margin + 1.5, height / 2 - 8),
-      tones.red.withAlpha(0.4),
+      tones.margin,
       width: 1.2,
     );
   }
@@ -874,7 +994,7 @@ class NotebookPage {
           course.x * scale + w / 2 - 0.4 + slip,
           y + h + slip * 0.6,
         ),
-        mixInk(tones.paper, course.color, 0.85).withAlpha(wash),
+        mixInk(tones.paper, tones.seen(course.color), 0.85).withAlpha(wash),
         antiAlias: true,
       );
     }
@@ -963,7 +1083,7 @@ class NotebookPage {
           ),
           1,
         ),
-        mixInk(tones.paper, stone.color, 0.85),
+        mixInk(tones.paper, tones.seen(stone.color), 0.85),
       )
       ..restore();
   }
@@ -1338,7 +1458,7 @@ class MenuStone {
     final base = end.y - size * 0.12 + 1.5 * quirk(index, 3.9);
     final color = mixInk(
       tones.ink,
-      tones.night > 0.4 ? Palette.sunCream : tones.red,
+      tones.night > 0.4 ? tones.seen(Palette.sunCream) : tones.red,
       own,
     );
     type.writeOn(
@@ -1542,19 +1662,35 @@ class _Carving {
     color,
   );
 
+  static const List<double> _reaches = [0.17, 0.34, 0.52, 0.7];
+  static double _tallness(double reach) => min(0.3, reach * 0.8);
+  static final List<CanvasPath> _touchRings = [
+    for (final (i, reach) in _reaches.indexed)
+      ringPath(reach, _tallness(reach), 0.05 - 0.007 * i),
+  ];
+
   /// The top of a stone, warm from the sun, with rings going out from where a
   /// finger has touched it.
   void sunnySide(double width) {
     _wash(width, _at(Palette.apricot, 0.6));
     final x = -width / 2 + 0.78;
-    for (final (i, reach) in const [0.17, 0.34, 0.52, 0.7].indexed) {
-      final tall = min(0.3, reach * 0.8);
+    list
+      ..save()
+      ..translate(x, 0);
+    for (final (i, reach) in _reaches.indexed) {
+      final color = _at(cut, 1 - 0.2 * i);
+      if (tones.isPrint) {
+        list.drawCanvasPath(_touchRings[i], color, smoothEdges: true);
+        continue;
+      }
+      final tall = _tallness(reach);
       list.drawOval(
-        Rect2D.fromLTRB(x - reach, -tall, x + reach, tall),
-        _at(cut, 1 - 0.2 * i),
+        Rect2D.fromLTRB(-reach, -tall, reach, tall),
+        color,
         strokeWidth: 0.05 - 0.007 * i,
       );
     }
+    list.restore();
     list
       ..drawCircle(Vector2(x, 0), 0.085, _at(deep))
       ..drawCircle(Vector2(x, -0.012), 0.06, _at(Palette.skyPink));
