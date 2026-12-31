@@ -13,6 +13,10 @@
 * Web builds ship their shader source without indentation, blank lines or comment lines, about a tenth less to download.
 * `BrowserSceneView.frameCount` counts frames shown, not ones a scene held while it waited on a resource.
 * Fix `Node.clone` keeping only the highest level of a `LodComponent`, and only the first of several `MeshComponent`s.
+* glTF import reads `EXT_mesh_gpu_instancing` into an `InstancedMesh` per primitive, at runtime and in cooked scenes through a new `instancedMesh` scene component.
+* glTF import reads `EXT_texture_avif`, decoding AVIF with the platform codec at runtime and using the texture's fallback image where there is none, as the offline importer always does.
+* glTF import reads the legacy `KHR_materials_pbrSpecularGlossiness` workflow as a dielectric with a specular layer, deriving a roughness texture from the glossiness alpha.
+* `PrimitiveType` is exported from `gpu.dart`, so a `MeshData` of lines or points can be built from public API.
 
 ## 0.25.2
 

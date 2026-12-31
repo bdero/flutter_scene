@@ -12,10 +12,12 @@ import '../animation.dart';
 import '../components/component.dart';
 import '../components/directional_light_component.dart';
 import '../components/image_based_light_component.dart';
+import '../components/instanced_mesh_component.dart';
 import '../components/materials_variants_component.dart';
 import '../components/point_light_component.dart';
 import '../components/spot_light_component.dart';
 import '../geometry/geometry.dart';
+import '../instanced_mesh.dart';
 import '../light.dart';
 import '../material/material.dart';
 import '../material/unlit_material.dart';
@@ -182,7 +184,8 @@ _PackedDocument _packPrimitivesIsolate(
   for (final node in doc.nodes) {
     final mesh = node.mesh;
     if (mesh == null) continue;
-    (node.skin == null ? unskinnedMeshes : skinnedMeshes).add(mesh);
+    final unskinned = node.skin == null || node.instancing != null;
+    (unskinned ? unskinnedMeshes : skinnedMeshes).add(mesh);
   }
 
   _PackedPrimitiveVariants pack(int meshIndex, GltfMeshPrimitive primitive) {
@@ -243,8 +246,22 @@ Future<Node> _buildScene(
     onWarning: onWarning,
     maxTextureSize: maxTextureSize,
   );
+  final glossinessRoughness = doc.materials.any((m) => m.glossiness != null)
+      ? await buildGlossinessRoughnessTextures(
+          doc,
+          bufferData,
+          resolveUri: resolveUri,
+          onWarning: onWarning,
+          maxTextureSize: maxTextureSize,
+        )
+      : const <int, Texture2D>{};
   final materials = await Future.wait([
-    for (final material in doc.materials) buildMaterial(material, textures),
+    for (var i = 0; i < doc.materials.length; i++)
+      buildMaterial(
+        doc.materials[i],
+        textures,
+        glossinessRoughness: glossinessRoughness[i],
+      ),
   ]);
 
   // Pre-allocate engine Node placeholders 1:1 with glTF nodes so children
@@ -257,10 +274,19 @@ Future<Node> _buildScene(
 
   final geometries = _SharedGeometries(doc, packed);
   for (int i = 0; i < doc.nodes.length; i++) {
+    final instancing = doc.nodes[i].instancing;
     _populateNode(
       index: i,
       engineNode: engineNodes[i],
       gltfNode: doc.nodes[i],
+      instances: instancing == null
+          ? null
+          : readGltfInstanceMatrices(
+              instancing,
+              doc.accessors,
+              doc.bufferViews,
+              bufferData,
+            ),
       doc: doc,
       packed: packed,
       geometries: geometries,
@@ -347,6 +373,7 @@ void _populateNode({
   required int index,
   required Node engineNode,
   required GltfNode gltfNode,
+  required Float32List? instances,
   required GltfDocument doc,
   required _PackedDocument packed,
   required _SharedGeometries geometries,
@@ -389,7 +416,9 @@ void _populateNode({
         );
         continue;
       }
-      final packedPrimitive = gltfNode.skin == null
+      // Instances draw the unskinned geometry, since a skin poses one copy.
+      final instanced = instances != null && instances.isNotEmpty;
+      final packedPrimitive = gltfNode.skin == null || instanced
           ? packedVariants.unskinned
           : packedVariants.skinned;
       final geometry = geometries.forNode(
@@ -401,6 +430,19 @@ void _populateNode({
       final material = p.material != null
           ? materials[p.material!]
           : UnlitMaterial();
+      if (instanced) {
+        // TODO(gltf-instanced-variants): KHR_materials_variants mappings on
+        // an instanced primitive are dropped. Bind them once the variants
+        // component can swap an InstancedMesh's material.
+        final mesh = InstancedMesh(geometry: geometry, material: material);
+        final transform = Matrix4.zero();
+        for (var n = 0; n < instances.length ~/ 16; n++) {
+          transform.copyFromArray(instances, n * 16);
+          mesh.addInstance(transform);
+        }
+        engineNode.addComponent(InstancedMeshComponent(mesh));
+        continue;
+      }
       final primitive = MeshPrimitive(geometry, material);
       if (p.variantMappings.isNotEmpty) {
         // Build each variant's material now (textures are already decoded)

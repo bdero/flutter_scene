@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:vector_math/vector_math.dart';
 
 import 'warnings.dart';
@@ -183,11 +185,16 @@ class GltfNode {
     this.weights,
     this.visible = true,
     this.physicsBody,
+    this.instancing,
   });
 
   final String? name;
   final int? mesh;
   final int? skin;
+
+  /// The node's `EXT_mesh_gpu_instancing` data, or null. When set, [mesh]
+  /// draws once per instance and not at the node itself.
+  final GltfMeshInstancing? instancing;
 
   /// Index into [GltfDocument.lights] (`KHR_lights_punctual`), or null.
   final int? light;
@@ -209,6 +216,25 @@ class GltfNode {
 
   /// The node's `OMI_physics_body` data, or null.
   final GltfPhysicsBody? physicsBody;
+}
+
+/// A node's `EXT_mesh_gpu_instancing` attributes, each an accessor index with
+/// one element per instance. An absent attribute keeps its identity value.
+class GltfMeshInstancing {
+  GltfMeshInstancing({this.translation, this.rotation, this.scale});
+
+  /// `TRANSLATION`, a float VEC3 accessor.
+  final int? translation;
+
+  /// `ROTATION`, a VEC4 quaternion accessor, float or normalized integer.
+  final int? rotation;
+
+  /// `SCALE`, a float VEC3 accessor.
+  final int? scale;
+
+  // TODO(gltf-instance-attributes): custom attributes such as `_ID` and
+  // `_COLOR_0` are dropped. Carry them as instance colors and as the
+  // material's declared instance attributes.
 }
 
 /// An `OMI_physics_shape` shape. Values that aren't numbers are read as NaN.
@@ -616,9 +642,16 @@ class GltfMaterial {
     this.specular,
     this.transmission,
     this.volume,
+    this.glossiness,
   });
 
   final String? name;
+
+  /// The glossiness source of a `KHR_materials_pbrSpecularGlossiness`
+  /// material, or null. The parser folds the rest of that extension into
+  /// [pbrMetallicRoughness] and [specular], and each importer derives the
+  /// roughness texture this names.
+  final GltfMaterialGlossiness? glossiness;
   final GltfPbrMetallicRoughness? pbrMetallicRoughness;
   final GltfTextureInfo? normalTexture;
   final GltfTextureInfo? occlusionTexture;
@@ -651,6 +684,35 @@ class GltfMaterial {
       specular != null ||
       transmission != null ||
       volume != null;
+}
+
+/// The glossiness texture of a `KHR_materials_pbrSpecularGlossiness`
+/// material, whose alpha channel times [factor] is the surface's glossiness.
+///
+/// Roughness is one minus glossiness, which no factor on the source texture
+/// can express, so an importer builds a metallic-roughness texture from it
+/// with [glossinessToRoughnessPixels].
+class GltfMaterialGlossiness {
+  GltfMaterialGlossiness({required this.texture, this.factor = 1.0});
+
+  /// The extension's `specularGlossinessTexture`.
+  final GltfTextureInfo texture;
+
+  /// The extension's `glossinessFactor`.
+  final double factor;
+}
+
+/// Converts straight RGBA8 [pixels] whose alpha is glossiness into
+/// metallic-roughness texels, roughness in green and no metal in blue.
+Uint8List glossinessToRoughnessPixels(Uint8List pixels, double factor) {
+  final out = Uint8List(pixels.length);
+  for (var i = 0; i + 3 < pixels.length; i += 4) {
+    final glossiness = (pixels[i + 3] / 255.0 * factor).clamp(0.0, 1.0);
+    out[i] = 255;
+    out[i + 1] = ((1.0 - glossiness) * 255.0).round();
+    out[i + 3] = 255;
+  }
+  return out;
 }
 
 class GltfMaterialAnisotropy {
@@ -813,7 +875,13 @@ class GltfTextureTransform {
 }
 
 class GltfTexture {
-  GltfTexture({this.source, this.sampler, this.basisuSource, this.webpSource});
+  GltfTexture({
+    this.source,
+    this.sampler,
+    this.basisuSource,
+    this.webpSource,
+    this.avifSource,
+  });
   final int? source;
   final int? sampler;
 
@@ -824,9 +892,24 @@ class GltfTexture {
   /// EXT_texture_webp image index, preferred over [source] when present.
   final int? webpSource;
 
-  /// The image both importers load: a KTX2 image first, then a WebP one, then
-  /// the core [source].
-  int? get imageSource => basisuSource ?? webpSource ?? source;
+  /// EXT_texture_avif image index, preferred over [webpSource] and [source]
+  /// when present.
+  final int? avifSource;
+
+  /// The image both importers try first: a KTX2 image, then an AVIF one,
+  /// then a WebP one, then the core [source].
+  int? get imageSource => basisuSource ?? avifSource ?? webpSource ?? source;
+
+  /// Every image this texture names, in the order [imageSource] prefers them
+  /// and without repeats, so an importer that cannot decode one falls back
+  /// to the next.
+  List<int> get imageSources {
+    final out = <int>[];
+    for (final index in [basisuSource, avifSource, webpSource, source]) {
+      if (index != null && !out.contains(index)) out.add(index);
+    }
+    return out;
+  }
 }
 
 class GltfImage {

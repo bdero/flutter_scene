@@ -11,6 +11,7 @@ export 'src/gltf/animation_pointer.dart';
 export 'src/gltf/keyframe_values.dart';
 export 'src/gltf/extensions.dart';
 export 'src/gltf/glb.dart';
+export 'src/gltf/instancing.dart';
 export 'src/gltf/meshopt_decoder.dart';
 export 'src/gltf/parser.dart';
 export 'src/gltf/primitive_packer.dart';

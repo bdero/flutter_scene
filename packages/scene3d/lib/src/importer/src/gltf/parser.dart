@@ -287,6 +287,9 @@ GltfNode _parseNode(Map<String, Object?> j) {
   final nodeExtensions = j['extensions'] as Map?;
   final punctual = nodeExtensions?['KHR_lights_punctual'] as Map?;
   final visibility = nodeExtensions?['KHR_node_visibility'] as Map?;
+  final instancing =
+      (nodeExtensions?['EXT_mesh_gpu_instancing'] as Map?)?['attributes']
+          as Map?;
   return GltfNode(
     name: j['name'] as String?,
     mesh: j['mesh'] as int?,
@@ -301,6 +304,13 @@ GltfNode _parseNode(Map<String, Object?> j) {
     // Only an explicit false hides; an absent flag means visible.
     visible: visibility?['visible'] != false,
     physicsBody: _parsePhysicsBody(nodeExtensions?['OMI_physics_body']),
+    instancing: instancing == null
+        ? null
+        : GltfMeshInstancing(
+            translation: instancing['TRANSLATION'] as int?,
+            rotation: instancing['ROTATION'] as int?,
+            scale: instancing['SCALE'] as int?,
+          ),
   );
 }
 
@@ -456,6 +466,12 @@ GltfMaterial _parseMaterial(Map<String, Object?> j) {
   }
   final emissive = j['emissiveFactor'];
   final extensions = j['extensions'] as Map?;
+  // The legacy specular-glossiness workflow replaces pbrMetallicRoughness
+  // where a file carries both.
+  final specGloss = _specularGlossiness(
+    _extension(extensions, 'KHR_materials_pbrSpecularGlossiness'),
+  );
+  pbr = specGloss?.pbr ?? pbr;
   final anisotropy = _extension(extensions, 'KHR_materials_anisotropy');
   final clearcoat = _extension(extensions, 'KHR_materials_clearcoat');
   final diffuseTransmission = _extension(
@@ -565,7 +581,10 @@ GltfMaterial _parseMaterial(Map<String, Object?> j) {
             roughnessFactor: _double(sheen, 'sheenRoughnessFactor', 0.0),
             roughnessTexture: _parseTextureInfo(sheen['sheenRoughnessTexture']),
           ),
-    specular: specular == null
+    glossiness: specGloss?.glossiness,
+    specular: specGloss != null
+        ? specGloss.specular
+        : specular == null
         ? null
         : GltfMaterialSpecular(
             factor: _double(specular, 'specularFactor', 1.0),
@@ -599,6 +618,62 @@ GltfMaterial _parseMaterial(Map<String, Object?> j) {
               1.0,
             ]),
           ),
+  );
+}
+
+/// `KHR_materials_pbrSpecularGlossiness` restated as a dielectric
+/// metallic-roughness material with a `KHR_materials_specular` layer.
+///
+/// Diffuse becomes base color with no metal, and the specular color becomes
+/// the dielectric F0, as a specular color relative to the 0.04 of the
+/// default index of refraction. Glossiness becomes roughness, through the
+/// factor alone or through a texture the importer derives.
+({
+  GltfPbrMetallicRoughness pbr,
+  GltfMaterialSpecular specular,
+  GltfMaterialGlossiness? glossiness,
+})?
+_specularGlossiness(Map<String, Object?>? extension) {
+  if (extension == null) return null;
+  final diffuse = _vector(extension, 'diffuseFactor', const [1, 1, 1, 1]);
+  final specular = _vector(extension, 'specularFactor', const [1, 1, 1]);
+  final glossinessFactor = _double(extension, 'glossinessFactor', 1.0);
+  final texture = _parseTextureInfo(extension['specularGlossinessTexture']);
+  // The workflow dims diffuse by the strongest specular channel. Only the
+  // factor is known here, so a textured specular keeps the full diffuse.
+  var diffuseScale = 1.0;
+  if (texture == null) {
+    var strongest = 0.0;
+    for (final channel in specular.take(3)) {
+      if (channel > strongest) strongest = channel;
+    }
+    diffuseScale = (1.0 - strongest).clamp(0.0, 1.0);
+  }
+  const defaultF0 = 0.04;
+  return (
+    pbr: GltfPbrMetallicRoughness(
+      baseColorFactor: [
+        for (var i = 0; i < 3; i++)
+          (i < diffuse.length ? diffuse[i] : 1.0) * diffuseScale,
+        diffuse.length > 3 ? diffuse[3] : 1.0,
+      ],
+      baseColorTexture: _parseTextureInfo(extension['diffuseTexture']),
+      metallicFactor: 0.0,
+      // A glossiness texture bakes the factor into the roughness it derives.
+      roughnessFactor: texture == null
+          ? (1.0 - glossinessFactor).clamp(0.0, 1.0)
+          : 1.0,
+    ),
+    specular: GltfMaterialSpecular(
+      colorFactor: [
+        for (var i = 0; i < 3; i++)
+          (i < specular.length ? specular[i] : 1.0) / defaultF0,
+      ],
+      colorTexture: texture,
+    ),
+    glossiness: texture == null
+        ? null
+        : GltfMaterialGlossiness(texture: texture, factor: glossinessFactor),
   );
 }
 
@@ -648,11 +723,13 @@ GltfTexture _parseTexture(Map<String, Object?> j) {
   final extensions = j['extensions'] as Map?;
   final basisu = _extension(extensions, 'KHR_texture_basisu');
   final webp = _extension(extensions, 'EXT_texture_webp');
+  final avif = _extension(extensions, 'EXT_texture_avif');
   return GltfTexture(
     source: j['source'] as int?,
     sampler: j['sampler'] as int?,
     basisuSource: basisu?['source'] as int?,
     webpSource: webp?['source'] as int?,
+    avifSource: avif?['source'] as int?,
   );
 }
 
