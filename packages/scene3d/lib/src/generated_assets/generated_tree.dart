@@ -309,6 +309,23 @@ final class GeneratedAssetTree {
     return outputs.every((uri) => File.fromUri(uri).existsSync());
   }
 
+  /// The ids recorded in [family] for [target] that start with [prefix].
+  List<String> idsStartingWith(
+    GeneratedAssetFamily family,
+    String prefix, {
+    String? target,
+  }) => [
+    for (final entry in _manifest.ofFamily(family))
+      if (entry.target == target && entry.id.startsWith(prefix)) entry.id,
+  ];
+
+  /// The location of the output recorded as [family]/[id] for [target], or
+  /// null when none is.
+  Uri? recordedUri(GeneratedAssetFamily family, String id, {String? target}) {
+    final entry = _manifest.find(family, id, target: target);
+    return entry == null ? null : _root.resolve(entry.file);
+  }
+
   /// Records [family]/[id] as built from [source] into [file] (relative to
   /// `flutter_scene_generated/`).
   void record({

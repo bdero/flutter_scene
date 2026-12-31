@@ -5,6 +5,7 @@ import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/base/assets.dart';
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene3d/src/shader_chunks.dart' show ShaderChunk;
 import 'package:scene3d/src/render/render_pass_compat.dart';
 import 'package:scene3d/src/render/render_graph.dart';
 import 'package:scene3d/src/render/resolve_pass.dart';
@@ -55,6 +56,9 @@ class SmaaSettings {
 /// (MIT-style license; the required copyright notice is carried in
 /// shaders/smaa.glsl). The port notes live in that file too.
 class SmaaPass extends RenderGraphPass {
+  @override
+  List<String> get shaderChunks => const [ShaderChunk.smaa];
+
   SmaaPass({
     required gpu.Texture output,
     required Size2D dimensions,

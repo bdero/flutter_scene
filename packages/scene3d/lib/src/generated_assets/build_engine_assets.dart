@@ -75,6 +75,7 @@ import 'generated_tree.dart';
 import 'lighting_features.dart';
 import 'material_features.dart';
 import 'standard_entries.dart';
+import '../shader_chunks.dart';
 import '../shader_variants/engine_sources.dart' show terrainMaterialBundleId;
 import 'wgsl_sidecar.dart' show bundleComputeUnreflected, wgslSidecarPathFor;
 
@@ -332,6 +333,7 @@ Future<void> _buildEngineShaderBundle({
   }
 
   final options = HookOptions.of(buildInput);
+  final chunked = isChunkedEngineBundle(id) && shaderChunksForBuild(buildInput);
   final stampBuffer = StringBuffer(
     await shaderBundleStamp(
       buildInput,
@@ -340,7 +342,8 @@ Future<void> _buildEngineShaderBundle({
       'engine bundle=$id debug_views=${debugViews ? 'twins' : false} '
       'lighting_off=${describeCompiledOutLightingFeatures(lightingOff)} '
       'material_off=${describeCompiledOutMaterialFeatures(materialOff)}'
-      '${genericVariantsMarker ? ' generic_variants' : ''}',
+      '${genericVariantsMarker ? ' generic_variants' : ''}'
+      '${chunked ? ' chunks=2' : ''}',
     ),
   );
   for (final file in sources) {
@@ -382,9 +385,23 @@ Future<void> _buildEngineShaderBundle({
           !(skipUnreflectedWgslSidecar && _computeUnreflected(outputUri))
       ? Uri.file(wgslSidecarPathFor(outputUri.toFilePath()))
       : null;
+  // The chunks a split bundle was written as, which are outputs too.
+  final chunkUris = [
+    for (final family in [
+      GeneratedAssetFamily.shaderBundle,
+      if (wgslUri != null) GeneratedAssetFamily.wgsl,
+    ])
+      for (final chunk in tree.idsStartingWith(
+        family,
+        shaderChunkId(id, ''),
+        target: target,
+      ))
+        ?tree.recordedUri(family, chunk, target: target),
+  ];
   if (tree.isFresh(GeneratedAssetFamily.shaderBundle, id, stamp, [
     outputUri,
     ?wgslUri,
+    ...chunkUris,
   ], target: target)) {
     tree.recordFile(
       family: GeneratedAssetFamily.shaderBundle,
@@ -469,6 +486,7 @@ Future<void> _buildEngineShaderBundle({
     stamp: stamp,
     fileVariant: variant,
     skipUnreflectedWgslSidecar: skipUnreflectedWgslSidecar,
+    chunkOf: chunked ? (entry) => engineShaderChunkOf(id, entry) : null,
   );
 }
 

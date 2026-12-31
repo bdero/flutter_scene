@@ -5,6 +5,7 @@ import 'package:scene_core/src/shader_variants/shader_key.dart';
 import 'package:scene_core/src/shader_variants/shader_variant_set.dart';
 import 'package:scene3d/src/canvas/canvas_shaders.dart'
     show loadedCanvasShaderLibrary;
+import 'package:scene3d/src/chunked_shader_library.dart';
 import 'package:scene3d/src/engine_shader_libraries.dart';
 import 'package:scene3d/src/material/parallax_shaders.dart'
     show loadedParallaxShaderLibrary;
@@ -13,6 +14,7 @@ import 'package:scene3d/src/shader_variants/exact_variants.dart';
 import 'package:scene3d/src/shaders.dart'
     show
         choseGenericShaderVariants,
+        chunkedBaseShaderLibrary,
         compiledOutLightingFeatures,
         loadedBaseShaderLibrary;
 
@@ -195,6 +197,7 @@ final class FragmentVariants {
     _base = loadedBaseShaderLibrary;
     _parallax = loadedParallaxShaderLibrary;
     _canvas = loadedCanvasShaderLibrary;
+    _chunkGeneration = ChunkedShaderLibrary.generation;
   }
 
   // The bits [resolve] was last given and the variant it returned, since a
@@ -212,17 +215,21 @@ final class FragmentVariants {
   }
 
   // Starts over when a library the named variants come from has loaded or
-  // been replaced since they were looked up.
+  // been replaced since they were looked up, or a chunk of one has arrived.
   void _sync() {
     if (!_followsLibraries) return;
     if (identical(_base, loadedBaseShaderLibrary) &&
         identical(_parallax, loadedParallaxShaderLibrary) &&
         identical(_canvas, loadedCanvasShaderLibrary) &&
-        identical(_exact, loadedExactShaderVariants)) {
+        identical(_exact, loadedExactShaderVariants) &&
+        _chunkGeneration == ChunkedShaderLibrary.generation) {
       return;
     }
     _reset();
   }
+
+  // The count of chunk arrivals the variants were last looked up against.
+  int _chunkGeneration = 0;
 
   /// Every feature some declared variant carries.
   late final ShaderKey relevant = () {
@@ -258,6 +265,10 @@ final class FragmentVariants {
   /// [shaderOf] gives its shader.
   ///
   /// Throws a [StateError] when no variant has a shader.
+  ///
+  /// When the variant is one whose shader is still to arrive ([awaits]), a
+  /// loaded one that draws the same takes its place, and with none the
+  /// awaited one is returned, which has no shader yet.
   ShaderVariant resolve(int bits) {
     _sync();
     final last = _lastVariant;
@@ -269,12 +280,68 @@ final class FragmentVariants {
         _lastBits = bits;
         return _lastVariant = variant;
       }
+      if (_requestIfAwaited(variant)) {
+        // Not remembered, so the next draw asks again once it has arrived.
+        return _loadedStandIn(bits) ?? variant;
+      }
       if (_declared.length == 1) {
         throw StateError('Fragment shader has not been set');
       }
       _declared.removeAt(variant.index);
       _rebuild();
     }
+  }
+
+  /// Whether a draw needing the first-lane feature [bits] has no shader to
+  /// draw with yet, because the one it needs is still to arrive and no
+  /// loaded variant draws the same. Starts it loading.
+  bool awaits(int bits) {
+    final variant = resolve(bits);
+    return _shaders[variant.index] == null;
+  }
+
+  // Whether [variant]'s shader is in a chunk still to arrive. Starts the
+  // chunk loading when so.
+  bool _requestIfAwaited(ShaderVariant variant) {
+    final name = _names[_declared[variant.index]];
+    if (name == null) return false;
+    final exact = _exact;
+    if (exact != null && exact.holds(name)) return false;
+    final library = chunkedBaseShaderLibrary;
+    if (library == null || !library.awaits(name)) return false;
+    library.request(library.chunkOf(name)!);
+    return true;
+  }
+
+  // The loaded variant with the layout a draw needing [bits] has and every
+  // other feature it needs, carrying the fewest it does not, or null.
+  ShaderVariant? _loadedStandIn(int bits) {
+    final need = ShaderKey.lanes(bits, 0) & _set.relevant;
+    final layout = shaderFeatures3D.layoutMask & _set.relevant;
+    ShaderVariant? best;
+    var bestExtra = 0;
+    for (final variant in _set.variants) {
+      final features = variant.features;
+      if ((features & layout) != (need & layout) || !features.covers(need)) {
+        continue;
+      }
+      if (_shaderAt(variant.index) == null) continue;
+      final extra = _bitCount(features.lane0 & ~need.lane0);
+      if (best == null || extra < bestExtra) {
+        best = variant;
+        bestExtra = extra;
+      }
+    }
+    return best;
+  }
+
+  static int _bitCount(int lane) {
+    var count = 0;
+    while (lane != 0) {
+      lane &= lane - 1;
+      count++;
+    }
+    return count;
   }
 
   /// The shader of a variant [resolve] just returned.

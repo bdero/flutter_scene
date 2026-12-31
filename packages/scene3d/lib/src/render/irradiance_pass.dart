@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/base/geometry.dart';
+import 'package:scene3d/src/shader_chunks.dart' show ShaderChunk;
 import 'package:scene3d/src/global_illumination.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/render/render_pass_compat.dart';
@@ -305,6 +306,9 @@ final gpu.SamplerOptions _nearestClamp = gpu.SamplerOptions(
 /// gathers its own probe's samples, so the cost follows the probe count and
 /// no pass blends. Only this frame's scheduled tile rows are fed.
 class IrradianceInjectPass extends RenderGraphPass {
+  @override
+  List<String> get shaderChunks => const [ShaderChunk.irradiance];
+
   IrradianceInjectPass({
     required this.state,
     required this.settings,
@@ -503,6 +507,9 @@ class IrradianceInjectPass extends RenderGraphPass {
 /// scoped by a viewport so a nonzero update budget refreshes a slice of the
 /// probes per frame.
 class IrradianceBlendPass extends RenderGraphPass {
+  @override
+  List<String> get shaderChunks => const [ShaderChunk.irradiance];
+
   IrradianceBlendPass({
     required this.state,
     required this.settings,
@@ -685,6 +692,9 @@ class IrradianceBlendPass extends RenderGraphPass {
 /// Copies the blended field into the atlas the lit shader samples, writing the
 /// gutter and the environment strip on the way.
 class IrradianceFilterPass extends RenderGraphPass {
+  @override
+  List<String> get shaderChunks => const [ShaderChunk.irradiance];
+
   IrradianceFilterPass({
     required this.state,
     required this.settings,
@@ -805,6 +815,9 @@ class IrradianceFilterPass extends RenderGraphPass {
 /// Rewrites the whole texture every frame, a few texels per probe, so it
 /// follows a scroll, a bake, or a reset with no bookkeeping.
 class IrradianceShPass extends RenderGraphPass {
+  @override
+  List<String> get shaderChunks => const [ShaderChunk.irradiance];
+
   IrradianceShPass({required this.state});
 
   final IrradianceFieldState state;

@@ -84,7 +84,7 @@ void main() {
   test('the probes name entries the bundles actually contain', () {
     // A probe that drifted from the real entry name would fail every load.
     expect(baseShaderBundleProbeName, 'UnskinnedVertex');
-    expect(physicalBundleProbeName, 'PhysicalOpaque');
+    expect(physicalBundleProbeName, 'ShadowCatcher');
     final canvas =
         jsonDecode(File('shaders/canvas.shaderbundle.json').readAsStringSync())
             as Map<String, dynamic>;

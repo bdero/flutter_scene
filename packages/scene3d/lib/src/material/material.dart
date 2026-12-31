@@ -901,6 +901,18 @@ abstract class Material {
     );
   }
 
+  /// Whether this material has no fragment shader to draw with under
+  /// [lighting] yet, because the one it needs is still to arrive. A draw
+  /// that finds so is left out, and its frame is not shown.
+  ///
+  /// Only an engine bundle split into chunks ever leaves one to arrive.
+  @internal
+  bool fragmentShaderAwaited(Lighting lighting) {
+    final variants = _variants;
+    if (variants == null) return false;
+    return variants.awaits(_neededShaderFeatureBits(lighting, variants));
+  }
+
   /// The vertex shader this material supplies for a geometry's [variant]
   /// (`'unskinned'` / `'skinned'` for the color pass, `'depth'` for the
   /// position-only depth/shadow pass; see [Geometry.materialVertexVariant]),

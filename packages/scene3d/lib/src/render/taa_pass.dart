@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene3d/src/shader_chunks.dart' show ShaderChunk;
 import 'package:scene3d/src/render/render_pass_compat.dart';
 import 'package:scene3d/src/render/projection_params.dart';
 import 'package:scene3d/src/render/depth_prepass.dart'
@@ -126,6 +127,9 @@ class TaaHistoryState {
 
 /// Render-graph pass resolving temporal anti-aliasing on HDR scene color.
 class TaaPass extends RenderGraphPass {
+  @override
+  List<String> get shaderChunks => const [ShaderChunk.taa];
+
   TaaPass({
     required this.dimensions,
     required this.settings,

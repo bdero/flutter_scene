@@ -23,13 +23,16 @@ Future<void> main() async {
   scene.add(scenario.mount);
 
   var frame = 0;
-  BrowserSceneView(
+  var reported = false;
+  late final BrowserSceneView view;
+  view = BrowserSceneView(
     canvas: canvas,
     scene: scene,
     camera: scenario.camera,
     onFrame: (_) {
       scenario.perFrame(frame++);
-      if (frame == 2) {
+      if (!reported && view.frameCount >= 1) {
+        reported = true;
         // The first frame is on screen. The probe reads both of these.
         web.window.setProperty(
           '__scene'.toJS,
@@ -38,5 +41,6 @@ Future<void> main() async {
         web.document.documentElement!.setAttribute('data-scene', 'ready');
       }
     },
-  ).start();
+  );
+  view.start();
 }

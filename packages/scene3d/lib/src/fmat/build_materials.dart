@@ -15,6 +15,7 @@ import 'package:scene_core/src/generated_assets/generated_assets.dart';
 import '../generated_assets/generated_tree.dart';
 import '../generated_assets/lighting_features.dart';
 import '../generated_assets/material_features.dart';
+import '../shader_chunks.dart';
 import '../generated_assets/wgsl_sidecar.dart' show wgslSidecarPathFor;
 import 'fmat.dart';
 import 'fmat_emitter.dart'
@@ -32,7 +33,8 @@ import 'depth_surface_fallback.dart';
 import 'framework_shaders.dart';
 import 'shader_bundle_lint.dart';
 import '../material/shader_features.dart' show ShaderFeature3D;
-import '../shader_variants/engine_sources.dart' show terrainMaterialBundleId;
+import '../shader_variants/engine_sources.dart'
+    show physicalMaterialBundleId, terrainMaterialBundleId;
 import '../shader_variants/fmat_variants.dart';
 import 'target_shader_bundle.dart';
 
@@ -316,6 +318,7 @@ Future<void> buildBundledPhysicalMaterials({
   fileVariant: fileVariant,
   debugViews: debugViews,
   compiledOutLightingFeatures: compiledOutLightingFeatures,
+  chunkOf: (entry) => engineShaderChunkOf(physicalMaterialBundleId, entry),
 );
 
 /// Builds the shaders of `TerrainComponent`, in a bundle of their own so only
@@ -367,6 +370,9 @@ Future<void> _buildMaterials({
   bool debugViews = false,
   Set<LightingFeature> compiledOutLightingFeatures = const {},
   List<Uri> includeDirectories = const [],
+  // Splits the bundle in the generated tree of a target that fetches its
+  // shaders, as buildTargetShaderBundle's does.
+  String? Function(String entry)? chunkOf,
 }) async {
   // ignore: deprecated_member_use_from_same_package
   if (assetMode == MaterialAssetMode.legacyOnly) {
@@ -485,6 +491,25 @@ Future<void> _buildMaterials({
   final wgslFile = wgslSidecarsForBuild(buildInput) && tree != null
       ? File(wgslSidecarPathFor(shippedBundleFile.path))
       : null;
+  final chunked =
+      chunkOf != null && tree != null && shaderChunksForBuild(buildInput);
+  // The chunks an earlier build split the bundle into, which are outputs too.
+  final chunkFiles = [
+    if (chunked)
+      for (final part in ['#shaderbundle', if (wgslFile != null) '#wgsl'])
+        for (final id in tree.idsStartingWith(
+          GeneratedAssetFamily.material,
+          shaderChunkId('$bundleName$part', ''),
+          target: target,
+        ))
+          if (tree.recordedUri(
+                GeneratedAssetFamily.material,
+                id,
+                target: target,
+              )
+              case final uri?)
+            File.fromUri(uri),
+  ];
 
   final sidecars = <String, Object?>{};
   final materialSources = <String, String>{};
@@ -503,7 +528,7 @@ Future<void> _buildMaterials({
       '${describeCompiledOutLightingFeatures(compiledOutLightingFeatures)} '
       'lightmaps=${(lightmapVariantMaterials.toList()..sort()).join(',')} '
       'parallax=${(parallaxVariantMaterials.toList()..sort()).join(',')} '
-      'text=$textVariants index=defines',
+      'text=$textVariants index=defines${chunked ? ' chunks=2' : ''}',
     ),
   );
   for (final materialPath in materialPaths) {
@@ -540,7 +565,13 @@ Future<void> _buildMaterials({
   stampBuffer.write(' compiler=${materialCompilerFingerprint()}');
   final stamp = stampBuffer.toString();
   final stampFile = File.fromUri(intermediates.resolve('$bundleName.inputs'));
-  final outputs = [shippedBundleFile, sidecarFile, indexFile, ?wgslFile];
+  final outputs = [
+    shippedBundleFile,
+    sidecarFile,
+    indexFile,
+    ?wgslFile,
+    ...chunkFiles,
+  ];
   var fresh = tree != null
       ? tree.isFresh(
           GeneratedAssetFamily.material,
@@ -747,12 +778,75 @@ Future<void> _buildMaterials({
     }
 
     // Publish the freshly compiled bundle into the tree that ships it.
-    if (tree != null) {
-      writeGeneratedBytes(shippedBundleFile.uri, bundleFile.readAsBytesSync());
-    }
     final compiledWgsl = File(wgslSidecarPathFor(bundleFile.path));
-    if (wgslFile != null && compiledWgsl.existsSync()) {
-      writeGeneratedBytes(wgslFile.uri, compiledWgsl.readAsBytesSync());
+    final wholeWgsl = wgslFile != null && compiledWgsl.existsSync()
+        ? compiledWgsl.readAsStringSync()
+        : null;
+    if (chunked) {
+      final split = splitShaderBundle(
+        bundleFile.readAsBytesSync(),
+        wholeWgsl,
+        chunkOf,
+      );
+      writeGeneratedBytes(shippedBundleFile.uri, split.core);
+      if (split.coreWgsl case final wgsl?) {
+        writeGeneratedString(wgslFile!.uri, wgsl);
+      }
+      final written = <String>{};
+      for (final MapEntry(key: chunk, value: part) in split.chunks.entries) {
+        final uri = tree.fileUri(
+          GeneratedAssetFamily.material,
+          nameId: shaderChunkId(bundleName, chunk),
+          extension: '.shaderbundle',
+          variant: variant,
+          target: target,
+        );
+        writeGeneratedBytes(uri, part.bundle);
+        final id = shaderChunkId('$bundleName#shaderbundle', chunk);
+        written.add(id);
+        tree.recordFile(
+          family: GeneratedAssetFamily.material,
+          id: id,
+          uri: uri,
+          stamp: stamp,
+          owner: assetOwner,
+          target: target,
+        );
+        if (part.wgsl case final wgsl?) {
+          final wgslUri = Uri.file(wgslSidecarPathFor(uri.toFilePath()));
+          writeGeneratedString(wgslUri, wgsl);
+          final wgslId = shaderChunkId('$bundleName#wgsl', chunk);
+          written.add(wgslId);
+          tree.recordFile(
+            family: GeneratedAssetFamily.material,
+            id: wgslId,
+            uri: wgslUri,
+            stamp: stamp,
+            owner: assetOwner,
+            target: target,
+          );
+        }
+      }
+      // A chunk an earlier build wrote and this one did not would still load.
+      for (final part in ['#shaderbundle', '#wgsl']) {
+        final earlier = tree.idsStartingWith(
+          GeneratedAssetFamily.material,
+          shaderChunkId('$bundleName$part', ''),
+          target: target,
+        );
+        for (final id in earlier) {
+          if (written.contains(id)) continue;
+          tree.drop(GeneratedAssetFamily.material, id, target: target);
+        }
+      }
+    } else {
+      if (tree != null) {
+        writeGeneratedBytes(
+          shippedBundleFile.uri,
+          bundleFile.readAsBytesSync(),
+        );
+      }
+      if (wholeWgsl != null) writeGeneratedString(wgslFile!.uri, wholeWgsl);
     }
     // Write the combined parameter sidecar next to the produced bundle.
     writeGeneratedString(

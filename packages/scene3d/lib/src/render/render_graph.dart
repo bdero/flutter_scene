@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_core/src/base/foundation.dart';
+import 'package:scene3d/src/chunked_shader_library.dart';
+import 'package:scene3d/src/shaders.dart' show baseShaderChunkReady;
 import 'package:scene3d/src/external_bytes.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/render/draw_recorder.dart';
@@ -707,6 +709,11 @@ abstract class RenderGraphPass {
   /// Records and submits this pass's work, using [context] for transient
   /// uniforms / attachments and to read/publish cross-pass handles.
   void execute(RenderGraphContext context);
+
+  /// The chunks of the engine's base shader bundle this pass draws with
+  /// (see `ShaderChunk`). A graph runs once every pass has its own, and a
+  /// frame that is still waiting on one is not shown.
+  List<String> get shaderChunks => const [];
 }
 
 /// An ordered list of [RenderGraphPass]es executed once per frame.
@@ -742,6 +749,18 @@ class RenderGraph {
     RenderGraphObserver? observer,
     RenderViewStats? stats,
   }) {
+    // Nothing runs until every pass has its shaders, so no pass draws on the
+    // output of one that could not. The scene holds its last frame meanwhile.
+    var shadersReady = true;
+    for (final pass in _passes) {
+      for (final chunk in pass.shaderChunks) {
+        if (!baseShaderChunkReady(chunk)) shadersReady = false;
+      }
+    }
+    if (!shadersReady) {
+      shaderChunkMissed = true;
+      return;
+    }
     _blackboard._clear();
     // An observer that also records draws gets the encoders' draw context
     // and every uniform emplacement for the frame.

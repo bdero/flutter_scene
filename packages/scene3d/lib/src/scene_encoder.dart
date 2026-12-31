@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene3d/src/chunked_shader_library.dart';
 import 'package:scene3d/src/render/render_pass_compat.dart'
     show applyMaterialBlendState;
 import 'package:vector_math/vector_math.dart';
@@ -1096,6 +1097,14 @@ base class SceneEncoder {
     // A material that cannot show the active debug view draws through the
     // engine's fallback debug fragment shader instead of its own.
     final fallback = _usesDebugFallback(item, material, geometry);
+    // A shader still to arrive leaves the draw out, and the scene does not
+    // show the frame.
+    if (ChunkedShaderLibrary.hasUnloadedChunks &&
+        !fallback &&
+        material.fragmentShaderAwaited(_lighting)) {
+      shaderChunkMissed = true;
+      return;
+    }
     final materialVertex = material.vertexShaderForGeometry(geometry);
     final vertexShader = materialVertex ?? geometry.vertexShader;
     final fragmentShader = fallback
