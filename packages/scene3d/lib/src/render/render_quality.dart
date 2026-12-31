@@ -113,6 +113,10 @@ final class RenderQualityDecision {
 /// An app that scales its own content listens to [changes] and reads
 /// [effectiveTier], usually through [RenderQualityTier.pick].
 ///
+/// The controller never steps down in the first two seconds or so of steady
+/// frames, or on returning from the background, a warm-up or a load, since an
+/// app settling in runs slow on any device.
+///
 /// Frame period is measured on the UI thread, which a GPU-bound frame stalls
 /// the same way, so no GPU timer is needed; it cannot see headroom below the
 /// display refresh, so recovery only climbs while frames keep their budget.
@@ -252,13 +256,19 @@ class RenderQualitySettings {
       _adaptive ? _controller.globalIlluminationSteps : 0;
 
   /// Feeds the adaptive controller one frame period, or null for a frame
-  /// whose period was not measured.
+  /// whose period was not measured. [builtPipelines] is whether a pipeline
+  /// was built during the period.
   @internal
-  void frameRendered(double? frameSeconds, {int globalIlluminationSteps = 0}) {
+  void frameRendered(
+    double? frameSeconds, {
+    int globalIlluminationSteps = 0,
+    bool builtPipelines = false,
+  }) {
     if (_adaptive && frameSeconds != null) {
       _controller.update(
         frameSeconds,
         globalIlluminationSteps: globalIlluminationSteps,
+        builtPipelines: builtPipelines,
       );
     }
     if (!_unpublished || _publishScheduled) return;
@@ -269,11 +279,14 @@ class RenderQualitySettings {
     });
   }
 
-  /// Drops the frames measured so far in the controller's current window.
-  /// With [skipNext], the frames of one more window are not measured either.
+  /// Drops the frames measured so far in the controller's current window and
+  /// starts its grace period over.
   @internal
-  void discardWindow({bool skipNext = false}) =>
-      _controller.discardWindow(skipNext: skipNext);
+  void restartMeasurement() => _controller.restartMeasurement();
+
+  /// Ends the controller's grace period, for tests.
+  @visibleForTesting
+  void debugEndGrace() => _controller.debugEndGrace();
 
   late RenderQualityTier _publishedTier;
   late double _publishedScale;
@@ -335,6 +348,14 @@ class AdaptiveQualityController {
   /// Frames per evaluation window.
   static const int windowFrames = 30;
 
+  /// How long a window lasts, in seconds, when it has not filled by then, so
+  /// the slowest devices are not the slowest to get relief.
+  static const double windowSeconds = 1.0;
+
+  /// Fewest frames a window holds. One is dropped as a possible hitch, which
+  /// leaves two to agree.
+  static const int minWindowFrames = 3;
+
   /// Windows to wait after a step down before stepping up again.
   static const int cooldownWindows = 4;
 
@@ -349,8 +370,17 @@ class AdaptiveQualityController {
   /// Consecutive fast windows at the top scale before a tier steps back up.
   static const int tierRecoveryWindows = 6;
 
-  /// A frame period this long means the app paused, not that it is slow.
+  /// Seconds of running after measurement starts over in which an overrun
+  /// changes nothing. Any shorter and a launch's one-time work is read as a
+  /// load.
+  static const double graceSeconds = 2.0;
+
+  /// A frame period this long means the app paused, not that it is slow,
+  /// unless the frame before it was at least half as long.
   static const double pauseSeconds = 0.5;
+
+  // Absorbs rounding where frame periods should sum to a limit exactly.
+  static const double _epsilon = 1e-6;
 
   /// How many times the target period counts as far over.
   static const double farOverrun = 1.5;
@@ -359,6 +389,7 @@ class AdaptiveQualityController {
   /// together with the scale.
   static const int farWindows = 2;
 
+  static const double _overrun = 1.1;
   static const double _stepUp = 1 / 0.85;
 
   double _scale = 1.0;
@@ -367,7 +398,9 @@ class AdaptiveQualityController {
   double _windowSeconds = 0;
   double _windowWorst = 0;
   int _windowFrames = 0;
-  int _skipFrames = 0;
+  bool _windowBuiltPipelines = false;
+  double _lastFrameSeconds = 0;
+  double _grace = graceSeconds;
   int _cooldown = 0;
   int _fastStreak = 0;
   int _farStreak = 0;
@@ -427,11 +460,11 @@ class AdaptiveQualityController {
   void reset() {
     _scale = settings.maxRenderScale;
     _giSteps = 0;
-    _skipFrames = 0;
     _lastDecision = const RenderQualityDecision(
       RenderQualityDecisionReason.none,
     );
     restartTier();
+    restartMeasurement();
   }
 
   /// Returns to the starting tier and measures afresh, keeping the scale.
@@ -439,51 +472,79 @@ class AdaptiveQualityController {
     _tierOffset = 0;
     _cooldown = 0;
     _fastStreak = 0;
-    _farStreak = 0;
     _backoff = cooldownWindows;
     _sinceStepUp = -1;
-    discardWindow();
+    _discardWindow();
   }
 
-  /// Drops the current window's frames and, with [skipNext], ignores a
-  /// window's worth of the frames that follow.
-  void discardWindow({bool skipNext = false}) {
+  /// Drops the current window's frames and starts the grace period over, for
+  /// a time the app was not really running.
+  void restartMeasurement() {
+    _discardWindow();
+    _lastFrameSeconds = 0;
+    _grace = graceSeconds;
+  }
+
+  /// Ends the grace period, for tests.
+  @visibleForTesting
+  void debugEndGrace() => _grace = 0;
+
+  void _discardWindow() {
     _clearWindow();
     // The windows on either side of the gap are not consecutive.
     _farStreak = 0;
-    if (skipNext) _skipFrames = windowFrames;
   }
 
   void _clearWindow() {
     _windowSeconds = 0;
     _windowWorst = 0;
     _windowFrames = 0;
+    _windowBuiltPipelines = false;
   }
 
   /// Feeds one frame period. [globalIlluminationSteps] is how many global
   /// illumination steps the last frame could take, 0 without a field.
+  /// [builtPipelines] is whether a pipeline was built during the period.
   /// Returns true when the scale, tier, or global illumination changed.
-  bool update(double frameSeconds, {int globalIlluminationSteps = 0}) {
+  bool update(
+    double frameSeconds, {
+    int globalIlluminationSteps = 0,
+    bool builtPipelines = false,
+  }) {
     final giLimit = settings.adaptiveGlobalIllumination
         ? globalIlluminationSteps
         : 0;
     if (_giSteps > giLimit) _giSteps = giLimit;
-    if (_skipFrames > 0) {
-      _skipFrames--;
-      return false;
-    }
-    if (frameSeconds <= 0 || frameSeconds >= pauseSeconds) {
-      discardWindow();
+    final previous = _lastFrameSeconds;
+    _lastFrameSeconds = frameSeconds;
+    // A pause is one long gap. Long frames in a row are a slow device.
+    final paused = frameSeconds >= pauseSeconds && previous < frameSeconds / 2;
+    if (frameSeconds <= 0 || paused) {
+      _discardWindow();
       return false;
     }
     _windowSeconds += frameSeconds;
     _windowWorst = math.max(_windowWorst, frameSeconds);
     _windowFrames++;
-    if (_windowFrames < windowFrames) return false;
+    _windowBuiltPipelines |= builtPipelines;
+    if (_windowFrames < windowFrames &&
+        (_windowFrames < minWindowFrames ||
+            _windowSeconds < windowSeconds - _epsilon)) {
+      return false;
+    }
     // Without the slowest frame, so one hitch is not read as a load.
     final mean = (_windowSeconds - _windowWorst) / (_windowFrames - 1);
+    // Building a pipeline is a cost that does not recur.
+    final settling = _grace > _epsilon || _windowBuiltPipelines;
+    _grace = math.max(0, _grace - _windowSeconds);
     _clearWindow();
     final target = settings.targetFrameSeconds;
+    if (settling && mean > target * _overrun) {
+      // Not evidence either way, so a step up on trial stays on trial.
+      _fastStreak = 0;
+      _farStreak = 0;
+      return false;
+    }
     final reason = _decide(mean, target, giLimit);
     if (reason == null) return false;
     _lastDecision = RenderQualityDecision(
@@ -505,7 +566,7 @@ class AdaptiveQualityController {
       _sinceStepUp = -1;
       _backoff = cooldownWindows;
     }
-    if (mean > target * 1.1) return _degrade(mean / target, giLimit);
+    if (mean > target * _overrun) return _degrade(mean / target, giLimit);
     _farStreak = 0;
     if (_cooldown > 0) {
       _cooldown--;

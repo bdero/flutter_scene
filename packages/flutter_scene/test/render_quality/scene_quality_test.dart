@@ -7,10 +7,18 @@ import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
 import 'package:scene3d/src/render/render_quality.dart';
+// ignore: implementation_imports
+import 'package:scene3d/src/render/render_stats.dart';
 
 import '../dev/dev_test_support.dart';
 
 const int window = AdaptiveQualityController.windowFrames;
+
+// Frames of 20 ms in the windows that begin within the grace period.
+const int grace = 4 * window;
+
+// Frames of 60 ms in a window, which closes on time.
+const int slowWindow = 17;
 
 void main() {
   useIdleGpuBackend();
@@ -26,7 +34,8 @@ void main() {
     scene.debugFrameMicros = () => micros;
     scene.renderQuality
       ..tier = RenderQualityTier.high
-      ..adaptive = true;
+      ..adaptive = true
+      ..debugEndGrace();
   });
 
   void render(int count, {int milliseconds = 20}) {
@@ -40,7 +49,7 @@ void main() {
     render(window + 1);
     expect(scene.adaptiveRenderScale, lessThan(1.0));
     expect(scene.adaptiveRenderScale, scene.renderQuality.renderScale);
-    render(window * 2, milliseconds: 60);
+    render(slowWindow * 2, milliseconds: 60);
     expect(scene.effectiveRenderQualityTier, RenderQualityTier.medium);
     expect(scene.renderQuality.effectiveTier, RenderQualityTier.medium);
   });
@@ -48,8 +57,41 @@ void main() {
   test('nothing is measured during a warm-up', () {
     // The idle backend never loads, so this warm-up never ends.
     scene.warmUp([RenderView(camera: PerspectiveCamera())]).ignore();
-    render(window * 5, milliseconds: 100);
+    render(window * 10, milliseconds: 100);
     expect(scene.adaptiveRenderScale, 1.0);
+  });
+
+  test('a window in which a pipeline was built does not step down', () {
+    render(1);
+    for (var w = 0; w < 3; w++) {
+      render(slowWindow - 1, milliseconds: 60);
+      activeRenderCounters.pipelineBuilds++;
+      render(1, milliseconds: 60);
+    }
+    expect(scene.adaptiveRenderScale, 1.0);
+    render(slowWindow, milliseconds: 60);
+    expect(scene.adaptiveRenderScale, lessThan(1.0));
+  });
+
+  test('the first frames after launch do not step down', () {
+    final launched = Scene();
+    addTearDown(launched.dispose);
+    launched.debugFrameMicros = () => micros;
+    launched.renderQuality.adaptive = true;
+    void run(int count, int milliseconds) {
+      for (var i = 0; i < count; i++) {
+        micros += milliseconds * 1000;
+        launched.debugFrameRendered();
+      }
+    }
+
+    final start = launched.effectiveRenderQualityTier;
+    run(1 + slowWindow * 2, 60);
+    run(window, 16);
+    expect(launched.effectiveRenderQualityTier, start);
+    expect(launched.adaptiveRenderScale, 1.0);
+    run(slowWindow * 2, 60);
+    expect(launched.adaptiveRenderScale, lessThan(1.0));
   });
 
   test('a frame skipped for loading discards the window', () {
@@ -60,7 +102,8 @@ void main() {
       canvas,
       viewport: const Rect.fromLTWH(0, 0, 10, 10),
     );
-    render(window);
+    // One frame starts the clock, and an overrun changes nothing in grace.
+    render(grace + window);
     expect(scene.adaptiveRenderScale, 1.0);
     render(1);
     expect(scene.adaptiveRenderScale, lessThan(1.0));
@@ -69,14 +112,14 @@ void main() {
   test('nothing is measured while the dev clock holds the scene', () {
     render(window);
     scene.devClock.paused = true;
-    render(window * 3, milliseconds: 100);
+    render(window * 10, milliseconds: 100);
     scene.devClock.queueSteps(1, 0.1);
     render(1, milliseconds: 100);
     scene.devClock.cancelSteps();
     expect(scene.adaptiveRenderScale, 1.0);
     scene.devClock.paused = false;
-    render(window);
-    expect(scene.adaptiveRenderScale, 1.0, reason: 'a whole window first');
+    render(grace + window);
+    expect(scene.adaptiveRenderScale, 1.0, reason: 'grace starts over');
     render(1);
     expect(scene.adaptiveRenderScale, lessThan(1.0));
   });

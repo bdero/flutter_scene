@@ -97,7 +97,7 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('the window in progress and the next are not measured', (
+  testWidgets('coming back drops the window and starts grace over', (
     tester,
   ) async {
     const window = AdaptiveQualityController.windowFrames;
@@ -105,7 +105,8 @@ void main() {
     scene.debugFrameMicros = () => micros;
     scene.renderQuality
       ..tier = RenderQualityTier.high
-      ..adaptive = true;
+      ..adaptive = true
+      ..debugEndGrace();
     void render(int count) {
       for (var i = 0; i < count; i++) {
         micros += 30000;
@@ -117,8 +118,9 @@ void main() {
     render(window);
     enter(tester, AppLifecycleState.hidden);
     enter(tester, AppLifecycleState.resumed);
-    // One frame starts the clock, a window is skipped, then one is measured.
-    render(1 + window + window - 1);
+    // One frame starts the clock. Three windows of these frames begin within
+    // the grace period, and the next one counts.
+    render(1 + 3 * window + window - 1);
     expect(scene.adaptiveRenderScale, 1.0);
     render(1);
     expect(scene.adaptiveRenderScale, lessThan(1.0));

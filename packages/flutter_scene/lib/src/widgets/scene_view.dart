@@ -615,7 +615,7 @@ class _SceneViewState extends State<SceneView>
     final wasBackgrounded = _backgrounded;
     _appHidden = hidden;
     // The first frames back are slow while the system settles.
-    if (!hidden) _scene.discardFrameTiming(skipNext: true);
+    if (!hidden) _scene.discardFrameTiming();
     _applyBackgrounded(wasBackgrounded);
   }
 

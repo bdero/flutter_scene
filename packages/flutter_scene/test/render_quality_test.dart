@@ -20,16 +20,19 @@ void main() {
     bool tiers = true,
     bool gi = true,
     RenderQualityTier tier = RenderQualityTier.high,
-  }) => AdaptiveQualityController(
-    RenderQualitySettings(
-      tier: tier,
-      adaptive: true,
-      targetFrameRate: target,
-      minRenderScale: min,
-      adaptiveTiers: tiers,
-      adaptiveGlobalIllumination: gi,
-    ),
-  )..reset();
+  }) =>
+      AdaptiveQualityController(
+          RenderQualitySettings(
+            tier: tier,
+            adaptive: true,
+            targetFrameRate: target,
+            minRenderScale: min,
+            adaptiveTiers: tiers,
+            adaptiveGlobalIllumination: gi,
+          ),
+        )
+        ..reset()
+        ..debugEndGrace();
 
   void feed(
     AdaptiveQualityController c,
