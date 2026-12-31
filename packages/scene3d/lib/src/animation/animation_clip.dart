@@ -116,6 +116,10 @@ class AnimationClip {
   final List<void Function(AnimationEventMarker)> _eventListeners = [];
   bool _pingPongReverse = false;
 
+  // Whether the head was placed where it is (by a seek, or by the clip being
+  // new) instead of moving there, so a marker under it has yet to fire.
+  bool _headPlaced = true;
+
   double _playbackTime = 0;
 
   /// The current playback position in seconds, in `[0, Animation.endTime]`.
@@ -172,8 +176,37 @@ class AnimationClip {
         : AnimationLoopBehavior.once;
   }
 
-  /// Registers [listener] for this clip's timeline events (fired when
-  /// [advance] crosses an [AnimationEventMarker]).
+  /// The most extra passes over the timeline one [advance] fires events for.
+  /// A step longer than that many clip lengths skips the passes between.
+  static const int maxEventPassesPerAdvance = 8;
+
+  /// Registers [listener] for this clip's timeline events.
+  ///
+  /// A marker fires once each time the playback head crosses it during
+  /// [advance], in either direction, and [listener] runs at once, before
+  /// the pose of that update is written.
+  ///
+  ///  * The head covers the span it moves over, open at the start and closed
+  ///    at the end. A marker the head stops on fires then, and not again
+  ///    when the head moves off it.
+  ///  * A marker under the head when playback starts fires on the first
+  ///    advance. So a marker at the start of the clip fires on [play] from
+  ///    the start and again each time a loop comes round.
+  ///  * [seek] crosses nothing and fires nothing. A marker the seek lands on
+  ///    fires on the next advance, the head having started on it.
+  ///  * A step that wraps a loop fires the markers to the end, then those
+  ///    from the start. A step longer than the clip fires each marker once
+  ///    for every pass, up to [maxEventPassesPerAdvance].
+  ///  * A ping-pong fires a marker again on the way back, and a marker on
+  ///    the turning point once.
+  ///  * Markers fire in the order the head meets them, and clips in the
+  ///    order their player holds them.
+  ///  * Only a playing clip advances, so a paused clip fires nothing, and
+  ///    neither does posing a clip with [seek] the way an editor scrubs.
+  ///  * [weight] does not gate events. A clip that is fading out, or held
+  ///    at zero weight, still fires while it plays. A listener that cares
+  ///    reads [weight].
+  ///  * A rebind keeps the listeners.
   void addEventListener(void Function(AnimationEventMarker) listener) {
     _eventListeners.add(listener);
   }
@@ -266,6 +299,7 @@ class AnimationClip {
   /// Sets [playbackTime] to [time] (clamped to `[0, Animation.endTime]`).
   void seek(double time) {
     final next = clampDouble(time, 0, _animation.endTime);
+    _headPlaced = true;
     if (_playbackTime == next) return;
     _playbackTime = next;
     _bindTarget.internalRenderScene?.notifySceneMutated();
@@ -290,6 +324,9 @@ class AnimationClip {
     final direction = _pingPongReverse ? -1.0 : 1.0;
     final previous = _playbackTime;
     var next = previous + deltaTime * playbackTimeScale * direction;
+    // A marker under a head that was placed fires with the first span.
+    final placed = _headPlaced;
+    _headPlaced = false;
 
     switch (loopBehavior) {
       case AnimationLoopBehavior.once:
@@ -297,35 +334,54 @@ class AnimationClip {
           pause();
           next = clampDouble(next, 0, end);
         }
-        _fireEvents(previous, next);
+        _fireEvents(previous, next, inclusiveStart: placed);
       case AnimationLoopBehavior.loop:
         if (next > end) {
-          _fireEvents(previous, end);
+          _fireEvents(previous, end, inclusiveStart: placed);
+          _fireWholePasses((next - end) / end, forward: true);
           next = next % end;
           _fireEvents(0, next, inclusiveStart: true);
         } else if (next < 0) {
-          _fireEvents(previous, 0);
+          _fireEvents(previous, 0, inclusiveStart: placed);
+          _fireWholePasses(-next / end, forward: false);
           next = end - ((-next) % end);
           _fireEvents(end, next, inclusiveStart: true);
         } else {
-          _fireEvents(previous, next);
+          _fireEvents(previous, next, inclusiveStart: placed);
         }
       case AnimationLoopBehavior.pingPong:
         if (next > end) {
-          _fireEvents(previous, end);
+          _fireEvents(previous, end, inclusiveStart: placed);
           next = clampDouble(2 * end - next, 0, end);
           _pingPongReverse = !_pingPongReverse;
-          _fireEvents(end, next, inclusiveStart: true);
+          // A marker on the turning point fired on the way in.
+          _fireEvents(end, next);
         } else if (next < 0) {
-          _fireEvents(previous, 0);
+          _fireEvents(previous, 0, inclusiveStart: placed);
           next = clampDouble(-next, 0, end);
           _pingPongReverse = !_pingPongReverse;
-          _fireEvents(0, next, inclusiveStart: true);
+          _fireEvents(0, next);
         } else {
-          _fireEvents(previous, next);
+          _fireEvents(previous, next, inclusiveStart: placed);
         }
     }
     _playbackTime = next;
+  }
+
+  // Fires every marker once for each whole pass in [passes] (the clip
+  // lengths a wrapping step ran past the boundary), capped so a stalled
+  // frame cannot flood listeners.
+  void _fireWholePasses(double passes, {required bool forward}) {
+    if (_eventListeners.isEmpty || _animation.events.isEmpty) return;
+    final end = _animation.endTime;
+    final whole = min(passes.floor(), maxEventPassesPerAdvance);
+    for (var i = 0; i < whole; i++) {
+      if (forward) {
+        _fireEvents(0, end, inclusiveStart: true);
+      } else {
+        _fireEvents(end, 0, inclusiveStart: true);
+      }
+    }
   }
 
   // Fires markers the head crossed moving from [from] to [to] (either
@@ -335,7 +391,9 @@ class AnimationClip {
     if (_eventListeners.isEmpty || _animation.events.isEmpty) return;
     if (from == to && !inclusiveStart) return;
     final forward = to >= from;
-    for (final event in _animation.events) {
+    // Markers are sorted by time, and fire in the order the head meets them.
+    final events = forward ? _animation.events : _animation.events.reversed;
+    for (final event in events) {
       final crossed = forward
           ? (event.t > from || (inclusiveStart && event.t == from)) &&
                 event.t <= to

@@ -264,7 +264,14 @@ class _PropertyBlendState {
   }
 
   void writeBack() {
-    if (!touched) return;
+    if (!touched) {
+      // No clip weighs in, so the whole value is the rest value, the same
+      // floor a transform gets from its bind pose.
+      // TODO(animation-discrete-rest): capture a discrete property's rest
+      // value too; until then it keeps the last value written.
+      writeRest();
+      return;
+    }
     switch (kind) {
       case TrackValueKind.discrete:
         final value = discreteValue;
