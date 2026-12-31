@@ -8,6 +8,7 @@ import 'package:vector_math/vector_math.dart' show Vector2;
 
 import 'game.dart';
 import 'interface.dart';
+import 'menu.dart';
 import 'shell.dart';
 import 'world.dart';
 
@@ -234,11 +235,7 @@ class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
     if (menu == Menu.none && _game.phase != Phase.over) {
       world.hideMenu();
     } else {
-      world.showMenu(
-        _items,
-        fromCairn: _game.phase != Phase.over,
-        direction: direction,
-      );
+      world.showMenu(_items, arrival: _arrival, direction: direction);
     }
     _markCorner();
     setState(() {});
@@ -250,14 +247,13 @@ class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
   void _refreshMenu({int direction = 1}) {
     if (!mounted) return;
     if (_items.isNotEmpty) {
-      _world?.showMenu(
-        _items,
-        fromCairn: _game.phase != Phase.over,
-        direction: direction,
-      );
+      _world?.showMenu(_items, arrival: _arrival, direction: direction);
     }
     setState(() {});
   }
+
+  Arrival get _arrival =>
+      _game.phase == Phase.over ? Arrival.raised : Arrival.shoved;
 
   /// The stones on show, from the top one down.
   List<MenuItem> get _items => switch (_menu) {
