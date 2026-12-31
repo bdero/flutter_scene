@@ -1,5 +1,7 @@
 dependencies:
+  scene_text: ^0.1.0
   shared_preferences: ^2.3.0
+  vector_math: ^2.1.4
 assets:
   - assets/fonts/
 fonts:
