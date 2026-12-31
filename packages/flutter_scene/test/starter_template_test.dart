@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene3d/src/fmat/starter_template.dart';
+import 'package:yaml/yaml.dart';
 
 void main() {
   late Directory temp;
@@ -207,6 +208,46 @@ void main() {
     final again = await install('orbit');
     expect(again.status, StarterTemplateStatus.installed);
     expect(at('pubspec.yaml').readAsStringSync(), pubspec);
+  });
+
+  test('adds to an asset list whose last entry has platforms', () async {
+    write(
+      templates,
+      'orbit/template.yaml',
+      'assets:\n  - assets/fonts/\n'
+          'fonts:\n  - family: Orbit\n    fonts:\n'
+          '      - asset: assets/fonts/Orbit.ttf\n'
+          '  - family: Orbit Two\n    fonts:\n'
+          '      - asset: assets/fonts/OrbitTwo.ttf\n'
+          '        weight: 600\n',
+    );
+    write(
+      project.uri,
+      'pubspec.yaml',
+      'name: app\n\nflutter:\n\n  # A comment.\n  assets:\n'
+          '    - generated/\n'
+          '    - path: generated/web/\n      platforms:\n        - web\n'
+          '  uses-material-design: true\n\n'
+          'dependency_overrides:\n  meta: any\n',
+    );
+    final result = await install('orbit');
+    expect(result.status, StarterTemplateStatus.installed);
+    final pubspec = loadYaml(at('pubspec.yaml').readAsStringSync()) as Map;
+    final flutter = pubspec['flutter'] as Map;
+    expect(flutter['assets'], [
+      'assets/fonts/',
+      'generated/',
+      {
+        'path': 'generated/web/',
+        'platforms': ['web'],
+      },
+    ]);
+    expect(
+      [for (final font in flutter['fonts'] as List) font['family']],
+      ['Orbit', 'Orbit Two'],
+    );
+    expect(flutter['uses-material-design'], isTrue);
+    expect(pubspec['dependency_overrides'], {'meta': 'any'});
   });
 
   test('a project with no assets yet gains the list', () async {
