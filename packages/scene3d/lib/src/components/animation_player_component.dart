@@ -147,6 +147,12 @@ class AnimationPlayerComponent extends Component {
     return false;
   }
 
+  // A view that draws only when something changes keeps drawing while a
+  // clip plays or fades.
+  @override
+  bool get requiresContinuousTick =>
+      enabled && (_fadeTargets.isNotEmpty || playing);
+
   /// Plays the clip named [name]. With a [fadeDuration], crossfades from
   /// whatever is playing (their weights ramp to zero and pause); without
   /// one, every other clip stops immediately.

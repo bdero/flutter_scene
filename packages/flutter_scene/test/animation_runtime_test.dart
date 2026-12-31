@@ -443,6 +443,18 @@ void main() {
       expect(bone.localTransform.getTranslation().x, closeTo(7, 1e-6));
     });
 
+    test('a playing clip keeps an on-demand view drawing', () {
+      final (root, _, component) = mounted();
+      // ignore: invalid_use_of_internal_member
+      expect(root.hasActiveWork, isFalse);
+      component.play('slide');
+      // ignore: invalid_use_of_internal_member
+      expect(root.hasActiveWork, isTrue);
+      component.pause();
+      // ignore: invalid_use_of_internal_member
+      expect(root.hasActiveWork, isFalse);
+    });
+
     test('a recaptured rest keeps an edit to an undriven component', () {
       final (_, bone, component) = mounted();
       final player = component.player;
