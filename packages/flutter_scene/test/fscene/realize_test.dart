@@ -403,7 +403,12 @@ Map<String, dynamic> _asFormat5(Map<String, dynamic> json) {
         for (final track in clip['tracks'] as List)
           {
             'target': track['target'],
-            'property': (track['property'] as String).split('.').last,
+            'property': switch (track['property'] as String) {
+              AnimationTrackProperties.translation => 'translation',
+              AnimationTrackProperties.rotation => 'rotation',
+              AnimationTrackProperties.scale => 'scale',
+              final other => other,
+            },
             ...(track['data'] as Map<String, dynamic>)..remove('kind'),
           },
       ],

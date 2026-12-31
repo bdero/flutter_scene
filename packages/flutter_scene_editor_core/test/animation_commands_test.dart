@@ -97,7 +97,7 @@ void main() {
 
     session.run('addAnimationTrack', {
       'clipId': id.toToken(),
-      'property': 'transform.translation',
+      'property': 'transform.trs.t',
       'target': node.id.toToken(),
     });
     var track = clip(session, id).tracks.single;
@@ -128,6 +128,55 @@ void main() {
     expect(clip(session, id).tracks.single.muted, isTrue);
   });
 
+  test('a track property is spelled the way the document spells it', () {
+    final session = EditorSession.empty();
+    final id = createClip(session);
+    void add(String property) => session.run('addAnimationTrack', {
+      'clipId': id.toToken(),
+      'property': property,
+      'path': 'bone',
+    });
+
+    // The path a prefab override uses for the same value.
+    expect(AnimationTrackProperties.translation, 'transform.trs.t');
+    expect(
+      prefabOverrideAspect(AnimationTrackProperties.rotation),
+      PrefabOverrideAspect.transform,
+    );
+    expect(
+      prefabOverrideAspect(AnimationTrackProperties.visible),
+      PrefabOverrideAspect.visible,
+    );
+    for (final property in [
+      'transform.trs.t',
+      'transform.trs.r',
+      'transform.trs.s',
+      'visible',
+      'weights',
+      'components.pointLight.intensity',
+      'material.baseColorFactor',
+    ]) {
+      add(property);
+    }
+    expect(clip(session, id).tracks, hasLength(7));
+
+    for (final property in [
+      'transform.position',
+      'transform.translation',
+      'components.pointLight',
+      'material.',
+      'intensity',
+      '',
+    ]) {
+      expect(
+        () => add(property),
+        throwsA(isA<CommandException>()),
+        reason: '"$property"',
+      );
+    }
+    expect(clip(session, id).tracks, hasLength(7));
+  });
+
   test('a second track on the same property of a node is refused', () {
     final session = EditorSession.empty();
     final node = session.document.createNode(name: 'bone', root: true);
@@ -137,21 +186,21 @@ void main() {
       {'clipId': id.toToken(), 'property': property, ...target},
     );
 
-    add({'target': node.id.toToken()}, 'transform.translation');
+    add({'target': node.id.toToken()}, 'transform.trs.t');
     expect(
-      () => add({'target': node.id.toToken()}, 'transform.translation'),
+      () => add({'target': node.id.toToken()}, 'transform.trs.t'),
       throwsA(isA<CommandException>()),
     );
     // A path-only track naming the same node collides with the bound one.
     expect(
-      () => add({'path': 'bone'}, 'transform.translation'),
+      () => add({'path': 'bone'}, 'transform.trs.t'),
       throwsA(isA<CommandException>()),
     );
     expect(clip(session, id).tracks, hasLength(1));
 
     // Another property, or another node, is a different track.
-    add({'target': node.id.toToken()}, 'transform.scale');
-    add({'path': 'other'}, 'transform.translation');
+    add({'target': node.id.toToken()}, 'transform.trs.s');
+    add({'path': 'other'}, 'transform.trs.t');
     expect(clip(session, id).tracks, hasLength(3));
 
     // Rebinding onto a driven property is refused too.
@@ -235,7 +284,7 @@ void main() {
     final id = createClip(session);
     session.run('addAnimationTrack', {
       'clipId': id.toToken(),
-      'property': 'transform.rotation',
+      'property': 'transform.trs.r',
     });
     session.run('setAnimationKeys', {
       'clipId': id.toToken(),
@@ -306,7 +355,7 @@ void main() {
     final id = createClip(session);
     session.run('addAnimationTrack', {
       'clipId': id.toToken(),
-      'property': 'transform.translation',
+      'property': 'transform.trs.t',
     });
     session.run('keyAnimationValue', {
       'clipId': id.toToken(),
@@ -324,7 +373,7 @@ void main() {
     // A rotation value on a rotation track lands as one quaternion key.
     session.run('addAnimationTrack', {
       'clipId': id.toToken(),
-      'property': 'transform.rotation',
+      'property': 'transform.trs.r',
     });
     session.run('keyAnimationValue', {
       'clipId': id.toToken(),
@@ -349,7 +398,7 @@ void main() {
     final id = createClip(session);
     session.run('addAnimationTrack', {
       'clipId': id.toToken(),
-      'property': 'transform.translation',
+      'property': 'transform.trs.t',
     });
     session.run('keyAnimationValue', {
       'clipId': id.toToken(),
