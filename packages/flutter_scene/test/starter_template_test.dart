@@ -8,113 +8,155 @@ import 'package:scene3d/src/fmat/starter_template.dart';
 
 void main() {
   late Directory temp;
+  late Directory project;
+  late Uri templates;
+
   // The suite's working directory is this package or the engine package
   // beside it.
-  final templates = [
+  final bundled = [
     Directory('templates'),
     Directory('../flutter_scene/templates'),
   ].firstWhere((directory) => directory.existsSync()).absolute.uri;
 
-  setUp(() => temp = Directory.systemTemp.createTempSync('flutter_scene_tpl'));
+  void write(Uri root, String path, String contents) =>
+      File.fromUri(root.resolve(path))
+        ..createSync(recursive: true)
+        ..writeAsStringSync(contents);
+
+  setUp(() {
+    temp = Directory.systemTemp.createTempSync('flutter_scene_tpl');
+    project = Directory.fromUri(temp.uri.resolve('app/'))..createSync();
+    templates = temp.uri.resolve('templates/');
+    write(templates, 'orbit/lib/main.dart', "import 'game.dart';\n");
+    write(templates, 'orbit/lib/game.dart', 'class Game {}\n');
+    write(templates, 'maze/lib/main.dart', 'void main() {}\n');
+    write(templates, 'notes/readme.txt', 'not a template\n');
+    write(templates, 'AGENTS.md', '## flutter_scene\n\nRun it.\n');
+  });
   tearDown(() => temp.deleteSync(recursive: true));
 
-  File entry() => File.fromUri(temp.uri.resolve('lib/main.dart'));
-  File agents() => File.fromUri(temp.uri.resolve('AGENTS.md'));
-  String bundled(String path) =>
-      File.fromUri(templates.resolve(path)).readAsStringSync();
+  File at(String path) => File.fromUri(project.uri.resolve(path));
 
-  Future<StarterTemplateResult> install({bool force = false}) =>
+  Future<StarterTemplateResult> install(String name, {bool force = false}) =>
       installStarterTemplate(
-        'game',
-        projectRoot: temp,
+        name,
+        projectRoot: project,
         templatesRoot: templates,
         force: force,
       );
 
-  test('every listed template ships an entry point', () {
-    for (final name in starterTemplateNames) {
+  test('lists the directories that hold an entry point', () async {
+    expect(await starterTemplateNames(templatesRoot: templates), [
+      'maze',
+      'orbit',
+    ]);
+    expect(
+      await starterTemplateNames(templatesRoot: temp.uri.resolve('none/')),
+      isEmpty,
+    );
+  });
+
+  test('every bundled template installs into a new project', () async {
+    final names = await starterTemplateNames(templatesRoot: bundled);
+    expect(names, isNotEmpty);
+    for (final name in names) {
+      final target = Directory.fromUri(temp.uri.resolve('new_$name/'))
+        ..createSync();
+      final result = await installStarterTemplate(
+        name,
+        projectRoot: target,
+        templatesRoot: bundled,
+      );
+      expect(result.status, StarterTemplateStatus.installed, reason: name);
       expect(
-        File.fromUri(templates.resolve('$name/lib/main.dart')).existsSync(),
+        File.fromUri(target.uri.resolve('lib/main.dart')).existsSync(),
         isTrue,
         reason: name,
+      );
+      expect(
+        File.fromUri(target.uri.resolve('AGENTS.md')).readAsStringSync(),
+        contains('dart run flutter_scene:dev'),
       );
     }
   });
 
-  test('writes the entry point and an AGENTS.md section', () async {
-    final result = await install();
+  test('writes every file and an AGENTS.md section', () async {
+    final result = await install('orbit');
 
     expect(result.status, StarterTemplateStatus.installed);
-    expect(entry().readAsStringSync(), bundled('game/lib/main.dart'));
-    final text = agents().readAsStringSync();
+    expect(result.message, contains('lib/game.dart, lib/main.dart'));
+    expect(at('lib/main.dart').readAsStringSync(), "import 'game.dart';\n");
+    expect(at('lib/game.dart').readAsStringSync(), 'class Game {}\n');
+    final text = at('AGENTS.md').readAsStringSync();
     expect(text, startsWith('<!-- flutter_scene:start -->\n## flutter_scene'));
     expect(text, endsWith('<!-- flutter_scene:end -->\n'));
-    expect(text, contains('dart run flutter_scene:dev snapshot'));
   });
 
   test('replaces the stock app and a previous install', () async {
-    entry()
-      ..createSync(recursive: true)
-      ..writeAsStringSync(
-        "void main() => MyHomePage(title: 'Flutter Demo Home Page');\n",
-      );
-    expect((await install()).status, StarterTemplateStatus.installed);
-    expect((await install()).status, StarterTemplateStatus.installed);
-    expect(entry().readAsStringSync(), bundled('game/lib/main.dart'));
+    write(
+      project.uri,
+      'lib/main.dart',
+      "void main() => MyHomePage(title: 'Flutter Demo Home Page');\n",
+    );
+    expect((await install('orbit')).status, StarterTemplateStatus.installed);
+    expect((await install('orbit')).status, StarterTemplateStatus.installed);
+    expect(at('lib/main.dart').readAsStringSync(), "import 'game.dart';\n");
   });
 
-  test('leaves an edited entry point alone unless forced', () async {
-    entry()
-      ..createSync(recursive: true)
-      ..writeAsStringSync('void main() {}\n');
+  test('writes nothing when a file has been edited, unless forced', () async {
+    write(project.uri, 'lib/game.dart', 'class Mine {}\n');
 
-    final refused = await install();
+    final refused = await install('orbit');
     expect(refused.status, StarterTemplateStatus.wouldOverwrite);
-    expect(entry().readAsStringSync(), 'void main() {}\n');
-    expect(agents().existsSync(), isFalse);
+    expect(refused.message, contains('lib/game.dart'));
+    expect(at('lib/main.dart').existsSync(), isFalse);
+    expect(at('lib/game.dart').readAsStringSync(), 'class Mine {}\n');
+    expect(at('AGENTS.md').existsSync(), isFalse);
 
+    final forced = await install('orbit', force: true);
+    expect(forced.status, StarterTemplateStatus.installed);
+    expect(at('lib/game.dart').readAsStringSync(), 'class Game {}\n');
+  });
+
+  test('an edited entry point is not mistaken for the stock app', () async {
+    write(project.uri, 'lib/main.dart', 'void main() {}\n');
     expect(
-      (await install(force: true)).status,
-      StarterTemplateStatus.installed,
+      (await install('orbit')).status,
+      StarterTemplateStatus.wouldOverwrite,
     );
-    expect(entry().readAsStringSync(), bundled('game/lib/main.dart'));
   });
 
   test('keeps the rest of AGENTS.md and does not repeat its section', () async {
-    agents().writeAsStringSync('# Mine\n\nKeep this.\n');
-    await install();
-    await install();
+    write(project.uri, 'AGENTS.md', '# Mine\n\nKeep this.\n');
+    await install('maze');
+    await install('maze');
 
-    final text = agents().readAsStringSync();
+    final text = at('AGENTS.md').readAsStringSync();
     expect(
       text,
       startsWith('# Mine\n\nKeep this.\n\n<!-- flutter_scene:start'),
     );
     expect('<!-- flutter_scene:start -->'.allMatches(text), hasLength(1));
 
-    agents().writeAsStringSync('$text\nAfter.\n');
-    await install();
+    at('AGENTS.md').writeAsStringSync('$text\nAfter.\n');
+    await install('maze');
     expect(
-      agents().readAsStringSync(),
+      at('AGENTS.md').readAsStringSync(),
       endsWith('<!-- flutter_scene:end -->\n\nAfter.\n'),
     );
   });
 
   test('names the templates for an unknown one', () async {
-    final result = await installStarterTemplate(
-      'nope',
-      projectRoot: temp,
-      templatesRoot: templates,
-    );
+    final result = await install('nope');
     expect(result.status, StarterTemplateStatus.unknownTemplate);
-    expect(result.message, contains('game'));
-    expect(entry().existsSync(), isFalse);
+    expect(result.message, contains('maze, orbit'));
+    expect(at('lib/main.dart').existsSync(), isFalse);
   });
 
   test('reports missing templates', () async {
     final result = await installStarterTemplate(
-      'game',
-      projectRoot: temp,
+      'orbit',
+      projectRoot: project,
       templatesRoot: temp.uri.resolve('none/'),
     );
     expect(result.status, StarterTemplateStatus.sourceMissing);

@@ -9,7 +9,8 @@ enum StarterTemplateStatus {
   /// No template has the requested name.
   unknownTemplate,
 
-  /// The project's entry point has been edited, and nothing was written.
+  /// Files the template would replace have been edited, and nothing was
+  /// written.
   wouldOverwrite,
 
   /// The bundled templates could not be found.
@@ -24,64 +25,93 @@ final class StarterTemplateResult {
   final String message;
 }
 
-/// The starter templates `flutter_scene:init --template` installs.
-const List<String> starterTemplateNames = ['game'];
-
 const String _agentsStart = '<!-- flutter_scene:start -->';
 const String _agentsEnd = '<!-- flutter_scene:end -->';
 
 // What `flutter create` leaves in lib/main.dart, which is safe to replace.
 const String _stockAppMarker = "MyHomePage(title: 'Flutter Demo Home Page')";
 
+/// The names of the starter templates `flutter_scene:init --template`
+/// installs, sorted. Empty when the bundled templates cannot be found.
+Future<List<String>> starterTemplateNames({Uri? templatesRoot}) async {
+  final root = templatesRoot ?? await _resolveBundledTemplatesRoot();
+  if (root == null) return const [];
+  final directory = Directory.fromUri(root);
+  if (!directory.existsSync()) return const [];
+  final names = <String>[
+    for (final entry in directory.listSync())
+      if (entry is Directory &&
+          File.fromUri(entry.uri.resolve('lib/main.dart')).existsSync())
+        entry.uri.pathSegments.lastWhere((segment) => segment.isNotEmpty),
+  ];
+  return names..sort();
+}
+
 /// Copies the starter template [name] into [projectRoot] and adds a
 /// flutter_scene section to its `AGENTS.md`.
 ///
-/// An entry point that is not the stock app `flutter create` writes is left
-/// alone unless [force] is set.
+/// A file the template would replace is left alone when it has been edited,
+/// and then nothing is written, unless [force] is set. The stock entry point
+/// `flutter create` writes counts as unedited.
 Future<StarterTemplateResult> installStarterTemplate(
   String name, {
   Directory? projectRoot,
   Uri? templatesRoot,
   bool force = false,
 }) async {
-  if (!starterTemplateNames.contains(name)) {
-    return StarterTemplateResult(
-      StarterTemplateStatus.unknownTemplate,
-      'No starter template is called "$name". The templates are '
-      '${starterTemplateNames.join(', ')}.',
-    );
-  }
-  final root = projectRoot ?? Directory.current;
   final templates = templatesRoot ?? await _resolveBundledTemplatesRoot();
-  final source = templates == null
-      ? null
-      : File.fromUri(templates.resolve('$name/lib/main.dart'));
-  if (source == null || !source.existsSync()) {
+  final names = await starterTemplateNames(templatesRoot: templates);
+  if (templates == null || names.isEmpty) {
     return const StarterTemplateResult(
       StarterTemplateStatus.sourceMissing,
       'Could not locate the bundled flutter_scene starter templates.',
     );
   }
+  if (!names.contains(name)) {
+    return StarterTemplateResult(
+      StarterTemplateStatus.unknownTemplate,
+      'No starter template is called "$name". The templates are '
+      '${names.join(', ')}.',
+    );
+  }
 
-  final entry = File.fromUri(root.uri.resolve('lib/main.dart'));
-  if (entry.existsSync() && !force) {
-    final existing = entry.readAsStringSync();
-    final replaceable =
-        existing.trim().isEmpty ||
-        existing.contains(_stockAppMarker) ||
-        existing == source.readAsStringSync();
-    if (!replaceable) {
-      return const StarterTemplateResult(
+  final root = projectRoot ?? Directory.current;
+  final source = Directory.fromUri(templates.resolve('$name/'));
+  final base = source.uri.toFilePath();
+  final files = <({File from, File to, String path})>[
+    for (final entity in source.listSync(recursive: true))
+      if (entity is File)
+        (
+          from: entity,
+          to: File.fromUri(
+            root.uri.resolve(entity.uri.toFilePath().substring(base.length)),
+          ),
+          path: Uri.file(
+            entity.uri.toFilePath().substring(base.length),
+          ).pathSegments.join('/'),
+        ),
+  ]..sort((a, b) => a.path.compareTo(b.path));
+
+  if (!force) {
+    final edited = [
+      for (final file in files)
+        if (_isEdited(file.to, file.from, file.path)) file.path,
+    ];
+    if (edited.isNotEmpty) {
+      return StarterTemplateResult(
         StarterTemplateStatus.wouldOverwrite,
-        'lib/main.dart has been edited, so the starter was not written. Pass '
-        '--force to replace it.',
+        '${edited.join(', ')} ${edited.length == 1 ? 'has' : 'have'} been '
+        'edited, so the starter was not written. Pass --force to replace '
+        '${edited.length == 1 ? 'it' : 'them'}.',
       );
     }
   }
-  entry.parent.createSync(recursive: true);
-  entry.writeAsStringSync(source.readAsStringSync());
+  for (final file in files) {
+    file.to.parent.createSync(recursive: true);
+    file.to.writeAsBytesSync(file.from.readAsBytesSync());
+  }
 
-  final agents = File.fromUri(templates!.resolve('AGENTS.md'));
+  final agents = File.fromUri(templates.resolve('AGENTS.md'));
   final wroteAgents = agents.existsSync();
   if (wroteAgents) {
     _writeAgentsSection(
@@ -92,10 +122,19 @@ Future<StarterTemplateResult> installStarterTemplate(
 
   return StarterTemplateResult(
     StarterTemplateStatus.installed,
-    'Wrote the $name starter to lib/main.dart'
+    'Wrote the $name starter (${files.map((file) => file.path).join(', ')})'
     '${wroteAgents ? ' and a flutter_scene section to AGENTS.md' : ''}. '
     'Run it with: dart run flutter_scene:dev run',
   );
+}
+
+// Whether [target] holds work the template [source] would destroy.
+bool _isEdited(File target, File source, String path) {
+  if (!target.existsSync()) return false;
+  final existing = target.readAsStringSync();
+  if (existing.trim().isEmpty) return false;
+  if (existing == source.readAsStringSync()) return false;
+  return path != 'lib/main.dart' || !existing.contains(_stockAppMarker);
 }
 
 // Adds [section] between the markers, replacing an earlier copy.

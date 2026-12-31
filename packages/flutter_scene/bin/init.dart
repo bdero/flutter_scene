@@ -25,10 +25,10 @@ Future<void> main(List<String> args) async {
     );
     stdout.writeln('');
     stdout.writeln(
-      '--template <name> also writes a starter app to lib/main.dart and a '
+      '--template <name> also writes a starter game under lib/ and a '
       'flutter_scene section to AGENTS.md. The templates are '
-      '${starterTemplateNames.join(', ')}. An entry point that has been '
-      'edited is left alone unless --force is passed.',
+      '${(await starterTemplateNames()).join(', ')}. Files that have been '
+      'edited are left alone unless --force is passed.',
     );
     stdout.writeln('');
     stdout.writeln(manualInstallInstructions);
