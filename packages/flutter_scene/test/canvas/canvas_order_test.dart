@@ -133,6 +133,24 @@ void main() {
     expect(_order(root), ['shown']);
   });
 
+  test('a layer under a hidden node does not draw', () {
+    final renderScene = RenderScene();
+    final layer = _node('layer', children: [_node('inside')])
+      ..addComponent(CanvasLayer(layer: 1));
+    final parent = Node(name: 'parent')..add(layer);
+    parent.debugMountInto(renderScene);
+    bool draws() => renderScene.canvas.layersInDrawOrder().any(
+      (view) => view.layer != null,
+    );
+
+    expect(draws(), isTrue);
+    parent.visible = false;
+    expect(draws(), isFalse);
+    parent.visible = true;
+    layer.visible = false;
+    expect(draws(), isFalse);
+  });
+
   test('modulate multiplies down the tree', () {
     final child = _node('child')..modulate.setValues(1, 0.5, 1, 1);
     final root = Node2D(name: 'root')

@@ -404,7 +404,8 @@ final class CanvasRegistry {
         }
         node = node.parent;
       }
-      if (layer != null && (!layer.isMounted || !layer.node.visible)) {
+      if (layer != null &&
+          (!layer.isMounted || !layer.node.internalEffectiveVisible)) {
         continue;
       }
       if (test(layer)) return true;
@@ -475,7 +476,7 @@ final class CanvasRegistry {
 
     for (final layer in layers) {
       if (!implicitAdded && layer.layer >= 0) addImplicit();
-      if (!layer.isMounted || !layer.node.visible) continue;
+      if (!layer.isMounted || !layer.node.internalEffectiveVisible) continue;
       _views.add(
         next()
           ..root = layer.node
