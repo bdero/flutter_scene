@@ -56,7 +56,18 @@ export 'src/widgets/declarative.dart'
         SceneNodeController,
         SceneNodeHost,
         SceneSubtree;
-export 'src/widgets/camera_controls.dart' show CameraControls;
+export 'src/widgets/camera_controls.dart' show CameraControls, WheelZoom;
+export 'src/widgets/model_viewer/model_hotspot.dart' show ModelHotspot;
+export 'src/widgets/model_viewer/model_view.dart' show ModelView;
+export 'src/widgets/model_viewer/model_viewer.dart'
+    show
+        ModelViewer,
+        ModelViewerController,
+        ModelViewerInteraction,
+        ModelViewerPlaceholderBuilder,
+        ModelViewerStatus;
+export 'src/widgets/model_viewer/network_model_source.dart'
+    show ModelLoadProgress, NetworkModelException, NetworkModelSource;
 export 'src/widgets/render_texture_view.dart' show RenderTextureView;
 export 'src/widgets/scene_view.dart'
     show
