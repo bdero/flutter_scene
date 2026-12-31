@@ -397,6 +397,7 @@ Future<void> _linkShaderVariants(
   final bytes = trimShaderBundle(
     untrimmed,
     shaderBundleBackendsForBuild(input),
+    stripSource: shaderChunksForBuild(input),
   );
   String? wgsl;
   if (writeWgsl) {
