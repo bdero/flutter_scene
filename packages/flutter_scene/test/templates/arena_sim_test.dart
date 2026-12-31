@@ -5,12 +5,15 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:flutter_scene/scene.dart' show RenderQualityTier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 
 // The template is copied into apps, so no package holds it.
 // ignore: avoid_relative_lib_imports
 import '../../templates/arena/lib/game.dart';
+// ignore: avoid_relative_lib_imports
+import '../../templates/arena/lib/shell.dart';
 
 const double _step = 1 / 60;
 
@@ -52,6 +55,22 @@ List<Object> _snapshot(Game game) => [
   for (final ember in game.embers) ...[ember.position.x, ember.position.y],
 ];
 
+/// Storage held in memory, which can be told to fail.
+class _FakeStore implements Store {
+  _FakeStore([Map<String, Object?>? saved]) : saved = saved ?? {};
+
+  final Map<String, Object?> saved;
+  bool broken = false;
+
+  @override
+  Future<Map<String, Object?>> read() async =>
+      broken ? throw StateError('no storage') : {...saved};
+
+  @override
+  Future<void> write(String key, Object value) async =>
+      broken ? throw StateError('no storage') : saved[key] = value;
+}
+
 void main() {
   test('the title waits, a run plays, the light dies and relights', () {
     final events = <GameEvent>[];
@@ -66,6 +85,8 @@ void main() {
     game.start();
     expect(game.phase, Phase.playing);
     expect(events, [GameEvent.began]);
+    game.step(_step);
+    expect(events.last, GameEvent.waveBegan);
     _runToOver(game);
     expect(game.phase, Phase.over);
     expect(events.last, GameEvent.lightDied);
@@ -104,11 +125,13 @@ void main() {
     final first = game.score;
     expect(first, greaterThan(0));
     expect(game.best, first);
+    expect(game.isNewBest, isTrue);
 
     // The same seed and no steering at all banishes a different number.
     game.start();
     _runToOver(game);
     expect(game.best, math.max(first, game.score));
+    expect(game.isNewBest, game.score > first);
   });
 
   test('each touch costs a flame and buys a second of safety', () {
@@ -253,5 +276,104 @@ void main() {
 
     whole.advance(30);
     expect(whole.time, lessThan(0.2));
+  });
+
+  test('a run is the same at any frame rate, so quality never changes it', () {
+    // Low quality on a weak device and high on a strong one differ only in
+    // how the same seconds are cut into frames.
+    Game play(int framesPerSecond) {
+      final game = Game(seed: 12)..start();
+      final frame = 60 ~/ framesPerSecond;
+      for (var step = 0; step < 60 * 40; step += frame) {
+        // Input changes every tenth of a second in both.
+        if (step % 6 == 0) _circle(game);
+        // A hair over, so rounding never leaves a step for the next frame.
+        game.advance(frame * _step + 1e-9);
+      }
+      return game;
+    }
+
+    final low = play(20);
+    expect(low.score, greaterThan(10));
+    expect(_snapshot(low), _snapshot(play(60)));
+    expect(_snapshot(low), _snapshot(play(30)));
+  });
+
+  test('shades falter where the light begins and then rush', () {
+    final game = Game(seed: 13)..start();
+    _run(game, done: () => game.shades.any((shade) => shade.sinceLit == 0));
+    final shade = game.shades.firstWhere((shade) => shade.sinceLit == 0);
+    expect(shade.pace, lessThan(shade.speed * 0.2));
+    shade.sinceLit = Shade.falterTime + 0.01;
+    expect(shade.pace, greaterThan(shade.speed * 1.2));
+  });
+
+  test('skipping on lands in the asked wave with the lantern grown', () {
+    final game = Game()
+      ..start(seed: 7)
+      ..skipTo(wave: 5, growths: 6)
+      ..step(_step);
+    expect(game.wave, 5);
+    expect(game.boltsPerShot, 3);
+  });
+
+  group('settings', () {
+    test('are written as they change and read back', () async {
+      final store = _FakeStore();
+      Settings(store)
+        ..quality = RenderQualityTier.low
+        ..frameRate = 30
+        ..haptics = false
+        ..hintSeen = true
+        ..best = 41;
+      await pumpEventQueue();
+
+      final later = Settings(store);
+      expect(later.quality, isNull);
+      await later.load();
+      expect(later.quality, RenderQualityTier.low);
+      expect(later.frameRate, 30);
+      expect(later.haptics, isFalse);
+      expect(later.hintSeen, isTrue);
+      expect(later.best, 41);
+
+      later
+        ..quality = null
+        ..frameRate = null;
+      await pumpEventQueue();
+      final reset = Settings(store);
+      await reset.load();
+      expect(reset.quality, isNull);
+      expect(reset.frameRate, isNull);
+    });
+
+    test('keep the best score, whichever arrives last', () async {
+      final store = _FakeStore({'best': 20});
+      final settings = Settings(store)..best = 35;
+      await settings.load();
+      expect(settings.best, 35);
+      settings.best = 10;
+      expect(settings.best, 35);
+      await pumpEventQueue();
+      expect(store.saved['best'], 35);
+    });
+
+    test('ignore saved values that make no sense', () async {
+      final settings = Settings(
+        _FakeStore({'quality': 'ultra', 'frameRate': 'fast', 'best': true}),
+      );
+      await settings.load();
+      expect(settings.quality, isNull);
+      expect(settings.frameRate, isNull);
+      expect(settings.best, 0);
+    });
+
+    test('work without storage', () async {
+      final settings = Settings(_FakeStore()..broken = true);
+      await settings.load();
+      settings.haptics = false;
+      await pumpEventQueue();
+      expect(settings.haptics, isFalse);
+    });
   });
 }

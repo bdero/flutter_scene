@@ -3,10 +3,13 @@
 @TestOn('vm')
 library;
 
+import 'package:flutter_scene/scene.dart' show RenderQualityTier;
 import 'package:flutter_test/flutter_test.dart';
 
 // ignore: avoid_relative_lib_imports
 import '../../templates/runner/lib/game.dart';
+// ignore: avoid_relative_lib_imports
+import '../../templates/runner/lib/shell.dart';
 
 const _frame = 1 / 60;
 
@@ -94,6 +97,35 @@ void main() {
     expect(run.x, closeTo(SundownRun.laneWidth, 0.05));
   });
 
+  test('crouches for a moment before it leaves the ground', () {
+    final run = SundownRun()..start();
+    run
+      ..jump()
+      ..advance(0.03);
+    expect(run.windup, inExclusiveRange(0, 1));
+    expect(run.grounded, isTrue);
+    run.advance(0.05);
+    expect(run.grounded, isFalse);
+  });
+
+  test('a streak grows with each shard and ends at a miss', () {
+    final run = SundownRun()..start();
+    while (run.distance < 24.5) {
+      run.advance(_frame);
+    }
+    expect(run.streak, 5);
+    // Step out of the line of a shard that is still to come.
+    final next = run.track.firstWhere((shard) => !shard.taken);
+    while (run.phase == Phase.playing && run.distance < next.position.z + 2) {
+      if ((run.lane * SundownRun.laneWidth - next.position.x).abs() < 1) {
+        run.lane == 1 ? run.left() : run.right();
+      }
+      run.advance(_frame);
+    }
+    expect(run.streak, 0);
+    expect(run.longestStreak, 5);
+  });
+
   test('jumps high enough to clear a low rock and lands', () {
     final run = SundownRun()..start();
     run.jump();
@@ -106,22 +138,19 @@ void main() {
     expect(run.grounded, isTrue);
   });
 
-  test('ends at a rock, slows time, and keeps the best score', () {
+  test('ends at a rock and keeps the best score', () {
     final run = SundownRun(seed: 2)..start();
     _runIntoRock(run);
     expect(run.phase, Phase.over);
     expect(run.bestScore, run.score);
     expect(run.newBest, isTrue);
-    expect(run.timeScale, lessThan(0.5));
-    expect(run.canRestart, isFalse);
+    expect(run.bestDistance, run.distance);
 
     final score = run.score;
     for (var i = 0; i < 90; i++) {
       run.advance(_frame);
     }
     expect(run.score, score);
-    expect(run.timeScale, closeTo(1, 1e-9));
-    expect(run.canRestart, isTrue);
   });
 
   test('restarts on a new track and remembers the best score', () {
@@ -207,6 +236,30 @@ void main() {
     expect(play(), play());
   });
 
+  // The view may draw at any rate and any quality. The run must not notice.
+  test('a slow device and a fast one play the same run', () {
+    List<Object> play(int framesPerInput) {
+      final run = SundownRun(seed: 12)..start();
+      for (var i = 0; i < 30 * 45; i++) {
+        _steer(run);
+        for (var frame = 0; frame < framesPerInput; frame++) {
+          run.advance(1 / 30 / framesPerInput);
+        }
+      }
+      return [run.phase, run.shards, run.lane, run.distance.toStringAsFixed(3)];
+    }
+
+    expect(play(1), play(2));
+    expect(play(1), play(4));
+  });
+
+  test('skips ahead at the speed a runner has by then', () {
+    final run = SundownRun(seed: 4)..start(from: 900);
+    expect(run.distance, closeTo(900, 1));
+    expect(run.speed, greaterThan(SundownRun.startSpeed + 5));
+    expect(run.obstacles.first.at, greaterThan(930));
+  });
+
   test('different seeds lay different tracks', () {
     List<double> rows(int seed) => [
       for (final obstacle in SundownRun(seed: seed).obstacles) ...[
@@ -216,4 +269,92 @@ void main() {
     ];
     expect(rows(1), isNot(rows(2)));
   });
+
+  group('settings', () {
+    test('start at defaults that let the engine choose', () async {
+      final settings = Settings(_FakeStore({}));
+      await settings.load();
+      expect(settings.quality, isNull);
+      expect(settings.frameRate, isNull);
+      expect(settings.haptics, isTrue);
+      expect(settings.bestScore, 0);
+    });
+
+    test('come back as they were saved', () async {
+      final store = _FakeStore({});
+      Settings(store).update((settings) {
+        settings
+          ..quality = RenderQualityTier.low
+          ..frameRate = 30
+          ..haptics = false
+          ..knowsJump = true
+          ..bestScore = 420
+          ..bestDistance = 210.5;
+      });
+      final again = Settings(store);
+      await again.load();
+      expect(again.quality, RenderQualityTier.low);
+      expect(again.frameRate, 30);
+      expect(again.haptics, isFalse);
+      expect(again.knowsJump, isTrue);
+      expect(again.knowsSides, isFalse);
+      expect(again.bestScore, 420);
+      expect(again.bestDistance, 210.5);
+    });
+
+    test('save only what changed and tell the screens', () {
+      final store = _FakeStore({});
+      final settings = Settings(store);
+      var told = 0;
+      settings
+        ..addListener(() => told++)
+        ..update((settings) => settings.haptics = false);
+      expect(store.values, {'haptics': false});
+      expect(told, 1);
+    });
+
+    test('a best set while storage was opening is not lost', () async {
+      final settings = Settings(_FakeStore({'bestScore': 100}));
+      final loading = settings.load();
+      settings.bestScore = 300;
+      await loading;
+      expect(settings.bestScore, 300);
+    });
+
+    test('broken storage leaves a working game', () async {
+      final settings = Settings(_FakeStore({}, broken: true));
+      await settings.load();
+      settings.update((settings) => settings.bestScore = 50);
+      await Future<void>.delayed(Duration.zero);
+      expect(settings.bestScore, 50);
+    });
+
+    test('nonsense in storage is ignored', () async {
+      final settings = Settings(
+        _FakeStore({'quality': 'ultra', 'frameRate': -4}),
+      );
+      await settings.load();
+      expect(settings.quality, isNull);
+      expect(settings.frameRate, isNull);
+    });
+  });
+}
+
+class _FakeStore implements Store {
+  _FakeStore(this.values, {this.broken = false});
+
+  final Map<String, Object?> values;
+  final bool broken;
+
+  @override
+  Future<Map<String, Object?>> load() async {
+    if (broken) throw StateError('no disk');
+    return Map.of(values);
+  }
+
+  @override
+  Future<void> save(String key, Object value) async {
+    if (broken) throw StateError('no disk');
+    values[key] = value;
+  }
 }

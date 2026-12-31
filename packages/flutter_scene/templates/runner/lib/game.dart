@@ -34,6 +34,10 @@ class Shard {
   /// The run's time when the runner took it.
   double takenAt = double.infinity;
 
+  /// Its place among the shards taken in the run, from 1.
+  int order = 0;
+  bool missed = false;
+
   bool get taken => takenAt.isFinite;
 }
 
@@ -58,13 +62,16 @@ class SundownRun {
   static const double _gravity = 25;
   static const double _jumpSpeed = 7.8;
 
+  /// The crouch before a jump leaves the ground.
+  static const double windupSeconds = 0.05;
+
   /// Decides the whole track, so a seed and the same inputs replay a run.
   int seed;
 
   Phase phase = Phase.title;
   double time = 0;
   double distance = 0;
-  double speed = 0;
+  double speed = startSpeed;
 
   /// The lane the runner heads for, -1 to 1, and its eased place across.
   int lane = 0;
@@ -74,15 +81,18 @@ class SundownRun {
   double height = 0;
   double climb = 0;
   int shards = 0;
+
+  /// Shards taken in a row. Letting one go by ends it.
+  int streak = 0;
+  int longestStreak = 0;
+
   int bestScore = 0;
+  double bestDistance = 0;
   bool newBest = false;
 
   /// How far the crash has thrown the runner back. It is kept apart from
   /// [distance] so the final score holds still.
   double knockback = 0;
-
-  /// Unscaled seconds since the run ended.
-  double overTime = 0;
 
   final List<Obstacle> obstacles = [];
   final List<Shard> track = [];
@@ -91,8 +101,12 @@ class SundownRun {
   double _accumulator = 0;
   double _nextRow = 0;
   double _jumpWish = 0;
+  double _windup = 0;
 
   bool get grounded => height <= 0;
+
+  /// 0 to 1 through the crouch before a jump.
+  double get windup => _windup > 0 ? 1 - _windup / windupSeconds : 0;
   int get score => distance.floor() + shards * shardBonus;
 
   /// 0 at the start of a run and 1 at [topSpeed].
@@ -103,22 +117,20 @@ class SundownRun {
   /// simulated yet, so motion stays smooth at any refresh rate.
   double get viewDistance => distance + speed * _accumulator - knockback;
 
-  /// How fast time runs. A crash plays out slowly, then catches up.
-  double get timeScale {
-    if (phase != Phase.over) return 1;
-    return 0.22 + 0.78 * ((overTime - 0.35) / 0.6).clamp(0.0, 1.0);
+  /// Begins a run from any phase. Without a [seed], the title starts on the
+  /// track it is showing and a retry gets a fresh one. [from] skips ahead to a
+  /// distance, at the speed a runner has by then.
+  void start({int? seed, double from = 0}) {
+    this.seed = seed ?? (phase == Phase.title ? this.seed : this.seed + 1);
+    _reset(from);
+    phase = Phase.playing;
   }
 
-  /// A short guard keeps a swipe that came too late from skipping the score.
-  bool get canRestart => phase != Phase.over || overTime > 0.45;
-
-  /// Begins a run from any phase. Without a [seed], the title starts on the
-  /// track it is showing and a retry gets a fresh one.
-  void start({int? seed}) {
-    this.seed = seed ?? (phase == Phase.title ? this.seed : this.seed + 1);
+  /// Puts the title back up over a track of its own.
+  void rest() {
+    if (phase != Phase.title) seed++;
     _reset();
-    phase = Phase.playing;
-    speed = startSpeed;
+    phase = Phase.title;
   }
 
   void left() => _changeLane(-1);
@@ -138,9 +150,7 @@ class SundownRun {
   /// Runs as many fixed steps as [deltaSeconds] holds.
   void advance(double deltaSeconds) {
     if (phase == Phase.title) return;
-    final elapsed = math.min(deltaSeconds, 0.1);
-    if (phase == Phase.over) overTime += elapsed;
-    _accumulator += elapsed * timeScale;
+    _accumulator += math.min(deltaSeconds, 0.1);
     while (_accumulator >= timeStep) {
       _accumulator -= timeStep;
       step(timeStep);
@@ -171,18 +181,22 @@ class SundownRun {
     return topSpeed - (topSpeed - startSpeed) * left * left;
   }
 
-  void _reset() {
+  void _reset([double from = 0]) {
     _random = math.Random(seed);
-    time = distance = speed = overTime = knockback = 0;
+    time = distance = knockback = 0;
     x = sideSpeed = height = climb = 0;
-    lane = shards = 0;
+    lane = shards = streak = longestStreak = 0;
     newBest = false;
-    _accumulator = _jumpWish = 0;
+    _accumulator = _jumpWish = _windup = 0;
+    for (; distance < from; time += timeStep) {
+      distance += speedAt(time) * timeStep;
+    }
+    speed = speedAt(time);
     obstacles.clear();
     track.clear();
     // The first shards sit in the middle lane and lead into the run.
-    _addLine(0, 15, 5);
-    _nextRow = 42;
+    _addLine(0, distance + 15, 5);
+    _nextRow = distance + 42;
     _layTrack();
   }
 
@@ -195,11 +209,16 @@ class SundownRun {
   }
 
   void _moveUp(double dt) {
-    if (_jumpWish > 0 && grounded) {
+    if (_jumpWish > 0 && grounded && _windup <= 0) {
       _jumpWish = 0;
-      climb = _jumpSpeed;
+      _windup = windupSeconds;
     }
     _jumpWish -= dt;
+    if (_windup > 0) {
+      _windup -= dt;
+      if (_windup > 0) return;
+      climb = _jumpSpeed;
+    }
     if (grounded && climb <= 0) return;
     climb -= _gravity * dt;
     height += climb * dt;
@@ -209,10 +228,17 @@ class SundownRun {
   void _collect() {
     for (final shard in track) {
       final at = shard.position;
-      if (shard.taken || (at.z - distance).abs() > 0.7) continue;
+      if (shard.taken || shard.missed) continue;
+      if (at.z < distance - 0.7) {
+        shard.missed = true;
+        streak = 0;
+      }
+      if ((at.z - distance).abs() > 0.7) continue;
       if ((at.x - x).abs() > 0.85 || (at.y - height - 0.8).abs() > 1) continue;
-      shard.takenAt = time;
-      shards++;
+      shard
+        ..takenAt = time
+        ..order = ++shards;
+      longestStreak = math.max(longestStreak, ++streak);
     }
   }
 
@@ -225,7 +251,8 @@ class SundownRun {
     phase = Phase.over;
     newBest = score > bestScore;
     bestScore = math.max(bestScore, score);
-    speed = _jumpWish = 0;
+    bestDistance = math.max(bestDistance, distance);
+    speed = _jumpWish = _windup = 0;
     climb = 4.6;
   }
 
