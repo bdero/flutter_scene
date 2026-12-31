@@ -71,6 +71,22 @@ export 'src/specs.dart'
         SampledTrackData,
         ScalarCurveLane,
         ScalarKey,
+        SequenceBlock,
+        SequenceBlockKinds,
+        SequenceBlockLoop,
+        SequenceBlockTrack,
+        SequenceCue,
+        SequenceCurveTrack,
+        SequenceMarker,
+        SequenceMarkerKind,
+        SequenceOutput,
+        SequenceResource,
+        SequenceRole,
+        SequenceRoleKinds,
+        SequenceSkipPolicy,
+        SequenceTime,
+        SequenceTrack,
+        SequenceWord,
         SkinSpec,
         SkyboxSpec,
         SkyEnvironmentSpec,
@@ -85,6 +101,14 @@ export 'src/specs.dart'
         TrsTransform;
 export 'src/scene_document.dart'
     show SceneDocument, UnknownChunk, currentFsceneVersion;
+export 'src/sequence.dart'
+    show
+        SequenceAnchorException,
+        remapSequence,
+        resolveSequenceTimes,
+        sequenceContentEnd,
+        sequenceDuration,
+        validateSequence;
 export 'src/property_value.dart'
     show
         AssetRef,
@@ -120,7 +144,9 @@ export 'src/binary/fsceneb.dart'
 export 'src/json/fscene_json.dart'
     show
         decodeDocument,
+        decodeSequence,
         encodeDocument,
+        encodeSequence,
         encodeNode,
         encodeResource,
         encodeSkySource,

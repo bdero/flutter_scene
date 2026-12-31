@@ -108,6 +108,17 @@ LocalId copyResourceInto(
         }
       }
       dest.addResource(remapStateMachine(res, (id) => id));
+    case SequenceResource():
+      for (final track in res.tracks) {
+        if (track is! SequenceBlockTrack) continue;
+        for (final block in track.blocks) {
+          final placed = block.resource;
+          if (placed != null && source.resource(placed) != null) {
+            copyResourceInto(dest, source, placed);
+          }
+        }
+      }
+      dest.addResource(remapSequence(res, (id) => id));
     case AnimationClipResource():
       for (final track in res.tracks) {
         if (track.data case SampledTrackData(

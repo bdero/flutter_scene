@@ -221,6 +221,7 @@ ResourceSpec _copyResource(ResourceSpec r, _Remap remap) => switch (r) {
   AnimationClipResource clip => remapAnimationClip(clip, remap),
   BoneMapResource b => b.copyWith(id: remap(b.id)),
   AnimationStateMachineResource m => remapStateMachine(m, remap),
+  SequenceResource sequence => remapSequence(sequence, remap),
 };
 
 SkinSpec _copySkin(SkinSpec s, _Remap remap) => SkinSpec(

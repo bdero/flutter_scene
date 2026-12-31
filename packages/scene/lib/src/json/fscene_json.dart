@@ -956,6 +956,7 @@ Map<LocalId, String> _buildPrefixMap(SceneDocument doc) {
       AnimationClipResource() => 'clip',
       BoneMapResource() => 'bmap',
       AnimationStateMachineResource() => 'sm',
+      SequenceResource() => 'seq',
     };
   }
   for (final id in doc.skins.keys) {
@@ -1495,6 +1496,8 @@ Object _encodeResource(ResourceSpec r, String Function(LocalId) idKey) {
       };
     case AnimationStateMachineResource():
       return _encodeStateMachine(r, idKey);
+    case SequenceResource():
+      return encodeSequence(r, idKey);
     case EnvironmentResource():
       return {
         'kind': 'environment',
@@ -1894,6 +1897,436 @@ AnimationStateMachineResource _decodeStateMachineData(
     'default',
   }),
 );
+
+/// Encodes [sequence] as the JSON a document stores it as, ids written
+/// through [idKey].
+/// {@category Documents}
+Map<String, dynamic> encodeSequence(
+  SequenceResource sequence,
+  String Function(LocalId) idKey,
+) => {
+  'kind': 'sequence',
+  'version': SequenceResource.dataVersion,
+  if (sequence.name.isNotEmpty) 'name': sequence.name,
+  'frameRate': [sequence.frameRate.numerator, sequence.frameRate.denominator],
+  if (sequence.duration != null) 'duration': sequence.duration,
+  if (sequence.roles.isNotEmpty)
+    'roles': [
+      for (final role in sequence.roles)
+        {
+          'name': role.name,
+          if (role.kind != SequenceRoleKinds.node) 'kind': role.kind,
+          if (role.node != null) 'node': idKey(role.node!),
+          ...role.unknown,
+        },
+    ],
+  if (sequence.groups.isNotEmpty) 'groups': sequence.groups,
+  if (sequence.parameters.isNotEmpty)
+    'parameters': [
+      for (final p in sequence.parameters)
+        {
+          'name': p.name,
+          'kind': p.kind,
+          if (p.defaultValue != null)
+            'default': _rawConditionValue(p.defaultValue!),
+          ...p.unknown,
+        },
+    ],
+  'tracks': [
+    for (final track in sequence.tracks)
+      {
+        'role': track.role,
+        if (track.name.isNotEmpty) 'name': track.name,
+        if (track.group.isNotEmpty) 'group': track.group,
+        if (track.muted) 'muted': true,
+        ...switch (track) {
+          SequenceCurveTrack(:final spec) => {
+            'kind': 'curve',
+            'curve': _encodeTrack(spec, idKey),
+          },
+          SequenceBlockTrack(:final kind, :final blocks) => {
+            'kind': kind,
+            'blocks': [for (final b in blocks) _encodeSequenceBlock(b, idKey)],
+          },
+        },
+        ...track.unknown,
+      },
+  ],
+  if (sequence.markers.isNotEmpty)
+    'markers': [
+      for (final m in sequence.markers)
+        {
+          'name': m.name,
+          'time': _encodeSequenceTime(m.time),
+          if (m.kind != SequenceMarkerKind.event) 'kind': m.kind.name,
+          if (m.payload != null) 'payload': m.payload,
+          if (m.target != null) 'target': m.target,
+          if (m.conditions.isNotEmpty)
+            'conditions': [
+              for (final c in m.conditions)
+                {
+                  'param': c.param,
+                  'op': c.op,
+                  'value': _rawConditionValue(c.value),
+                  ...c.unknown,
+                },
+            ],
+          if (m.skip != SequenceSkipPolicy.fireAll) 'skip': m.skip.name,
+          ...m.unknown,
+        },
+    ],
+  if (sequence.transcript.isNotEmpty)
+    'transcript': [
+      for (final cue in sequence.transcript)
+        {
+          'id': cue.id,
+          'start': cue.start,
+          'end': cue.end,
+          if (cue.text.isNotEmpty) 'text': cue.text,
+          if (cue.speaker.isNotEmpty) 'speaker': cue.speaker,
+          if (cue.words.isNotEmpty)
+            'words': [
+              for (final word in cue.words) [word.text, word.start, word.end],
+            ],
+          ...cue.unknown,
+        },
+    ],
+  if (sequence.outputs.isNotEmpty)
+    'outputs': [
+      for (final output in sequence.outputs)
+        {
+          'name': output.name,
+          'width': output.width,
+          'height': output.height,
+          'frameRate': [
+            output.frameRate.numerator,
+            output.frameRate.denominator,
+          ],
+          ...output.unknown,
+        },
+    ],
+  ...sequence.unknown,
+};
+
+// A plain frame is a number. An anchored time keeps its resolved frame
+// beside the anchor, so a reader that only plays never resolves one.
+Object _encodeSequenceTime(SequenceTime time) => time.anchor == null
+    ? time.frame
+    : {
+        'at': time.anchor,
+        if (time.offset != 0) 'offset': time.offset,
+        'f': time.frame,
+      };
+
+SequenceTime _decodeSequenceTime(Object? json) {
+  if (json is Map) {
+    final anchor = json['at'];
+    if (anchor is! String) {
+      throw FsceneFormatException(
+        'An anchored time needs "at", the thing it follows, got $json',
+      );
+    }
+    return SequenceTime(
+      json['f'] == null ? 0 : _frame(json['f']),
+      anchor: anchor,
+      offset: json['offset'] == null ? 0 : _frame(json['offset']),
+    );
+  }
+  return SequenceTime(_frame(json));
+}
+
+List<Map<String, dynamic>> _encodeScalarKeys(List<ScalarKey> keys) => [
+  for (final k in keys)
+    {
+      'f': k.frame,
+      'v': k.v,
+      if (k.interp != AnimationKeyInterp.autoClamped)
+        'i': _encodeInterp(k.interp),
+      if (k.inTangent != null) 'tin': [k.inTangent!.df, k.inTangent!.dv],
+      if (k.outTangent != null) 'tout': [k.outTangent!.df, k.outTangent!.dv],
+      ...k.unknown,
+    },
+];
+
+List<ScalarKey> _decodeScalarKeys(List<dynamic> keys) => [
+  for (final k in keys)
+    ScalarKey(
+      _frame((k as Map)['f']),
+      _d(k['v']),
+      interp: _decodeInterp(k['i']),
+      inTangent: _decodeTangent(k['tin']),
+      outTangent: _decodeTangent(k['tout']),
+      unknown: _restOf(k, _curveKeyKeys),
+    ),
+];
+
+Map<String, dynamic> _encodeSequenceBlock(
+  SequenceBlock block,
+  String Function(LocalId) idKey,
+) => {
+  'id': block.id,
+  'start': _encodeSequenceTime(block.start),
+  'duration': block.duration,
+  if (block.sourceOffset != 0) 'sourceOffset': block.sourceOffset,
+  if (block.timeScale != 1) 'timeScale': block.timeScale,
+  if (block.remap != null) 'remap': _encodeScalarKeys(block.remap!),
+  if (block.loop != SequenceBlockLoop.once) 'loop': block.loop.name,
+  if (block.weight != 1) 'weight': block.weight,
+  if (block.weightCurve != null)
+    'weightCurve': _encodeScalarKeys(block.weightCurve!),
+  if (block.fadeIn != 0) 'fadeIn': block.fadeIn,
+  if (block.fadeOut != 0) 'fadeOut': block.fadeOut,
+  if (block.resource != null) 'resource': idKey(block.resource!),
+  if (block.asset != null) 'asset': block.asset,
+  if (block.component != null) 'component': block.component,
+  ...block.unknown,
+};
+
+T _enumNamed<T extends Enum>(
+  List<T> values,
+  Object? name,
+  T fallback,
+  String what,
+) {
+  if (name == null) return fallback;
+  for (final value in values) {
+    if (value.name == name) return value;
+  }
+  throw FsceneFormatException(
+    '$what is "$name", which is not one of '
+    '${[for (final v in values) v.name].join(', ')}',
+  );
+}
+
+/// Decodes a sequence from the JSON [encodeSequence] writes, as the resource
+/// [id].
+///
+/// Throws an [FsceneVersionException] for a sequence written by a newer
+/// build, and an [FsceneFormatException] for one that is malformed.
+/// {@category Documents}
+SequenceResource decodeSequence(LocalId id, Map<String, dynamic> json) {
+  final version = json['version'] as int? ?? 1;
+  if (version > SequenceResource.dataVersion) {
+    throw FsceneVersionException(
+      'Sequence "${json['name'] ?? id.toToken()}" is data version $version, '
+      'newer than the ${SequenceResource.dataVersion} this build reads',
+    );
+  }
+  try {
+    return SequenceResource(
+      id,
+      name: json['name'] as String? ?? '',
+      frameRate: _decodeFrameRate(json['frameRate']),
+      duration: json['duration'] == null ? null : _frame(json['duration']),
+      roles: [
+        for (final r in (json['roles'] as List? ?? const []))
+          SequenceRole(
+            (r as Map)['name'] as String,
+            kind: r['kind'] as String? ?? SequenceRoleKinds.node,
+            node: r['node'] != null ? LocalId.parse(r['node'] as String) : null,
+            unknown: _restOf(r, const {'name', 'kind', 'node'}),
+          ),
+      ],
+      groups: [
+        for (final g in (json['groups'] as List? ?? const [])) g as String,
+      ],
+      parameters: [
+        for (final p in (json['parameters'] as List? ?? const []))
+          MachineParameter(
+            (p as Map)['name'] as String,
+            p['kind'] as String? ?? 'number',
+            defaultValue: p.containsKey('default')
+                ? _conditionValue(p['default'])
+                : null,
+            unknown: _restOf(p, const {'name', 'kind', 'default'}),
+          ),
+      ],
+      tracks: [
+        for (final t in (json['tracks'] as List? ?? const []))
+          _decodeSequenceTrack(Map<String, dynamic>.from(t as Map)),
+      ],
+      markers: [
+        for (final m in (json['markers'] as List? ?? const []))
+          SequenceMarker(
+            (m as Map)['name'] as String,
+            _decodeSequenceTime(m['time']),
+            kind: _enumNamed(
+              SequenceMarkerKind.values,
+              m['kind'],
+              SequenceMarkerKind.event,
+              'The kind of marker "${m['name']}"',
+            ),
+            payload: m['payload'] as String?,
+            target: m['target'] as String?,
+            conditions: [
+              for (final c in (m['conditions'] as List? ?? const []))
+                MachineCondition(
+                  (c as Map)['param'] as String,
+                  c['op'] as String? ?? 'eq',
+                  _conditionValue(c['value']),
+                  unknown: _restOf(c, const {'param', 'op', 'value'}),
+                ),
+            ],
+            skip: _enumNamed(
+              SequenceSkipPolicy.values,
+              m['skip'],
+              SequenceSkipPolicy.fireAll,
+              'The skip policy of marker "${m['name']}"',
+            ),
+            unknown: _restOf(m, const {
+              'name',
+              'time',
+              'kind',
+              'payload',
+              'target',
+              'conditions',
+              'skip',
+            }),
+          ),
+      ],
+      transcript: [
+        for (final c in (json['transcript'] as List? ?? const []))
+          SequenceCue(
+            id: (c as Map)['id'] as String,
+            start: _frame(c['start']),
+            end: _frame(c['end']),
+            text: c['text'] as String? ?? '',
+            speaker: c['speaker'] as String? ?? '',
+            words: [
+              for (final w in (c['words'] as List? ?? const []))
+                SequenceWord(
+                  (w as List)[0] as String,
+                  _frame(w[1]),
+                  _frame(w[2]),
+                ),
+            ],
+            unknown: _restOf(c, const {
+              'id',
+              'start',
+              'end',
+              'text',
+              'speaker',
+              'words',
+            }),
+          ),
+      ],
+      outputs: [
+        for (final o in (json['outputs'] as List? ?? const []))
+          SequenceOutput(
+            (o as Map)['name'] as String,
+            width: _frame(o['width']),
+            height: _frame(o['height']),
+            frameRate: _decodeFrameRate(o['frameRate']),
+            unknown: _restOf(o, const {'name', 'width', 'height', 'frameRate'}),
+          ),
+      ],
+      unknown: _rest(json, const {
+        'kind',
+        'version',
+        'name',
+        'frameRate',
+        'duration',
+        'roles',
+        'groups',
+        'parameters',
+        'tracks',
+        'markers',
+        'transcript',
+        'outputs',
+      }),
+    );
+  } on TypeError catch (e) {
+    throw FsceneFormatException(
+      'Sequence "${json['name'] ?? id.toToken()}" is malformed: $e',
+    );
+  } on RangeError catch (e) {
+    throw FsceneFormatException(
+      'Sequence "${json['name'] ?? id.toToken()}" is malformed: $e',
+    );
+  }
+}
+
+const _sequenceTrackKeys = {'role', 'name', 'group', 'muted', 'kind'};
+
+SequenceTrack _decodeSequenceTrack(Map<String, dynamic> json) {
+  final role = json['role'] as String? ?? '';
+  final name = json['name'] as String? ?? '';
+  final group = json['group'] as String? ?? '';
+  final muted = json['muted'] as bool? ?? false;
+  final kind = json['kind'] as String? ?? 'curve';
+  if (kind == 'curve') {
+    final curve = json['curve'];
+    if (curve is! Map) {
+      throw FsceneFormatException(
+        'A curve track needs "curve", its property and keys',
+      );
+    }
+    return SequenceCurveTrack(
+      role: role,
+      spec: _decodeTrack(Map<String, dynamic>.from(curve)),
+      name: name,
+      group: group,
+      muted: muted,
+      unknown: _rest(json, const {..._sequenceTrackKeys, 'curve'}),
+    );
+  }
+  return SequenceBlockTrack(
+    role: role,
+    kind: kind,
+    blocks: [
+      for (final b in (json['blocks'] as List? ?? const []))
+        SequenceBlock(
+          id: (b as Map)['id'] as String,
+          start: _decodeSequenceTime(b['start']),
+          duration: _frame(b['duration']),
+          sourceOffset: b['sourceOffset'] == null
+              ? 0
+              : _frame(b['sourceOffset']),
+          timeScale: _d(b['timeScale'] ?? 1.0),
+          remap: b['remap'] == null
+              ? null
+              : _decodeScalarKeys(b['remap'] as List),
+          loop: _enumNamed(
+            SequenceBlockLoop.values,
+            b['loop'],
+            SequenceBlockLoop.once,
+            'The loop mode of block "${b['id']}"',
+          ),
+          weight: _d(b['weight'] ?? 1.0),
+          weightCurve: b['weightCurve'] == null
+              ? null
+              : _decodeScalarKeys(b['weightCurve'] as List),
+          fadeIn: b['fadeIn'] == null ? 0 : _frame(b['fadeIn']),
+          fadeOut: b['fadeOut'] == null ? 0 : _frame(b['fadeOut']),
+          resource: b['resource'] != null
+              ? LocalId.parse(b['resource'] as String)
+              : null,
+          asset: b['asset'] as String?,
+          component: b['component'] as String?,
+          unknown: _restOf(b, const {
+            'id',
+            'start',
+            'duration',
+            'sourceOffset',
+            'timeScale',
+            'remap',
+            'loop',
+            'weight',
+            'weightCurve',
+            'fadeIn',
+            'fadeOut',
+            'resource',
+            'asset',
+            'component',
+          }),
+        ),
+    ],
+    name: name,
+    group: group,
+    muted: muted,
+    unknown: _rest(json, const {..._sequenceTrackKeys, 'blocks'}),
+  );
+}
 
 Map<String, dynamic> _encodePayload(PayloadSpec p) => {
   'encoding': p.encoding.name,
@@ -2605,6 +3038,11 @@ const Set<String> _environmentKeys = {
   'effects',
 };
 
+// Set by the engine's switch that leaves every component but a model's out
+// of a build (`--dart-define=flutter_scene.component_codecs=core`).
+const bool _modelDocumentsOnly =
+    String.fromEnvironment('flutter_scene.component_codecs') == 'core';
+
 ResourceSpec _decodeResource(LocalId id, Map<String, dynamic> json) {
   final kind = json['kind'] as String;
   switch (kind) {
@@ -2663,6 +3101,17 @@ ResourceSpec _decodeResource(LocalId id, Map<String, dynamic> json) {
       return _decodeAnimationClip(id, json);
     case 'stateMachine':
       return _decodeStateMachine(id, json);
+    case 'sequence':
+      // A build that reads only what a model needs has nothing that plays
+      // a sequence, so it keeps one whole and unread.
+      if (_modelDocumentsOnly) {
+        return SequenceResource(
+          id,
+          name: json['name'] as String? ?? '',
+          unknown: _rest(json, const {'kind', 'name'}),
+        );
+      }
+      return decodeSequence(id, json);
     case 'boneMap':
       return BoneMapResource(
         id,

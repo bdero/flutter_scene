@@ -24,6 +24,7 @@ import 'package:scene/src/id.dart';
 import 'package:scene/src/json/fscene_json.dart';
 import 'package:scene/src/property_value.dart';
 import 'package:scene/src/scene_document.dart';
+import 'package:scene/src/sequence.dart';
 import 'package:scene/src/specs.dart';
 
 /// Resolves a prefab [AssetRef] to its (uncomposed) [SceneDocument].
@@ -867,6 +868,7 @@ ResourceSpec _remapResource(ResourceSpec r, LocalId Function(LocalId) remap) =>
       AnimationClipResource() => remapAnimationClip(r, remap),
       BoneMapResource() => r.copyWith(id: remap(r.id)),
       AnimationStateMachineResource() => remapStateMachine(r, remap),
+      SequenceResource() => remapSequence(r, remap),
     };
 
 PayloadSpec _remapPayload(PayloadSpec p, LocalId Function(LocalId) remap) =>

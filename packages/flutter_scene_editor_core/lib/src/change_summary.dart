@@ -164,6 +164,7 @@ Map<String, Object?> _resourceLabel(ResourceSpec resource) {
   final name = switch (resource) {
     AnimationClipResource(:final name) => name,
     AnimationStateMachineResource(:final name) => name,
+    SequenceResource(:final name) => name,
     BoneMapResource(:final name) => name,
     _ => '',
   };
