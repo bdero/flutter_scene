@@ -323,6 +323,219 @@ void main() {
       });
     }
   });
+
+  // The lists behind mesh primitives and children are public and mutable:
+  // an edit made through them, not through a setter, must still reach a
+  // settled subtree. Each case edits two copies of one settled scene, one
+  // walked with skipping and one without, and compares their render state.
+  group('T-FK1-1 list edits reach settled subtrees', () {
+    final geometries = <Geometry>[for (var i = 0; i < 3; i++) _FakeGeometry()];
+    final materials = [for (var i = 0; i < 3; i++) _FakeMaterial()];
+    MeshPrimitive primitive(int k) =>
+        MeshPrimitive(geometries[k % 3], materials[k % 3]);
+    Node scene() {
+      final root = Node(name: 'root');
+      for (var h = 0; h < 2; h++) {
+        final house = Node(name: 'house$h');
+        for (var p = 0; p < 3; p++) {
+          house.add(
+            Node(
+              name: 'h${h}p$p',
+              mesh: Mesh.primitives(
+                primitives: [primitive(p), primitive(p + 1)],
+              ),
+            ),
+          );
+        }
+        root.add(house);
+      }
+      return root;
+    }
+
+    /// Settles both copies, applies [edit] to each, walks one frame and
+    /// compares. Returns the skipping copy.
+    _Copy compare(void Function(Node root) edit) {
+      final copies = [_Copy(scene()), _Copy(scene())];
+      for (var c = 0; c < 2; c++) {
+        Node.debugPrePassSkipping = c == 0;
+        for (var i = 0; i < 3; i++) {
+          copies[c].root.scenePrePass(_frame);
+        }
+      }
+      Node.debugPrePassSkipping = true;
+      expect(_visitsOf(copies[0].root), 0, reason: 'settled before the edit');
+      for (final copy in copies) {
+        edit(copy.root);
+      }
+      for (var c = 0; c < 2; c++) {
+        Node.debugPrePassSkipping = c == 0;
+        copies[c].root.scenePrePass(_frame);
+      }
+      Node.debugPrePassSkipping = true;
+      expect(_state(copies[0]), _state(copies[1]));
+      return copies[0];
+    }
+
+    List<MeshPrimitive> primitivesOf(Node root) =>
+        root.children[1].children[1].mesh!.primitives;
+
+    final primitiveEdits = <String, void Function(List<MeshPrimitive>)>{
+      'add': (l) => l.add(primitive(2)),
+      'addAll': (l) => l.addAll([primitive(2), primitive(0)]),
+      'insert': (l) => l.insert(0, primitive(2)),
+      'insertAll': (l) => l.insertAll(1, [primitive(2)]),
+      'index assignment': (l) => l[0] = primitive(2),
+      'remove': (l) => l.remove(l.last),
+      'removeAt': (l) => l.removeAt(0),
+      'removeLast': (l) => l.removeLast(),
+      'removeWhere': (l) => l.removeWhere((p) => p == l.first),
+      'retainWhere': (l) => l.retainWhere((p) => p == l.first),
+      'removeRange': (l) => l.removeRange(0, 1),
+      'replaceRange': (l) => l.replaceRange(0, 2, [primitive(2)]),
+      'setAll': (l) => l.setAll(0, [primitive(2)]),
+      'setRange': (l) => l.setRange(0, 1, [primitive(2)]),
+      'fillRange': (l) => l.fillRange(0, 2, primitive(2)),
+      'clear': (l) => l.clear(),
+      'length': (l) => l.length = 1,
+      'sort': (l) => l.sort(
+        (a, b) => geometries
+            .indexOf(b.geometry)
+            .compareTo(geometries.indexOf(a.geometry)),
+      ),
+      'shuffle': (l) => l.shuffle(math.Random(3)),
+    };
+    for (final entry in primitiveEdits.entries) {
+      test('Mesh.primitives ${entry.key}', () {
+        final copy = compare((root) => entry.value(primitivesOf(root)));
+        final leaf = copy.root.children[1].children[1];
+        final geometriesNow = [
+          for (final p in leaf.mesh!.primitives) p.geometry,
+        ];
+        final drawn = [
+          for (final item in copy.renderScene.items)
+            if (identical(item.sourceNode, leaf)) item.geometry,
+        ];
+        expect(drawn, unorderedEquals(geometriesNow));
+      });
+    }
+
+    test('a mesh shared by two nodes reaches both', () {
+      compare((root) {
+        final shared = Mesh.primitives(primitives: [primitive(0)]);
+        root.children[0].children[0].mesh = shared;
+        root.children[1].children[2].mesh = shared;
+        // Settle the new assignment, then edit the shared list.
+        for (var i = 0; i < 3; i++) {
+          root.scenePrePass(_frame);
+        }
+        shared.primitives.add(primitive(1));
+      });
+    });
+
+    test('a cloned mesh notices edits of its own list', () {
+      final copy = compare((root) {
+        final leaf = root.children[0].children[2];
+        leaf.mesh = leaf.mesh!.clone();
+        for (var i = 0; i < 3; i++) {
+          root.scenePrePass(_frame);
+        }
+        leaf.mesh!.primitives.removeLast();
+      });
+      final leaf = copy.root.children[0].children[2];
+      final drawn = copy.renderScene.items.where(
+        (item) => identical(item.sourceNode, leaf),
+      );
+      expect(drawn, hasLength(1));
+    });
+
+    test('the list given to Mesh.primitives is not aliased', () {
+      final given = [primitive(0)];
+      final mesh = Mesh.primitives(primitives: given);
+      // The mesh owns its list, so every edit goes through one that tells
+      // the pre-pass; editing the given list afterwards changes nothing.
+      given.add(primitive(1));
+      expect(mesh.primitives, hasLength(1));
+      mesh.primitives.add(primitive(2));
+      expect(given, hasLength(2));
+    });
+
+    // Mutable state reached without a setter that needs no list wrapper:
+    // pinned so a later change to the skipping keeps it covered.
+    void settle(Node root) {
+      for (var i = 0; i < 3; i++) {
+        root.scenePrePass(_frame);
+      }
+    }
+
+    test('a highlight color edited in place', () {
+      final copy = compare((root) {
+        final leaf = root.children[0].children[1];
+        leaf.highlightColor = Vector4(1, 0, 0, 1);
+        settle(root);
+        leaf.highlightColor!.y = 0.5;
+      });
+      final leaf = copy.root.children[0].children[1];
+      final item = copy.renderScene.items.firstWhere(
+        (i) => identical(i.sourceNode, leaf),
+      );
+      // The item holds the node's vector, so the edit needs no walk.
+      expect(item.highlightColor!.y, 0.5);
+    });
+
+    test('a local transform edited in place, then marked dirty', () {
+      final copy = compare((root) {
+        root.children[1].localTransform.setTranslationRaw(0, 4, 0);
+        root.children[1].markTransformDirty();
+      });
+      final leaf = copy.root.children[1].children[0];
+      final item = copy.renderScene.items.firstWhere(
+        (i) => identical(i.sourceNode, leaf),
+      );
+      expect(item.worldTransform.getTranslation().y, 4);
+    });
+
+    test('a draw selector set on a settled primitive', () {
+      MeshDrawSelection selector(MeshDrawContext context) =>
+          const MeshDrawSelection(indexCount: 3);
+      final copy = compare(
+        (root) => primitivesOf(root).first.drawSelector = selector,
+      );
+      final leaf = copy.root.children[1].children[1];
+      final item = copy.renderScene.items.firstWhere(
+        (i) => identical(i.sourceNode, leaf),
+      );
+      // Read from the primitive when the draw is recorded, not by the walk.
+      expect(item.drawSource!.drawSelector, same(selector));
+    });
+
+    final childEdits = <String, void Function(List<Node>)>{
+      'reorder by insert': (l) => l.insert(0, l.removeLast()),
+      'swap by index': (l) {
+        final first = l.first;
+        l[0] = l.last;
+        l[l.length - 1] = first;
+      },
+      'sort': (l) => l.sort((a, b) => b.name.compareTo(a.name)),
+      'setAll': (l) => l.setAll(0, l.reversed.toList()),
+    };
+    for (final entry in childEdits.entries) {
+      test('Node.children ${entry.key}', () {
+        final copy = compare((root) => entry.value(root.children[0].children));
+        final order = copy.nodes;
+        for (var i = 1; i < order.length; i++) {
+          expect(order[i].treeIndex, order[i - 1].treeIndex + 1);
+        }
+      });
+    }
+  });
+
+  group('T-FK1-2 equivalence with list edits', () {
+    for (var seed = 1; seed <= 12; seed++) {
+      test('seed $seed', () async {
+        await _equivalence(seed, frames: 120, listEdits: true);
+      });
+    }
+  });
 }
 
 class _Copy {
@@ -353,7 +566,11 @@ class _Copy {
   }
 }
 
-Future<void> _equivalence(int seed, {required int frames}) async {
+Future<void> _equivalence(
+  int seed, {
+  required int frames,
+  bool listEdits = false,
+}) async {
   final geometries = [for (var i = 0; i < 3; i++) _FakeGeometry()];
   final materials = [
     for (var i = 0; i < 3; i++) _FakeMaterial(),
@@ -366,7 +583,7 @@ Future<void> _equivalence(int seed, {required int frames}) async {
   final visits = [0, 0];
 
   void edit() {
-    var kind = rng.nextInt(19);
+    var kind = rng.nextInt(listEdits ? 24 : 19);
     // Edits that walk every node (shared primitive state, debug views) are
     // rarer, so most frames can skip.
     if (const {9, 10, 11, 15}.contains(kind) && rng.nextInt(3) > 0) kind = 0;
@@ -439,6 +656,32 @@ Future<void> _equivalence(int seed, {required int frames}) async {
           if (pick % 5 == 0) node.addComponent(_Drifter());
         case 18:
           if (pick % 20 == 0) node.addComponent(_ParentDrifter());
+        // List edits (T-FK1-2): no setter is involved.
+        case 19:
+          node.mesh?.primitives.add(
+            MeshPrimitive(
+              geometries[pick % geometries.length],
+              materials[pick % materials.length],
+            ),
+          );
+        case 20:
+          final list = node.mesh?.primitives;
+          if (list != null && list.length > 1) list.removeLast();
+        case 21:
+          node.mesh?.primitives[0] = MeshPrimitive(
+            geometries[pick % geometries.length],
+            materials[pick % materials.length],
+          );
+        case 22:
+          final list = node.mesh?.primitives;
+          if (list != null && list.length > 1) {
+            list.insert(0, list.removeLast());
+          }
+        case 23:
+          final children = node.children;
+          if (children.length > 1) {
+            children.setAll(0, children.reversed.toList());
+          }
       }
     }
     if (kind == 12) nextName++;

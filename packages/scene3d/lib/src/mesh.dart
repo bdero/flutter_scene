@@ -1,3 +1,4 @@
+import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene3d/src/geometry/geometry.dart';
 import 'package:scene3d/src/geometry/morph_targets.dart';
 import 'package:scene3d/src/material/material.dart';
@@ -96,13 +97,17 @@ base class MeshPrimitive implements MeshDrawSource {
 base class Mesh {
   /// Creates a `Mesh` consisting of a single [MeshPrimitive] with the given [Geometry] and [Material].
   Mesh(Geometry geometry, Material material)
-    : primitives = [MeshPrimitive(geometry, material)];
+    : this.primitives(primitives: [MeshPrimitive(geometry, material)]);
 
   /// Creates a `Mesh` composed of the supplied [MeshPrimitive] list.
   ///
   /// Use this constructor for multi-material models, where each
   /// [MeshPrimitive] pairs a separate [Geometry] with its own [Material].
-  Mesh.primitives({required this.primitives});
+  ///
+  /// The mesh keeps its own copy of the list: edit [primitives] afterwards,
+  /// not the list passed in.
+  Mesh.primitives({required List<MeshPrimitive> primitives})
+    : _primitives = _PrimitiveList(List.of(primitives));
 
   /// Returns a shallow copy: a new [Mesh] with new [MeshPrimitive]s that
   /// reuse this mesh's [Geometry] and [Material] instances.
@@ -119,7 +124,17 @@ base class Mesh {
   );
 
   /// The list of [MeshPrimitive] objects that make up the [Geometry] and [Material] of the 3D model.
-  final List<MeshPrimitive> primitives;
+  ///
+  /// Editable in place; an edit while the mesh is drawn takes effect on the
+  /// next frame.
+  List<MeshPrimitive> get primitives => _primitives;
+  final _PrimitiveList _primitives;
+
+  /// Marks this mesh as read by a render item of a settled node, so an edit
+  /// of [primitives] must reach the scene pre-pass through [PrePassEpoch].
+  /// Set by the pre-pass; a mesh no settled node draws edits for free.
+  @internal
+  void markPrePassWatched() => _primitives.watched = true;
 
   /// The morph target data of this mesh's first morphed primitive, or null
   /// when no primitive carries targets. Every primitive of an imported mesh
@@ -199,5 +214,19 @@ base class Mesh {
     _localBoundsCached = false;
     _cachedBoundsVersions = null;
     _cachedGeometries = null;
+  }
+}
+
+// A mesh can be shared between nodes, so an edit of its primitive list
+// cannot mark one node: it turns the next pre-pass walk into a full one,
+// once a settled node may be skipping the mesh.
+final class _PrimitiveList extends PrePassList<MeshPrimitive> {
+  _PrimitiveList(super.items);
+
+  bool watched = false;
+
+  @override
+  void changed() {
+    if (watched) PrePassEpoch.bump();
   }
 }
