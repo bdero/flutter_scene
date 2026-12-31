@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:scene3d/src/material/material.dart' show ElementIdBytes;
 import 'package:scene3d/src/render/viewport_camera.dart';
 import 'package:scene3d/src/render/depth_raster.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
@@ -103,6 +104,10 @@ void renderObjectMask({
   // Whether the mask is drawn for a screen view's camera, which the items'
   // mesh draw selectors see (MeshDrawContext.primaryView).
   bool primaryView = false,
+  // Draws materials that can (Material.masksElements) as an element id
+  // image, the red channel of colorOf beside these bytes of each element's
+  // index.
+  ElementIdBytes? elementIds,
 }) {
   final renderTarget = gpu.RenderTarget.singleColor(
     gpu.ColorAttachment(texture: target, clearValue: clearColor),
@@ -129,6 +134,7 @@ void renderObjectMask({
     pixelSlope,
     fullVertex,
     primaryView,
+    elementIds,
   );
   if (reverseOrder) {
     final visible = <RenderItem>[];
@@ -162,6 +168,7 @@ class _ObjectMaskEncoder {
     this._pixelSlope,
     this._fullVertex,
     this._primaryView,
+    this._elementIds,
   ) {
     _renderPass.setDepthWriteEnable(true);
     _renderPass.setColorBlendEnable(false);
@@ -184,6 +191,7 @@ class _ObjectMaskEncoder {
   final double _pixelSlope;
   final bool _fullVertex;
   final bool _primaryView;
+  final ElementIdBytes? _elementIds;
 
   static final gpu.Shader _maskShader = baseShaderLibrary['MaskFragment']!;
   static final gpu.Shader _maskedMaskShader =
@@ -275,7 +283,12 @@ class _ObjectMaskEncoder {
       );
     }
     if (ownMask != null) {
-      item.material.bindObjectMask(_renderPass, ownMask);
+      item.material.bindObjectMask(
+        _renderPass,
+        ownMask,
+        _transientsBuffer,
+        elementIds: _elementIds,
+      );
     }
 
     // Layers order coplanar surfaces the way the color pass does.

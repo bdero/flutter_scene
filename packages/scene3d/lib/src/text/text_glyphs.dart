@@ -580,8 +580,12 @@ class TextGlyphMaterial extends Material {
       loadedCanvasShaderLibrary?['TextMaskFragment'];
 
   @override
-  void bindObjectMask(gpu.RenderPass pass, gpu.Shader shader) =>
-      _bindGlyphData(pass, shader);
+  void bindObjectMask(
+    gpu.RenderPass pass,
+    gpu.Shader shader,
+    TransientWriter transientsBuffer, {
+    ElementIdBytes? elementIds,
+  }) => _bindGlyphData(pass, shader);
 
   @override
   gpu.Shader? depthSurfaceShader(DepthSurfaceKind kind) =>
@@ -689,8 +693,12 @@ class TextColorGlyphMaterial extends Material {
       loadedCanvasShaderLibrary?['TextColorMaskFragment'];
 
   @override
-  void bindObjectMask(gpu.RenderPass pass, gpu.Shader shader) =>
-      _bindPage(pass, shader);
+  void bindObjectMask(
+    gpu.RenderPass pass,
+    gpu.Shader shader,
+    TransientWriter transientsBuffer, {
+    ElementIdBytes? elementIds,
+  }) => _bindPage(pass, shader);
 
   @override
   gpu.Shader? depthSurfaceShader(DepthSurfaceKind kind) =>
@@ -813,8 +821,12 @@ class TextEffectMaterial extends Material {
       loadedCanvasShaderLibrary?['TextMaskFragment'];
 
   @override
-  void bindObjectMask(gpu.RenderPass pass, gpu.Shader shader) =>
-      _bindPage(pass, shader);
+  void bindObjectMask(
+    gpu.RenderPass pass,
+    gpu.Shader shader,
+    TransientWriter transientsBuffer, {
+    ElementIdBytes? elementIds,
+  }) => _bindPage(pass, shader);
 
   void _bindPage(gpu.RenderPass pass, gpu.Shader shader) {
     pass.bindTexture(
