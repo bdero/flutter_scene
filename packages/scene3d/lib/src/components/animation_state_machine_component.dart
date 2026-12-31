@@ -10,6 +10,7 @@ import 'package:scene3d/src/components/component.dart';
 
 /// A state entered by an [AnimationStateMachineComponent], reported on
 /// [AnimationStateMachineComponent.stateChanges].
+/// {@category Animation}
 class AnimationStateChange {
   /// Creates a state change record.
   const AnimationStateChange(this.from, this.to);
@@ -22,6 +23,7 @@ class AnimationStateChange {
 }
 
 /// One runtime state of a machine: a named clip playback.
+/// {@category Animation}
 class MachineStateRuntime {
   /// Creates a runtime state.
   const MachineStateRuntime(this.name, {this.animation, this.speed = 1.0});
@@ -37,6 +39,7 @@ class MachineStateRuntime {
 }
 
 /// How a fired transition starts its destination clip.
+/// {@category Animation}
 enum MachineSwitchMode {
   /// From its beginning.
   immediate,
@@ -50,6 +53,7 @@ enum MachineSwitchMode {
 
 /// One runtime condition: a comparison against a parameter. A condition on
 /// a trigger holds when the trigger fired this tick.
+/// {@category Animation}
 class MachineConditionRuntime {
   /// Creates a runtime condition.
   const MachineConditionRuntime(this.param, this.op, this.value);
@@ -65,6 +69,7 @@ class MachineConditionRuntime {
 }
 
 /// One runtime transition.
+/// {@category Animation}
 class MachineTransitionRuntime {
   /// Creates a runtime transition.
   const MachineTransitionRuntime({
