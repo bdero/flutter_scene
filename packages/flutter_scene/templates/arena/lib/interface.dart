@@ -216,6 +216,10 @@ class Compositor {
   final Map<Object, TextLayout> _layouts = {};
   final Map<Object, Trace> _traces = {};
 
+  /// Whether words that hold still are kept as pixels, since cutting letters
+  /// from their curves again is dear on a weak GPU.
+  bool keeps = false;
+
   Future<void> load() async {
     for (final (file, family) in const [
       ('GrenzeGotisch', 'Grenze Gotisch'),
@@ -280,8 +284,26 @@ class Compositor {
     Rgba Function(double x, double y) ink, {
     double shown = 1,
     double align = 0.5,
+    bool still = true,
   }) {
     if (shown <= 0.001 || text.isEmpty) return;
+    final kept = keeps && still && shown >= 0.999;
+    if (kept) list.saveLayer();
+    _write(list, text, x, y, face, size, ink, shown, align);
+    if (kept) list.restore();
+  }
+
+  void _write(
+    DrawList2D list,
+    String text,
+    double x,
+    double y,
+    Face face,
+    double size,
+    Rgba Function(double x, double y) ink,
+    double shown,
+    double align,
+  ) {
     final layout = set(text, face, size);
     final baseline = layout.lines.first.baseline;
     final left = x - layout.width * align;
@@ -336,9 +358,16 @@ class Tally {
     }
   }
 
-  void update(double dt) {
+  /// Whether nothing about it is moving.
+  bool get isStill => _digits.every((digit) => digit.isStill);
+
+  /// Moves on by [dt]. With [rests] it ends its last hairbreadth of travel.
+  void update(double dt, {bool rests = false}) {
     for (final digit in _digits) {
       digit.update(dt);
+      if (rests && digit.wide.isSettled(epsilon: 5e-4)) {
+        digit.wide.snap(digit.wide.target);
+      }
     }
     while (_digits.length > 1 && _digits.first.isGone) {
       _digits.removeAt(0);
@@ -391,6 +420,7 @@ class _Digit {
 
   double get cut => Ease.inOutQuad(_cut);
   double get fading => 1 - Ease.inOutQuad(saturate(_cut * 1.6));
+  bool get isStill => _cut >= 1 && shown == next && wide.value == wide.target;
   bool get isGone => next.isEmpty && _cut >= 1 && wide.value < 0.01;
 
   void update(double dt) {
@@ -405,7 +435,8 @@ class _Digit {
 }
 
 /// Cuts [text] with its left foot at the origin. The outline is drawn on, then
-/// the ink floods it and bleeds a hair past the line.
+/// the ink floods it and bleeds a hair past the line. A [solid] line thins away
+/// where another fades, which a cheap look over the view needs.
 void inscribe(
   DrawList2D list,
   Compositor type,
@@ -413,8 +444,9 @@ void inscribe(
   Face face,
   double size,
   Rgba ink,
-  double cut,
-) {
+  double cut, {
+  bool solid = false,
+}) {
   final line = span(cut, 0, 0.75);
   final flood = span(cut, 0.4, 1);
   if (flood > 0.004) {
@@ -427,11 +459,13 @@ void inscribe(
   }
   // Once flooded the line is under the ink, and is lifted away.
   final edge = line * (1 - span(cut, 0.8, 1));
-  if (edge > 0.004) {
+  final width = size * 0.022 * (solid ? edge : 1);
+  // A line under a pixel wide is let through too, so a solid one stops there.
+  if (edge > 0.004 && (!solid || width > 1.05)) {
     list.drawCanvasPath(
       type.trace(text, face, size).part(line),
-      ink.withAlpha(ink.a * edge),
-      strokeWidth: size * 0.022,
+      solid ? ink : ink.withAlpha(ink.a * edge),
+      strokeWidth: width,
       cap: StrokeCap2D.round,
     );
   }
@@ -565,6 +599,7 @@ class Interface {
   Inks _inks = Inks.lit;
   double _clock = 0;
   double _sinceBegin = 9;
+  double _titleAge = 0;
   double _hangWas = 0;
   int _chapter = 1;
   int _final = 0;
@@ -911,6 +946,33 @@ class Interface {
     _updateLean(dt);
     _updateHud(dt);
     _updatePage(dt);
+    type.keeps = _frugal;
+    if (_frugal) _comeToRest();
+    _titleAge = _title.value == 1 ? _titleAge + dt : 0;
+    world.glass.visible =
+        _title.value > 0.004 ||
+        _play.value > 0.004 ||
+        _play.target > 0 ||
+        _lesson.value > 0.01 ||
+        _rose.value > 0.01 ||
+        _over.value > 0.004 ||
+        _iris.value > 0.002 ||
+        _page.value > 0.004 ||
+        _blotAge < _blotDry;
+  }
+
+  bool get _frugal => world.look.frugal;
+
+  // Ends each spring's last hairbreadth of travel, so that what it moves can
+  // be kept as pixels.
+  void _comeToRest() {
+    for (final spring in [
+      _title, _play, _iris, _page, _over, _print, _lift, _carved, _saying, //
+      _lesson, _marker, _judge, _seal, ..._captions.values,
+      for (final control in _all) ...[control.focus, control.push],
+    ]) {
+      if (spring.isSettled(epsilon: 5e-4)) spring.snap(spring.target);
+    }
   }
 
   void _updateLean(double dt) {
@@ -942,7 +1004,7 @@ class Interface {
 
     _tally
       ..aim(playing ? game.score : _final)
-      ..update(dt);
+      ..update(dt, rests: _frugal);
     _epitaph.update(dt);
     final wanted = playing ? _nearestSite() : _site;
     if (_carved.value < 0.02) _site = wanted;
@@ -1123,6 +1185,7 @@ class Interface {
     Rgba Function(double x, double y) ink, {
     double shown = 1,
     double align = 0.5,
+    bool still = true,
   }) {
     if (shown <= 0.001) return;
     final k = _voice;
@@ -1140,6 +1203,7 @@ class Interface {
       (dx, dy) => ink(x + dx * k, y + dy * k),
       shown: shown,
       align: align,
+      still: still,
     );
     list.restore();
   }
@@ -1267,15 +1331,25 @@ class Interface {
       i == 0 ? curl.moveTo(at.x, at.y) : curl.lineTo(at.x, at.y);
     }
     final alpha = 0.7 * math.sin(math.pi * math.sqrt(t));
-    list
-      ..drawCanvasPath(
+    final smoke = blend(_inks.vellum, _inks.shadeBlue, 0.6);
+    final width =
+        (size * 0.1 * (1 - t) + 0.7) * (_frugal ? saturate(alpha * 2.5) : 1);
+    if (!_frugal || width * _u > 1.05) {
+      list.drawCanvasPath(
         curl,
-        blend(_inks.vellum, _inks.shadeBlue, 0.6).withAlpha(alpha),
-        strokeWidth: size * 0.1 * (1 - t) + 0.7,
+        _frugal
+            ? blend(Print.night, smoke, alpha).withAlpha(1)
+            : smoke.withAlpha(alpha),
+        strokeWidth: width,
         cap: StrokeCap2D.round,
-      )
-      // The wick goes on glowing for a while.
-      ..inkCircle(Vector2(x, y), size * 0.07, _inks.vermilion.withAlpha(1 - t));
+      );
+    }
+    // The wick goes on glowing for a while.
+    list.inkCircle(
+      Vector2(x, y),
+      size * 0.07,
+      _inks.vermilion.withAlpha(1 - t),
+    );
   }
 
   // --- In play ---
@@ -1542,7 +1616,10 @@ class Interface {
       ..save()
       ..translate(-type.set(text, face, size).width / 2, 1.45);
     final ink = world.look.ink.numeral;
+    final kept = _frugal && cut >= 1;
+    if (kept) list.saveLayer();
     inscribe(list, type, text, face, size, ink.withAlpha(0.92), cut);
+    if (kept) list.restore();
     list.restore();
   }
 
@@ -1554,11 +1631,10 @@ class Interface {
     final lamp = Vector2(world.lanternAt.x, world.lanternAt.z);
     final near = smoothstep(6.6, 2.4, _site.distanceTo(lamp)) * world.life;
     final flat = saturate(_print.value);
-    final ink = blend(
-      blend(_inks.shadeBlue, _inks.vellum, 0.35 + 0.5 * flat),
-      world.look.ink.numeral,
-      near,
-    );
+    final cold = blend(_inks.shadeBlue, _inks.vellum, 0.35 + 0.5 * flat);
+    final hot = world.look.ink.numeral;
+    final ink = blend(cold, hot, near);
+    final said = math.min(shown, saturate(_saying.value));
     final watch = 'turned in the ${ordinal(_saidWatch)} watch';
     void cut(double shift, Rgba number, Rgba words) {
       list
@@ -1573,14 +1649,27 @@ class Interface {
         const Face.italic(),
         0.58,
         _plain(words),
-        shown: math.min(shown, saturate(_saying.value)),
+        shown: said,
+        still: false,
       );
       list.restore();
     }
 
     // Printed stone is as light as the ink, so the print gives it a shadow.
+    final black = _inks.lampblack.withAlpha(flat);
+    if (_frugal && flat == 1 && said == 1 && _tally.isStill) {
+      // Kept once cold and once lit, and the lantern fades between the two.
+      list.saveLayer();
+      cut(0.075, black, black);
+      cut(0, cold, cold);
+      list.restore();
+      if (near < 0.004) return;
+      list.saveLayer(opacity: near);
+      cut(0, hot, hot);
+      list.restore();
+      return;
+    }
     if (flat > 0.02) {
-      final black = _inks.lampblack.withAlpha(flat);
       cut(0.075, black, black);
     }
     cut(
@@ -1630,9 +1719,11 @@ class Interface {
       ..translate(0, _h * (_tall ? -0.3 : 0.385))
       ..scale(_u);
     if (burn > 0) {
-      list
-        ..save()
-        ..clipCanvasPath(_burntEdge(burn, wide, close: true));
+      _frugal
+          ? list.saveLayer()
+          : (list
+              ..save()
+              ..clipCanvasPath(_burntEdge(burn, wide, close: -1)));
     }
     // The strip is drawn out from behind the initial.
     final out = span(age, 0.1, 0.7);
@@ -1675,16 +1766,26 @@ class Interface {
     _drawRule(list, 0, 52, wide * 0.7, rule, _inks.gold);
     if (burn > 0) {
       final edge = _burntEdge(burn, wide);
-      final lit = span(burn, 0, 0.1);
+      final lit = _frugal ? 0.3 + 0.7 * span(burn, 0, 0.1) : span(burn, 0, 0.1);
+      list.drawCanvasPath(
+        edge,
+        _inks.ironGall.withAlpha(0.7),
+        strokeWidth: 16 * lit,
+      );
+      if (_frugal) {
+        // A clip over the view costs it a stencil, so what has burnt is wiped
+        // from the strip's own pixels.
+        list
+          ..blendMode = BlendMode2D.dstOut
+          ..drawCanvasPath(_burntEdge(burn, wide, close: 1), _inks.lampblack)
+          ..blendMode = BlendMode2D.srcOver;
+      }
       list
-        ..drawCanvasPath(
-          edge,
-          _inks.ironGall.withAlpha(0.7),
-          strokeWidth: 16 * lit,
-        )
         ..restore()
-        ..drawCanvasPath(edge, _inks.vermilion, strokeWidth: 4.5 * lit)
-        ..drawCanvasPath(edge, _inks.gold, strokeWidth: 1.6 * lit);
+        ..drawCanvasPath(edge, _inks.vermilion, strokeWidth: 4.5 * lit);
+      if (!_frugal || lit > 0.7) {
+        list.drawCanvasPath(edge, _inks.gold, strokeWidth: 1.6 * lit);
+      }
     }
     list.restore();
   }
@@ -1794,23 +1895,26 @@ class Interface {
     list.restore();
   }
 
-  // The ragged line a fire leaves, moving from the right edge to the left. As
-  // [close]d shape it holds what is still unburnt.
-  CanvasPath _burntEdge(double burn, double wide, {bool close = false}) {
+  // The ragged line a fire leaves, moving from the right edge to the left. A
+  // [close]d one goes on to hold what is left of it, or what is right of it.
+  CanvasPath _burntEdge(double burn, double wide, {int close = 0}) {
     final x = wide / 2 + 22 - (wide + 62) * burn;
     final path = CanvasPath();
-    if (close) path.moveTo(-wide / 2 - 60, -60);
+    final side = close * (wide / 2 + 90);
+    if (close != 0) path.moveTo(side, -64);
     for (var i = 0; i <= 22; i++) {
       final y = -56 + i * 5.4;
       final bite =
           math.sin(i * 0.9 + _clock * 1.1) * 9 +
           (scatter(i, 7) - 0.5) * 17 +
           math.sin(i * 0.35) * 10;
-      i == 0 && !close ? path.moveTo(x + bite, y) : path.lineTo(x + bite, y);
+      i == 0 && close == 0
+          ? path.moveTo(x + bite, y)
+          : path.lineTo(x + bite, y);
     }
-    if (close) {
+    if (close != 0) {
       path
-        ..lineTo(-wide / 2 - 60, 64)
+        ..lineTo(side, 68)
         ..close();
     }
     return path;
@@ -1861,11 +1965,13 @@ class Interface {
     list
       ..save()
       ..translate(x, y);
+    final red = _seen(_inks.vermilion, x, y, least: 0.8);
     if (ground > 0.004) {
       // The red is rubbed in from the middle out.
+      final side = 88 * (_frugal ? ground : 0.3 + 0.7 * ground);
       list.inkRect(
-        _box(0, 0, 88 * (0.3 + 0.7 * ground), 88 * (0.3 + 0.7 * ground)),
-        _seen(_inks.vermilion, x, y, least: 0.8).withAlpha(ground),
+        _box(0, 0, side, side),
+        _frugal ? red : red.withAlpha(ground),
       );
     }
     list
@@ -1889,11 +1995,23 @@ class Interface {
       letter,
       face,
       96,
-      _inks.lampblack.withAlpha(0.55),
+      _frugal
+          ? blend(red, _inks.lampblack, 0.55)
+          : _inks.lampblack.withAlpha(0.55),
       span(age, 0.5, 1.2),
+      solid: _frugal,
     );
     list.translate(-2.5, -2.5);
-    inscribe(list, type, letter, face, 96, _gilt(0.4), span(age, 0.45, 1.15));
+    inscribe(
+      list,
+      type,
+      letter,
+      face,
+      96,
+      _gilt(0.4),
+      span(age, 0.45, 1.15),
+      solid: _frugal,
+    );
     list.restore();
   }
 
@@ -1991,18 +2109,17 @@ class Interface {
     Vector2 push,
   ) {
     final alpha = saturate(shown);
+    // Lines over the view are mixed with their ground rather than let through.
+    Rgba line(double level) => _frugal
+        ? blend(_inks.lampblack, _inks.gold, level * alpha)
+        : _inks.gold.withAlpha(level * alpha);
     list
       ..save()
       ..translate(x, y)
       ..scale(shown.clamp(0, 1.3))
       ..rotate((1 - shown) * 1.2)
       ..inkCircle(Vector2.zero(), 58, _inks.lampblack.withAlpha(0.5 * alpha))
-      ..inkCircle(
-        Vector2.zero(),
-        58,
-        _inks.gold.withAlpha(0.85 * alpha),
-        strokeWidth: 1.6 * _bold,
-      );
+      ..inkCircle(Vector2.zero(), 58, line(0.85), strokeWidth: 1.6 * _bold);
     for (var i = 0; i < 32; i++) {
       final angle = i * math.pi / 16;
       final (dx, dy) = (math.cos(angle), math.sin(angle));
@@ -2010,7 +2127,7 @@ class Interface {
       list.inkLine(
         Vector2(dx * from, dy * from),
         Vector2(dx * 56, dy * 56),
-        _inks.gold.withAlpha(0.7 * alpha),
+        line(0.7),
         width: 1.2 * _bold,
       );
     }
@@ -2071,7 +2188,9 @@ class Interface {
         )
         ..scale(u)
         ..rotate((i.isEven ? 1.5 : -1.5) * (1 - up));
-      _drawSort(list, letter, down * press, saturate(up * 2.5));
+      final seen = saturate(up * 2.5);
+      if (_frugal) list.scale(seen);
+      _drawSort(list, letter, down * press, _frugal ? 1 : seen);
       list.restore();
     }
   }
@@ -2116,6 +2235,7 @@ class Interface {
       const Face.black(900),
       70,
       _plain(blend(_inks.gold, _inks.vellum, 0.35).withAlpha(alpha)),
+      still: down == 0,
     );
     list.restore();
   }
@@ -2175,7 +2295,11 @@ class Interface {
     if (shown < 0.004) return;
     final wide = 800 * _w / _h;
     final fit = math.min(1.0, wide / 820);
-    final lamp = _lampOnSign;
+    // Once the lantern hangs still the page takes its light from where it rests,
+    // so the words can be kept.
+    final rest = _frugal ? span(_titleAge, 2, 5) : 0.0;
+    final home = world.onGlass(World.lanternRest) ?? _lamp;
+    final lamp = _lampOnSign * (1 - rest) + home * (800 / _h * rest);
     // How brightly the lantern shows a place on the page.
     double near(double x, double y) {
       final (dx, dy) = (x * fit - lamp.x, y * fit - 190 - lamp.y);
@@ -2186,8 +2310,8 @@ class Interface {
     const body = Face.black(600);
     const size = _titleSize * 1.45;
     final first = type.set(_word[0], capital, size).width;
-    final rest = type.set(_word.substring(1), body, _titleSize).width;
-    final left = -(first + rest) / 2;
+    final others = type.set(_word.substring(1), body, _titleSize).width;
+    final left = -(first + others) / 2;
     list
       ..save()
       ..translate(0, -190)
@@ -2241,6 +2365,7 @@ class Interface {
       ),
       shown: span(shown, 0.2, 0.9),
       align: 0,
+      still: rest == 1,
     );
     type.write(
       list,
@@ -2257,6 +2382,7 @@ class Interface {
         0.3 + 0.7 * near(x, y),
       ),
       shown: span(shown, 0.45, 1),
+      still: rest == 1,
     );
     list.restore();
   }
@@ -2941,18 +3067,20 @@ class Interface {
       ..translate(7, 9)
       ..drawCanvasPath(_pageShape(), blend(_inks.umber, _inks.lampblack, 0.35))
       ..restore()
-      ..drawCanvasPath(_pageShape(), skin)
-      ..drawCanvasPath(
+      ..drawCanvasPath(_pageShape(), skin);
+    if (_print.value < 0.99) {
+      list.drawCanvasPath(
         _pageShape(),
         Rgba(1, 1, 1, 1 - saturate(_print.value)),
         gradient: _aged,
-      )
-      ..inkLine(
-        Vector2(-half + 13, -_pageTall / 2 + 5),
-        Vector2(-half + 13, _pageTall / 2 - 5),
-        blend(skin, _inks.umber, 0.35),
-        width: 2 * _bold,
       );
+    }
+    list.inkLine(
+      Vector2(-half + 13, -_pageTall / 2 + 5),
+      Vector2(-half + 13, _pageTall / 2 - 5),
+      blend(skin, _inks.umber, 0.35),
+      width: 2 * _bold,
+    );
     final ink = _inks.ironGall;
     final wet = span(turn, 0.4, 0.95);
     type.write(
@@ -3093,6 +3221,7 @@ class Interface {
       const Face.roman(),
       34,
       _plain(_inks.ironGall.withAlpha(saturate(lit))),
+      still: false,
     );
   }
 
@@ -3327,12 +3456,15 @@ class Interface {
       24,
       _plain(blend(_inks.vellum, _inks.gold, saturate(lit) * 0.6)),
       shown: shown,
+      still: false,
     );
   }
 
   // A drop of wax that lands where something was pressed, spreads and dries.
+  static const double _blotDry = 0.75;
+
   void _drawBlot(DrawList2D list) {
-    if (_blotAge > 0.75) return;
+    if (_blotAge > _blotDry) return;
     final land = Ease.outBack(_blotAge / 0.2);
     final dry = 1 - Ease.inQuad((_blotAge - 0.2) / 0.55);
     final size = 15 * _u * land * dry;

@@ -101,6 +101,10 @@ class QualityLook {
   );
   late final double pixelRatio = _pick(1, 1.5, 2);
 
+  /// Fills as few pixels as it can in 2D. Rings are strokes with a plain edge
+  /// and words that hold still are kept as pixels.
+  late final bool frugal = _pick(true, false, false);
+
   late final int shadowSize = _pick(0, 512, 1024);
   late final double shadowSoftness = _pick(0, 1.4, 2.2);
 
@@ -255,6 +259,10 @@ class World {
   double _hud = 0;
   int _nextSpark = 0;
   Timeline _growth = Timeline();
+  late final DrawList2DComponent _engraving;
+
+  /// The layer over the view, taken off the scene while nothing shows in it.
+  late final Node glass;
 
   double _sweep = 0;
   double _run = 0;
@@ -289,6 +297,9 @@ class World {
 
   /// Where the lantern hangs, and how far it has swung.
   Vector3 get lanternAt => _lanternAt;
+
+  /// Where it hangs at rest on the title.
+  static final Vector3 lanternRest = Vector3(0.4, 1.7, 0.46);
   Vector2 get swing => _swing.value;
 
   /// Where a point of the clearing lands on the glass, in logical pixels from
@@ -355,6 +366,7 @@ class World {
     final was = _look;
     final look = _look = QualityLook(scene.renderQuality.effectiveTier);
     scene.renderQuality.maxPixelRatio = look.pixelRatio;
+    if (was.frugal != look.frugal) _engraving.invalidate();
     _floor.mesh = _floors[look.tier.index];
     _shades.use(look.tier);
     _glows
@@ -686,9 +698,16 @@ class World {
     // On the floor x runs right and y runs toward the viewer, as in the game.
     Matrix4 lying(double height) =>
         Matrix4.translationValues(0, height, 0)..rotateX(-math.pi / 2);
+    final engraving = layer('Engraving', _drawEngraving, still: true)
+      ..localTransform = lying(floorHeight - 0.006);
+    _engraving = engraving.children.first.getComponent<DrawList2DComponent>()!;
+    glass = layer(
+      'Interface',
+      (list) => drawOnGlass?.call(list),
+      space: CanvasSpace.overlay,
+    );
     scene.addAll([
-      layer('Engraving', _drawEngraving, still: true)
-        ..localTransform = lying(floorHeight - 0.006),
+      engraving,
       layer('Ink', _drawInk, order: 1)..localTransform = lying(floorHeight),
       layer('Mist', _drawMist, order: 2)..localTransform = lying(0.42),
       _halo = layer(
@@ -700,16 +719,17 @@ class World {
       _sign..addAll([
         layer(
           'Writing',
-          (list) => drawOnSign?.call(list),
+          (list) {
+            if (_look.frugal) {
+              list.layerPixelRatio = 1.2 * view.height / _signHeight;
+            }
+            drawOnSign?.call(list);
+          },
           order: 4,
           billboard: CanvasBillboard.view,
         ),
       ]),
-      layer(
-        'Interface',
-        (list) => drawOnGlass?.call(list),
-        space: CanvasSpace.overlay,
-      ),
+      glass,
     ]);
   }
 
@@ -1237,6 +1257,22 @@ class World {
     }
   }
 
+  // Ends the camera's last hairbreadth of travel, which nobody sees and which
+  // would keep every settled word from being kept.
+  void _comeToRest() {
+    for (final spring in [_tilt, _zoom]) {
+      if (spring.isSettled(epsilon: 5e-4)) spring.snap(spring.target);
+    }
+    if (_focus.isSettled(epsilon: 5e-4)) _focus.snap(_focus.target);
+  }
+
+  /// Logical pixels to a floor unit, seen from where a run begins.
+  double get _seenScale {
+    final slope = math.tan(19 * degrees2Radians);
+    final tall = (_startReach + 0.2) * view.height / slope / view.width;
+    return view.height / (2 * slope * math.max(17, tall));
+  }
+
   static double _scatter(int index, int axis) {
     final wave = math.sin(index * 12.9898 + axis * 78.233) * 4375.85;
     return wave - wave.floorToDouble();
@@ -1263,6 +1299,7 @@ class World {
     // Paused, it brings the lantern up to where the shutter leaves its hole.
     if (paused) _focus.target.setValues(_lanternAt.x, 0.2, _lanternAt.z + 0.7);
     final focus = _focus.update(dt);
+    if (_look.frugal) _comeToRest();
 
     // Far enough for the height on a wide screen, and for the pool of light
     // to fit the width on a tall one.
@@ -1291,7 +1328,27 @@ class World {
 
   // --- Drawing ---
 
-  // Strokes cut into the stone, drawn once.
+  // A thin ring. As a shape it has the finer edge and fills its whole square,
+  // and as a stroke it fills only the ring.
+  void _hoop(
+    DrawList2D list,
+    Vector2 center,
+    double radius,
+    Rgba ink,
+    double width,
+  ) {
+    if (!_look.frugal) {
+      list.drawCircle(center, radius, ink, strokeWidth: width);
+      return;
+    }
+    list.drawCanvasPath(
+      CanvasPath()..addCircle(center.x, center.y, radius),
+      ink,
+      strokeWidth: width,
+    );
+  }
+
+  // Strokes cut into the stone, drawn again only for another look.
   void _drawEngraving(DrawList2D list) {
     list.scale(100);
     for (final rune in _runes) {
@@ -1304,7 +1361,7 @@ class World {
       (2.12, 0.05),
       (2.2, 0.02),
     ]) {
-      list.drawCircle(Vector2.zero(), radius, Ink.groove, strokeWidth: width);
+      _hoop(list, Vector2.zero(), radius, Ink.groove, width);
     }
     final ticks = CanvasPath();
     for (var i = 0; i < 48; i++) {
@@ -1368,17 +1425,32 @@ class World {
     final center = Vector2(_lanternAt.x + sway.x, _lanternAt.z + sway.z);
     final pool = _pool;
     const far = 44.0;
-    list
-      ..drawCircle(center, pool * 0.9, Print.dusk, strokeWidth: pool * 0.2)
-      ..drawCircle(center, pool + far / 2, Print.night, strokeWidth: far);
+    _night
+      ..reset()
+      ..moveTo(center.x - far, center.y - far)
+      ..lineTo(center.x + far, center.y - far)
+      ..lineTo(center.x + far, center.y + far)
+      ..lineTo(center.x - far, center.y + far)
+      ..close();
+    if (pool > 0.01) _night.addCircle(center.x, center.y, pool);
+    list.drawCanvasPath(_night, Print.night, smoothEdges: true);
     if (pool < 0.2) return;
     list
       ..save()
       ..translate(center.x, center.y)
       ..scale(pool)
+      ..drawCanvasPath(_dusk, Print.dusk)
       ..drawCanvasPath(_hatching, Ink.shadow, strokeWidth: 0.013)
       ..restore();
   }
+
+  // The night over the whole floor, but for the pool.
+  final CanvasPath _night = CanvasPath(fillType: PathFillType2D.evenOdd);
+
+  // The step inside the rim of a pool one unit across its half.
+  static final CanvasPath _dusk = CanvasPath(fillType: PathFillType2D.evenOdd)
+    ..addCircle(0, 0, 1)
+    ..addCircle(0, 0, 0.8);
 
   static final CanvasPath _hatching = () {
     final path = CanvasPath();
@@ -1399,6 +1471,8 @@ class World {
     final keeper = game.keeper;
     final (x, y) = (keeper.xAt(game.blend), keeper.yAt(game.blend));
     list.scale(100);
+    // What is kept as pixels is kept about as large as it is seen.
+    if (_look.frugal) list.layerPixelRatio = 1.2 * _seenScale / 100;
     if (_look.woodcut) {
       _drawPool(list);
       _drawShadows(list, x, y);
@@ -1460,11 +1534,12 @@ class World {
     final sweep = 1 - saturate(front / 11.5);
     if (sweep <= 0) return;
     for (final (lag, width) in const [(0.0, 0.07), (0.25, 0.03)]) {
-      list.drawCircle(
+      _hoop(
+        list,
         Vector2.zero(),
         math.max(0.05, front - lag),
         _look.ink.lit.withAlpha(0.8 * sweep),
-        strokeWidth: width,
+        width,
       );
     }
   }
@@ -1509,11 +1584,12 @@ class World {
       );
     final snap = Ease.outCubic(mark.age / 0.34);
     if (snap < 1) {
-      list.drawCircle(
+      _hoop(
+        list,
         Vector2.zero(),
         size * (0.25 + 1.1 * snap),
         _look.ink.cold.withAlpha(1 - snap),
-        strokeWidth: 0.09 * (1 - snap) + 0.01,
+        0.09 * (1 - snap) + 0.01,
       );
     }
     list.restore();
@@ -1523,11 +1599,12 @@ class World {
   void _drawRing(DrawList2D list, double x, double y) {
     final t = _ringAge / 0.75;
     if (t >= 1) return;
-    list.drawCircle(
+    _hoop(
+      list,
       Vector2(x, y),
       0.3 + _ringSize * Ease.outCubic(t),
       _look.ink.hot.withAlpha(math.pow(1 - t, 2).toDouble()),
-      strokeWidth: 0.16 * (1 - t) + 0.02,
+      0.16 * (1 - t) + 0.02,
     );
   }
 
@@ -1564,11 +1641,12 @@ class World {
     }
     final flare = Ease.outCubic(_closeAge / 0.5);
     if (flare < 1) {
-      list.drawCircle(
+      _hoop(
+        list,
         Vector2.zero(),
         0.78 + 0.5 * flare,
         _look.ink.hot.withAlpha(1 - flare),
-        strokeWidth: 0.12 * (1 - flare),
+        0.12 * (1 - flare),
       );
     }
     list.restore();
