@@ -74,6 +74,12 @@ abstract final class Lettering {
         ),
       ]);
 
+  static final Map<(Face, String), CanvasPath> _drawn = {};
+
+  /// The outlines of [text], where drawing [of] at the origin would put them.
+  static CanvasPath outlines(Face face, String text) =>
+      _drawn[(face, text)] ??= CanvasPath()..addText(of(face, text));
+
   static double width(Face face, String text, double size) =>
       of(face, text).width * size / _size;
 }
@@ -124,15 +130,23 @@ class Outline {
     return (at + back.normalized() * cut, at, at + on.normalized() * cut);
   }
 
-  late final CanvasPath path = () {
-    final path = CanvasPath();
+  late final CanvasPath path = _trace(CanvasPath());
+
+  final Map<double, CanvasPath> _frames = {};
+
+  /// The band [width] wide along the edge, as a shape to fill.
+  CanvasPath frame(double width) => _frames[width] ??= inset(width / 2)._trace(
+    inset(-width / 2)._trace(CanvasPath(fillType: PathFillType2D.evenOdd)),
+  );
+
+  CanvasPath _trace(CanvasPath path) {
     for (var i = 0; i < corners.length; i++) {
       final (from, at, to) = _bend(i);
       i == 0 ? path.moveTo(from.x, from.y) : path.lineTo(from.x, from.y);
       path.quadraticBezierTo(at.x, at.y, to.x, to.y);
     }
     return path..close();
-  }();
+  }
 
   final Map<int, List<Vector2>> _spread = {};
 
@@ -183,6 +197,10 @@ class SignPainter {
 
   /// How strong halos are. Scenes blend in linear light, which needs less.
   double halo = 1;
+
+  /// Whether to draw type as filled shapes, and to keep what holds still as
+  /// pixels. Solving letters at every pixel is dear on a slow device.
+  bool plain = false;
 
   /// Softens edges where the target takes one sample a pixel.
   bool soft = false;
@@ -236,6 +254,12 @@ class SignPainter {
     join: StrokeJoin2D.round,
   );
 
+  /// A line around [shape]. A translucent stroke would cost the whole view a
+  /// depth buffer, so the plain look fills the band instead.
+  void frame(Outline shape, Rgba color, double width) => plain
+      ? fill(shape.frame(width), color)
+      : stroke(shape.path, color, width);
+
   void disc(double x, double y, double radius, Rgba color, [double? stroke]) =>
       list.drawCircle(Vector2(x, y), radius, color, strokeWidth: stroke);
 
@@ -253,6 +277,15 @@ class SignPainter {
     width: width,
     cap: StrokeCap2D.round,
   );
+
+  /// Draws a group that holds still while [settled], from kept pixels where
+  /// that is cheaper. [draw] should cover a compact area.
+  void still(void Function() draw, {required bool settled, Rect2D? bounds}) {
+    if (!plain || !settled) return draw();
+    list.saveLayer(bounds: bounds);
+    draw();
+    list.restore();
+  }
 
   void box(
     double x,
@@ -442,13 +475,15 @@ class SignPainter {
       ..save()
       ..translate(x, y)
       ..scale(scale)
-      ..drawText(
-        layout,
-        x: -width * anchor - (face == Face.shade ? 11.5 : 0),
-        y: capital / 2 - layout.lines.first.baseline,
-        color: color,
-      )
-      ..restore();
+      ..translate(
+        -width * anchor - (face == Face.shade ? 11.5 : 0),
+        capital / 2 - layout.lines.first.baseline,
+      );
+    // No softened edges here, which would add weight to small letters.
+    plain
+        ? list.drawCanvasPath(Lettering.outlines(face, text), color)
+        : list.drawText(layout, color: color);
+    list.restore();
   }
 
   /// Hand painted sign lettering, a cast shade, a line and a face.
