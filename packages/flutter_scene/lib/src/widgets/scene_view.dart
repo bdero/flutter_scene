@@ -688,6 +688,14 @@ class _SceneViewState extends State<SceneView>
     _pace.wakeTimer = Timer(sleep, _resumePacedTicker);
   }
 
+  // Whether the running ticker, or the timer of a paced sleep, brings the
+  // next frame without a repaint request.
+  bool get _nextFrameIsComing {
+    final ticker = _ticker;
+    if (ticker == null || !widget.autoTick || !_revealed) return false;
+    return ticker.isTicking || (_pace.isSleeping && !ticker.muted);
+  }
+
   // A paced frame's GPU work, or a deferred load, finished. A running or
   // sleeping ticker paints on its next vsync with a tick.
   void _onRepaintRequested() {
@@ -695,6 +703,8 @@ class _SceneViewState extends State<SceneView>
       _wakeOnDemand();
       return;
     }
+    // A scene change waits for the next paced frame, which paints it.
+    if (_scene.repaintRequestIsSceneChange && _nextFrameIsComing) return;
     if (widget.autoTick && _revealed) {
       if (_pace.isSleeping) {
         _pace.cancelTimer();

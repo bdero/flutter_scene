@@ -451,7 +451,7 @@ base class Scene implements SceneGraph {
       return;
     }
     _mutationNotifiedSinceRender = true;
-    _repaintRequested.notify();
+    _repaintRequested.notify(sceneChange: true);
   }
 
   static Future<void>? _initializeStaticResources;
@@ -1110,6 +1110,12 @@ base class Scene implements SceneGraph {
   /// should pass this as its `repaint`, or the held frame never shows.
   /// {@category Rendering}
   SceneListenable get repaintRequested => _repaintRequested;
+
+  /// Whether the [repaintRequested] notification being delivered reports a
+  /// change to the scene, which a view that already renders every frame it
+  /// paces picks up without a repaint of its own.
+  @internal
+  bool get repaintRequestIsSceneChange => _repaintRequested.isSceneChange;
   late final _RepaintRequest _repaintRequested = _RepaintRequest(
     _onRepaintListenersChanged,
   );
@@ -2663,13 +2669,13 @@ base class Scene implements SceneGraph {
   @override
   void add(Node child) {
     root.add(child);
-    _repaintRequested.notify();
+    _repaintRequested.notify(sceneChange: true);
   }
 
   @override
   void addAll(Iterable<Node> children) {
     root.addAll(children);
-    _repaintRequested.notify();
+    _repaintRequested.notify(sceneChange: true);
   }
 
   @override
@@ -2681,13 +2687,13 @@ base class Scene implements SceneGraph {
   @override
   void remove(Node child) {
     root.remove(child);
-    _repaintRequested.notify();
+    _repaintRequested.notify(sceneChange: true);
   }
 
   @override
   void removeAll() {
     root.removeAll();
-    _repaintRequested.notify();
+    _repaintRequested.notify(sceneChange: true);
   }
 
   /// Whether the scene has active time-varying work (awake physics bodies,
@@ -6971,7 +6977,18 @@ class _RepaintRequest extends SceneNotifier {
     }
   }
 
-  void notify() => notifyListeners();
+  // Whether the notification being delivered reports a scene change.
+  bool isSceneChange = false;
+
+  void notify({bool sceneChange = false}) {
+    final outer = isSceneChange;
+    isSceneChange = sceneChange;
+    try {
+      notifyListeners();
+    } finally {
+      isSceneChange = outer;
+    }
+  }
 }
 
 /// Fires [scene]'s [Scene.repaintRequested] signal in widget tests.
