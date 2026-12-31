@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'dart:ui';
 
+import 'package:flutter_scene/scene.dart' show Camera;
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'orbit_camera.dart';
@@ -27,6 +28,10 @@ class ViewportCameraHandle {
   /// pose something moved. A pose set before any viewport attached (restoring
   /// a saved scene's camera) applies now, unreported, since it is the pose
   /// the document already holds.
+  /// The viewport's camera as it stands now, or null before a viewport
+  /// attached.
+  Camera? get camera => _camera?.camera;
+
   void attach(OrbitCamera camera, VoidCallback onChanged) {
     _camera = camera;
     _onChanged = onChanged;

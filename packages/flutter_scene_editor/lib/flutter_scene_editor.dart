@@ -35,6 +35,22 @@ export 'src/materials/fmat_library.dart'
         FmatToolchain,
         findFmatToolchain,
         fmatToolchainForInstallation;
+export 'src/mcp/frame_capture.dart'
+    show
+        FrameCaptureResult,
+        captureFramesToDirectory,
+        compareFramePaths,
+        pixelHash;
+export 'src/mcp/frame_images.dart'
+    show
+        FrameDifference,
+        RgbaImage,
+        compareFrames,
+        decodePng,
+        frameStrip,
+        shrinkToWidth;
+export 'src/mcp/motion_tools.dart' show clipMotionSummary;
+export 'src/mcp/png_writer.dart' show encodePng;
 export 'src/mcp/render_graph_tools.dart' show RenderGraphMcp;
 export 'src/mcp/viewport_capture.dart' show viewportScreenshot;
 export 'src/panels/animation_panel.dart'
