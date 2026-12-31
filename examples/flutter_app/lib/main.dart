@@ -59,6 +59,7 @@ import 'example_explosion.dart';
 import 'example_external_texture.dart';
 import 'example_particles.dart';
 import 'example_planar_mirror.dart';
+import 'example_points.dart';
 import 'example_splats.dart';
 import 'example_skybox.dart';
 import 'example_ssr.dart';
@@ -305,6 +306,7 @@ class _MyAppState extends State<MyApp> {
       'Particles': (context) => const ExampleParticles(),
       'Explosions': (context) => const ExampleExplosion(),
       'Gaussian Splats': (context) => const ExampleSplats(),
+      'Point Cloud': (context) => const ExamplePoints(),
       'Geometry LOD': (context) => const ExampleLod(),
       'Terrain': (context) => const ExampleTerrain(),
       'Screen-space Reflections': (context) => const ExampleSsr(),
