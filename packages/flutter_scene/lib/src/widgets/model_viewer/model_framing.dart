@@ -45,7 +45,7 @@ class ModelFraming {
   ///
   /// Nodes that draw nothing (joints, lights, empties) are skipped. A skinned
   /// mesh contributes the box that covers all of its animations.
-  // TODO(model-viewer): Use Node.combinedWorldBounds once a node with no mesh
+  // TODO(viewer): Use Node.combinedWorldBounds once a node with no mesh
   // stops making its whole subtree unbounded there. Today it returns null for
   // any model with a joint, a light or an empty node, which is most of them.
   static Aabb3? boundsOf(Node root) {
@@ -65,7 +65,7 @@ class ModelFraming {
 
   /// Fits [bounds] to a view with vertical field of view [fovRadiansY] and
   /// width over height [aspectRatio].
-  // TODO(model-viewer): Fit a tighter sphere. This one is the box's, out to
+  // TODO(viewer): Fit a tighter sphere. This one is the box's, out to
   // its corners, so a model that does not fill them sits small in the frame.
   // Take the largest distance from the center to a vertex once geometry
   // reports one without a vertex walk.

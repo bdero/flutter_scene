@@ -8,7 +8,7 @@ import 'package:flutter_scene/src/widgets/model_viewer/network_model_source.dart
 
 /// Downloads [url], reporting bytes received against the expected total
 /// (null when the server does not say) through [onProgress].
-// TODO(model-viewer): Report progress on the web. Read the response body
+// TODO(viewer): Report progress on the web. Read the response body
 // through its ReadableStream reader, chunk by chunk, against the
 // Content-Length header, in place of one arrayBuffer() call.
 Future<Uint8List> fetchModelBytes(

@@ -10,7 +10,7 @@ import 'package:flutter_scene/src/widgets/model_viewer/model_framing.dart';
 
 /// The size and placement of a viewer's ground shadow, every length a
 /// multiple of the model's radius so a tiny model and a huge one shade alike.
-// TODO(model-viewer): Tune the softness, intensity, bias and cascade count
+// TODO(viewer): Tune the softness, intensity, bias and cascade count
 // against renders of small, large, flat and tall models. The values scale
 // the engine's defaults by the radius and have not been checked on a GPU.
 class GroundShadowLayout {
