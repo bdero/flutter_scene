@@ -108,10 +108,14 @@ flutter run -d chrome \
 ## Contributing / building from source
 
 The native shim lives in `native/` (Rust). To build it locally instead of
-downloading a prebuilt binary (required when you edit `native/src`), set:
+downloading a prebuilt binary (required when you edit `native/src`), add this
+to the app's pubspec, or the workspace root's:
 
-```sh
-FLUTTER_SCENE_RAPIER_BUILD_FROM_SOURCE=1
+```yaml
+hooks:
+  user_defines:
+    flutter_scene_rapier:
+      build_from_source: true
 ```
 
 This needs a Rust toolchain (`rustup`). For web, build the wasm with
