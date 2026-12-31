@@ -1283,17 +1283,40 @@ _parseMachine(CommandContext ctx, Object? raw) {
         );
       }
     }
+    final parent = map['parent'];
+    if (parent != null && parent is! String) {
+      throw CommandException('State "$name" needs "parent" to be a state name');
+    }
     states.add(
       MachineState(
         name,
         clip: clip,
         speed: (map['speed'] as num? ?? 1).toDouble(),
+        parent: parent as String?,
       ),
     );
   }
   final stateNames = {for (final s in states) s.name};
   if (stateNames.length != states.length) {
     throw const CommandException('State names must be unique');
+  }
+  // A parent names another state, and following parents never comes back
+  // around.
+  final parentOf = {for (final s in states) s.name: s.parent};
+  for (final state in states) {
+    final seen = <String>{state.name};
+    for (var up = state.parent; up != null; up = parentOf[up]) {
+      if (!stateNames.contains(up)) {
+        throw CommandException(
+          'State "${state.name}" has an unknown parent "$up"',
+        );
+      }
+      if (!seen.add(up)) {
+        throw CommandException(
+          'State "${state.name}" is its own ancestor through "$up"',
+        );
+      }
+    }
   }
 
   final transitions = <MachineTransition>[];

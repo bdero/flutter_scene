@@ -108,6 +108,13 @@ class MachineTransitionRuntime {
 /// conditions AND, the first satisfied transition fires, the trigger that
 /// fired it is consumed, and every trigger clears at the end of the tick
 /// either way (nothing latches).
+///
+/// One update may take several transitions, so a chain of states whose
+/// conditions already hold resolves in the update that started it instead
+/// of one state a frame. The chain ends at the first state with nothing to
+/// fire, at a state the update has already entered (which keeps two states
+/// that point at each other from spinning), or after
+/// [maxTransitionsPerUpdate].
 /// {@category Animation}
 class AnimationStateMachineComponent extends Component {
   /// Creates a machine component, optionally with code-supplied data.
@@ -322,6 +329,10 @@ class AnimationStateMachineComponent extends Component {
     _changes.add(AnimationStateChange(from, name));
   }
 
+  /// The most transitions one update takes. A longer chain carries on in the
+  /// next update.
+  static const int maxTransitionsPerUpdate = 8;
+
   bool _holds(MachineConditionRuntime condition) {
     if (_triggers.contains(condition.param)) {
       return _fired.contains(condition.param);
@@ -353,12 +364,26 @@ class AnimationStateMachineComponent extends Component {
   }
 
   void _evaluate() {
+    final start = _current;
+    if (start != null) {
+      final entered = <String>{start};
+      for (var taken = 0; taken < maxTransitionsPerUpdate; taken++) {
+        if (!_takeTransition(entered)) break;
+        entered.add(_current!);
+      }
+    }
+    _fired.clear();
+  }
+
+  // Fires the first satisfied transition out of the current state, skipping
+  // any into a state in [entered]. Returns whether one fired.
+  bool _takeTransition(Set<String> entered) {
     final current = _current;
-    if (current == null) return;
+    if (current == null) return false;
     final candidates = [
       for (final transition in _transitions)
         if ((transition.from == current || transition.from == '*') &&
-            transition.to != current)
+            !entered.contains(transition.to))
           transition,
     ]..sort((a, b) => a.priority.compareTo(b.priority));
 
@@ -384,9 +409,10 @@ class AnimationStateMachineComponent extends Component {
         duration: transition.duration,
         switchMode: transition.switchMode,
       );
-      break;
+      // A state the machine has no data for leaves the current one in place.
+      return _current == transition.to;
     }
-    _fired.clear();
+    return false;
   }
 
   @override

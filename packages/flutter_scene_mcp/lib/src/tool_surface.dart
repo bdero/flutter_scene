@@ -2350,6 +2350,7 @@ class EditorToolSurface {
             'name': s.name,
             if (s.clip != null) 'clip': s.clip!.toToken(),
             if (s.speed != 1.0) 'speed': s.speed,
+            if (s.parent != null) 'parent': s.parent,
           },
       ],
       'transitions': [

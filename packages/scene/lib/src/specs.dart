@@ -1773,10 +1773,16 @@ class MachineParameter {
 /// {@category Documents}
 class MachineState {
   /// Creates a state.
-  MachineState(this.name, {this.clip, this.speed = 1.0});
+  MachineState(this.name, {this.clip, this.speed = 1.0, this.parent});
 
   /// The state name.
   final String name;
+
+  /// The state this one sits inside, or null at the top level.
+  ///
+  /// Reserved for nested states. It is stored, validated and kept through
+  /// edits, and the runtime does not act on it yet.
+  final String? parent;
 
   /// The clip resource this state plays (null for an empty state).
   final LocalId? clip;
@@ -1848,6 +1854,11 @@ class MachineTransition {
 /// component; the graph view is a projection.
 /// {@category Documents}
 class AnimationStateMachineResource extends ResourceSpec {
+  /// The version of the machine data this build reads and writes. A file
+  /// records it, so a machine saved by a later engine is refused instead of
+  /// being misread.
+  static const int dataVersion = 1;
+
   /// Creates a state machine resource.
   AnimationStateMachineResource(
     super.id, {
@@ -1911,6 +1922,7 @@ AnimationStateMachineResource remapStateMachine(
         state.name,
         clip: state.clip == null ? null : remap(state.clip!),
         speed: state.speed,
+        parent: state.parent,
       ),
   ],
   transitions: List.of(machine.transitions),
