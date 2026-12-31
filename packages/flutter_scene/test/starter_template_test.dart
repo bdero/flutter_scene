@@ -146,6 +146,36 @@ void main() {
     );
   });
 
+  test('adds the packages a template needs, once', () async {
+    write(
+      templates,
+      'orbit/template.yaml',
+      'dependencies:\n  shared_preferences: ^2.3.0\n  vector_math: ^2.1.4\n',
+    );
+    write(
+      project.uri,
+      'pubspec.yaml',
+      'name: app\n\ndependencies:\n  flutter:\n    sdk: flutter\n'
+          '  vector_math: ^2.2.0\n\nflutter:\n  uses-material-design: true\n',
+    );
+
+    final result = await install('orbit');
+    expect(result.status, StarterTemplateStatus.installed);
+    expect(
+      result.message,
+      contains('Added shared_preferences to pubspec.yaml'),
+    );
+    expect(at('template.yaml').existsSync(), isFalse);
+    final pubspec = at('pubspec.yaml').readAsStringSync();
+    expect(pubspec, contains('shared_preferences: ^2.3.0'));
+    expect(pubspec, contains('vector_math: ^2.2.0'));
+    expect(pubspec, contains('uses-material-design: true'));
+
+    final again = await install('orbit');
+    expect(again.message, isNot(contains('Added')));
+    expect(at('pubspec.yaml').readAsStringSync(), pubspec);
+  });
+
   test('names the templates for an unknown one', () async {
     final result = await install('nope');
     expect(result.status, StarterTemplateStatus.unknownTemplate);

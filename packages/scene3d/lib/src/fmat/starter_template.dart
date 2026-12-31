@@ -1,6 +1,9 @@
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:yaml/yaml.dart';
+import 'package:yaml_edit/yaml_edit.dart';
+
 /// What installing a starter template did.
 enum StarterTemplateStatus {
   /// The template's files are in the project.
@@ -80,7 +83,7 @@ Future<StarterTemplateResult> installStarterTemplate(
   final base = source.uri.toFilePath();
   final files = <({File from, File to, String path})>[
     for (final entity in source.listSync(recursive: true))
-      if (entity is File)
+      if (entity is File && !entity.path.endsWith(_manifestName))
         (
           from: entity,
           to: File.fromUri(
@@ -111,6 +114,11 @@ Future<StarterTemplateResult> installStarterTemplate(
     file.to.writeAsBytesSync(file.from.readAsBytesSync());
   }
 
+  final added = _addDependencies(
+    File.fromUri(root.uri.resolve('pubspec.yaml')),
+    File.fromUri(source.uri.resolve(_manifestName)),
+  );
+
   final agents = File.fromUri(templates.resolve('AGENTS.md'));
   final wroteAgents = agents.existsSync();
   if (wroteAgents) {
@@ -123,9 +131,33 @@ Future<StarterTemplateResult> installStarterTemplate(
   return StarterTemplateResult(
     StarterTemplateStatus.installed,
     'Wrote the $name starter (${files.map((file) => file.path).join(', ')})'
-    '${wroteAgents ? ' and a flutter_scene section to AGENTS.md' : ''}. '
+    '${wroteAgents ? ' and a flutter_scene section to AGENTS.md' : ''}.'
+    '${added.isEmpty ? '' : ' Added ${added.join(', ')} to pubspec.yaml.'} '
     'Run it with: dart run flutter_scene:dev run',
   );
+}
+
+// A template's own settings, read here and never copied into the project.
+const String _manifestName = 'template.yaml';
+
+// Adds the packages [manifest] lists under `dependencies` to [pubspec],
+// leaving any the project already depends on. Returns the names added.
+List<String> _addDependencies(File pubspec, File manifest) {
+  if (!manifest.existsSync() || !pubspec.existsSync()) return const [];
+  final wanted = loadYaml(manifest.readAsStringSync());
+  if (wanted is! YamlMap || wanted['dependencies'] is! YamlMap) return const [];
+  final editor = YamlEditor(pubspec.readAsStringSync());
+  final current = editor.parseAt(['dependencies'], orElse: () => YamlMap());
+  if (current is! YamlMap) return const [];
+  final added = <String>[];
+  for (final entry in (wanted['dependencies'] as YamlMap).entries) {
+    final name = entry.key as String;
+    if (current.containsKey(name)) continue;
+    editor.update(['dependencies', name], entry.value);
+    added.add(name);
+  }
+  if (added.isNotEmpty) pubspec.writeAsStringSync(editor.toString());
+  return added;
 }
 
 // Whether [target] holds work the template [source] would destroy.
