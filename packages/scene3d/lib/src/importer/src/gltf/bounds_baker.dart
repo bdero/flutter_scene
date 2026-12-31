@@ -639,7 +639,8 @@ void _collectStaticTrs(
       n.matrix!.decompose(t, r, s);
     } else {
       t = (n.translation ?? Vector3.zero()).clone();
-      r = (n.rotation ?? Quaternion.identity())..normalize();
+      // A copy, so the parsed node keeps the rotation the file states.
+      r = (n.rotation?.clone() ?? Quaternion.identity())..normalize();
       s = (n.scale ?? Vector3(1.0, 1.0, 1.0)).clone();
     }
     out[current] = _StaticTrs(t, r, s, matrixOnly);

@@ -17,6 +17,10 @@
 * glTF import reads `EXT_texture_avif`, decoding AVIF with the platform codec at runtime and using the texture's fallback image where there is none, as the offline importer always does.
 * glTF import reads the legacy `KHR_materials_pbrSpecularGlossiness` workflow as a dielectric with a specular layer, deriving a roughness texture from the glossiness alpha.
 * `PrimitiveType` is exported from `gpu.dart`, so a `MeshData` of lines or points can be built from public API.
+* `package:flutter_scene/export.dart` writes scenes as binary glTF. `exportGlb` takes a `SceneDocument` and `exportNodeToGlb` a live `Node` graph, with meshes, skins, morph targets, animations, materials, textures and every extension the importer reads. Importing the result gives the same scene back.
+* `flattenSceneMeshes` lists a document's primitives with their world transforms, mesh data and plain materials, for writers of other formats.
+* `serializeScene` takes `includeRoot` to write a subtree with its own root, and writes geometry and morph targets a runtime glTF import uploaded.
+* Fix the offline glTF import normalizing the rotation of nodes under a skin, which drifted by a bit on every import.
 
 ## 0.25.2
 

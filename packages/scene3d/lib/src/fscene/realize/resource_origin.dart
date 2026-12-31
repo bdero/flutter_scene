@@ -46,10 +46,41 @@ T tagResourceOrigin<T extends Object>(
 ResourceOrigin? resourceOrigin(Object live) => _origins[live];
 
 /// Copies the resource [texture] was realized from into [context]'s document
-/// and returns its id, or null for a texture uploaded by hand, which carries
-/// no source to write.
+/// and returns its id. A texture uploaded by hand carries no source, so it
+/// is written from [SerializeContext.textureSnapshots] when the caller read
+/// its pixels back, and is otherwise noted in
+/// [SerializeContext.unresolvedTextures] and returns null.
 LocalId? serializeTexture(gpu.Texture texture, SerializeContext context) {
   final origin = resourceOrigin(texture);
-  if (origin == null) return null;
-  return copyResourceInto(context.document, origin.document, origin.resourceId);
+  if (origin != null) {
+    return copyResourceInto(
+      context.document,
+      origin.document,
+      origin.resourceId,
+    );
+  }
+  final cached = context.serializedResources[texture];
+  if (cached != null) return cached;
+  final snapshot = context.textureSnapshots[texture];
+  if (snapshot == null) {
+    context.unresolvedTextures?.add(texture);
+    return null;
+  }
+  final document = context.document;
+  final payload = document.addPayload(
+    PayloadSpec(
+      document.newId(),
+      encoding: PayloadEncoding.image,
+      format: 'rgba8',
+      width: snapshot.width,
+      height: snapshot.height,
+      length: snapshot.rgba.length,
+      bytes: snapshot.rgba,
+    ),
+  );
+  final id = document
+      .addResource(TextureResource(document.newId(), payload: payload.id))
+      .id;
+  context.serializedResources[texture] = id;
+  return id;
 }

@@ -258,6 +258,26 @@ GltfAnimationChannel? _resolve(
   return ('${texture.split('/').last}/$property', count);
 }
 
+/// The glTF pointer suffix after `/materials/{m}/` that drives the engine
+/// material [property], the inverse of the lookup pointer resolution does.
+/// Null when no pointer reaches that property.
+String? gltfMaterialPointerSuffix(String property) {
+  for (final entry in _materialFactors.entries) {
+    if (entry.value.$1 == property) return entry.key;
+  }
+  final split = property.indexOf('/');
+  if (split < 0) return null;
+  final slot = property.substring(0, split);
+  final transformProperty = property.substring(split + 1);
+  if (!_textureTransformProperties.containsKey(transformProperty)) return null;
+  for (final texture in _materialTextures) {
+    if (texture.split('/').last == slot) {
+      return '$texture/extensions/KHR_texture_transform/$transformProperty';
+    }
+  }
+  return null;
+}
+
 int? _index(String segment, int length) {
   final i = int.tryParse(segment);
   return i != null && i >= 0 && i < length ? i : null;

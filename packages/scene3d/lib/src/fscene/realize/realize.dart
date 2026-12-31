@@ -222,10 +222,32 @@ Node _realizeWith(
 /// streamed content belongs to the referenced prefab, not this document).
 /// Components are serialized through [registry] (the built-ins by default); a
 /// component no codec claims is skipped with a debug warning.
-SceneDocument serializeScene(Node root, {FsceneComponentRegistry? registry}) {
+///
+/// With [includeRoot] set, [root] itself becomes the document's one root
+/// node, which is how an arbitrary subtree is written with its own
+/// transform.
+SceneDocument serializeScene(
+  Node root, {
+  FsceneComponentRegistry? registry,
+  bool includeRoot = false,
+}) => serializeSceneInto(
+  root,
+  SerializeContext(SceneDocument()),
+  registry: registry,
+  includeRoot: includeRoot,
+);
+
+/// [serializeScene] writing through [context], so a caller can seed it (with
+/// texture snapshots, say) or read what it collected.
+SceneDocument serializeSceneInto(
+  Node root,
+  SerializeContext context, {
+  FsceneComponentRegistry? registry,
+  bool includeRoot = false,
+}) {
   final reg = registry ?? defaultComponentRegistry();
-  final document = SceneDocument();
-  final context = SerializeContext(document);
+  final document = context.document;
+  final roots = includeRoot ? [root] : root.children;
 
   // First pass: assign every node its id, reusing realize-time identity tags
   // where present (skipping duplicates from app-side clones). Newly assigned
@@ -246,11 +268,11 @@ SceneDocument serializeScene(Node root, {FsceneComponentRegistry? registry}) {
     }
   }
 
-  for (final child in root.children) {
+  for (final child in roots) {
     assign(child);
   }
 
-  for (final child in root.children) {
+  for (final child in roots) {
     final spec = _serializeNode(child, document, reg, context, ids);
     document.addNode(spec, root: true);
   }
