@@ -354,6 +354,20 @@ void _expectNoDanglingRefs(SceneDocument doc) {
             expect(res(state.clip!), isTrue, reason: 'machine clip missing');
           }
         }
+      case SequenceResource sequence:
+        for (final role in sequence.roles) {
+          if (role.node != null) {
+            expect(node(role.node!), isTrue, reason: 'role node missing');
+          }
+        }
+        for (final track in sequence.tracks) {
+          if (track is! SequenceBlockTrack) continue;
+          for (final block in track.blocks) {
+            if (block.resource != null) {
+              expect(res(block.resource!), isTrue, reason: 'block source');
+            }
+          }
+        }
       case AnimationClipResource clip:
         for (final track in clip.tracks) {
           if (track.target != null) {

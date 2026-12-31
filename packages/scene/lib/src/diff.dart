@@ -231,7 +231,7 @@ Set<LocalId> _changedResources(
     grew = false;
     for (final entry in newDocument.resources.entries) {
       if (changed.contains(entry.key)) continue;
-      final refs = <LocalId>{};
+      final refs = <LocalId>{..._resourceRefs(entry.value)};
       _collectRefs(_resourceProperties(entry.value), refs);
       if (refs.any(changed.contains)) {
         changed.add(entry.key);
@@ -262,6 +262,19 @@ List<LocalId> _resourcePayloads(ResourceSpec resource) => switch (resource) {
         ?inTangents,
         ?outTangents,
       ],
+  ],
+  _ => const [],
+};
+
+// The resources [resource] names outside a property map.
+List<LocalId> _resourceRefs(ResourceSpec resource) => switch (resource) {
+  AnimationStateMachineResource() => [
+    for (final state in resource.states) ?state.clip,
+  ],
+  SequenceResource() => [
+    for (final track in resource.tracks)
+      if (track is SequenceBlockTrack)
+        for (final block in track.blocks) ?block.resource,
   ],
   _ => const [],
 };
@@ -351,6 +364,27 @@ bool _animationsChanged(
     if (changedResources.contains(clip.id)) return true;
     for (final track in clip.tracks) {
       if (track.target != null && retargeted.contains(track.target)) {
+        return true;
+      }
+    }
+  }
+  // A sequence binds its roles and its own curve tracks the same way.
+  final oldSequenceCount = oldDocument.resources.values
+      .whereType<SequenceResource>()
+      .length;
+  final newSequences = newDocument.resources.values
+      .whereType<SequenceResource>()
+      .toList();
+  if (oldSequenceCount != newSequences.length) return true;
+  for (final sequence in newSequences) {
+    if (changedResources.contains(sequence.id)) return true;
+    for (final role in sequence.roles) {
+      if (role.node != null && retargeted.contains(role.node)) return true;
+    }
+    for (final track in sequence.tracks) {
+      if (track case SequenceCurveTrack(
+        :final spec,
+      ) when spec.target != null && retargeted.contains(spec.target)) {
         return true;
       }
     }

@@ -6,6 +6,8 @@
 - `AnimationClipResource` counts its keys, events and duration in whole frames on a `FrameRate` (default 60 a second), an authoring grid that leaves playback as smooth as before.
 - `AnimationTrackSpec` drives a transform, morph weights, visibility, a component property or a material property, from imported `SampledTrackData` or authored `KeyframedTrackData` lanes.
 - `AnimationStateMachineResource` and `BoneMapResource` hold animation state machines and rig name maps as data.
+- `SequenceResource` is a timeline of roles, curve tracks, blocks that place clips and other sequences with their own local time, markers, a transcript and named outputs.
+- A `SequenceTime` can follow a marker, a block edge, a cue or a word, and `resolveSequenceTimes` recomputes its frame when what it follows moves.
 
 ## 0.5.1
 

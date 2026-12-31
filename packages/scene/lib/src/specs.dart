@@ -2764,3 +2764,644 @@ class StageMetadata {
   /// studio look when this is null or does not resolve.
   LocalId? environmentRef;
 }
+
+/// A point on a sequence's timeline, a frame on the sequence's grid.
+///
+/// A time may be anchored, written as an offset from something else in the
+/// sequence, so moving that thing moves this with it. [frame] is always the
+/// resolved frame. `resolveSequenceTimes` recomputes it after an edit, and
+/// what plays a sequence reads [frame] and never the anchor.
+/// {@category Documents}
+class SequenceTime {
+  /// A time at [frame], anchored when [anchor] is given.
+  const SequenceTime(this.frame, {this.anchor, this.offset = 0});
+
+  /// The resolved frame.
+  final int frame;
+
+  /// What this time follows, or null for a plain frame. One of
+  /// `marker:<name>`, `block:<id>.start`, `block:<id>.end`,
+  /// `cue:<id>.start`, `cue:<id>.end`, `word:<cue id>.<index>.start` and
+  /// `word:<cue id>.<index>.end`.
+  final String? anchor;
+
+  /// Frames after [anchor], negative for before. Unused without an anchor.
+  final int offset;
+
+  /// Whether this time follows an anchor.
+  bool get isAnchored => anchor != null;
+
+  /// This time resolved to [frame].
+  SequenceTime withFrame(int frame) =>
+      SequenceTime(frame, anchor: anchor, offset: offset);
+
+  @override
+  bool operator ==(Object other) =>
+      other is SequenceTime &&
+      other.frame == frame &&
+      other.anchor == anchor &&
+      other.offset == offset;
+
+  @override
+  int get hashCode => Object.hash(frame, anchor, offset);
+
+  @override
+  String toString() => anchor == null
+      ? 'SequenceTime($frame)'
+      : 'SequenceTime($frame, $anchor${offset < 0 ? '' : '+'}$offset)';
+}
+
+/// An actor in a sequence. Tracks name a role, never a node, and the role
+/// is bound to a node when the sequence plays.
+///
+/// TODO(sequence-spawn): a role that instantiates a prefab for as long as
+/// the sequence plays. Until then a `spawn` key survives in [unknown].
+/// {@category Documents}
+class SequenceRole {
+  /// Declares a role.
+  SequenceRole(
+    this.name, {
+    this.kind = SequenceRoleKinds.node,
+    this.node,
+    this.unknown = const {},
+  });
+
+  /// The role's name, unique in its sequence.
+  final String name;
+
+  /// What the role stands for, one of [SequenceRoleKinds]. Advisory, it
+  /// guides validation and what an editor offers.
+  final String kind;
+
+  /// The node the role is bound to unless whoever plays the sequence binds
+  /// another, or null when the role must be bound at play time.
+  final LocalId? node;
+
+  /// Keys this build does not recognize, kept verbatim.
+  final Map<String, Object?> unknown;
+
+  /// A copy with the given fields replaced.
+  SequenceRole copyWith({
+    String? name,
+    LocalId? node,
+    bool clearNode = false,
+  }) => SequenceRole(
+    name ?? this.name,
+    kind: kind,
+    node: clearNode ? null : (node ?? this.node),
+    unknown: unknown,
+  );
+}
+
+/// The kinds of [SequenceRole].
+/// {@category Documents}
+abstract final class SequenceRoleKinds {
+  /// Any node.
+  static const String node = 'node';
+
+  /// A node with a camera.
+  static const String camera = 'camera';
+
+  /// A node that emits sound.
+  static const String audio = 'audio';
+
+  /// Every kind.
+  static const List<String> all = [node, camera, audio];
+}
+
+/// The kinds of [SequenceBlockTrack], which say what its blocks place.
+/// {@category Documents}
+abstract final class SequenceBlockKinds {
+  /// An animation clip played on the role's node.
+  static const String clip = 'clip';
+
+  /// Another sequence, nested.
+  static const String sequence = 'sequence';
+
+  /// The role's camera, made the view for the block's span.
+  static const String camera = 'camera';
+
+  /// A component on the role's node that is evaluated at the block's local
+  /// time.
+  static const String component = 'component';
+
+  /// A sound file.
+  static const String audio = 'audio';
+
+  /// A video file.
+  static const String footage = 'footage';
+
+  /// Every kind.
+  static const List<String> all = [
+    clip,
+    sequence,
+    camera,
+    component,
+    audio,
+    footage,
+  ];
+}
+
+/// How a block's source repeats when the block outlasts it.
+/// {@category Documents}
+enum SequenceBlockLoop {
+  /// Plays once. Past the source's end the block contributes nothing.
+  once,
+
+  /// Starts over.
+  loop,
+
+  /// Plays forward, then backward.
+  pingPong,
+
+  /// Plays once and keeps the last pose.
+  hold,
+}
+
+/// A span of a [SequenceBlockTrack]: a source placed on the timeline with
+/// its own local time.
+///
+/// [start] and [duration] say where the block sits in the sequence.
+/// [sourceOffset], [timeScale] and [remap] say which part of the source it
+/// shows, so a block is trimmed, slipped and retimed without touching its
+/// source. Two blocks that overlap on a track both contribute, and their
+/// weights are the crossfade.
+/// {@category Documents}
+class SequenceBlock {
+  /// Places a block.
+  SequenceBlock({
+    required this.id,
+    required this.start,
+    required this.duration,
+    this.sourceOffset = 0,
+    this.timeScale = 1,
+    this.remap,
+    this.loop = SequenceBlockLoop.once,
+    this.weight = 1,
+    this.weightCurve,
+    this.fadeIn = 0,
+    this.fadeOut = 0,
+    this.resource,
+    this.asset,
+    this.component,
+    this.unknown = const {},
+  });
+
+  /// The block's name within its sequence, unique there. Anchors and the
+  /// commands that edit a block address it by this.
+  final String id;
+
+  /// Where the block begins.
+  final SequenceTime start;
+
+  /// How long the block lasts, in frames.
+  final int duration;
+
+  /// The frame after the block's last.
+  int get end => start.frame + duration;
+
+  /// How far into the source the block begins, in frames of the sequence.
+  final int sourceOffset;
+
+  /// How fast the source plays, 1 for its own speed.
+  final double timeScale;
+
+  /// Source time in seconds against the block's local frame, replacing
+  /// [sourceOffset] and [timeScale] when set.
+  final List<ScalarKey>? remap;
+
+  /// What happens past the source's end.
+  final SequenceBlockLoop loop;
+
+  /// How much the block contributes, from 0 to 1.
+  final double weight;
+
+  /// The weight against the block's local frame, replacing [weight] when
+  /// set.
+  final List<ScalarKey>? weightCurve;
+
+  /// Frames over which the weight rises from zero at the block's start.
+  final int fadeIn;
+
+  /// Frames over which the weight falls to zero at the block's end.
+  final int fadeOut;
+
+  /// The clip or the nested sequence a `clip` or `sequence` block places.
+  final LocalId? resource;
+
+  /// The file an `audio` or `footage` block places, as an asset path.
+  final String? asset;
+
+  /// The type of the component a `component` block evaluates.
+  final String? component;
+
+  /// Keys this build does not recognize, kept verbatim.
+  final Map<String, Object?> unknown;
+
+  /// A copy with the given fields replaced.
+  SequenceBlock copyWith({
+    String? id,
+    SequenceTime? start,
+    int? duration,
+    int? sourceOffset,
+    double? timeScale,
+    List<ScalarKey>? remap,
+    bool clearRemap = false,
+    SequenceBlockLoop? loop,
+    double? weight,
+    List<ScalarKey>? weightCurve,
+    bool clearWeightCurve = false,
+    int? fadeIn,
+    int? fadeOut,
+    LocalId? resource,
+    String? asset,
+    String? component,
+  }) => SequenceBlock(
+    id: id ?? this.id,
+    start: start ?? this.start,
+    duration: duration ?? this.duration,
+    sourceOffset: sourceOffset ?? this.sourceOffset,
+    timeScale: timeScale ?? this.timeScale,
+    remap: clearRemap ? null : (remap ?? this.remap),
+    loop: loop ?? this.loop,
+    weight: weight ?? this.weight,
+    weightCurve: clearWeightCurve ? null : (weightCurve ?? this.weightCurve),
+    fadeIn: fadeIn ?? this.fadeIn,
+    fadeOut: fadeOut ?? this.fadeOut,
+    resource: resource ?? this.resource,
+    asset: asset ?? this.asset,
+    component: component ?? this.component,
+    unknown: unknown,
+  );
+}
+
+/// One row of a sequence.
+/// {@category Documents}
+sealed class SequenceTrack {
+  SequenceTrack({
+    required this.role,
+    this.name = '',
+    this.group = '',
+    this.muted = false,
+    this.unknown = const {},
+  });
+
+  /// The role the track drives.
+  final String role;
+
+  /// A label for the row, empty for none.
+  final String name;
+
+  /// The group the row is filed under, empty for none.
+  final String group;
+
+  /// Whether the track is left out when the sequence plays.
+  final bool muted;
+
+  /// Keys this build does not recognize, kept verbatim.
+  final Map<String, Object?> unknown;
+}
+
+/// A track of keys, the same curves a clip holds, on a node under the
+/// track's role.
+///
+/// [spec]'s target is read against the role's node, so an empty target path
+/// is that node itself.
+/// {@category Documents}
+class SequenceCurveTrack extends SequenceTrack {
+  /// A curve track for [role].
+  SequenceCurveTrack({
+    required super.role,
+    required this.spec,
+    super.name,
+    super.group,
+    super.muted,
+    super.unknown,
+  });
+
+  /// The property and its keys.
+  final AnimationTrackSpec spec;
+
+  /// A copy with the given fields replaced.
+  SequenceCurveTrack copyWith({
+    String? role,
+    AnimationTrackSpec? spec,
+    String? name,
+    String? group,
+    bool? muted,
+  }) => SequenceCurveTrack(
+    role: role ?? this.role,
+    spec: spec ?? this.spec,
+    name: name ?? this.name,
+    group: group ?? this.group,
+    muted: muted ?? this.muted,
+    unknown: unknown,
+  );
+}
+
+/// A track of [SequenceBlock]s, all of one [kind].
+/// {@category Documents}
+class SequenceBlockTrack extends SequenceTrack {
+  /// A block track for [role].
+  SequenceBlockTrack({
+    required super.role,
+    required this.kind,
+    List<SequenceBlock>? blocks,
+    super.name,
+    super.group,
+    super.muted,
+    super.unknown,
+  }) : blocks = blocks ?? [];
+
+  /// What the blocks place, one of [SequenceBlockKinds].
+  final String kind;
+
+  /// The blocks, in order of start. They may overlap.
+  final List<SequenceBlock> blocks;
+
+  /// A copy with the given fields replaced.
+  SequenceBlockTrack copyWith({
+    String? role,
+    List<SequenceBlock>? blocks,
+    String? name,
+    String? group,
+    bool? muted,
+  }) => SequenceBlockTrack(
+    role: role ?? this.role,
+    kind: kind,
+    blocks: blocks ?? List.of(this.blocks),
+    name: name ?? this.name,
+    group: group ?? this.group,
+    muted: muted ?? this.muted,
+    unknown: unknown,
+  );
+}
+
+/// What a [SequenceMarker] does when the playhead reaches it.
+/// {@category Documents}
+enum SequenceMarkerKind {
+  /// Tells listeners. Changes nothing by itself.
+  event,
+
+  /// Stops the playhead until the sequence is resumed.
+  hold,
+
+  /// Moves the playhead to another marker when its conditions hold.
+  branch,
+}
+
+/// Whether an event marker fires when the playhead jumps over it, as a seek
+/// or a skip to the end does.
+/// {@category Documents}
+enum SequenceSkipPolicy {
+  /// Every event jumped over fires, in order.
+  fireAll,
+
+  /// Only the last event of this name jumped over fires.
+  fireLast,
+
+  /// An event jumped over does not fire.
+  none,
+}
+
+/// A named point on a sequence's timeline.
+///
+/// Anything that leaves the scene in a different state belongs on a track,
+/// so a sequence can be sought to any frame. A marker only notifies, holds
+/// or branches.
+/// {@category Documents}
+class SequenceMarker {
+  /// Places a marker.
+  SequenceMarker(
+    this.name,
+    this.time, {
+    this.kind = SequenceMarkerKind.event,
+    this.payload,
+    this.target,
+    List<MachineCondition>? conditions,
+    this.skip = SequenceSkipPolicy.fireAll,
+    this.unknown = const {},
+  }) : conditions = conditions ?? [];
+
+  /// The marker's name, unique in its sequence.
+  final String name;
+
+  /// Where the marker sits.
+  final SequenceTime time;
+
+  /// What it does.
+  final SequenceMarkerKind kind;
+
+  /// Text handed to listeners with an event.
+  final String? payload;
+
+  /// The marker a branch moves the playhead to.
+  final String? target;
+
+  /// What must hold for a branch to be taken, against the sequence's
+  /// parameters. Empty always branches.
+  final List<MachineCondition> conditions;
+
+  /// Whether an event fires when jumped over.
+  final SequenceSkipPolicy skip;
+
+  /// Keys this build does not recognize, kept verbatim.
+  final Map<String, Object?> unknown;
+
+  /// A copy with the given fields replaced.
+  SequenceMarker copyWith({String? name, SequenceTime? time}) => SequenceMarker(
+    name ?? this.name,
+    time ?? this.time,
+    kind: kind,
+    payload: payload,
+    target: target,
+    conditions: conditions,
+    skip: skip,
+    unknown: unknown,
+  );
+}
+
+/// One word of a [SequenceCue], with when it is spoken.
+/// {@category Documents}
+class SequenceWord {
+  /// A word spoken from [start] to [end].
+  const SequenceWord(this.text, this.start, this.end);
+
+  /// The word.
+  final String text;
+
+  /// The frame it begins on.
+  final int start;
+
+  /// The frame after it ends.
+  final int end;
+}
+
+/// A line of a sequence's transcript: what is said and when.
+///
+/// Times anchored to a cue or to one of its words follow it when the
+/// transcript changes, as when a guide voice is swapped for a recorded take.
+/// {@category Documents}
+class SequenceCue {
+  /// A cue spoken from [start] to [end].
+  SequenceCue({
+    required this.id,
+    required this.start,
+    required this.end,
+    this.text = '',
+    this.speaker = '',
+    List<SequenceWord>? words,
+    this.unknown = const {},
+  }) : words = words ?? [];
+
+  /// The cue's name within its sequence, unique there.
+  final String id;
+
+  /// The frame it begins on.
+  final int start;
+
+  /// The frame after it ends.
+  final int end;
+
+  /// What is said.
+  final String text;
+
+  /// Who says it, empty when it does not matter.
+  final String speaker;
+
+  /// The words with their own times, empty when only the cue is timed.
+  final List<SequenceWord> words;
+
+  /// Keys this build does not recognize, kept verbatim.
+  final Map<String, Object?> unknown;
+}
+
+/// One rendering of a sequence: a size and a frame rate under a name.
+///
+/// TODO(sequence-output-overrides): let an output override cameras and 2D
+/// layout, so a tall cut is a different framing of the same scenes. Until
+/// then an `overrides` key survives in [unknown].
+/// {@category Documents}
+class SequenceOutput {
+  /// Declares an output.
+  SequenceOutput(
+    this.name, {
+    required this.width,
+    required this.height,
+    this.frameRate = FrameRate.fps60,
+    this.unknown = const {},
+  });
+
+  /// The output's name, unique in its sequence.
+  final String name;
+
+  /// The width in pixels.
+  final int width;
+
+  /// The height in pixels.
+  final int height;
+
+  /// The rate frames are rendered at, which need not be the sequence's
+  /// grid.
+  final FrameRate frameRate;
+
+  /// Keys this build does not recognize, kept verbatim.
+  final Map<String, Object?> unknown;
+}
+
+/// A timeline that plays many things together: keys on its own tracks,
+/// clips and other sequences placed as blocks, camera cuts and markers.
+///
+/// A clip is the leaf, curves with no placement. A sequence adds roles, so
+/// its tracks name actors that are bound to nodes when it plays, blocks, so
+/// a source sits on the timeline with its own local time, and markers, so
+/// the playhead can notify, hold or branch. Times are whole frames on
+/// [frameRate].
+/// {@category Documents}
+class SequenceResource extends ResourceSpec {
+  /// The version of the sequence encoding this build reads and writes. A
+  /// build refuses a sequence written with a newer one.
+  static const int dataVersion = 1;
+
+  /// Creates a sequence.
+  SequenceResource(
+    super.id, {
+    this.name = '',
+    this.frameRate = FrameRate.fps60,
+    this.duration,
+    List<SequenceRole>? roles,
+    List<String>? groups,
+    List<SequenceTrack>? tracks,
+    List<SequenceMarker>? markers,
+    List<MachineParameter>? parameters,
+    List<SequenceCue>? transcript,
+    List<SequenceOutput>? outputs,
+    super.unknown,
+  }) : roles = roles ?? [],
+       groups = groups ?? [],
+       tracks = tracks ?? [],
+       markers = markers ?? [],
+       parameters = parameters ?? [],
+       transcript = transcript ?? [],
+       outputs = outputs ?? [];
+
+  /// The sequence's name.
+  final String name;
+
+  /// The grid every time in the sequence sits on. Not a playback rate.
+  final FrameRate frameRate;
+
+  /// The length in frames, or null to end with the last thing on the
+  /// timeline (see `sequenceContentEnd`).
+  final int? duration;
+
+  /// The actors.
+  final List<SequenceRole> roles;
+
+  /// Group names in the order an editor lists them.
+  final List<String> groups;
+
+  /// The tracks, in order.
+  final List<SequenceTrack> tracks;
+
+  /// The markers.
+  final List<SequenceMarker> markers;
+
+  /// The values branch conditions test, set on whatever plays the sequence.
+  final List<MachineParameter> parameters;
+
+  /// What is said over the sequence.
+  final List<SequenceCue> transcript;
+
+  /// The renderings the sequence is made for.
+  final List<SequenceOutput> outputs;
+
+  /// A copy with the given fields replaced.
+  SequenceResource copyWith({
+    LocalId? id,
+    String? name,
+    FrameRate? frameRate,
+    int? duration,
+    bool clearDuration = false,
+    List<SequenceRole>? roles,
+    List<String>? groups,
+    List<SequenceTrack>? tracks,
+    List<SequenceMarker>? markers,
+    List<MachineParameter>? parameters,
+    List<SequenceCue>? transcript,
+    List<SequenceOutput>? outputs,
+  }) => SequenceResource(
+    id ?? this.id,
+    name: name ?? this.name,
+    frameRate: frameRate ?? this.frameRate,
+    duration: clearDuration ? null : (duration ?? this.duration),
+    roles: roles ?? List.of(this.roles),
+    groups: groups ?? List.of(this.groups),
+    tracks: tracks ?? List.of(this.tracks),
+    markers: markers ?? List.of(this.markers),
+    parameters: parameters ?? List.of(this.parameters),
+    transcript: transcript ?? List.of(this.transcript),
+    outputs: outputs ?? List.of(this.outputs),
+    unknown: unknown,
+  );
+}
