@@ -362,6 +362,18 @@ Future<void> _loadLitCutout() async {
   _litCutoutMaterial ??= await loadFmatMaterial('assets/lit_cutout.fmat');
 }
 
+/// The pane loaded by [_loadFogLightPane].
+FmatMaterial? _fogLightPaneMaterial;
+
+/// Loads the `fog_light` pane through the public loader, which wires its
+/// shadow transmission fragment the way an app's material gets it.
+Future<void> _loadFogLightPane() async {
+  await loadSmokeMaterials();
+  _fogLightPaneMaterial ??= await loadFmatMaterial(
+    'assets/fog_light_pane.fmat',
+  );
+}
+
 /// The pre-baked environment preloaded by [loadPrebakedIbl].
 EnvironmentMap? _prebakedIblEnvironment;
 
@@ -3257,6 +3269,95 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
     );
     return (scene: scene, camera: _camera());
   }),
+  // God rays reading shaped light, seen level along -Z at a dark wall so the
+  // air is what differs from column to column. From the left: under a pane
+  // whose `.fmat` hook writes blue stripes into the sun's transmission tile,
+  // under a pane with a flat red shadow tint, in the open, and through a
+  // spot's beam with a ring cookie and a ball's shadow in it. The floor
+  // shows the same tints. The march runs at its default half size, so the
+  // depth-fitted composite is covered too. The test samples each column.
+  SmokeScene(
+    'fog_light',
+    () {
+      final scene = Scene();
+      scene.godRays
+        ..enabled = true
+        ..anisotropy = 0.3
+        ..density = 1.0
+        ..intensity = 4.0
+        // No dither, so every lane marches the same samples.
+        ..jitter = 0.0
+        ..maxDistance = 30.0;
+      scene.add(
+        _directionalLightNode(
+          vm.Vector3(0.02, -1.0, 0.02),
+          DirectionalLight(castsShadow: true, shadowMaxDistance: 20.0),
+        ),
+      );
+      PhysicallyBasedMaterial matte(double value) => PhysicallyBasedMaterial()
+        ..baseColorFactor = vm.Vector4(value, value, value, 1.0)
+        ..metallicFactor = 0.0
+        ..roughnessFactor = 0.9
+        ..vertexColorWeight = 0.0;
+      scene.add(
+        Node(mesh: Mesh(PlaneGeometry(width: 40, depth: 40), matte(0.35))),
+      );
+      scene.add(
+        Node(mesh: Mesh(CuboidGeometry(vm.Vector3(40, 40, 0.1)), matte(0.12)))
+          ..localTransform = vm.Matrix4.translation(vm.Vector3(0, 0, -3)),
+      );
+      scene.add(
+        Node(
+          mesh: Mesh(
+            PlaneGeometry(width: 1.8, depth: 5),
+            _fogLightPaneMaterial!,
+          ),
+        )..localTransform = vm.Matrix4.translation(vm.Vector3(-2.0, 3, 0)),
+      );
+      scene.add(
+        Node(
+          mesh: Mesh(
+            PlaneGeometry(width: 0.8, depth: 5),
+            PhysicallyBasedMaterial()
+              ..baseColorFactor = vm.Vector4(0.9, 0.2, 0.2, 0.3)
+              ..alphaMode = AlphaMode.blend
+              ..doubleSided = true
+              ..vertexColorWeight = 0.0
+              ..shadowTransmissionColor = vm.Vector3(1.0, 0.1, 0.1),
+          ),
+        )..localTransform = vm.Matrix4.translation(vm.Vector3(-0.55, 3, 0)),
+      );
+      scene.add(
+        Node(localTransform: vm.Matrix4.translation(vm.Vector3(1.9, 3.5, 0)))
+          ..addComponent(
+            SpotLightComponent(
+              SpotLight(
+                intensity: 10.0,
+                range: 8.0,
+                innerConeAngle: 0.25,
+                outerConeAngle: 0.35,
+                castsShadow: true,
+                cookiePattern: SpotCookiePattern.radialRings,
+                volumetricScattering: 1.0,
+              ),
+            ),
+          ),
+      );
+      scene.add(
+        Node(mesh: Mesh(SphereGeometry(radius: 0.22), matte(0.6)))
+          ..localTransform = vm.Matrix4.translation(vm.Vector3(2.2, 2.3, 0)),
+      );
+      return (
+        scene: scene,
+        camera: PerspectiveCamera(
+          position: vm.Vector3(0, 1.2, 6),
+          target: vm.Vector3(0, 1.2, 0),
+        ),
+      );
+    },
+    preload: _loadFogLightPane,
+    fullCoverage: true,
+  ),
   // Auto exposure pinned at its upper clamp: the mostly-empty background
   // meters far below the reference luminance, so the adapted factor lands on
   // exp2(maxEv) during the startup snap frames and holds there on every

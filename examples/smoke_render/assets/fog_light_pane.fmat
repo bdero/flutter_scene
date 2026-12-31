@@ -1,0 +1,23 @@
+// A translucent pane for the `fog_light` smoke scene. Its ShadowTransmission()
+// hook lets blue light through in stripes, brighter than the open sun on the
+// bright ones, so the floor and the god rays under it show what the hook
+// wrote on every backend. The stripes are procedural so the scene needs no
+// texture asset.
+
+material {
+  name: "FogLightPane",
+  shading_model: unlit,
+  blending: alpha,
+  culling: none,
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = vec4(0.2, 0.4, 0.9, 0.2);
+  }
+
+  vec3 ShadowTransmission() {
+    float stripe = step(0.5, fract(GetWorldPosition().x * 2.0));
+    return vec3(0.1, 0.5, 1.0) * mix(0.3, 1.7, stripe);
+  }
+}
