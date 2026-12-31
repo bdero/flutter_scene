@@ -12,6 +12,7 @@ typedef SplatDecodeRequest = ({
   int maxShDegree,
   bool mirrorZ,
   Map<String, Uint8List>? files,
+  int stride,
 });
 
 /// Parses a splat file and packs its texture texels off the main thread.
@@ -32,6 +33,7 @@ class SplatDecodeTask extends DecodeTask<SplatDecodeRequest, PackedSplats> {
     'alphaCullThreshold': message.alphaCullThreshold,
     'maxShDegree': message.maxShDegree,
     'mirrorZ': message.mirrorZ,
+    'stride': message.stride,
     // A loose SOG's files by name, in place of the bytes.
     'files': message.files == null
         ? null
@@ -50,6 +52,7 @@ class SplatDecodeTask extends DecodeTask<SplatDecodeRequest, PackedSplats> {
       alphaCullThreshold: (map['alphaCullThreshold'] as num).toDouble(),
       maxShDegree: wireInt(map['maxShDegree']),
       mirrorZ: map['mirrorZ'] as bool,
+      stride: wireInt(map['stride']),
       files: switch (map['files']) {
         final Map<Object?, Object?> files => {
           for (final MapEntry(:key, :value) in files.entries)
@@ -80,6 +83,8 @@ class SplatDecodeTask extends DecodeTask<SplatDecodeRequest, PackedSplats> {
       'shHeight': result.shHeight,
       'shStride': result.shStride,
       'fileColorSpace': result.fileColorSpace?.index,
+      'orderedByImportance': result.orderedByImportance,
+      'stride': result.stride,
     };
   }
 
@@ -110,6 +115,8 @@ class SplatDecodeTask extends DecodeTask<SplatDecodeRequest, PackedSplats> {
         final num index => SplatColorSpace.values[index.toInt()],
         _ => null,
       },
+      orderedByImportance: map['orderedByImportance'] as bool,
+      stride: wireInt(map['stride']),
     );
   }
 }

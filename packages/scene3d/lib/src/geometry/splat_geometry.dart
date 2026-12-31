@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:scene_core/src/base/foundation.dart' show visibleForTesting;
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'package:scene3d/src/render/depth_raster.dart';
@@ -74,6 +75,37 @@ class SplatGeometry extends Geometry {
   /// instead of shimmering (the anti-aliased rasterization convention).
   bool antialiased = true;
 
+  /// The most splats drawn, the most important first, or 0 for no limit.
+  /// Only a set ordered by importance is thinned.
+  int maxSplats = 0;
+
+  /// The size on screen, in pixels, at which the set draws every splat.
+  /// Smaller than that it draws fewer, in proportion to the area it covers.
+  /// 0 always draws them all.
+  double lodPixelSize = 0.0;
+
+  /// The least share of the set [lodPixelSize] thins it to.
+  double minLodFraction = 0.02;
+
+  /// How many splats the last bind drew.
+  int drawnSplats = 0;
+
+  /// The splats to draw for a set whose bounds are [pixels] across on
+  /// screen.
+  @visibleForTesting
+  int lodCount(double pixels) {
+    final count = splats.count;
+    if (!splats.isOrderedByImportance) return count;
+    var drawn = count;
+    if (lodPixelSize > 0.0 && pixels < lodPixelSize) {
+      final ratio = pixels / lodPixelSize;
+      final fraction = (ratio * ratio).clamp(minLodFraction, 1.0);
+      drawn = math.max(1, (count * fraction).ceil());
+    }
+    if (maxSplats > 0 && drawn > maxSplats) drawn = maxSplats;
+    return drawn;
+  }
+
   int _shDegree = 2;
 
   vm.Matrix4? _cropInverse;
@@ -111,6 +143,9 @@ class SplatGeometry extends Geometry {
   /// The spherical-harmonic degree evaluated per splat, clamped to what the
   /// set carries. Lowering it cheapens the vertex stage.
   int get shDegree => math.min(_shDegree, splats.data.shDegree);
+
+  /// The degree asked for, before the clamp to what the set carries.
+  int get requestedShDegree => _shDegree;
   set shDegree(int value) {
     _shDegree = value.clamp(0, 2);
   }
@@ -374,7 +409,34 @@ class SplatGeometry extends Geometry {
     frameInfo[51] = splats.colorSpace == SplatColorSpace.linear ? 1.0 : 0.0;
     frameInfo[52] = splats.paramsWidth.toDouble();
     frameInfo[53] = splats.paramsHeight.toDouble();
-    // [54], [55] reserved.
+    // How many of the set's first splats draw, 0 for all. The set's bounding
+    // sphere on screen picks the count, its depth the clip w of its center.
+    var drawn = splats.count;
+    final sphere = localBoundingSphere;
+    if (splats.isOrderedByImportance &&
+        (maxSplats > 0 || lodPixelSize > 0.0) &&
+        sphere != null) {
+      final center = sphere.center;
+      final w =
+          storage[3] * center.x +
+          storage[7] * center.y +
+          storage[11] * center.z +
+          storage[15];
+      final c = cameraTransform.storage;
+      final m = modelTransform.storage;
+      final projectionScale = math.sqrt(
+        c[1] * c[1] + c[5] * c[5] + c[9] * c[9],
+      );
+      final modelScale = math.sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+      final radius = sphere.radius * modelScale;
+      final depth = orthographic ? 1.0 : math.max(w, radius);
+      drawn = lodCount(
+        2.0 * radius * projectionScale * 0.5 * viewport.height / depth,
+      );
+    }
+    drawnSplats = drawn;
+    frameInfo[54] = drawn < splats.count ? drawn.toDouble() : 0.0;
+    // [55] reserved.
     frameInfo[56] = splats.shWidth.toDouble();
     frameInfo[57] = splats.shHeight.toDouble();
     frameInfo[58] = splats.shStride.toDouble();
@@ -382,7 +444,7 @@ class SplatGeometry extends Geometry {
     frameInfo[60] = viewport.width;
     frameInfo[61] = viewport.height;
     frameInfo[62] = antialiased ? 1.0 : 0.0;
-    frameInfo[63] = splatScale;
+    frameInfo[63] = splatScale * splats.coverageScale;
     frameInfo[64] = opacity;
     frameInfo[65] = switch (_cropMode) {
       SplatCropMode.none => 0.0,

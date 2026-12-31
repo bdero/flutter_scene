@@ -13,7 +13,9 @@ uniform FrameInfo {
   mat4 model_transform; // node world transform (for the SH view direction)
   mat4 crop_transform;  // splat-local to crop-box space (unit cube, +/-1)
   vec4 camera_position; // xyz world camera, w color mode (0 sRGB, 1 linear)
-  vec4 params_texture;  // xy size in texels
+  // xy: size in texels. z: how many splats draw, the first ones of the set,
+  // 0 for all of them.
+  vec4 params_texture;
   vec4 sh_texture;      // xy size, z texels per splat, w SH degree
   vec4 viewport;        // xy pixels, z kernel (0 classic, 1 aa), w splat scale
   vec4 params;          // x opacity, y crop (0 off, 1 include, 2 exclude)
@@ -73,6 +75,13 @@ void cull() {
 
 void main() {
   v_splat_index = splat_index;
+  // A set ordered by importance draws a prefix of itself as its coarse form,
+  // so a splat past the count is dropped before any texture is read.
+  if (frame_info.params_texture.z > 0.5 &&
+      splat_index >= frame_info.params_texture.z) {
+    cull();
+    return;
+  }
   float base = splat_index * 4.0;
   vec2 dims = frame_info.params_texture.xy;
   vec4 t0 = fetchTexel(splat_params_texture, base, dims);
