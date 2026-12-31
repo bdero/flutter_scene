@@ -87,3 +87,33 @@ GlbContents parseGlb(Uint8List bytes) {
   }
   return GlbContents(json: json, binaryChunk: binaryChunk ?? Uint8List(0));
 }
+
+/// Assembles a GLB (binary glTF) file from its encoded [json] and its
+/// [binary] buffer, the inverse of [parseGlb].
+///
+/// Per the glTF 2.0 specification, section 4.4, each chunk is padded to a
+/// multiple of four bytes, the JSON with spaces and the binary with zeros,
+/// and an empty binary chunk is left out.
+Uint8List writeGlb(List<int> json, Uint8List binary) {
+  final jsonLength = (json.length + 3) & ~3;
+  final binaryLength = (binary.length + 3) & ~3;
+  final total = 12 + 8 + jsonLength + (binary.isEmpty ? 0 : 8 + binaryLength);
+  final out = Uint8List(total);
+  final data = ByteData.sublistView(out);
+  data
+    ..setUint32(0, _kGlbMagic, Endian.little)
+    ..setUint32(4, 2, Endian.little)
+    ..setUint32(8, total, Endian.little)
+    ..setUint32(12, jsonLength, Endian.little)
+    ..setUint32(16, _kChunkJson, Endian.little);
+  out.setAll(20, json);
+  out.fillRange(20 + json.length, 20 + jsonLength, 0x20);
+  if (binary.isNotEmpty) {
+    final start = 20 + jsonLength;
+    data
+      ..setUint32(start, binaryLength, Endian.little)
+      ..setUint32(start + 4, _kChunkBin, Endian.little);
+    out.setAll(start + 8, binary);
+  }
+  return out;
+}
