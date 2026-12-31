@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:scene3d/src/canvas/blurred_round_rect.dart';
 import 'package:scene3d/src/canvas/canvas_encoder.dart'
     show canvasBlendEquation;
 import 'package:scene3d/src/canvas/canvas_renderer.dart';
@@ -88,9 +89,10 @@ Rgba _rgba(ui.Color color) => Rgba(color.r, color.g, color.b, color.a);
 ///
 /// {@category 2D}
 enum SceneCanvasFallback {
-  /// A call with no GPU path yet (paths, pictures, shadows, vertices, rounded
-  /// shapes), text the first frame it appears at a scale, or any call while
-  /// the engine or its 2D shaders are still loading.
+  /// A call with no GPU path yet (pictures, vertices, the shadow of a path
+  /// that is no rect, round rect or circle), text the first frame it appears
+  /// at a scale, or any call while the engine or its 2D shaders are still
+  /// loading.
   call,
 
   /// A paint with a shader, filter, mask, inverted colors, a stroke, or a
@@ -348,9 +350,12 @@ final class _TextSighting {
 // A paragraph's rasterizations, ready or still being drawn by the raster
 // thread, and where it has been drawn lately.
 final class _ParagraphCache {
-  _ParagraphCache(this.width, this.height);
+  _ParagraphCache(this.width, this.height, this.left, this.right);
   final double width;
   final double height;
+  // Where its lines start and end across the paragraph, which is all a
+  // rasterization has to hold of a paragraph laid out wider than its text.
+  final double left, right;
   final List<_TextRaster> rasters = [];
   final List<_TextSighting> sightings = [];
   int lastRasterFrame = -1;
@@ -552,6 +557,7 @@ final class SceneCanvas implements ui.Canvas {
     image.dispose();
     if (bytes == null) return;
     _enginePaths = await _probeEnginePaths();
+    _engineShadows = await _probeEngineShadows();
     // Multisampled edges take coverage in quarter steps; distance shapes
     // take any value.
     var partial = 0;
@@ -3669,13 +3675,7 @@ final class SceneCanvas implements ui.Canvas {
         : math.max(0.0, longestLine);
     if (_gpuBlocker(null) == null &&
         !_top.emptyClip &&
-        _drawCachedText(
-          paragraph,
-          offset,
-          width,
-          pad,
-          _areaUnits(width, paragraph.height),
-        )) {
+        _drawCachedText(paragraph, offset, width, pad)) {
       if (_mirroring) {
         _mirror((canvas) => canvas.drawParagraph(paragraph, offset));
       }
@@ -3712,9 +3712,32 @@ final class SceneCanvas implements ui.Canvas {
     ui.Offset offset,
     double width,
     double pad,
-    int units,
   ) {
     if (!_affine || !width.isFinite) return false;
+    var cache = _paragraphCaches[paragraph];
+    if (cache == null ||
+        cache.width != width ||
+        cache.height != paragraph.height) {
+      cache?.dispose();
+      // The lines' own extents, which are narrower than a paragraph laid
+      // out to fill a column and wider than one whose text overflows it.
+      var left = double.infinity, right = double.negativeInfinity;
+      for (final line in paragraph.computeLineMetrics()) {
+        left = math.min(left, line.left);
+        right = math.max(right, line.left + line.width);
+      }
+      if (!(left <= right && left.isFinite && right.isFinite)) {
+        left = 0;
+        right = width;
+      }
+      cache = _paragraphCaches[paragraph] = _ParagraphCache(
+        width,
+        paragraph.height,
+        left,
+        right,
+      );
+    }
+    final units = _areaUnits(cache.right - cache.left, paragraph.height);
     final m = _top.matrix;
     final dpr = _pixelRatio;
     final a = m[0] * dpr, b = m[1] * dpr, c = m[4] * dpr, d = m[5] * dpr;
@@ -3722,8 +3745,9 @@ final class SceneCanvas implements ui.Canvas {
     final det = a * d - b * c;
     if (det == 0) return false;
     // The padded box in device pixels.
-    final l = offset.dx - pad, t = offset.dy - pad;
-    final r = offset.dx + width + pad, bt = offset.dy + paragraph.height + pad;
+    final l = offset.dx + cache.left - pad, t = offset.dy - pad;
+    final r = offset.dx + cache.right + pad;
+    final bt = offset.dy + paragraph.height + pad;
     var minX = double.infinity, minY = double.infinity;
     var maxX = double.negativeInfinity, maxY = double.negativeInfinity;
     for (var corner = 0; corner < 4; corner++) {
@@ -3748,16 +3772,6 @@ final class SceneCanvas implements ui.Canvas {
     final pixelWidth = spanX.ceil() + 1;
     final pixelHeight = spanY.ceil() + 1;
 
-    var cache = _paragraphCaches[paragraph];
-    if (cache == null ||
-        cache.width != width ||
-        cache.height != paragraph.height) {
-      cache?.dispose();
-      cache = _paragraphCaches[paragraph] = _ParagraphCache(
-        width,
-        paragraph.height,
-      );
-    }
     final rasters = cache.rasters;
 
     // Adopt finished rasterizations. One becomes adoptable only after the
@@ -4051,6 +4065,11 @@ final class SceneCanvas implements ui.Canvas {
     _wrappedCanvas.drawVertices(vertices, blendMode, paint);
   }
 
+  // The engine draws a shadow as its path filled in a tonal color, moved
+  // down by the occluder's height and blurred by a Gaussian as wide
+  // (DlDispatcherBase::drawShadow). For a rect, a round rect with one corner
+  // radius and a circle that blur is a closed form this renderer draws too.
+  // Any other path's shadow is a mesh of the engine's own and falls back.
   @override
   void drawShadow(
     ui.Path path,
@@ -4058,9 +4077,215 @@ final class SceneCanvas implements ui.Canvas {
     double elevation,
     bool transparentOccluder,
   ) {
+    var blocker = SceneCanvasFallback.call;
+    if (_gpuBlocker(null) == null && _engineShadows == true) {
+      if (_top.emptyClip) return;
+      final drew = _drawShadowShape(path, color, elevation);
+      if (drew == true) {
+        if (_mirroring) {
+          _mirror(
+            (canvas) =>
+                canvas.drawShadow(path, color, elevation, transparentOccluder),
+          );
+        }
+        return;
+      }
+      if (drew == false) blocker = SceneCanvasFallback.segments;
+    }
     _fallbackBounds(null);
-    if (!_fallback(SceneCanvasFallback.call, 'drawShadow')) return;
+    if (!_fallback(blocker, 'drawShadow')) return;
     _wrappedCanvas.drawShadow(path, color, elevation, transparentOccluder);
+  }
+
+  // The device pixel ratio the engine scales a shadow's height by, which is
+  // the implicit view's whatever the canvas draws into.
+  static double get _shadowPixelRatio =>
+      ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ?? 1.0;
+
+  // The color the engine draws a shadow of [color] in, straight alpha: a
+  // quarter of its alpha, toned by its luminance (SkShadowUtils'
+  // ComputeTonalColors, as the engine ports it).
+  static Rgba _shadowColor(ui.Color color) {
+    final argb = color.toARGB32();
+    final r = ((argb >> 16) & 0xFF) / 255, g = ((argb >> 8) & 0xFF) / 255;
+    final b = (argb & 0xFF) / 255;
+    final a = ((argb >> 24) & 0xFF) / 255 * 0.25;
+    final highest = math.max(math.max(r, g), b);
+    final lowest = math.min(math.min(r, g), b);
+    final luminance = (lowest + highest) * 0.5;
+    final alphaAdjust = (2.6 + (-2.66667 + 1.06667 * a) * a) * a;
+    final colorAlpha =
+        (alphaAdjust *
+                (3.544762 + (-4.891428 + 2.3466 * luminance) * luminance) *
+                luminance)
+            .clamp(0.0, 1.0);
+    final greyscaleAlpha = (a * (1 - 0.4 * luminance)).clamp(0.0, 1.0);
+    final colorScale = colorAlpha * (1 - greyscaleAlpha);
+    final tonalAlpha = colorScale + greyscaleAlpha;
+    final scale = tonalAlpha != 0 ? colorScale / tonalAlpha : 0.0;
+    return Rgba(scale * r, scale * g, scale * b, tonalAlpha);
+  }
+
+  // The standard deviation, in local units, of the blur the engine gives a
+  // shadow [occluderZ] high where one local unit along y is [scaleY] device
+  // pixels and [maxSigma] is the widest it draws, or null when the engine
+  // would not blur it.
+  static double? _shadowSigma(
+    double occluderZ,
+    double scaleY,
+    double maxSigma,
+  ) {
+    if (!(scaleY > 0)) return null;
+    // The engine takes the height over the scale as a blur radius.
+    final radius = occluderZ / scaleY;
+    if (!(radius > 1e-3)) return null;
+    final sigma = radius / 1.73205080757 + 0.5;
+    return math.min(sigma, math.max(maxSigma, 1e-3));
+  }
+
+  // Draws a shadow on the GPU when [path] is a shape whose blur has a closed
+  // form. Returns null when it is not one (or not recovered yet), and false
+  // when no segment would take it.
+  bool? _drawShadowShape(ui.Path path, ui.Color color, double elevation) {
+    final cache = _contoursOf(path);
+    if (cache == null || cache.hidesContours) return null;
+    final ui.Rect rect;
+    final double radius;
+    if (cache.rect != null) {
+      // An open rect is a path to the engine.
+      if (cache.fingerprint[6] != 1) return null;
+      rect = cache.rect!;
+      radius = 0;
+    } else if (cache.roundRect != null) {
+      final r = _sortedRRect(cache.roundRect!).scaleRadii();
+      bool near(double a, double b) => (a - b).abs() <= 1e-3;
+      if (!(near(r.tlRadiusX, r.tlRadiusY) &&
+          near(r.tlRadiusX, r.trRadiusX) &&
+          near(r.tlRadiusX, r.trRadiusY) &&
+          near(r.tlRadiusX, r.brRadiusX) &&
+          near(r.tlRadiusX, r.brRadiusY) &&
+          near(r.tlRadiusX, r.blRadiusX) &&
+          near(r.tlRadiusX, r.blRadiusY))) {
+        return null;
+      }
+      rect = r.outerRect;
+      radius = r.tlRadiusX;
+    } else if (cache.oval != null) {
+      rect = cache.oval!;
+      // An oval that is no circle is a path to the engine.
+      if ((rect.width - rect.height).abs() > 1e-3) return null;
+      radius = rect.width / 2;
+    } else {
+      return null;
+    }
+    if (rect.isEmpty || !rect.isFinite) return null;
+
+    // The transform to device pixels as the engine will hold it when it
+    // draws: this canvas's, under the wrapped canvas's own, scaled by
+    // whatever lies outside the picture.
+    final m = _top.matrix;
+    final base = _baseTransform;
+    final baseScale = math.max(
+      math.sqrt(base[0] * base[0] + base[1] * base[1]),
+      math.sqrt(base[4] * base[4] + base[5] * base[5]),
+    );
+    final outer = baseScale > 0 ? _pixelRatio / baseScale : _pixelRatio;
+    final a = outer * (base[0] * m[0] + base[4] * m[1]);
+    final b = outer * (base[1] * m[0] + base[5] * m[1]);
+    final c = outer * (base[0] * m[4] + base[4] * m[5]);
+    final d = outer * (base[1] * m[4] + base[5] * m[5]);
+    final det = (a * d - b * c).abs();
+    final baseDet = base[0] * base[5] - base[1] * base[4];
+    if (det == 0 || baseDet == 0) return true;
+    final occluderZ = _shadowPixelRatio * elevation;
+    // The widest blur the engine draws is 500 device pixels along either
+    // axis.
+    final maxSigma =
+        500 *
+        math.min(math.sqrt(d * d + b * b), math.sqrt(c * c + a * a)) /
+        det;
+    final sigma = _shadowSigma(occluderZ, math.sqrt(c * c + d * d), maxSigma);
+    if (sigma == null) return null;
+    final blur = BlurredRoundRect.of(rect.width, rect.height, radius, sigma);
+    if (blur == null) return null;
+    // The engine moves the shadow down the screen by the occluder's height
+    // in device pixels, whichever way the canvas is turned. Here that is a
+    // move in the wrapped canvas's space.
+    final down = occluderZ / outer;
+    final moveX = -base[4] * down / baseDet, moveY = base[0] * down / baseDet;
+    _localBounds(
+      rect.left - blur.pad,
+      rect.top - blur.pad,
+      rect.right + blur.pad,
+      rect.bottom + blur.pad,
+    );
+    // A pixel of slack.
+    _bLeft += moveX - 1;
+    _bTop += moveY - 1;
+    _bRight += moveX + 1;
+    _bBottom += moveY + 1;
+    _clipBounds();
+    if (_bRight <= _bLeft || _bBottom <= _bTop) return true;
+    if (!_admitGpu()) return false;
+    _list
+      ..setTransform(m[0], m[1], m[4], m[5], m[12] + moveX, m[13] + moveY)
+      ..drawBlurredRRect(_rect2D(rect), radius, sigma, _shadowColor(color));
+    stats.gpuCalls++;
+    stats.gpuRecords++;
+    return true;
+  }
+
+  // Whether the engine draws a round rect's shadow as the blur this renderer
+  // draws, null until probed. An engine that draws shadows another way keeps
+  // them.
+  static bool? _engineShadows;
+
+  /// Whether shadows draw on the GPU, once probed, for diagnostics. They do
+  /// when the engine's own match this renderer's.
+  static bool get engineShadowsMatch => _engineShadows ?? false;
+
+  // Draws a round rect's shadow through the engine and compares it with the
+  // closed form, pixel for pixel.
+  static Future<bool> _probeEngineShadows() async {
+    const size = 64;
+    final dpr = _shadowPixelRatio;
+    const occluderZ = 4.0;
+    final shape = ui.RRect.fromLTRBXY(14, 12, 50, 34, 6, 6);
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder).drawShadow(
+      ui.Path()..addRRect(shape),
+      const ui.Color(0xFF000000),
+      occluderZ / dpr,
+      false,
+    );
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(size, size);
+    picture.dispose();
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    image.dispose();
+    if (bytes == null) return false;
+    final sigma = _shadowSigma(occluderZ, 1, 500);
+    final blur = sigma == null
+        ? null
+        : BlurredRoundRect.of(shape.width, shape.height, 6, sigma);
+    if (blur == null) return false;
+    final alpha = _shadowColor(const ui.Color(0xFF000000)).a;
+    final centerX = shape.center.dx, centerY = shape.center.dy + occluderZ;
+    var inked = 0;
+    for (var y = 0; y < size; y++) {
+      for (var x = 0; x < size; x++) {
+        final dx = x + 0.5 - centerX, dy = y + 0.5 - centerY;
+        final inside =
+            dx.abs() <= shape.width / 2 + blur.pad &&
+            dy.abs() <= shape.height / 2 + blur.pad;
+        final expected = inside ? alpha * blur.coverageAt(dx, dy) * 255 : 0.0;
+        final actual = bytes.getUint8((y * size + x) * 4 + 3);
+        if ((actual - expected).abs() > 2) return false;
+        if (actual > 8) inked++;
+      }
+    }
+    // A shadow that drew nothing matches nothing.
+    return inked > 200;
   }
 
   static ui.Paint _copyPaint(ui.Paint paint) => ui.Paint.from(paint);

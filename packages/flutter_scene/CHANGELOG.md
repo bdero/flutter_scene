@@ -1,6 +1,8 @@
 ## Unreleased
 
 * `DrawList2D.drawBlurredRRect` fills a rect, round rect or circle blurred by a Gaussian, for soft shadows and glows, as one shape whatever its size.
+* `SceneCanvas` draws `drawShadow` on the GPU for a rect, a round rect with one corner radius and a circle, where the engine's shadow matches its own.
+* `SceneCanvas` rasterizes a paragraph only as wide as its lines, so text laid out to fill a wide column draws on the GPU and takes less texture memory.
 
 ## 0.25.2
 

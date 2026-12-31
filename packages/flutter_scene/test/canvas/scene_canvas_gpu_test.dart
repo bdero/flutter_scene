@@ -80,12 +80,16 @@ int _differing(Uint8List a, Uint8List b, {int tolerance = 8}) {
   return count;
 }
 
-ui.Paragraph _paragraph(String text) {
-  final builder = ui.ParagraphBuilder(ui.ParagraphStyle(fontSize: 14))
-    ..pushStyle(ui.TextStyle(color: const ui.Color(0xFFFFFFFF)))
-    ..addText(text);
-  return builder.build()
-    ..layout(const ui.ParagraphConstraints(width: double.infinity));
+ui.Paragraph _paragraph(
+  String text, {
+  double width = double.infinity,
+  ui.TextAlign align = ui.TextAlign.left,
+}) {
+  final builder =
+      ui.ParagraphBuilder(ui.ParagraphStyle(fontSize: 14, textAlign: align))
+        ..pushStyle(ui.TextStyle(color: const ui.Color(0xFFFFFFFF)))
+        ..addText(text);
+  return builder.build()..layout(ui.ParagraphConstraints(width: width));
 }
 
 void main() {
@@ -207,6 +211,102 @@ void main() {
     final reference = await _pixels(script);
     expect(adapter.stats.gpuCalls, 3);
     expect(_differing(actual, reference), lessThanOrEqualTo(64));
+  }, skip: noGpu);
+
+  test('shadows of rects, round rects and circles draw on the GPU as the '
+      'engine draws them', () async {
+    expect(SceneCanvas.engineShadowsMatch, isTrue);
+    final card = ui.Paint()..color = const ui.Color(0xFFFFFFFF);
+    final rect = ui.Path()..addRect(const ui.Rect.fromLTWH(8, 6, 34, 20));
+    final round = ui.Path()..addRRect(ui.RRect.fromLTRBXY(52, 6, 90, 30, 7, 7));
+    final circle = ui.Path()
+      ..addOval(
+        ui.Rect.fromCircle(center: const ui.Offset(24, 62), radius: 14),
+      );
+    final turned = ui.Path()..addRRect(ui.RRect.fromLTRBXY(0, 0, 30, 18, 4, 4));
+    void script(ui.Canvas canvas) {
+      canvas
+        ..drawRect(
+          const ui.Rect.fromLTWH(0, 0, 96, 96),
+          ui.Paint()..color = const ui.Color(0xFFF4F0FA),
+        )
+        ..drawShadow(rect, const ui.Color(0xFF000000), 1, false)
+        ..drawPath(rect, card)
+        ..drawShadow(round, const ui.Color(0xFF203060), 3, false)
+        ..drawPath(round, card)
+        ..drawShadow(circle, const ui.Color(0xC0000000), 2, true)
+        ..drawPath(circle, card)
+        ..save()
+        ..translate(52, 52)
+        ..rotate(0.2)
+        ..scale(1.2, 1.1)
+        ..drawShadow(turned, const ui.Color(0xFF000000), 1.5, false)
+        ..drawPath(turned, card)
+        ..restore();
+    }
+
+    final adapter = SceneCanvas(maxSegments: 64);
+    // Paths are recovered over a few frames.
+    final actual = await _throughAdapter(adapter, script, frames: 8);
+    final reference = await _pixels(script);
+    expect(adapter.stats.fallbacksByCall, isEmpty);
+    expect(adapter.stats.gpuCalls, 9);
+    expect(_differing(actual, reference, tolerance: 3), lessThanOrEqualTo(64));
+  }, skip: noGpu);
+
+  test(
+    'a shadow whose blur has no closed form stays with the engine',
+    () async {
+      final oval = ui.Path()..addOval(const ui.Rect.fromLTWH(10, 10, 60, 30));
+      final corners = ui.Path()
+        ..addRRect(
+          ui.RRect.fromLTRBAndCorners(
+            10,
+            50,
+            80,
+            86,
+            topLeft: const ui.Radius.circular(12),
+          ),
+        );
+      void script(ui.Canvas canvas) {
+        canvas
+          ..drawShadow(oval, const ui.Color(0xFF000000), 2, false)
+          ..drawShadow(corners, const ui.Color(0xFF000000), 2, false);
+      }
+
+      final adapter = SceneCanvas(maxSegments: 64);
+      final actual = await _throughAdapter(adapter, script, frames: 8);
+      final reference = await _pixels(script);
+      expect(adapter.stats.fallbacksByCall, {'drawShadow': 2});
+      expect(_differing(actual, reference), 0);
+    },
+    skip: noGpu,
+  );
+
+  test('a paragraph laid out wider than its text rasterizes only its '
+      'lines', () async {
+    // Wider than a text raster may be, and its line starts far to the right.
+    final wide = _paragraph('wide', width: 4000);
+    final centered = _paragraph(
+      'centered',
+      width: 4000,
+      align: ui.TextAlign.center,
+    );
+    void script(ui.Canvas canvas) {
+      canvas
+        ..drawParagraph(wide, const ui.Offset(6, 8))
+        ..drawParagraph(centered, const ui.Offset(-1960, 40));
+    }
+
+    final adapter = SceneCanvas();
+    // A raster is drawn from the frame after it is made.
+    final actual = await _throughAdapter(adapter, script, frames: 4);
+    final reference = await _pixels(script);
+    expect(adapter.stats.cachedText, 2);
+    expect(adapter.stats.fallbacksByCall, isEmpty);
+    expect(_differing(actual, reference), lessThanOrEqualTo(16));
+    wide.dispose();
+    centered.dispose();
   }, skip: noGpu);
 
   test('segments survive a shed of render targets', () async {
