@@ -1,3 +1,7 @@
+## Unreleased
+
+* A source build resolves its crates from the package's `Cargo.lock`.
+
 ## 0.5.3
 
 * Require `scene` 0.5.0 and build heightfields from `HeightFieldShape.size` and `heightScale`.
