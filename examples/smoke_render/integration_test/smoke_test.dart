@@ -3857,13 +3857,16 @@ void main() {
       ..lineTo(34, -156)
       ..lineTo(24, -134)
       ..close();
-    // An open polyline with sharp and gentle turns, and a curve.
+    // An open polyline with sharp and gentle turns, and a curve. It stays
+    // under 250 units across, which is all the raster lane can hold at the
+    // 4 texels a unit a dense screen asks for; past that the lane draws hard
+    // edges and stops being a reference.
     final lines = CanvasPath()
-      ..moveTo(-200.5, 40.25)
-      ..lineTo(-120, 150)
-      ..lineTo(-95, 35)
-      ..lineTo(-20, 120)
-      ..cubicTo(40, 190, 90, -10, 190, 110);
+      ..moveTo(-100.5, 40.25)
+      ..lineTo(-60, 150)
+      ..lineTo(-47, 35)
+      ..lineTo(-10, 120)
+      ..cubicTo(20, 190, 45, -10, 95, 110);
     // A loop that crosses itself.
     final loop = CanvasPath()
       ..moveTo(-60, 200)
@@ -3974,11 +3977,9 @@ void main() {
       '${crossing.toStringAsFixed(3)} single ${single.toStringAsFixed(3)}',
     );
     // A capture coarser than the render (a dense screen) resamples it, which
-    // softens hard edges and hides most of a ramp one render pixel wide, so
-    // compare by ratio, and expect less of one there.
+    // softens hard edges, so compare by ratio.
     expect(partial, greaterThan(hardPartial * 1.3));
-    final dense = tester.view.devicePixelRatio != 1;
-    expect(softError, lessThan(hardError * (dense ? 0.9 : 0.5)));
+    expect(softError, lessThan(hardError * 0.5));
     expect((area - 1).abs(), lessThan(0.02));
     expect(single, closeTo(0.5, 0.03));
     expect(crossing, closeTo(single, 0.02));

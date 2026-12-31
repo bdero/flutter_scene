@@ -2,6 +2,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
+import 'package:scene_core/src/base/host.dart';
 import 'package:scene3d/src/canvas/draw_list_2d.dart';
 import 'package:scene3d/src/canvas/draw_list_2d_component.dart';
 import 'package:scene3d/src/canvas/node_2d.dart';
@@ -162,5 +163,51 @@ void main() {
       collect();
       expect(draws, 4);
     });
+
+    test('records for the display\'s pixel ratio, and again when it '
+        'changes', () {
+      final previous = isSceneHostInstalled ? sceneHost : null;
+      addTearDown(() {
+        if (previous != null) installSceneHost(previous);
+      });
+      final host = _DenseHost()..devicePixelRatio = 2.5;
+      installSceneHost(host);
+      final scales = <(double, double?)>[];
+      root.add(
+        Node2D()..addComponent(
+          DrawList2DComponent(
+            retained: true,
+            onDraw: (list) {
+              scales.add((list.curveScale, list.layerPixelRatio));
+              list.drawRect(
+                const Rect2D.fromLTWH(0, 0, 10, 10),
+                const Rgba.fromArgb32(0xFFFFFFFF),
+              );
+            },
+          ),
+        ),
+      );
+      collect();
+      collect();
+      expect(scales, [(2.5, 2.5)]);
+      host.devicePixelRatio = 1;
+      collect();
+      expect(scales, [(2.5, 2.5), (1.0, 1.0)]);
+    });
   });
+}
+
+class _DenseHost extends SceneHost {
+  @override
+  double devicePixelRatio = 1;
+
+  @override
+  AssetSource get assets => throw UnimplementedError();
+
+  @override
+  Future<Object> decodeImage(
+    Uint8List encoded, {
+    int? maxWidth,
+    int? maxSize,
+  }) => throw UnimplementedError();
 }

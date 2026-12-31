@@ -27,6 +27,7 @@
 * Fills draw a quad or cubic that stays within 1/16 of a pixel of its chord as one segment.
 * `CanvasPath.getBounds` keeps its result until the path changes.
 * A list holds 32767 overdraw-prevented draws, down from 65535.
+* `DrawList2DComponent` flattens curves and keeps its thinnest strokes a device pixel wide at the display's pixel ratio, and records again when the ratio changes.
 
 ## 0.25.3
 
