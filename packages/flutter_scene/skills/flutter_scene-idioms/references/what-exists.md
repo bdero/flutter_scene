@@ -649,7 +649,8 @@ inputFilePaths, discoveryRoot = 'assets/', assetMode = generatedTree, compressTe
 `.fsceneb`/`.shaderbundle`/`.fmat.json`/`.fstex`). Removed 0.21.0: `legacyOnly`,
 `dataAssetsIfAvailable`, `outputDirectory`.
 
-Animation (`Animation`, `AnimationClip`, `AnimationMask`, `AnimationPlayer` exported):
+Animation (`Animation`, `AnimationClip`, `AnimationMask`, `AnimationPlayer`,
+`AnimationPlayerComponent`, `AnimationStateMachineComponent` exported):
 
 - Off a loaded model: `node.parsedAnimations`, `node.findAnimationByName(name)`,
   `node.createAnimationClip(animation, {mask})`, `node.removeAnimationClip(clip)`. Clips start
@@ -667,6 +668,23 @@ Animation (`Animation`, `AnimationClip`, `AnimationMask`, `AnimationPlayer` expo
   frame).
 - `Animation({name, channels})`, `AnimationChannel`, `BindKey({required nodeName, property =
   translation})`, `AnimationProperty` = `translation` | `rotation` | `scale`.
+- `AnimationClip.loopBehavior` is `AnimationLoopBehavior.once` | `loop` | `pingPong` (`loop` is
+  the bool shorthand). `addEventListener((AnimationEventMarker m) {...})` fires `m.name` and
+  `m.payload` once each time the playhead crosses the marker, in either direction. A marker under
+  the head when playback starts fires on the first advance, `seek` fires nothing, and a fading or
+  zero-weight clip still fires while it plays.
+- `AnimationPlayerComponent({animations, autoplay = '', speed = 1})` plays a node's clips as a
+  component, which is what a loaded `.fscene` scene uses: `play(name, {fadeDuration})` (a fade
+  crossfades from what is playing), `pause()`, `stop()`, `seek(t, {name})`, `clip(name)`,
+  `currentClip`, `playing`, `events` (a stream of `AnimationPlayerEvent` with `clipName`, `marker`
+  and the clip's `weight`), `bindingDiagnostics` (tracks that found no target, by clip).
+- `AnimationStateMachineComponent` drives clips from parameters: `setBool`, `setNumber`,
+  `fire(trigger)`, `requestState(name, {duration})`, `state`, `stateChanges`, `events`. Its data
+  (states, transitions, conditions) comes from a scene's state machine resource. One update can
+  take several transitions, up to `maxTransitionsPerUpdate`.
+- Authored clips in a `.fscene` count time in whole frames on a per-clip `FrameRate` (default 60
+  a second). That is an authoring grid, not a playback rate; `playbackTime` and `seek` stay in
+  seconds.
 - Declarative: `SceneModel(assetPath, animations: [SceneAnimationSpec(name, {playing = true, loop =
   true, weight = 1.0, speed = 1.0})])`. Note `SceneModel` loads via the runtime glTF path.
 
