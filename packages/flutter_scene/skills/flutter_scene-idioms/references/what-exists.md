@@ -392,8 +392,11 @@ Lights (all in `light.dart`, all fields mutable):
   shadowNormalBias = 0.1, shadowSoftness = 1.0, shadowCasterFaces = front})`. Shadows render six cube
   faces into the shared atlas (a limited number of point casters per frame; the rest shade
   unshadowed). A light that holds still caches its `shadowStatic` casters' faces across frames.
+  `profile` shapes the light by direction: `LightProfile.fromIes(text)` reads an IES file, and
+  `LightProfile([...])` takes intensities from the node's -Y to its +Y. Turn the node to aim it.
 - `SpotLight({color, intensity = 1.0, range = 0.0, falloffExponent = 2.0, direction /*(0,-1,0)*/,
-  innerConeAngle = 0.0, outerConeAngle = pi/4, castsShadow = false, ...})`.
+  innerConeAngle = 0.0, outerConeAngle = pi/4, castsShadow = false, ...})`. Its `profile` replaces
+  the cone falloff and is measured from `direction`.
 - `RectAreaLight({color, intensity = 1.0, width = 1.0, height = 1.0, range = 0.0})`. Local XY plane,
   emits along -Z, no shadows.
 - `SunLight(SunSky source, {castsShadow = true, ...})` drives `Scene.directionalLight` from a sky.

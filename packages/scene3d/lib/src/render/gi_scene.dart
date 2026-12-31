@@ -20,8 +20,9 @@ const int kGiInstanceStride = 16;
 /// emission, then the albedo and emission tiles (-1 for none).
 const int kGiMaterialStride = 12;
 
-/// Floats per light record, the lit shader's first four parameter texels.
-const int kGiLightStride = 16;
+/// Floats per light record: the lit shader's first four parameter texels and
+/// its light profile texel.
+const int kGiLightStride = 20;
 
 /// Whether the traced feed builds bottom levels on another isolate. Tests
 /// that need the scene on the first frame turn it off.
@@ -176,7 +177,8 @@ class GiScene {
   }
 
   /// Packs the scene's punctual lights other than [primary] as the lit
-  /// shader does, keeping each light's first four texels.
+  /// shader does. Each light keeps its first four texels and the one that
+  /// names its light profile. The profiles' samples follow the last light.
   static (Float32List, int) packLights(RenderScene scene) {
     final (params, count) = PunctualLightBuffer.packLights(
       directionals: scene.directionalLights,
@@ -184,15 +186,30 @@ class GiScene {
       points: scene.pointLights,
       spots: scene.spotLights,
     );
-    final lights = Float32List(math.max(1, count) * kGiLightStride);
+    final paramsEnd = count * kPunctualLightStride;
+    final lightsEnd = count * kGiLightStride;
+    final lights = Float32List(
+      math.max(kGiLightStride, lightsEnd + params.length - paramsEnd),
+    );
     for (var i = 0; i < count; i++) {
-      lights.setRange(
-        i * kGiLightStride,
-        (i + 1) * kGiLightStride,
-        params,
-        i * (params.length ~/ count),
-      );
+      final from = i * kPunctualLightStride;
+      final to = i * kGiLightStride;
+      lights
+        ..setRange(to, to + 16, params, from)
+        ..setRange(to + 16, to + 20, params, from + kPunctualProfileOffset);
+      // The profile's row in the light texture becomes its element here.
+      final row = params[from + kPunctualProfileOffset];
+      if (row >= 0) {
+        lights[to + 16] =
+            (lightsEnd + row * kPunctualLightStride - paramsEnd) / 4;
+      }
     }
+    lights.setRange(
+      lightsEnd,
+      lightsEnd + params.length - paramsEnd,
+      params,
+      paramsEnd,
+    );
     return (lights, count);
   }
 

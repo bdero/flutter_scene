@@ -154,6 +154,7 @@ const _frameworkShaderFiles = <String>[
   'interleaved_gradient_noise.glsl',
   'irradiance_field.glsl',
   'irradiance_receiver.glsl',
+  'light_profile.glsl',
   'lightmap.glsl',
   'lod_fade.glsl',
   'material_coverage.glsl',

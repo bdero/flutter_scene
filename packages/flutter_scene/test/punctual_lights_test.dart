@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
 import 'package:scene3d/src/render/point_shadow.dart';
+import 'package:scene3d/src/render/gi_scene.dart';
 import 'package:scene3d/src/render/punctual_lights.dart';
 import 'package:scene3d/src/render/render_scene.dart';
 import 'package:scene3d/src/render/shadow_atlas_layout.dart';
@@ -127,6 +128,121 @@ void main() {
       expect(floats[15], closeTo(0.05, 1e-6));
       expect(floats[_floatsPerLight + 15], 0.0);
       expect(floats[2 * _floatsPerLight + 15], closeTo(0.2, 1e-6));
+    });
+
+    test('a light profile rides after the lights, named by texel 11.x', () {
+      final profile = LightProfile([1, 0.5, 0]);
+      final (params, count) = PunctualLightBuffer.packLights(
+        directionals: const [],
+        points: [
+          _pointAt(
+            Vector3(0, 2, 0),
+            PointLight(profile: profile, radius: 0.25),
+          ),
+          _pointAt(Vector3.zero(), PointLight(profile: profile)),
+          _pointAt(Vector3.zero(), PointLight()),
+        ],
+        spots: const [],
+      );
+      const row = _floatsPerLight;
+      expect(count, 3);
+      // Three light rows, then one shared round profile of two rows.
+      expect(params.length, (3 + 2) * row);
+      expect(params[44], 3.0, reason: 'the first light names row 3');
+      expect(params[row + 44], 3.0, reason: 'a shared profile is packed once');
+      expect(params[2 * row + 44], -1.0, reason: 'no profile');
+      // The source radius keeps texel 3.w.
+      expect(params[15], closeTo(0.25, 1e-6));
+      expect(params.sublist(8, 11), [0, -1, 0], reason: 'the axis');
+      expect(params.sublist(45, 48), [0, 0, 0], reason: 'round');
+      expect(params.sublist(3 * row), profile.packed);
+    });
+
+    test('a lopsided profile turns with the node', () {
+      final node = Node(
+        localTransform: Matrix4.rotationY(math.pi / 2)
+          ..scaleByDouble(2, 2, 2, 1),
+      )..addComponent(PointLightComponent(PointLight(profile: _lopsided())));
+      final (params, _) = PunctualLightBuffer.packLights(
+        directionals: const [],
+        points: [node.getComponent<PointLightComponent>()!],
+        spots: const [],
+      );
+      expect(params.length, (1 + 2 * 32) * _floatsPerLight);
+      expect(params[9], closeTo(-1, 1e-6));
+      // Azimuth 0, the node's +Z, turned a quarter about Y is +X.
+      expect(params[45], closeTo(1, 1e-6));
+      expect(params[46], closeTo(0, 1e-6));
+      expect(params[47], closeTo(0, 1e-6));
+    });
+
+    test('a spot names its profile; directional and area rows have none', () {
+      final (params, count) = PunctualLightBuffer.packLights(
+        directionals: [
+          _directional(DirectionalLight()),
+          _directional(DirectionalLight()),
+        ],
+        points: const [],
+        spots: [
+          _spotAt(
+            Vector3.zero(),
+            SpotLight(direction: Vector3(0, 0, 2), profile: _lopsided()),
+          ),
+        ],
+        areas: [
+          (Node()..addComponent(RectAreaLightComponent(RectAreaLight())))
+              .getComponent<RectAreaLightComponent>()!,
+        ],
+      );
+      const row = _floatsPerLight;
+      // The second directional (the first is the primary), the spot, the area
+      // light, then the profile.
+      expect(count, 3);
+      expect(params[44], -1.0, reason: 'directional');
+      expect(params[row + 44], 3.0, reason: 'spot');
+      expect(params[2 * row + 44], -1.0, reason: 'area');
+      expect(params[row + 10], closeTo(1, 1e-6), reason: 'the unit axis');
+      // Aimed along +Z, azimuth 0 turns from +Z to +Y.
+      expect(params[row + 46], closeTo(1, 1e-6));
+    });
+
+    test('traced lighting finds every light and its profile', () {
+      final round = LightProfile([1, 0.5]);
+      final lopsided = _lopsided();
+      final scene = RenderScene();
+      for (final (x, profile) in [(1.0, round), (2.0, null), (3.0, lopsided)]) {
+        scene.addPointLight(
+          _pointAt(Vector3(x, 0, 0), PointLight(profile: profile)),
+        );
+      }
+      final (lights, count) = GiScene.packLights(scene);
+      expect(count, 3);
+      double at(int light, int float) => lights[light * kGiLightStride + float];
+      expect([for (var i = 0; i < 3; i++) at(i, 0)], [1.0, 2.0, 3.0]);
+      expect(at(1, 16), -1.0, reason: 'no profile');
+      List<double> profileOf(int light, int length) {
+        final start = at(light, 16).toInt() * 4;
+        return lights.sublist(start, start + length);
+      }
+
+      expect(profileOf(0, round.packed.length), round.packed);
+      expect(profileOf(2, lopsided.packed.length), lopsided.packed);
+      expect(at(2, 19), closeTo(1, 1e-6), reason: 'azimuth 0 is +Z');
+    });
+
+    test('lopsided profiles past the budget are packed round', () {
+      final (params, _) = PunctualLightBuffer.packLights(
+        directionals: const [],
+        points: [
+          for (var i = 0; i < 33; i++)
+            _pointAt(Vector3.zero(), PointLight(profile: _lopsided())),
+        ],
+        spots: const [],
+      );
+      expect(params.length, (33 + 32 * 64 + 2) * _floatsPerLight);
+      final last = 32 * _floatsPerLight;
+      expect(params[last + 44], 33.0 + 32 * 64);
+      expect(params.sublist(last + 45, last + 48), [0, 0, 0]);
     });
 
     test('an infinite-range point light encodes inverse range 0', () {
@@ -352,3 +468,10 @@ void main() {
     );
   });
 }
+
+// Lit towards azimuth 0 only.
+LightProfile _lopsided() => LightProfile.grid(
+  polarAngles: [0, math.pi],
+  azimuthAngles: [0, math.pi],
+  intensities: [1, 1, 0, 0],
+);
