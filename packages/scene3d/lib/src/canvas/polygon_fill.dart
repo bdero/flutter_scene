@@ -173,8 +173,13 @@ final class _Graph {
     // range reaches its start.
     double minX(int i) => math.min(_x[_segments[i].a], _x[_segments[i].b]);
     double maxX(int i) => math.max(_x[_segments[i].a], _x[_segments[i].b]);
+    // Ties sweep in input order, so a ring splits the same whatever is
+    // swept beside it.
     final order = List.generate(n, (i) => i)
-      ..sort((p, q) => minX(p).compareTo(minX(q)));
+      ..sort((p, q) {
+        final byX = minX(p).compareTo(minX(q));
+        return byX != 0 ? byX : p.compareTo(q);
+      });
     final active = <int>[];
     for (final i in order) {
       final s = _segments[i];

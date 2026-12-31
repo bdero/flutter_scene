@@ -82,6 +82,48 @@ double curveSubdivisions(PathVerb verb, Float64List c, double w, double scale) {
   }
 }
 
+// How far, in device pixels, a fill may stray from a curve it draws as its
+// chord, a quarter of the flattening tolerance.
+const double _kChordTolerance = 0.25 / _kPrecision;
+
+/// Whether a fill can draw a quad or cubic as its chord under a transform
+/// scaling by [scale] at most, the curve staying within a sixteenth of a
+/// device pixel of it. [c] holds the curve's points from its start.
+///
+/// Control points that project onto the chord keep the curve from passing
+/// its ends, and a curve leaves its chord by at most 3/4 of the taller
+/// control point's height for a cubic, half the control point's for a quad.
+// TODO(canvas-flat-curves): conics, which stay under their control point's
+// height for a weight of zero or more.
+bool curveFillsAsChord(PathVerb verb, Float64List c, double scale) {
+  final int last;
+  final double reach;
+  switch (verb) {
+    case PathVerb.quad:
+      last = 4;
+      reach = 2;
+    case PathVerb.cubic:
+      last = 6;
+      reach = 4 / 3;
+    case PathVerb.line || PathVerb.conic:
+      return false;
+  }
+  final x0 = c[0], y0 = c[1];
+  final cx = c[last] - x0, cy = c[last + 1] - y0;
+  final lengthSquared = cx * cx + cy * cy;
+  var height = 0.0;
+  for (var k = 2; k < last; k += 2) {
+    final dx = c[k] - x0, dy = c[k + 1] - y0;
+    final along = dx * cx + dy * cy;
+    if (!(along >= 0 && along <= lengthSquared)) return false;
+    final cross = (cx * dy - cy * dx).abs();
+    if (cross > height) height = cross;
+  }
+  final limit = reach * _kChordTolerance;
+  final scaled = height * scale;
+  return scaled * scaled < limit * limit * lengthSquared;
+}
+
 /// The point at [t] on the curve whose points from its start are [c], as
 /// the engine solves it, into out[0] and out[1].
 void curvePoint(
@@ -127,8 +169,9 @@ int verbPoints(PathVerb verb) => switch (verb) {
 
 /// The polygon the engine fills for [contour] under a transform scaling by
 /// [scale] at most (PathTessellator::PathToFilledVertices): each curve is
-/// divided at even steps of its parameter, as [curveSubdivisions] counts.
-/// The polygon closes implicitly.
+/// divided at even steps of its parameter, as [curveSubdivisions] counts,
+/// except that a curve [curveFillsAsChord] passes is one segment. The
+/// polygon closes implicitly.
 Float64List flattenContour(PathContour contour, double scale) {
   if (contour.isPolygon) return contour.points;
   final points = contour.points;
@@ -141,7 +184,8 @@ Float64List flattenContour(PathContour contour, double scale) {
     if (verb != PathVerb.line) {
       final c = Float64List.sublistView(points, i - 2, i + n);
       final w = verb == PathVerb.conic ? contour.weights[conic++] : 1.0;
-      final count = curveSubdivisions(verb, c, w, scale).ceil();
+      var count = curveSubdivisions(verb, c, w, scale).ceil();
+      if (count > 1 && curveFillsAsChord(verb, c, scale)) count = 1;
       for (var k = 1; k < count; k++) {
         curvePoint(verb, c, w, k / count, at);
         out

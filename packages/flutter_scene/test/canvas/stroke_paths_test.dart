@@ -309,6 +309,21 @@ void main() {
     }
   });
 
+  test('a flat cubic strokes piece by piece, though it fills as a line', () {
+    final points = <double>[0, 0, 0, 0, 100, 0, 100, 0];
+    final contour = PathContour(
+      _xy(points),
+      [PathVerb.cubic],
+      _xy([]),
+      closed: false,
+    );
+    expect(flattenContour(contour, 1), [0, 0, 100, 0]);
+    // sqrt(3 * 10 * 100) pieces at half width 10, a pair of vertices each
+    // after the opening pair.
+    final strip = _strokeCurve(PathVerb.cubic, points);
+    expect(strip.length, (55 + 1) * 4);
+  });
+
   test('curves that double back join their pieces round', () {
     // Smooth curves with legs of about 90 need no joins between pieces.
     final quad = _strokeCurve(PathVerb.quad, [10, 10, 100, 10, 100, 100]);

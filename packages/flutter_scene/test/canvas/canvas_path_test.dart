@@ -84,6 +84,26 @@ void main() {
       expect(path.getBounds(), const Rect2D.fromLTRB(0, -5, 35, 10));
     });
 
+    test('measures its bounds once until it changes', () {
+      final path = CanvasPath()
+        ..moveTo(2, 3)
+        ..lineTo(10, 7);
+      final bounds = path.getBounds();
+      expect(bounds, const Rect2D.fromLTRB(2, 3, 10, 7));
+      expect(identical(path.getBounds(), bounds), isTrue);
+      path.quadraticBezierTo(20, -4, 12, 5);
+      expect(path.getBounds(), const Rect2D.fromLTRB(2, -4, 20, 7));
+      path.close();
+      expect(path.getBounds(), const Rect2D.fromLTRB(2, -4, 20, 7));
+      // A lone move adds nothing until a segment follows it.
+      path.moveTo(-50, -50);
+      expect(path.getBounds(), const Rect2D.fromLTRB(2, -4, 20, 7));
+      path.lineTo(-40, 0);
+      expect(path.getBounds(), const Rect2D.fromLTRB(-50, -50, 20, 7));
+      path.reset();
+      expect(path.getBounds(), Rect2D.zero);
+    });
+
     test('bumps its version on every change', () {
       final path = CanvasPath();
       final versions = <int>{path.version};

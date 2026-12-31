@@ -120,6 +120,69 @@ void main() {
     expect(_area(result), closeTo(900 - 400 + 100, 1e-9));
   });
 
+  test('a ring resolves the same whatever is swept beside it', () {
+    // Every edge of the comb starts at x = 0, so the sweep meets them all
+    // as ties, and a far ring makes the list long enough for an unstable
+    // sort to shuffle them.
+    final far = Float64List.fromList([
+      for (var k = 0; k < 40; k++) ...[
+        500 + 20 * math.cos(2 * math.pi * k / 40),
+        5 + 20 * math.sin(2 * math.pi * k / 40),
+      ],
+    ]);
+    List<List<double>> rings(Iterable<RingPolygon> polygons) => [
+      for (final p in polygons) ...[p.outer, ...p.holes],
+    ];
+    for (var seed = 0; seed < 10; seed++) {
+      final random = math.Random(seed);
+      final comb = Float64List.fromList([
+        for (var k = 0; k < 10; k++) ...[
+          k.isEven ? 0.0 : 10.0,
+          random.nextDouble() * 10,
+        ],
+      ]);
+      final alone = resolveFill([comb], epsilon: 1e-7);
+      final beside = resolveFill([comb, far], epsilon: 1e-7);
+      expect(
+        rings(beside.where((p) => p.outer[0] < 100)),
+        rings(alone),
+        reason: 'comb $seed',
+      );
+    }
+  });
+
+  test('holes whose left ends tie join in input order', () {
+    // Forty diamonds in a column beside a jagged edge, where the hole joined
+    // first changes what the next can see. A hair of x apart, in input
+    // order, they must triangulate alike.
+    for (var seed = 0; seed < 4; seed++) {
+      final random = math.Random(seed);
+      const count = 40;
+      const top = count * 3.0 + 1;
+      final teeth = <double>[];
+      for (var y = 1.0; y < top - 1; y += 1 + random.nextDouble() * 4) {
+        teeth.addAll([0, y, 1 + random.nextDouble() * 2, y + 0.3, 0, y + 0.6]);
+      }
+      final sizes = [for (var k = 0; k < count; k++) 0.5 + random.nextDouble()];
+      final outer = <double>[0, 0, ...teeth, 0, top, 10, top, 10, 0];
+      Float64List polygon(double apart) => Float64List.fromList([
+        ...outer,
+        for (var k = 0; k < count; k++) ...[
+          4 + k * apart, 2 + k * 3.0, //
+          4 + k * apart + sizes[k], 2 + k * 3.0 - sizes[k],
+          4 + k * apart + 2 * sizes[k], 2 + k * 3.0,
+          4 + k * apart + sizes[k], 2 + k * 3.0 + sizes[k],
+        ],
+      ]);
+      final holes = [for (var k = 0; k < count; k++) outer.length ~/ 2 + k * 4];
+      expect(
+        triangulatePolygonWithHoles(polygon(0), holes),
+        triangulatePolygonWithHoles(polygon(1e-9), holes),
+        reason: 'column $seed',
+      );
+    }
+  });
+
   test('large overlapping rings resolve to their union quickly', () {
     Float64List circle(double cx, int n) {
       final xy = Float64List(n * 2);

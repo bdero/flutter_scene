@@ -93,7 +93,8 @@ final class CanvasOrder {
   }
 
   // Insertion-sorts [sorted], falling back to a full sort when too much
-  // moved for that to pay.
+  // moved for that to pay. No two entries share an order, so the full sort
+  // need not be stable.
   void _settle() {
     final limit = 16 * sorted.length + 64;
     var shifts = 0;
