@@ -83,11 +83,8 @@ import 'material/physical_material_variant.dart'
         physicalMaterialResourcesLoad,
         physicalMaterialResourcesPending,
         physicalShaderChunksLoad;
-import 'material/parallax_shaders.dart'
-    show
-        initializeParallaxShaderLibrary,
-        parallaxShaderLibraryLoad,
-        parallaxShaderLibraryPending;
+import 'material/on_demand_shader_bundle.dart';
+import 'material/parallax_shaders.dart' show initializeParallaxShaderLibrary;
 import 'material/shader_interface.dart'
     show stageInterfacesLoad, stageInterfacesPending;
 import 'memory_pressure.dart';
@@ -593,7 +590,7 @@ base class Scene implements SceneGraph {
   bool get _awaitingPhysicalResources =>
       (physicalMaterialResourcesPending ||
           physicalShaderChunksLoad != null ||
-          parallaxShaderLibraryPending ||
+          OnDemandShaderBundle.anyPending ||
           canvasShaderLibraryPending ||
           pointsShaderLibraryPending ||
           fmatMaterialLoadsPending) &&
@@ -654,8 +651,8 @@ base class Scene implements SceneGraph {
     final physical = _awaitingPhysicalResources
         ? physicalMaterialResourcesLoad
         : null;
-    final parallax = _awaitingPhysicalResources
-        ? parallaxShaderLibraryLoad
+    final onDemand = _awaitingPhysicalResources
+        ? OnDemandShaderBundle.pendingLoad
         : null;
     final canvas = _awaitingPhysicalResources ? canvasShaderLibraryLoad : null;
     final points = _awaitingPhysicalResources ? pointsShaderLibraryLoad : null;
@@ -685,7 +682,7 @@ base class Scene implements SceneGraph {
         : null;
     await Future.wait([
       ?physical,
-      ?parallax,
+      ?onDemand,
       ?canvas,
       ?points,
       ?materials,
@@ -3502,7 +3499,7 @@ base class Scene implements SceneGraph {
       _repaintWhenLoaded(Material.areaLightTablesLoad);
       _repaintWhenLoaded(physicalMaterialResourcesLoad);
       _repaintWhenLoaded(physicalShaderChunksLoad);
-      _repaintWhenLoaded(parallaxShaderLibraryLoad);
+      _repaintWhenLoaded(OnDemandShaderBundle.pendingLoad);
       _repaintWhenLoaded(pointsShaderLibraryLoad);
       _repaintWhenLoaded(fmatMaterialLoadsSettled);
       _repaintWhenLoaded(stageInterfacesLoad);
@@ -4230,7 +4227,7 @@ base class Scene implements SceneGraph {
         _awaitingAreaLightTables) {
       _repaintWhenLoaded(physicalMaterialResourcesLoad);
       _repaintWhenLoaded(physicalShaderChunksLoad);
-      _repaintWhenLoaded(parallaxShaderLibraryLoad);
+      _repaintWhenLoaded(OnDemandShaderBundle.pendingLoad);
       _repaintWhenLoaded(pointsShaderLibraryLoad);
       _repaintWhenLoaded(fmatMaterialLoadsSettled);
       _repaintWhenLoaded(stageInterfacesLoad);

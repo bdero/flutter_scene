@@ -7,8 +7,7 @@ import 'package:scene3d/src/canvas/canvas_shaders.dart'
     show loadedCanvasShaderLibrary;
 import 'package:scene3d/src/chunked_shader_library.dart';
 import 'package:scene3d/src/engine_shader_libraries.dart';
-import 'package:scene3d/src/material/parallax_shaders.dart'
-    show loadedParallaxShaderLibrary;
+import 'package:scene3d/src/material/on_demand_shader_bundle.dart';
 import 'package:scene3d/src/material/shader_features.dart';
 import 'package:scene3d/src/shader_variants/exact_variants.dart';
 import 'package:scene3d/src/shaders.dart'
@@ -151,7 +150,7 @@ final class FragmentVariants {
 
   // The libraries the named shaders and the drops were decided against.
   gpu.ShaderLibrary? _base;
-  gpu.ShaderLibrary? _parallax;
+  int _onDemandGeneration = -1;
   gpu.ShaderLibrary? _canvas;
   ExactShaderVariants? _exact;
 
@@ -196,7 +195,7 @@ final class FragmentVariants {
     ];
     _rebuild();
     _base = loadedBaseShaderLibrary;
-    _parallax = loadedParallaxShaderLibrary;
+    _onDemandGeneration = OnDemandShaderBundle.generation;
     _canvas = loadedCanvasShaderLibrary;
     _chunkGeneration = ChunkedShaderLibrary.generation;
   }
@@ -220,7 +219,7 @@ final class FragmentVariants {
   void _sync() {
     if (!_followsLibraries) return;
     if (identical(_base, loadedBaseShaderLibrary) &&
-        identical(_parallax, loadedParallaxShaderLibrary) &&
+        _onDemandGeneration == OnDemandShaderBundle.generation &&
         identical(_canvas, loadedCanvasShaderLibrary) &&
         identical(_exact, loadedExactShaderVariants) &&
         _chunkGeneration == ChunkedShaderLibrary.generation) {
