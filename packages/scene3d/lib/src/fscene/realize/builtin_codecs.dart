@@ -32,6 +32,7 @@ import 'package:scene3d/src/environment_settings.dart';
 import 'package:scene/scene.dart';
 import 'package:scene3d/src/fscene/realize/views.dart';
 import 'package:scene3d/src/render_texture.dart';
+import 'package:scene3d/src/texture/texture2d.dart' show TextureSource;
 import 'package:scene3d/src/fscene/realize/audio_codecs.dart';
 import 'package:scene3d/src/fscene/realize/physics_codecs.dart';
 import 'package:scene3d/src/fscene/realize/component_codec.dart';
@@ -1161,7 +1162,14 @@ class MeshCodec extends ComponentCodec {
       );
       return;
     }
-    final id = _serializeTexture(source as gpu.Texture, context);
+    // A material holds either the GPU texture a scene file realized or a
+    // texture source wrapping one, which is what the importers assign.
+    final texture = switch (source) {
+      final gpu.Texture texture => texture,
+      final TextureSource wrapped => wrapped.sampledTexture,
+      _ => null,
+    };
+    final id = texture == null ? null : _serializeTexture(texture, context);
     if (id == null) {
       debugPrint('fscene: material texture "$key" not serialized');
       return;
