@@ -21,6 +21,7 @@ precision highp int;
 #ifdef FLUTTER_SCENE_PARALLAX_OCCLUSION
 #include <parallax.glsl>
 #endif
+#include <material_slots.glsl>
 
 uniform sampler2D base_color_texture;
 uniform sampler2D emissive_texture;
@@ -41,17 +42,6 @@ uniform TextureTransforms {
   highp vec4 occlusion_rotation;
 }
 texture_transforms;
-
-// A material slot's lookup. The parallax entries displace it by the march's
-// offset and keep the undisplaced gradients; every other entry preprocesses
-// to a plain texture() call.
-#ifdef FLUTTER_SCENE_PARALLAX_OCCLUSION
-#define SLOT_TEXTURE(tex, uv, transform, rotation)                       \
-  ParallaxSlotTexture(tex, uv, transformed_uvs, parallax_offset, transform, \
-                      rotation)
-#else
-#define SLOT_TEXTURE(tex, uv, transform, rotation) texture(tex, uv)
-#endif
 
 // Fills the surface description for the standard glTF metallic-roughness
 // material from the FragInfo parameters and the material textures. The shared
@@ -100,11 +90,13 @@ void Surface(inout MaterialInputs material) {
             texture_transforms.base_color_rotation)
       : GetUV0();
   vec4 base_color_srgb = SLOT_TEXTURE(base_color_texture, base_color_uv,
+                                      transformed_uvs,
                                       texture_transforms.base_color_transform,
                                       texture_transforms.base_color_rotation);
   vec3 albedo = SRGBToLinear(base_color_srgb.rgb) * vertex_color.rgb *
                 frag_info.color.rgb;
-  float alpha = base_color_srgb.a * vertex_color.a * frag_info.color.a;
+  float alpha =
+      SURFACE_COVERAGE(base_color_srgb.a, vertex_color.a, frag_info.color.a);
   // MASK and HASH alpha modes render fully opaque (cutout comes from the main
   // pass's coverage pre-draw, so this shader never discards; a discard would
   // turn off early depth testing and hidden-surface removal on tiled GPUs).
@@ -122,14 +114,8 @@ void Surface(inout MaterialInputs material) {
               texture_transforms.normal_transform,
               texture_transforms.normal_rotation)
         : GetUV0();
-#ifdef FLUTTER_SCENE_PARALLAX_OCCLUSION
-    normal = ParallaxPerturbNormal(normal_texture, normal, v_viewvector,
-                                   normal_uv, parallax_hit.offset,
-                                   vec2(frag_info.normal_scale));
-#else
-    normal = PerturbNormal(normal_texture, normal, v_viewvector,
-                           normal_uv, frag_info.normal_scale);
-#endif
+    normal = SLOT_NORMAL(normal_texture, normal, normal_uv,
+                         frag_info.normal_scale);
   }
   material.normal = normal;
 
@@ -139,7 +125,7 @@ void Surface(inout MaterialInputs material) {
             texture_transforms.metallic_roughness_rotation)
       : GetUV0();
   vec4 metallic_roughness = SLOT_TEXTURE(
-      metallic_roughness_texture, metallic_roughness_uv,
+      metallic_roughness_texture, metallic_roughness_uv, transformed_uvs,
       texture_transforms.metallic_roughness_transform,
       texture_transforms.metallic_roughness_rotation);
   material.metallic = clamp(metallic_roughness.b * frag_info.metallic_factor,
@@ -157,7 +143,7 @@ void Surface(inout MaterialInputs material) {
   // packs) leaves the occlusion at 1, so the read is skipped.
   float occlusion = 1.0;
   if (frag_info.occlusion_strength != 0.0) {
-    occlusion = SLOT_TEXTURE(occlusion_texture, occlusion_uv,
+    occlusion = SLOT_TEXTURE(occlusion_texture, occlusion_uv, transformed_uvs,
                              texture_transforms.occlusion_transform,
                              texture_transforms.occlusion_rotation).r;
   }
@@ -174,6 +160,7 @@ void Surface(inout MaterialInputs material) {
   if (dot(abs(emissive_scale), vec3(1.0)) > 0.0) {
     material.emissive =
         SRGBToLinear(SLOT_TEXTURE(emissive_texture, emissive_uv,
+                                  transformed_uvs,
                                   texture_transforms.emissive_transform,
                                   texture_transforms.emissive_rotation).rgb) *
         emissive_scale;

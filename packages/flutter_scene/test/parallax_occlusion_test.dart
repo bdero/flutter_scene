@@ -188,11 +188,12 @@ void main() {
       'shaders/material_inputs.glsl',
       'shaders/material_lighting.glsl',
       'shaders/depth_mask.glsl',
+      'shaders/material_slots.glsl',
       'assets/materials/physical_opaque.fmat',
     ]) {
       final outside = _linesOutsideParallaxDefines(
         File(path).readAsStringSync(),
-      ).where((line) => !line.contains('#define SLOT_TEXTURE'));
+      );
       for (final line in outside) {
         // Comments may mention it, and box-projected reflections own the
         // ParallaxCorrect names.
@@ -206,9 +207,10 @@ void main() {
     }
     // A plain texture() call when parallax is off.
     expect(
-      File('shaders/flutter_scene_standard.frag').readAsStringSync(),
+      File('shaders/material_slots.glsl').readAsStringSync(),
       contains(
-        '#define SLOT_TEXTURE(tex, uv, transform, rotation) texture(tex, uv)',
+        '#define SLOT_TEXTURE(tex, uv, transformed, transform, rotation) '
+        'texture(tex, uv)',
       ),
     );
   });

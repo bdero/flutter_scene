@@ -91,7 +91,9 @@ void main() {
 
   vec2 roughness_uv = MaterialTextureUv(info.roughness_uv_transform,
                                         info.roughness_uv_rotation);
-  vec4 mr = texture(metallic_roughness_texture, roughness_uv);
+  vec4 mr = SLOT_TEXTURE(metallic_roughness_texture, roughness_uv, true,
+                         info.roughness_uv_transform,
+                         info.roughness_uv_rotation);
   bool skip_ssr = info.camera_forward.w > 1.5;
   float roughness =
       skip_ssr ? 1.0 : clamp(mr.g * info.camera_forward.w, 0.0, 1.0);
