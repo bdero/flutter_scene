@@ -451,6 +451,7 @@ class FmatMaterial extends Material implements HotReloadableFmat {
     ?_textCubeShadowShader,
     ...?_vertexShaders?.values,
     ...?_depthSurfaceShaders?.values,
+    ?_shadowTransmissionShader,
   ];
 
   // Declares the loaded shaders as variants, each under the features its
@@ -574,14 +575,19 @@ class FmatMaterial extends Material implements HotReloadableFmat {
 
   Map<DepthSurfaceKind, gpu.Shader>? _depthSurfaceShaders;
 
-  /// Sets the depth-pass fragments named by a sidecar's `depth_surface` map,
-  /// looking each entry up with [shaderFor]. Missing entries leave the
-  /// engine's depth shaders in place for that pass.
+  /// Sets the depth-pass fragments named by a sidecar's `depth_surface` map
+  /// and its `shadow_transmission` entry, looking each entry up with
+  /// [shaderFor]. Missing entries leave the engine's shaders in place for
+  /// that pass.
   @internal
   void setDepthSurfaceShadersFromMetadata(
     Map<String, Object?> metadata,
     gpu.Shader? Function(String entryName) shaderFor,
   ) {
+    _shadowTransmissionShader = switch (metadata['shadow_transmission']) {
+      final String entry => shaderFor(entry),
+      _ => null,
+    };
     final meta = metadata['depth_surface'];
     if (meta is! Map) {
       setDepthSurfaceShaders(null);
@@ -606,6 +612,14 @@ class FmatMaterial extends Material implements HotReloadableFmat {
   @internal
   gpu.Shader? depthSurfaceShader(DepthSurfaceKind kind) =>
       _depthSurfaceShaders?[kind];
+
+  // The sidecar's `shadow_transmission` entry, which runs the material's
+  // `ShadowTransmission()`.
+  gpu.Shader? _shadowTransmissionShader;
+
+  @override
+  @internal
+  gpu.Shader? get shadowTransmissionShader => _shadowTransmissionShader;
 
   @override
   @internal

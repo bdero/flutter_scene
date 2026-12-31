@@ -218,6 +218,15 @@ final class FmatRuntimeCompiler {
             emitFragmentGlsl(compiled.material, depthSurface: kind),
           ),
         },
+      if (materialHasShadowTransmission(compiled.material))
+        shadowTransmissionEntryName(compiled.material): {
+          'type': 'fragment',
+          'file': _writeShader(
+            genDir,
+            '${shadowTransmissionEntryName(compiled.material)}.frag',
+            emitFragmentGlsl(compiled.material, shadowTransmission: true),
+          ),
+        },
       for (final MapEntry(key: vertexEntry, value: vertexGlsl)
           in compiled.vertexGlsl.entries)
         vertexEntry: {
@@ -244,6 +253,11 @@ final class FmatRuntimeCompiler {
     // engine's motion vectors.
     var velocityEntry = velocityVertexEntryName(compiled.sidecar);
     var withoutVelocity = false;
+    // So is the shadow transmission entry, leaving the material's flat tint.
+    var transmissionEntry = materialHasShadowTransmission(compiled.material)
+        ? shadowTransmissionEntryName(compiled.material)
+        : null;
+    var withoutTransmission = false;
     while (true) {
       final args = shaderBundleImpellercArguments(
         outputBundleFilePath: bundleFile.uri,
@@ -266,7 +280,9 @@ final class FmatRuntimeCompiler {
                   key: File(file).readAsStringSync(),
             });
         problems.removeWhere((entry, _) {
-          if (entry == velocityEntry) return false;
+          if (entry == velocityEntry || entry == transmissionEntry) {
+            return false;
+          }
           return withoutDepthPasses || !depthSurfaceOwners.containsKey(entry);
         });
         if (problems.isEmpty) break;
@@ -275,6 +291,7 @@ final class FmatRuntimeCompiler {
       final blamed = entriesFailingOnlyIn(log, {
         if (!withoutDepthPasses) ...depthSurfaceOwners.keys,
         if (velocityEntry != null) velocityEntry,
+        if (transmissionEntry != null) transmissionEntry,
       }, manifest.keys.toSet());
       if (blamed == null) {
         throw FmatCompileException('impellerc failed for "$entryName":\n$log');
@@ -287,6 +304,16 @@ final class FmatRuntimeCompiler {
           'flutter_scene: material "$entryName" draws without its velocity '
           'vertex variant, so its motion vectors follow its node and not its '
           'vertex stage. The variant failed to build:\n$log',
+        );
+      }
+      if (transmissionEntry != null && blamed.contains(transmissionEntry)) {
+        manifest.remove(transmissionEntry);
+        transmissionEntry = null;
+        withoutTransmission = true;
+        stderr.writeln(
+          'flutter_scene: material "$entryName" draws without its '
+          'ShadowTransmission() hook, so it tints no shadow. A light\'s view '
+          'offers no scene inputs or lighting. The hook failed to build:\n$log',
         );
       }
       if (!blamed.any(depthSurfaceOwners.containsKey)) continue;
@@ -321,6 +348,9 @@ final class FmatRuntimeCompiler {
     var entrySidecar = compiled.sidecar;
     if (withoutDepthPasses) entrySidecar = withoutDepthSurfaces(entrySidecar);
     if (withoutVelocity) entrySidecar = withoutVelocityVertex(entrySidecar);
+    if (withoutTransmission) {
+      entrySidecar = withoutShadowTransmission(entrySidecar);
+    }
     final sidecar = <String, Object?>{entryName: entrySidecar};
 
     File(

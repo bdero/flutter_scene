@@ -357,7 +357,23 @@ abstract class Material {
   /// (about 8x atlas memory). Rendered as a single unblended depth-tested pass,
   /// so the nearest colored caster wins and overlapping colored panes do not
   /// multiply together. Null by default (zero extra shadow cost).
+  ///
+  /// A `.fmat` material that defines `vec3 ShadowTransmission()` computes
+  /// its tint per fragment instead, and this is ignored.
   Vector3? shadowTransmissionColor;
+
+  /// The material's own fragment for a light's transmission tile, or null to
+  /// write [shadowTransmissionColor]. A translucent `.fmat` that defines
+  /// `vec3 ShadowTransmission()` supplies one. Such a draw uses the full
+  /// vertex path and binds through [bindDepthSurface].
+  @internal
+  gpu.Shader? get shadowTransmissionShader => null;
+
+  /// Whether a translucent mesh with this material tints the light it lets
+  /// through to what it shadows.
+  @internal
+  bool get tintsShadows =>
+      shadowTransmissionColor != null || shadowTransmissionShader != null;
 
   /// Optional custom blend equation for translucent rendering.
   ///

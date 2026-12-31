@@ -1,0 +1,33 @@
+// A translucent lit surface whose Surface() reads the scene behind it and
+// whose ShadowTransmission() hook tints the light it lets through. The
+// hook's entry is built without the scene inputs, which a light's view
+// cannot supply.
+material {
+  name: "CorpusShadowTransmission",
+  shading_model: lit,
+  blending: alpha,
+  engine_inputs: [scene_color],
+  parameters: [
+    { type: vec4, name: tint, default: [0.3, 0.7, 0.9, 0.5] },
+    { type: float, name: phase, default: 0.0 },
+    { type: sampler2d, name: pattern, hint: default_white },
+  ],
+}
+
+fragment {
+  float Ridge(highp vec2 p) {
+    return abs(sin(p.x * 6.0 + material_params.phase) * sin(p.y * 6.0));
+  }
+
+  void Surface(inout MaterialInputs material) {
+    vec3 behind = GetSceneColor(vec2(0.0));
+    material.base_color = vec4(
+        mix(behind, material_params.tint.rgb, 0.5), material_params.tint.a);
+  }
+
+  vec3 ShadowTransmission() {
+    highp vec2 p = GetWorldPosition().xz;
+    float focus = 0.4 + 2.0 * Ridge(p) * texture(pattern, p).r;
+    return material_params.tint.rgb * focus;
+  }
+}

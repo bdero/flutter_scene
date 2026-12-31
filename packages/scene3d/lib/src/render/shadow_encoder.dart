@@ -212,7 +212,7 @@ class ShadowEncoder {
     if (!shadowCasterAccepted(item, _filter, _casterChannelMask)) return;
     if (_coloredTransmissionOnly) {
       if (item.material.drawsOpaque ||
-          item.material.shadowTransmissionColor == null ||
+          !item.material.tintsShadows ||
           item.material.displayReferred) {
         return;
       }
@@ -324,16 +324,22 @@ class ShadowEncoder {
     // A cutout `.fmat` casts through its own depth fragment, cut by its
     // surface alpha; it culls like a masked caster.
     // An explicitly configured mask wins over the automatic surface variant.
-    final surfaceShader =
-        _coloredTransmissionOnly || item.material.depthAlphaMasked
-        ? null
-        : item.material.depthSurfaceShader(DepthSurfaceKind.shadow);
+    // A material that computes its own tint draws its fragment into the
+    // transmission tile, which reads the full-vertex varyings as a masked
+    // caster's does.
+    final surfaceShader = _coloredTransmissionOnly
+        ? item.material.shadowTransmissionShader
+        : (item.material.depthAlphaMasked
+              ? null
+              : item.material.depthSurfaceShader(DepthSurfaceKind.shadow));
     final masked =
-        !_coloredTransmissionOnly &&
-        (surfaceShader != null || item.material.depthAlphaMasked);
-    final fragmentShader = _coloredTransmissionOnly
-        ? _transmissionShader
-        : (surfaceShader ?? (masked ? _maskedDepthShader : _depthShader));
+        surfaceShader != null ||
+        (!_coloredTransmissionOnly && item.material.depthAlphaMasked);
+    final fragmentShader =
+        surfaceShader ??
+        (_coloredTransmissionOnly
+            ? _transmissionShader
+            : (masked ? _maskedDepthShader : _depthShader));
     // A double-sided caster records every face regardless of the light's
     // caster-face mode or the material's culling, which is what closes the
     // light leak through single-sided geometry. A double-sided material casts
@@ -642,7 +648,7 @@ class ShadowEncoder {
         _transientsBuffer,
       );
     }
-    if (_coloredTransmissionOnly) {
+    if (_coloredTransmissionOnly && surfaceShader == null) {
       final tint = item.material.shadowTransmissionColor!;
       _transmissionScratch[0] = tint.x;
       _transmissionScratch[1] = tint.y;

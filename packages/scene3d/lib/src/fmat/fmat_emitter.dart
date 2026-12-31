@@ -292,22 +292,41 @@ Set<String> lightingHooksIn(String fragmentSource) {
   return hooks;
 }
 
-/// [fragmentSource] keeping only the function definitions `Surface()` can
+final _shadowTransmissionHookPattern = RegExp(
+  r'(?:^|[\s;}])vec3\s+ShadowTransmission\s*\(\s*(?:void\s*)?\)',
+  multiLine: true,
+);
+
+/// Whether [material]'s fragment source defines `vec3 ShadowTransmission()`,
+/// the light a translucent surface lets through to what it shadows, and the
+/// material is one that can cast it (a translucent surface that is not a
+/// shadow catcher).
+bool materialHasShadowTransmission(FmatDocument material) =>
+    material.domain == FmatDomain.surface &&
+    material.blending != FmatBlending.opaque &&
+    material.shadingModel != FmatShadingModel.shadowCatcher &&
+    _shadowTransmissionHookPattern.hasMatch(_codeOnly(material.fragmentSource));
+
+/// The bundle entry name of [material]'s shadow transmission fragment.
+String shadowTransmissionEntryName(FmatDocument material) =>
+    '${material.name}ShadowTransmission';
+
+/// [fragmentSource] keeping only the function definitions [root] can
 /// reach. Every other one (the lighting hooks, and anything only they call)
 /// is blanked to spaces from its first token through its body, since a depth
 /// surface never calls them and does not declare the lighting types and
 /// functions they may use. Newlines stay, so `#line` still maps compiler
 /// errors to the `.fmat` source.
-String _surfaceReachableSource(String fragmentSource) {
+String _reachableSource(String fragmentSource, [String root = 'Surface']) {
   final code = _codeOnly(fragmentSource);
   final definitions = _functionDefinitions(code);
   final byName = <String, List<_FunctionDefinition>>{};
   for (final definition in definitions) {
     (byName[definition.name] ??= []).add(definition);
   }
-  if (!byName.containsKey('Surface')) return fragmentSource;
+  if (!byName.containsKey(root)) return fragmentSource;
   final reachable = <String>{};
-  final pending = ['Surface'];
+  final pending = [root];
   while (pending.isNotEmpty) {
     final name = pending.removeLast();
     if (!reachable.add(name)) continue;
@@ -497,8 +516,9 @@ String depthSurfaceEntryName(FmatDocument material, DepthSurfaceKind kind) =>
     '${material.name}${kind.suffix}';
 
 /// Emits the fragment GLSL of [material], with each of [defines] defined
-/// ahead of it. [depthSurface] asks for one of its depth passes and [text]
-/// for the variant that shades glyph quads.
+/// ahead of it. [depthSurface] asks for one of its depth passes, [text] for
+/// the variant that shades glyph quads, and [shadowTransmission] for the one
+/// that writes `ShadowTransmission()` into a light's transmission tile.
 ///
 /// With [fixedFeatures], the material's features in it are compiled in and
 /// its others out, for a variant built for one definition. Without, each
@@ -509,8 +529,10 @@ String emitFragmentGlsl(
   Iterable<String> defines = const [],
   DepthSurfaceKind? depthSurface,
   bool text = false,
+  bool shadowTransmission = false,
   Set<String>? fixedFeatures,
 }) {
+  assert(!shadowTransmission || depthSurface == null);
   if (material.domain == FmatDomain.sky) {
     return _emitSkyGlsl(
       material,
@@ -527,6 +549,11 @@ String emitFragmentGlsl(
   }
   final sb = StringBuffer();
   final lit = material.shadingModel != FmatShadingModel.unlit;
+  // A light's view has no scene color or depth to offer, so the transmission
+  // entry declares none of the scene inputs and the hook cannot read them.
+  final engineInputs = shadowTransmission
+      ? const <String>[]
+      : material.engineInputs;
 
   sb.writeln(
     '// Generated from a .fmat material by flutter_scene. '
@@ -548,7 +575,7 @@ String emitFragmentGlsl(
   // A text variant trades the SSAO sampler for its glyph data, which keeps
   // it inside the lit sampler budget.
   if (text ||
-      material.engineInputs.contains('filtered_scene_color') ||
+      engineInputs.contains('filtered_scene_color') ||
       !material.environmentLighting) {
     sb.writeln('#define FLUTTER_SCENE_SKIP_SSAO');
   }
@@ -563,7 +590,7 @@ String emitFragmentGlsl(
   // reflected at set 0, binding 0, where on Vulkan it collides with the vertex
   // stage's FrameInfo and the draw is dropped, and where the WGSL sidecar
   // cannot match it to Tint's bindings.
-  final surfaceOnly = depthSurface != null && lit;
+  final surfaceOnly = (depthSurface != null || shadowTransmission) && lit;
   if (lit &&
       material.shadingModel != FmatShadingModel.shadowCatcher &&
       !surfaceOnly) {
@@ -578,10 +605,11 @@ String emitFragmentGlsl(
   // without hardware min/max blend can emulate it against the scene snapshot.
   final minMaxEmulation =
       depthSurface == null &&
+      !shadowTransmission &&
       (material.blending == FmatBlending.min ||
           material.blending == FmatBlending.max);
   var emittedSceneColorDefine = false;
-  for (final input in material.engineInputs) {
+  for (final input in engineInputs) {
     final define = _engineInputDefines[input];
     if (define != null) {
       sb.writeln('#define $define');
@@ -600,7 +628,7 @@ String emitFragmentGlsl(
   sb.writeln('precision highp int;');
   if (!lit &&
       material.shadingModel != FmatShadingModel.shadowCatcher &&
-      !material.useEnvironment) {
+      (!material.useEnvironment || shadowTransmission)) {
     // An unlit material that never samples the engine environment must not
     // carry texture.glsl's RadianceLayoutInfo block. Nothing binds it (see
     // FmatMaterial.bind), and a fragment-stage uniform block that no
@@ -639,7 +667,7 @@ String emitFragmentGlsl(
   // writes reaches Vulkan and WebGPU as a mask of 0, dropping every sample.
   // A text entry's glyph coverage takes its place.
   final alphaToCoverage = material.alphaToCoverage && !text;
-  if (alphaToCoverage && depthSurface == null) {
+  if (alphaToCoverage && depthSurface == null && !shadowTransmission) {
     sb.writeln('#include <material_coverage.glsl>');
   }
   if (material.alphaHash) {
@@ -659,7 +687,7 @@ String emitFragmentGlsl(
   } else if (lit) {
     sb.writeln('#include <material_engine_lighting.glsl>');
     sb.writeln('#include <material_lighting.glsl>');
-  } else if (material.engineInputs.isNotEmpty || minMaxEmulation) {
+  } else if (engineInputs.isNotEmpty || minMaxEmulation) {
     // An unlit material with engine inputs (or min/max blend emulation) takes
     // the FragInfo block and the scene-input accessors without any of the
     // lighting samplers. The block costs no texture unit.
@@ -688,7 +716,7 @@ String emitFragmentGlsl(
   _writeFeatureSymbols(sb, material, fixedFeatures);
   if (uniforms.isNotEmpty ||
       samplers.isNotEmpty ||
-      material.engineInputs.isNotEmpty ||
+      engineInputs.isNotEmpty ||
       material.writesDepthOverride ||
       minMaxEmulation) {
     // Bound to zero by the runtime; main() folds the parameters and the engine
@@ -723,11 +751,11 @@ String emitFragmentGlsl(
   // The roughness-filtered scene-color atlas, sampled through
   // GetSceneColorFiltered. Its sampler follows scene_opaque_color, which the
   // shared include declared above.
-  if (material.engineInputs.contains('filtered_scene_color')) {
+  if (engineInputs.contains('filtered_scene_color')) {
     sb.writeln('#include <filtered_scene_color.glsl>');
     sb.writeln();
   }
-  if (material.engineInputs.contains('planar_reflection')) {
+  if (engineInputs.contains('planar_reflection')) {
     sb.writeln("// This surface's planar reflection capture (linear HDR),");
     sb.writeln('// with the view-projection that rendered it.');
     sb.writeln('uniform sampler2D planar_reflection;');
@@ -789,15 +817,23 @@ String emitFragmentGlsl(
 
   // Map compiler errors in the author's code back to the .fmat source line.
   sb.writeln('#line ${material.fragmentSourceLine}');
-  final fragmentSource = surfaceOnly
-      ? _surfaceReachableSource(material.fragmentSource)
-      : material.fragmentSource;
+  // The transmission entry keeps only what its hook reaches, whatever the
+  // shading model, so a Surface() that reads the scene stays out of it.
+  final fragmentSource = shadowTransmission
+      ? _reachableSource(material.fragmentSource, 'ShadowTransmission')
+      : (surfaceOnly
+            ? _reachableSource(material.fragmentSource)
+            : material.fragmentSource);
   sb.write(fragmentSource);
   if (!fragmentSource.endsWith('\n')) sb.writeln();
   sb.writeln();
 
   if (depthSurface != null) {
     _writeDepthSurfaceMain(sb, material, uniforms, samplers, depthSurface);
+    return sb.toString();
+  }
+  if (shadowTransmission) {
+    _writeShadowTransmissionMain(sb, material, uniforms, samplers);
     return sb.toString();
   }
 
@@ -916,6 +952,45 @@ String emitFragmentGlsl(
   sb.writeln('}');
 
   return sb.toString();
+}
+
+/// Writes the `main()` of a shadow transmission fragment: the tint
+/// `ShadowTransmission()` returns in rgb and the fragment's depth in a, which
+/// is what a receiver compares against to know it is behind the caster.
+void _writeShadowTransmissionMain(
+  StringBuffer sb,
+  FmatDocument material,
+  List<FmatParameter> uniforms,
+  List<FmatParameter> samplers,
+) {
+  // The main shader declares the keep-alive block only when the material
+  // has a resource to keep; this one always keeps the camera blocks.
+  if (uniforms.isEmpty && samplers.isEmpty && !material.writesDepthOverride) {
+    sb.writeln('uniform $kFragmentKeepAliveBlock { vec4 keep_alive; }');
+    sb.writeln('$kFragmentKeepAliveInstance;');
+  }
+  sb.writeln();
+  sb.writeln('void main() {');
+  sb.writeln(
+    '  frag_color = vec4(max(ShadowTransmission(), vec3(0.0)), '
+    'gl_FragCoord.z);',
+  );
+  // The engine blocks the pass binds are kept, so binding them is always
+  // valid.
+  final lit = material.shadingModel != FmatShadingModel.unlit;
+  final keepAlive = [
+    ?_fragmentKeepAliveTerm(material, uniforms, samplers, engineInputs: false),
+    'view_info.camera_forward.x',
+    if (lit) 'frag_info.camera_position.x',
+    if (material.writesDepthOverride) 'pass_depth_info.depth_params.x',
+  ].join(' + ');
+  sb.writeln('  if ($kFragmentKeepAliveInstance.keep_alive.x != 0.0) {');
+  sb.writeln(
+    '    frag_color.r += '
+    '$kFragmentKeepAliveInstance.keep_alive.x * ($keepAlive);',
+  );
+  sb.writeln('  }');
+  sb.writeln('}');
 }
 
 /// Writes the `main()` of a depth-pass fragment: the material's own
@@ -1203,12 +1278,14 @@ String? _fragmentKeepAliveTerm(
   List<FmatParameter> uniforms,
   List<FmatParameter> samplers, {
   bool includeMinMaxSceneColor = false,
+  bool engineInputs = true,
 }) {
+  final inputs = engineInputs ? material.engineInputs : const <String>[];
   final hasMinMaxSceneColor =
-      includeMinMaxSceneColor && !material.engineInputs.contains('scene_color');
+      includeMinMaxSceneColor && !inputs.contains('scene_color');
   if (uniforms.isEmpty &&
       samplers.isEmpty &&
-      material.engineInputs.isEmpty &&
+      inputs.isEmpty &&
       !material.writesDepthOverride &&
       !hasMinMaxSceneColor) {
     return null;
@@ -1221,9 +1298,9 @@ String? _fragmentKeepAliveTerm(
     if (uniforms.isNotEmpty) _paramsKeepAliveScalar(uniforms.first),
     for (final p in samplers) _samplerKeepAliveFetch(p),
     if (material.shadingModel == FmatShadingModel.unlit &&
-        (material.engineInputs.isNotEmpty || hasMinMaxSceneColor))
+        (inputs.isNotEmpty || hasMinMaxSceneColor))
       'frag_info.scene_inputs.x',
-    for (final input in material.engineInputs)
+    for (final input in inputs)
       'texture(${_engineInputSamplers[input]!}, vec2(0.0)).x',
     if (hasMinMaxSceneColor) 'texture(scene_opaque_color, vec2(0.0)).x',
     if (material.writesDepthOverride) 'pass_depth_info.depth_params.x',
@@ -2140,6 +2217,8 @@ Map<String, Object?> buildSidecar(FmatDocument material) {
         for (final kind in depthKinds)
           kind.sidecarKey: depthSurfaceEntryName(material, kind),
       },
+    if (materialHasShadowTransmission(material))
+      'shadow_transmission': shadowTransmissionEntryName(material),
     if (material.hasVertexStage)
       'vertex': <String, Object?>{
         for (final variant in kVertexVariants.keys)

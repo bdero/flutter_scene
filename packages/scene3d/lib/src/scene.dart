@@ -1696,7 +1696,7 @@ base class Scene implements SceneGraph {
       if (item.visible &&
           item.castsShadows &&
           !item.material.isOpaque() &&
-          item.material.shadowTransmissionColor != null) {
+          item.material.tintsShadows) {
         return true;
       }
     }
@@ -5214,7 +5214,7 @@ base class Scene implements SceneGraph {
       if (item.visible &&
           item.castsShadows &&
           !item.material.isOpaque() &&
-          item.material.shadowTransmissionColor != null) {
+          item.material.tintsShadows) {
         hasColoredShadowCasters = true;
         break;
       }
