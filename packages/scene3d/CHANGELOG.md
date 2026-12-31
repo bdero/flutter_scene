@@ -1,3 +1,11 @@
+## Unreleased
+
+* `AnimationPlayerComponent` plays a node's clips, with `play(name, fadeDuration:)` to crossfade, an `events` stream of timeline markers and `bindingDiagnostics` for tracks that found no target.
+* `AnimationStateMachineComponent` drives clips from bool, number and trigger parameters through states and transitions held as scene data.
+* An animation can drive a component property, a material property or a node's visibility, as well as transforms and morph weights.
+* `AnimationClip.loopBehavior` adds ping-pong playback, and `AnimationClip.addEventListener` reports each `AnimationEventMarker` the playhead crosses.
+* `.fscene` version 7 files hold animations as clip resources that an `animationPlayer` component plays, and version 6 files migrate on read.
+
 ## 0.25.3
 
 * Fix `package:scene3d/web_build.dart` putting `dart:io` on the web import graph, which cost the package its WASM-ready tag on pub.dev.

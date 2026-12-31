@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- BREAKING: `.fscene` format version 7 stores animations as `AnimationClipResource` resources that an `animationPlayer` component plays, and version 6 documents migrate on read. `AnimationSpec`, `AnimationChannelSpec`, `AnimationPathChannelSpec`, `AnimationProperty` and `SceneDocument.animations` are removed.
+- `AnimationClipResource` counts its keys, events and duration in whole frames on a `FrameRate` (default 60 a second), an authoring grid that leaves playback as smooth as before.
+- `AnimationTrackSpec` drives a transform, morph weights, visibility, a component property or a material property, from imported `SampledTrackData` or authored `KeyframedTrackData` lanes.
+- `AnimationStateMachineResource` and `BoneMapResource` hold animation state machines and rig name maps as data.
+
 ## 0.5.1
 
 - Fix `composeScene` losing the mesh data of colliders inside prefabs.
