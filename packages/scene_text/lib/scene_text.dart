@@ -69,3 +69,4 @@ export 'src/unicode/unicode_properties.dart'
         JoiningType,
         JoiningGroup,
         unicodeVersion;
+export 'src/unicode/word_dictionary.dart' show WordDictionary;

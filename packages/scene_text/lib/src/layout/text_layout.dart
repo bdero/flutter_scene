@@ -9,6 +9,7 @@ import '../unicode/bidi.dart';
 import '../unicode/line_break.dart';
 import '../unicode/segmentation.dart';
 import '../unicode/unicode_properties.dart';
+import '../unicode/word_dictionary.dart';
 import 'hyphenator.dart';
 
 part 'text_layout_queries.dart';
@@ -29,6 +30,7 @@ final class TextRunStyle {
     this.overline = false,
     this.language,
     this.hyphenator,
+    this.wordDictionaries = const [],
     this.variations = const {},
     this.opticalSizing = true,
   });
@@ -69,6 +71,12 @@ final class TextRunStyle {
   /// soft hyphens (U+00AD).
   final Hyphenator? hyphenator;
 
+  /// The words lines may break between in scripts written without spaces,
+  /// such as Thai, Lao, Khmer and Burmese. A phrase in a script with no
+  /// dictionary here breaks only where the whole phrase is wider than the
+  /// line.
+  final List<WordDictionary> wordDictionaries;
+
   /// Variable font axis values by tag, such as `wght` or `wdth`. A face
   /// without an axis ignores its value, and values are clamped to each
   /// axis's range. Each distinct set of values is an instance kept as long
@@ -97,6 +105,7 @@ final class TextRunStyle {
     bool? overline,
     String? language,
     Hyphenator? hyphenator,
+    List<WordDictionary>? wordDictionaries,
     Map<String, double>? variations,
     bool? opticalSizing,
   }) => TextRunStyle(
@@ -113,6 +122,7 @@ final class TextRunStyle {
     overline: overline ?? this.overline,
     language: language ?? this.language,
     hyphenator: hyphenator ?? this.hyphenator,
+    wordDictionaries: wordDictionaries ?? this.wordDictionaries,
     variations: variations ?? this.variations,
     opticalSizing: opticalSizing ?? this.opticalSizing,
   );
@@ -333,10 +343,11 @@ final class GlyphRun {
 /// bidirectional levels (UAX #9), splits into runs of one level, script and
 /// font, choosing fonts per grapheme cluster, and shapes each run in its own
 /// direction. Lines break greedily at line break opportunities (UAX #14),
-/// at soft hyphens and a style's hyphenation points, and inside a word only
-/// when the word alone is wider than [maxWidth]. A line's ends are shaped
-/// again where the break falls between glyphs that shaped together, and its
-/// runs are then placed in visual order.
+/// at soft hyphens and a style's hyphenation points, between the words a
+/// style's dictionaries find in scripts written without spaces, and inside
+/// a word only when the word alone is wider than [maxWidth]. A line's ends
+/// are shaped again where the break falls between glyphs that shaped
+/// together, and its runs are then placed in visual order.
 ///
 /// Text offsets are UTF-16 code units, as Flutter's text APIs count them.
 // TODO(text-layout-speed): a warm re-layout spends its time in per-cluster
@@ -533,6 +544,9 @@ final class TextLayout {
   late final List<int> _wordBreaks = wordBoundaries(text).toList();
 
   late final List<int> _spanStarts;
+  late final bool _usesDictionaries = _spans.any(
+    (span) => span.style.wordDictionaries.isNotEmpty,
+  );
   late final List<_LineCells> _cells;
 
   void _layout() {
@@ -887,6 +901,7 @@ final class _Paragraph {
           ? _hyphenBreak
           : _canBreak;
     }
+    if (layout._usesDictionaries) _breakWords();
     for (final item in items) {
       final hyphenator = item.style.hyphenator;
       if (hyphenator == null || item.placeholder != null) continue;
@@ -979,6 +994,43 @@ final class _Paragraph {
         breakKind: kind,
       );
     }
+  }
+
+  // Marks the boundaries the styles' dictionaries find between words.
+  // Neighboring spans with the same dictionaries are split as one, so a
+  // boundary can fall where only the style changes.
+  void _breakWords() {
+    final text = layout.text;
+    final spans = layout._spans;
+    for (var from = start; from < end;) {
+      var span = layout._spanAt(from);
+      final dictionaries = spans[span].style.wordDictionaries;
+      while (layout._spanEnd(span) < end &&
+          _sameDictionaries(
+            spans[span + 1].style.wordDictionaries,
+            dictionaries,
+          )) {
+        span++;
+      }
+      final to = math.min(layout._spanEnd(span), end);
+      for (final at in dictionaryBreaks(text, from, to, dictionaries)) {
+        if (breakKind[at - start] != _noBreak) continue;
+        breakKind[at - start] = _canBreak;
+      }
+      from = to;
+    }
+  }
+
+  static bool _sameDictionaries(
+    List<WordDictionary> a,
+    List<WordDictionary> b,
+  ) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
   }
 
   // Marks the hyphenation points of the words in [item].

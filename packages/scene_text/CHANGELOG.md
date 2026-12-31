@@ -1,3 +1,7 @@
+## Unreleased
+
+* `TextRunStyle.wordDictionaries` breaks lines between the words of Thai, Lao, Khmer and Burmese, with a `WordDictionary` from `package:scene_text/dictionaries/` (`thaiDictionary`, `laoDictionary`, `khmerDictionary`, `burmeseDictionary`) or from an app's own word list.
+
 ## 0.1.1
 
 * WOFF2 fonts decode with the package's own Brotli decoder, so `scene_text` no longer depends on a third-party one.

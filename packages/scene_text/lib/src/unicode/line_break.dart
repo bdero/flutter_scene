@@ -1,4 +1,5 @@
 import 'unicode_properties.dart';
+import 'word_dictionary.dart';
 
 /// An allowed line break before [index], measured in UTF-16 code units.
 final class LineBreakOpportunity {
@@ -17,7 +18,16 @@ final class LineBreakOpportunity {
 /// The final break is mandatory, including for an empty range. A surrogate
 /// cut by a range endpoint is treated as an isolated code unit. Invalid
 /// ranges throw [RangeError].
-List<LineBreakOpportunity> lineBreaks(String text, [int start = 0, int? end]) {
+///
+/// The default rules never break inside a run of a script written without
+/// spaces, such as Thai. [dictionaries] add a break at each word boundary
+/// they find in such a run and change nothing else.
+List<LineBreakOpportunity> lineBreaks(
+  String text, [
+  int start = 0,
+  int? end,
+  List<WordDictionary> dictionaries = const [],
+]) {
   final limit = RangeError.checkValidRange(start, end, text.length);
   final units = _lineUnits(text, start, limit);
   final breaks = <LineBreakOpportunity>[];
@@ -54,7 +64,19 @@ List<LineBreakOpportunity> lineBreaks(String text, [int start = 0, int? end]) {
   }
   // LB3. The end always terminates the last line.
   breaks.add(LineBreakOpportunity(limit, mandatory: true));
-  return breaks;
+  if (dictionaries.isEmpty) return breaks;
+  final words = dictionaryBreaks(text, start, limit, dictionaries);
+  if (words.isEmpty) return breaks;
+  final merged = <LineBreakOpportunity>[];
+  var next = 0;
+  for (final opportunity in breaks) {
+    for (; next < words.length && words[next] <= opportunity.index; next++) {
+      if (words[next] == opportunity.index) continue;
+      merged.add(LineBreakOpportunity(words[next], mandatory: false));
+    }
+    merged.add(opportunity);
+  }
+  return merged;
 }
 
 typedef _Lb = LineBreakClass;
@@ -101,7 +123,7 @@ List<_LineUnit> _lineUnits(String text, int start, int end) {
       case _Lb.conditionalJapaneseStarter:
         type = _Lb.nonstarter;
       case _Lb.complexContext:
-        // TODO(text-dictionary-breaks): Add dictionary boundaries for SA runs.
+        // Word boundaries inside a run of these come from [dictionaryBreaks].
         final category = UnicodeProperties.generalCategory(cp);
         type =
             category == GeneralCategory.nonspacingMark ||
