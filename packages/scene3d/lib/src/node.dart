@@ -138,7 +138,8 @@ base class Node implements SceneGraph {
   /// {@category Rendering}
   Vector4? get highlightColor => _highlightColor;
   set highlightColor(Vector4? value) {
-    if (_highlightColor == value) return;
+    // By identity, so an equal vector still replaces the one held.
+    if (identical(_highlightColor, value)) return;
     _highlightColor = value;
     markPrePassDirty();
   }
@@ -1049,11 +1050,11 @@ base class Node implements SceneGraph {
   void _mount(RenderScene renderScene) {
     _renderScene = renderScene;
     _visitMutable(_components, (component) => component.mount());
-    _visitMutable(children, (child) => child._mount(renderScene));
+    _visitMutable(_childList, (child) => child._mount(renderScene));
   }
 
   void _unmount() {
-    _visitMutable(children, (child) => child._unmount());
+    _visitMutable(_childList, (child) => child._unmount());
     _visitMutable(_components, (component) => component.unmount());
     _renderScene = null;
   }
@@ -1100,7 +1101,7 @@ base class Node implements SceneGraph {
       }
     }
 
-    for (final child in children) {
+    for (final child in _childList) {
       final childBounds = child.combinedLocalBounds;
       if (childBounds == null) {
         subtreeBounded = false;
@@ -1336,7 +1337,7 @@ base class Node implements SceneGraph {
     // An already-dirty node has an already-dirty subtree, so stop.
     if (_worldTransformDirty) return;
     _worldTransformDirty = true;
-    for (final child in children) {
+    for (final child in _childList) {
       child._markWorldTransformDirty();
     }
   }
@@ -1858,7 +1859,7 @@ base class Node implements SceneGraph {
     for (final component in _components) {
       if (component.requiresContinuousTick) return true;
     }
-    for (final child in children) {
+    for (final child in _childList) {
       if (child.hasActiveWork) return true;
     }
     return false;
@@ -1892,6 +1893,9 @@ base class Node implements SceneGraph {
   /// visible, and defaults to `true` for the root.
   void scenePrePass(double deltaSeconds, [bool ancestorsVisible = true]) {
     final walkRoot = _isSceneRoot || _parent == null;
+    // A walk begun inside another one (a component pre-passing a tree of its
+    // own) hands the outer walk its count back.
+    final outerTreeIndex = _nextTreeIndex;
     if (walkRoot) {
       _nextTreeIndex = 0;
       // A shared input changed since the last walk (or a debug view needs
@@ -1910,7 +1914,10 @@ base class Node implements SceneGraph {
       // Same place in the tree as last frame and nothing changed: every
       // tree index, visibility flag and render item below is current.
       _nextTreeIndex += _prePassSubtreeSize;
-      if (walkRoot) PrePassEpoch.skipping = false;
+      if (walkRoot) {
+        PrePassEpoch.skipping = false;
+        _nextTreeIndex = outerTreeIndex;
+      }
       return;
     }
     assert(() {
@@ -1981,8 +1988,14 @@ base class Node implements SceneGraph {
     }
     _prePassSubtreeSize = _nextTreeIndex - _treeIndex;
     _prePassAncestorsVisible = ancestorsVisible;
-    _prePassSettled = settled && !_prePassDirty && !_prePassWalkAll;
-    if (walkRoot) PrePassEpoch.skipping = false;
+    // Only a plain node settles, since a subclass may override this method
+    // with work of its own for every frame.
+    _prePassSettled =
+        settled && !_prePassDirty && !_prePassWalkAll && runtimeType == Node;
+    if (walkRoot) {
+      PrePassEpoch.skipping = false;
+      _nextTreeIndex = outerTreeIndex;
+    }
   }
 
   /// Refreshes render items and visibility flags across this subtree without
@@ -1991,6 +2004,8 @@ base class Node implements SceneGraph {
   /// even before the scene has rendered a frame.
   @internal
   void syncRenderItems([bool ancestorsVisible = true]) {
+    // The items change here without a walk, so the next walk visits them.
+    markPrePassDirty();
     _effectiveVisible = ancestorsVisible && visible;
     if (_effectiveVisible) {
       for (final meshComponent in _meshComponents) {
@@ -2007,7 +2022,7 @@ base class Node implements SceneGraph {
         instancedMeshComponent.hideRenderItem();
       }
     }
-    for (final child in children) {
+    for (final child in _childList) {
       child.syncRenderItems(_effectiveVisible);
     }
   }
@@ -2040,6 +2055,6 @@ base class Node implements SceneGraph {
   /// children, matching [scenePrePass].
   void sceneFixedPass(double fixedDt) {
     _visitMutable(_components, (component) => component.fixedTick(fixedDt));
-    _visitMutable(children, (child) => child.sceneFixedPass(fixedDt));
+    _visitMutable(_childList, (child) => child.sceneFixedPass(fixedDt));
   }
 }

@@ -1,6 +1,5 @@
 ## Unreleased
 
-* The scene pre-pass steps over subtrees that have not changed since the last frame, so a large static scene no longer walks every node each frame. `Mesh.primitives(...)` keeps its own copy of the list it is given, so edit `mesh.primitives` afterwards, not that list.
 * `TerrainComponent` draws sculptable ground over a sparse grid of `TerrainData` regions, with level of detail, physics colliders, and holes that cut rendering, shadows and collision alike. See [terrain.md](https://github.com/bdero/flutter_scene/blob/master/doc/terrain.md).
 * `TerrainPalette` shades it with up to 32 `TerrainLayer`s of albedo, normal, and occlusion and roughness textures, blended by height, projected from the side on cliffs, and placed by slope until painted.
 * `sculptTerrain`, `paintTerrainLayer` and `paintTerrainHole` edit terrain live with a `TerrainBrush`, and `TerrainFoliageRecipe` grows instanced meshes on a layer around the camera.
@@ -9,6 +8,8 @@
 * `Node.localTransform` and the `Node` constructor copy the matrix they are given, so one scratch matrix can set many nodes.
 * `RenderView.clearColor` and `RenderView.includeSkybox` give one view its own clear color and leave the scene skybox out of it.
 * Animated skeletons update with fewer temporary objects, and find their keyframes with a binary search.
+* The per-frame scene walk skips subtrees that have not changed since their last visit, so static content costs it next to nothing.
+* `Mesh.primitives(primitives:)` copies the list it is given, so edit `Mesh.primitives` afterwards and not that list.
 * Fix cooked textures flattening the alpha of any block with a single color, which banded soft sprites and masks.
 * Light channel masks no longer turn off froxel clustering for the frame.
 * Fix a shadow catcher drawing the directional light's shadow when its node is outside that light's channels.

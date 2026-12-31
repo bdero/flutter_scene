@@ -6,7 +6,6 @@ import 'package:scene3d/src/light.dart' show ShadowCastingMode;
 import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/mesh.dart';
 import 'package:scene3d/src/node.dart';
-import 'package:scene3d/src/pre_pass_epoch.dart';
 import 'package:scene3d/src/render/render_scene.dart';
 
 /// An engine [Component] that draws a [Mesh].
@@ -144,6 +143,8 @@ class MeshComponent extends Component {
     if (!isMounted) return;
     final renderScene = node.internalRenderScene;
     if (renderScene == null) return;
+    // New items hold nothing yet, so the next walk visits the node.
+    node.markPrePassDirty();
     for (final primitive in _mesh.primitives) {
       final item =
           RenderItem(geometry: primitive.geometry, material: primitive.material)
@@ -239,7 +240,7 @@ class MeshComponent extends Component {
           item.shadowCastingMode == node.shadowCastingMode &&
           item.receivesShadows == node.receivesShadows &&
           item.primitiveCastsShadow == primitive.castsShadow &&
-          item.highlightColor == node.highlightColor &&
+          identical(item.highlightColor, node.highlightColor) &&
           _boundsVersions[index] == item.geometry.localBoundsVersion;
     }
     if (staticStateUnchanged) {
@@ -260,7 +261,7 @@ class MeshComponent extends Component {
         // plain component's node can settle; subclasses (particles, trails)
         // rebuild their geometry every frame and are walked every frame.
         if (_plain) item.geometry.prePassWatched = true;
-        if (item.material is VaryingDrawsNothing) settled = false;
+        if (item.material.drawsNothingCanChange) settled = false;
         if (!item.isMoving) continue;
         item.isMoving = false;
         item.previousWorldTransform.setFrom(item.worldTransform);
