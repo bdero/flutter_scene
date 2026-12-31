@@ -33,7 +33,7 @@ import { createReadStream, existsSync, mkdtempSync, readdirSync, rmSync, statSyn
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize, resolve } from 'node:path';
-import { gzipSync, inflateSync } from 'node:zlib';
+import { brotliCompressSync, constants as zlib, gzipSync, inflateSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 
 const args = { path: '/', wait: 'ready', timeout: 120, flags: [], width: 1280, height: 800 };
@@ -389,6 +389,17 @@ function gzipSize(file) {
   return gzipSizes.get(file);
 }
 
+// The size a host that serves brotli sends, at its strongest setting.
+const brotliSizes = new Map();
+function brotliSize(file) {
+  if (!brotliSizes.has(file)) {
+    brotliSizes.set(file, brotliCompressSync(readFileSync(file), {
+      params: { [zlib.BROTLI_PARAM_QUALITY]: zlib.BROTLI_MAX_QUALITY },
+    }).length);
+  }
+  return brotliSizes.get(file);
+}
+
 // The files in [requests], with totals overall and by kind. Paths matching
 // [exclude], or not matching [include] when given, are listed apart and stay
 // out of every total.
@@ -399,21 +410,24 @@ function describeDownload(root, requests, exclude, include) {
     kind: kindOf(request.path),
     bytes: request.bytes,
     gzipBytes: gzipSize(join(root, request.path)),
+    brotliBytes: brotliSize(join(root, request.path)),
   })).sort((a, b) => b.gzipBytes - a.gzipBytes);
   const counts = (file) =>
     !exclude?.test(file.path) && (include?.test(file.path) ?? true);
   const counted = files.filter(counts);
   const byKind = {};
   for (const file of counted) {
-    const kind = (byKind[file.kind] ??= { files: 0, bytes: 0, gzipBytes: 0 });
+    const kind = (byKind[file.kind] ??= { files: 0, bytes: 0, gzipBytes: 0, brotliBytes: 0 });
     kind.files++;
     kind.bytes += file.bytes;
     kind.gzipBytes += file.gzipBytes;
+    kind.brotliBytes += file.brotliBytes;
   }
   return {
     files: counted.length,
     bytes: sum(counted.map((file) => file.bytes)),
     gzipBytes: sum(counted.map((file) => file.gzipBytes)),
+    brotliBytes: sum(counted.map((file) => file.brotliBytes)),
     byKind,
     byFile: counted,
     excluded: files.filter((file) => !counts(file)),
@@ -439,11 +453,11 @@ function summarize(report) {
       + (report.network ? `, ${report.network}` : ''));
   }
   const download = report.download;
-  lines.push('', `${'kind'.padEnd(10)}${'files'.padStart(6)}${'raw'.padStart(11)}${'gzip'.padStart(11)}`);
+  lines.push('', `${'kind'.padEnd(10)}${'files'.padStart(6)}${'raw'.padStart(11)}${'gzip'.padStart(11)}${'brotli'.padStart(11)}`);
   for (const [kind, total] of Object.entries(download.byKind).sort((a, b) => b[1].gzipBytes - a[1].gzipBytes)) {
-    lines.push(`${kind.padEnd(10)}${String(total.files).padStart(6)}${kb(total.bytes)}${kb(total.gzipBytes)}`);
+    lines.push(`${kind.padEnd(10)}${String(total.files).padStart(6)}${kb(total.bytes)}${kb(total.gzipBytes)}${kb(total.brotliBytes)}`);
   }
-  lines.push(`${'total'.padEnd(10)}${String(download.files).padStart(6)}${kb(download.bytes)}${kb(download.gzipBytes)}`, '');
+  lines.push(`${'total'.padEnd(10)}${String(download.files).padStart(6)}${kb(download.bytes)}${kb(download.gzipBytes)}${kb(download.brotliBytes)}`, '');
   for (const file of download.byFile) {
     lines.push(`${kb(file.bytes)}${kb(file.gzipBytes)}  ${file.path}`);
   }

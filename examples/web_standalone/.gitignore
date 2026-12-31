@@ -8,6 +8,6 @@ web/packages/
 web/scene_assets.json
 web/assets/
 web/*.dart.js*
-web/main.wasm*
-web/main.mjs
-web/main.support.js
+web/*.wasm*
+web/*.mjs
+web/*.support.js

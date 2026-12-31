@@ -6,6 +6,7 @@ import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_core/src/base/foundation.dart';
 
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene3d/src/shader_chunks.dart' show ShaderChunk;
 import 'package:scene3d/src/render/render_pass_compat.dart';
 
 import 'package:scene3d/src/post_process/post_process.dart';
@@ -116,6 +117,9 @@ Size2D bloomBaseSize(Size2D dimension, {double? reference}) {
 /// Each step is its own full-screen pass, so the chain needs no compute
 /// shaders or mipmap generation and runs on the WebGL2 backend.
 class BloomPass extends RenderGraphPass {
+  @override
+  List<String> get shaderChunks => const [ShaderChunk.bloom];
+
   BloomPass({required Size2D dimensions, required BloomSettings settings})
     : _dimensions = dimensions,
       _settings = settings;
