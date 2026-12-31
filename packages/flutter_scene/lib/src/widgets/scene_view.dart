@@ -336,7 +336,8 @@ class SceneView extends StatefulWidget {
   ///
   /// Leave `true` (the default) for animated content. Set `false` for a static
   /// scene that only needs to repaint when the app rebuilds the view (for
-  /// example with a new [camera]).
+  /// example with a new [camera]) or calls
+  /// [SceneViewController.requestFrame].
   ///
   /// It can change over the view's life, to pause a view that is hidden, say.
   /// Turning it back on continues the view's elapsed time from where it
@@ -403,6 +404,10 @@ class SceneView extends StatefulWidget {
   /// saves power. Skipped refreshes neither call [onTick] nor repaint. When
   /// the measured display cadence allows it, the ticker sleeps through
   /// skipped refreshes without requesting a Flutter frame.
+  ///
+  /// A change to the scene keeps the cap and shows on the next paced frame.
+  /// To pace the view yourself, turn [autoTick] off and call
+  /// [SceneViewController.requestFrame] for each frame.
   final double? maxFrameRate;
 
   /// Resources this view waits for before it reveals the scene.
