@@ -39,6 +39,11 @@ class _StubMaterial extends Material {
   ) => throw UnsupportedError('Stub material is not renderable');
 }
 
+// Draws a mesh, and says nothing about cloning.
+class _CustomMeshComponent extends MeshComponent {
+  _CustomMeshComponent(super.mesh);
+}
+
 void main() {
   test('clones get independent materials but share geometry', () {
     final geometry = _StubGeometry();
@@ -65,5 +70,62 @@ void main() {
     expect(a.mesh, isNot(same(b.mesh)));
     expect(a.mesh, isNot(same(template.mesh)));
     expect(a.mesh!.primitives.single, isNot(same(b.mesh!.primitives.single)));
+  });
+
+  test('a clone keeps its levels of detail', () {
+    final levels = [
+      for (final size in [0.4, 0.1, 0.0])
+        LodLevel(
+          geometry: _StubGeometry(),
+          material: _StubMaterial(),
+          screenSize: size,
+        ),
+    ];
+    final lod = LodComponent(
+      levels,
+      lodBias: 2,
+      hysteresis: 0.3,
+      blendRange: 0.05,
+    );
+    final clone = (Node()..addComponent(lod)).clone();
+
+    final copy = clone.getComponents<MeshComponent>().single as LodComponent;
+    expect(copy.levels, levels);
+    expect(copy.lodBias, 2);
+    expect(copy.hysteresis, 0.3);
+    expect(copy.blendRange, 0.05);
+
+    // Tuning or reskinning the clone leaves the original alone.
+    copy.lodBias = 1;
+    clone.mesh!.primitives.single.material = _StubMaterial();
+    expect(lod.lodBias, 2);
+    expect(lod.mesh.primitives.single.material, same(levels.first.material));
+  });
+
+  test('a clone keeps every mesh of a node', () {
+    final meshes = [
+      for (var i = 0; i < 2; i++) Mesh(_StubGeometry(), _StubMaterial()),
+    ];
+    final node = Node();
+    for (final mesh in meshes) {
+      node.addComponent(MeshComponent(mesh));
+    }
+
+    final copies = node.clone().getComponents<MeshComponent>().toList();
+    expect(
+      [for (final copy in copies) copy.mesh.primitives.single.geometry],
+      [for (final mesh in meshes) mesh.primitives.single.geometry],
+    );
+    expect(copies.first.mesh, isNot(same(meshes.first)));
+  });
+
+  test('a mesh component that does not clone leaves its mesh', () {
+    final geometry = _StubGeometry();
+    final node = Node()
+      ..addComponent(_CustomMeshComponent(Mesh(geometry, _StubMaterial())));
+
+    final copy = node.clone().getComponents<MeshComponent>().single;
+    expect(copy, isNot(isA<_CustomMeshComponent>()));
+    expect(copy.mesh.primitives.single.geometry, same(geometry));
   });
 }

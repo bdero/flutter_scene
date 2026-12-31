@@ -127,6 +127,15 @@ class MeshComponent extends Component {
   @internal
   List<double>? initialMorphWeights;
 
+  /// Clones the mesh wrapper, so each instance owns its primitives (and can be
+  /// reskinned independently); the geometry and materials stay shared.
+  ///
+  /// A subclass has more state than its mesh, so it does not clone unless it
+  /// overrides this.
+  @override
+  Component? cloneFor(Node cloneOwner) =>
+      _plain ? MeshComponent(mesh.clone()) : null;
+
   @override
   void onMount() {
     _registerRenderItems();

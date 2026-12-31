@@ -1,5 +1,7 @@
+import 'package:scene3d/src/components/component.dart';
 import 'package:scene3d/src/components/mesh_component.dart';
 import 'package:scene3d/src/mesh.dart';
+import 'package:scene3d/src/node.dart';
 import 'package:scene3d/src/render/lod.dart';
 
 /// A [MeshComponent] that draws one of several level-of-detail variants of an
@@ -81,6 +83,15 @@ class LodComponent extends MeshComponent {
   /// detail farther away; below `1` drops detail sooner. Settable at runtime.
   double get lodBias => _selection.lodBias;
   set lodBias(double value) => _selection.lodBias = value;
+
+  /// Clones share the levels, and each selects its own.
+  @override
+  Component? cloneFor(Node cloneOwner) => LodComponent(
+    _selection.levels,
+    lodBias: lodBias,
+    hysteresis: hysteresis,
+    blendRange: blendRange,
+  )..mesh = mesh.clone();
 
   @override
   void onRenderItemsRegistered() {

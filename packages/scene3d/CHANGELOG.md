@@ -12,6 +12,7 @@
 * `Scene.shownFrameCount` counts the frames a scene has drawn and shown, and stays at zero while it waits on something it draws with, so a loading screen knows when the first frame is up.
 * Web builds ship their shader source without indentation, blank lines or comment lines, about a tenth less to download.
 * `BrowserSceneView.frameCount` counts frames shown, not ones a scene held while it waited on a resource.
+* Fix `Node.clone` keeping only the highest level of a `LodComponent`, and only the first of several `MeshComponent`s.
 
 ## 0.25.2
 
