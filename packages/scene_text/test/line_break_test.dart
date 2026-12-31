@@ -3,6 +3,10 @@ library;
 
 import 'dart:io';
 
+import 'package:scene_text/dictionaries/burmese.dart';
+import 'package:scene_text/dictionaries/khmer.dart';
+import 'package:scene_text/dictionaries/lao.dart';
+import 'package:scene_text/dictionaries/thai.dart';
 import 'package:scene_text/src/unicode/line_break.dart';
 import 'package:scene_text/src/unicode/unicode_properties.dart';
 import 'package:test/test.dart';
@@ -60,6 +64,43 @@ void main() {
     stdout.writeln('LineBreakTest.txt lines $cases failures $failures');
     expect(cases, greaterThan(0));
     expect(failures, 0, reason: details.join('\n'));
+  }, skip: file.existsSync() ? false : 'Unicode conformance data absent');
+
+  test('dictionaries only add breaks between complex context characters', () {
+    final dictionaries = [
+      thaiDictionary,
+      laoDictionary,
+      khmerDictionary,
+      burmeseDictionary,
+    ];
+    var added = 0;
+    for (final source in file.readAsLinesSync()) {
+      final data = source.split('#').first.trim();
+      if (data.isEmpty) continue;
+      final text = String.fromCharCodes([
+        for (final field in data.split(RegExp(r'\s+')))
+          if (field != '÷' && field != '×') int.parse(field, radix: 16),
+      ]);
+      final plain = _opportunities(text);
+      final words = [
+        for (final o in lineBreaks(text, 0, null, dictionaries))
+          (o.index, o.mandatory),
+      ];
+      expect(words, containsAllInOrder(plain), reason: source);
+      for (final (index, mandatory) in words) {
+        if (plain.contains((index, mandatory))) continue;
+        added++;
+        expect(mandatory, isFalse, reason: source);
+        for (final unit in [index - 1, index]) {
+          expect(
+            UnicodeProperties.lineBreak(text.codeUnitAt(unit)),
+            LineBreakClass.complexContext,
+            reason: source,
+          );
+        }
+      }
+    }
+    stdout.writeln('LineBreakTest.txt breaks added by dictionaries $added');
   }, skip: file.existsSync() ? false : 'Unicode conformance data absent');
 
   test('URL-like text can wrap after slashes', () {

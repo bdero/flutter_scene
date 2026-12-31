@@ -179,6 +179,12 @@ bool _graphemeBoundaryAt(String text, int index) {
 /// Default word boundaries in the independent range [start, end).
 ///
 /// Offsets are UTF-16 code units and include both range endpoints.
+// TODO(text-dictionary-word-boundaries): the default rules put a boundary
+// after every letter of a script written without spaces, so selecting a
+// Thai, Lao, Khmer or Burmese word selects one letter. Take word
+// dictionaries as lineBreaks does and keep, inside their runs, only the
+// boundaries dictionaryBreaks returns. TextLayout would pass the ones its
+// styles carry.
 Iterable<int> wordBoundaries(String text, [int start = 0, int? end]) sync* {
   final limit = RangeError.checkValidRange(start, end, text.length);
   // WB1.

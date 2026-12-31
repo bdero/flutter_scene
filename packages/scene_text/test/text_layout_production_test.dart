@@ -4,6 +4,7 @@ library;
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:scene_text/dictionaries/thai.dart';
 import 'package:scene_text/scene_text.dart';
 import 'package:test/test.dart';
 
@@ -313,6 +314,65 @@ void main() {
       expect(_lineTexts(layout), ['hyphen', 'ation']);
       expect(_glyphNames(layout, 0).last, 'hyphentwo');
       expect(layout.lines[0].width, _near(30 + 3.1));
+    });
+  });
+
+  // The font has no Thai, so every character is a missing glyph 5 wide.
+  group('word dictionaries', () {
+    // ฉัน, กิน, ข้าว, ที่ and บ้าน.
+    const phrase = 'ฉันกินข้าวที่บ้าน';
+    final thai = _style.copyWith(wordDictionaries: [thaiDictionary]);
+    List<String> lines(List<StyledText> spans) =>
+        _lineTexts(TextLayout(_fonts, spans, maxWidth: 40));
+
+    test('break an unspaced phrase between its words', () {
+      expect(lines([StyledText(phrase, thai)]), ['ฉันกิน', 'ข้าวที่', 'บ้าน']);
+      // Without one the phrase is a single word, cut where the line ends.
+      expect(lines([const StyledText(phrase, _style)]), [
+        'ฉันกินข้',
+        'าวที่บ้า',
+        'น',
+      ]);
+    });
+
+    test('leave other break opportunities alone', () {
+      const text = 'ab ฉันกิน\nข้าว cd-ef';
+      final plain = TextLayout(_fonts, [const StyledText(text, _style)]);
+      final words = TextLayout(_fonts, [StyledText(text, thai)]);
+      expect(_lineTexts(words), _lineTexts(plain));
+      expect(lines([StyledText(text, thai)]), [
+        'ab ฉัน',
+        'กิน\n',
+        'ข้าว cd-',
+        'ef',
+      ]);
+    });
+
+    test('split spans that share dictionaries as one run', () {
+      final same = _style.copyWith(
+        color: 0xffff0000,
+        wordDictionaries: [thaiDictionary],
+      );
+      for (final cut in [6, 8]) {
+        expect(
+          lines([
+            StyledText(phrase.substring(0, cut), thai),
+            StyledText(phrase.substring(cut), same),
+          ]),
+          ['ฉันกิน', 'ข้าวที่', 'บ้าน'],
+          reason: '$cut',
+        );
+      }
+    });
+
+    test('split only the spans that have one', () {
+      expect(
+        lines([
+          const StyledText('ฉันกิน', _style),
+          StyledText('ข้าวที่บ้าน', thai),
+        ]),
+        ['ฉันกินข้', 'าวที่', 'บ้าน'],
+      );
     });
   });
 
