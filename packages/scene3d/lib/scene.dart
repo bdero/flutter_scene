@@ -272,6 +272,7 @@ export 'src/geometry/points_geometry.dart'
 export 'src/material/points_material.dart' show PointShape, PointsMaterial;
 export 'src/points/point_cloud.dart'
     show PointChunk, PointCloud, PointColorSpace;
+export 'src/post_process/eye_dome_lighting.dart' show EyeDomeLighting;
 export 'src/geometry/splat_geometry.dart' show SplatCropMode;
 export 'src/splats/gaussian_splats.dart' show GaussianSplats;
 export 'src/splats/splat_codec.dart' show SplatFormat;
