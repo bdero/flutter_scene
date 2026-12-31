@@ -505,7 +505,7 @@ final class DrawList2D {
         _spareLists.add(list);
         return;
       }
-      target = LayerTextures.instance.render(
+      target = LayerTextures.instance.tryRender(
         list,
         originX,
         originY,
@@ -513,6 +513,23 @@ final class DrawList2D {
         height,
         scale,
       );
+      if (target == null) {
+        // No texture to be had, so the content draws without the layer.
+        if (!layer.alphaFromLuminance) {
+          _target.appendTransformed(
+            list,
+            a: 1,
+            b: 0,
+            c: 0,
+            d: 1,
+            tx: 0,
+            ty: 0,
+            ma: layer.opacity,
+          );
+        }
+        _spareLists.add(list);
+        return;
+      }
       _renderedLayers.add(
         _RenderedLayer(target, originX, originY, scale, _snapshot(list)),
       );
@@ -521,8 +538,10 @@ final class DrawList2D {
     // The layer's rect, or for a mode that changes what a clear source
     // covers (a mask's dstIn), everything drawn under it so far, as
     // Flutter's canvas composites an unbounded layer over the whole clip.
-    // Outside the layer the sampler clamps to its clear margin.
+    // Outside the layer the sampler reads its clear margin, or the clear
+    // texels past it in a texture larger than the layer.
     final w = width / scale, h = height / scale;
+    final tw = target.textureWidth / scale, th = target.textureHeight / scale;
     var (qx0, qy0, qx1, qy1) = (originX, originY, originX + w, originY + h);
     final under = _zeroSensitive(layer.blendMode)
         ? _target.layerBounds()
@@ -548,10 +567,10 @@ final class DrawList2D {
       ayY: qy1 - qy0,
       originX: qx0,
       originY: qy0,
-      u0: (qx0 - originX) / w,
-      v0: (qy0 - originY) / h,
-      u1: (qx1 - originX) / w,
-      v1: (qy1 - originY) / h,
+      u0: (qx0 - originX) / tw,
+      v0: (qy0 - originY) / th,
+      u1: (qx1 - originX) / tw,
+      v1: (qy1 - originY) / th,
       r: 1,
       g: 1,
       b: 1,
