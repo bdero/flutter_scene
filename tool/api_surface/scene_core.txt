@@ -1,0 +1,77 @@
+package:scene_core/browser.dart
+  BrowserSceneHost class
+  CanvasPresenter class
+  UrlAssetSource class
+  installBrowserHost function
+package:scene_core/gpu.dart
+  ExternalTargetHandleKind enum
+  GpuComputeLimits class
+  GpuComputePipeline class
+  GpuPresentStatus enum
+  GpuSurface class
+  GpuSurfaceFrame class
+  GpuTextureLimits class
+  IndexType enum
+  MinMagFilter enum
+  MipFilter enum
+  PixelFormat enum
+  PrimitiveType enum
+  SamplerAddressMode enum
+  SamplerOptions class
+  Shader class
+  ShaderLibrary class
+  StorageMode enum
+  Texture class
+  VertexFormat enum
+  VertexStepMode enum
+  adoptBackendTexture function
+  backendTextureOf function
+  computeLimits getter
+  createComputePipeline function
+  externalColorTargetsSupported getter
+  gpuBackendName getter
+  graphicsContextLost getter
+  loadShaderLibraryAsync function
+  nativeGraphicsContext getter
+  recoverLostGraphicsContext getter
+  recoverLostGraphicsContext= setter
+  resolveShaderBundleKey function
+  supportsBufferReadback getter
+  supportsCompute getter
+  supportsIndirectDispatch getter
+  supportsIndirectDraw getter
+  supportsRenderStorageBuffers getter
+  supportsStorageTextures getter
+  supportsTexture3D getter
+  supportsTextureFormat function
+  supportsTextureReadback getter
+  textureLimits getter
+  textureToPlatformImage function
+  wrapExternalColorTarget function
+package:scene_core/host.dart
+  AssetNotFoundException class
+  AssetSource class
+  SceneHost class
+  installSceneHost function
+  isSceneHostInstalled getter
+package:scene_core/scene.dart
+  AssetNotFoundException class
+  AssetSource class
+  DispatchIndirectArgs class
+  FmatDefinition class
+  FmatFeature extension type
+  FmatSource extension type
+  GpuReadbackCallback type alias
+  GpuReadbackErrorCallback type alias
+  GpuReadbackRing class
+  IndirectDrawBuffer class
+  Rect2D class
+  Rgba class
+  SamplingQuality enum
+  SceneListenable class
+  SceneNotifier class
+  SceneValueListenable class
+  SceneValueNotifier class
+  Size2D class
+  StorageBuffer class
+  ViewPresenter class

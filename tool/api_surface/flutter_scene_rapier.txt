@@ -1,0 +1,2 @@
+package:flutter_scene_rapier/flutter_scene_rapier.dart
+  RapierWorld class

@@ -1,0 +1,9 @@
+package:flutter_scene_soloud/flutter_scene_soloud.dart
+  Bus class
+  SoLoud class
+  SoloudAudioBus class
+  SoloudAudioClip class
+  SoloudAudioEngine class
+  SoloudAudioVoice class
+  SoundHandle extension type
+  registerSoloudAudioBackend function

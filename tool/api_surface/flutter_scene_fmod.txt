@@ -1,0 +1,13 @@
+package:flutter_scene_fmod/flutter_scene_fmod.dart
+  FmodAudioBus class
+  FmodAudioClip class
+  FmodAudioEngine class
+  FmodAudioVoice class
+  FmodBank class
+  FmodEventCodec class
+  FmodEventSource class
+  FmodException class
+  FmodStudioBus class
+  FmodStudioSystem class
+  registerFmodAudioBackend function
+  registerFmodComponentCodecs function

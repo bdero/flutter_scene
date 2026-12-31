@@ -52,10 +52,36 @@ jobs:
       - name: Enable asset building
         run: flutter config --enable-native-assets --enable-dart-data-assets
       - name: Lint analysis
-        run: dart analyze packages examples apps
+        run: dart analyze packages examples apps tool
+
+      # pub.dev takes ten points from a package that reaches a library the
+      # wasm runtime lacks. flutter_scene_fmod is native only.
+      - name: WASM readiness
+        run: >
+          dart run tool/wasm_ready.dart
+          packages/scene packages/scene_core packages/scene_text
+          packages/scene3d packages/scene_formats packages/flutter_scene
+          packages/flutter_scene_input
+          packages/flutter_scene_svg packages/flutter_scene_net
+          packages/flutter_scene_rapier packages/flutter_scene_box3d
+          packages/flutter_scene_soloud packages/flutter_scene_xr
+
+      - name: Public API snapshots
+        run: dart run tool/api_surface.dart
 
       - name: Dart format
         run: dart format --output none --set-exit-if-changed $(find . -name '**.dart' -not -path '*/build/*')
+
+  # The package tests load the released prebuilt library, so nothing else
+  # runs the native source.
+  rapier_native:
+    name: Test the rapier native library
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo test --locked
+        working-directory: packages/flutter_scene_rapier/native
 
   # The editor app is otherwise only built at release time, which is how it
   # drifted out of compiling on the channel AGENTS.md tells everyone to run.

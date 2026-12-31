@@ -1,0 +1,2 @@
+package:flutter_scene_box3d/flutter_scene_box3d.dart
+  Box3dPhysicsWorld class
