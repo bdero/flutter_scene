@@ -284,7 +284,7 @@ translucent surface blends over which.
 
 `UnlitMaterial({TextureSource? colorTexture})`. `baseColorTexture` (field name differs from the ctor
 arg), `baseColorTextureTransform`, `baseColorTextureTexCoord` (0), `alphaMode` (`opaque`; `mask` not
-implemented, behaves as blend), `baseColorFactor` (linear, white; `setBaseColor(Color)` decodes a
+implemented, behaves as blend), `baseColorFactor` (linear, white; `setBaseColor(Rgba)` decodes a
 Flutter color), `vertexColorWeight` (1.0), `displayReferred` (false; true composites the surface past
 exposure, tone mapping, fog and bloom so its colors reach the screen unchanged). Fog applies unless
 display-referred.

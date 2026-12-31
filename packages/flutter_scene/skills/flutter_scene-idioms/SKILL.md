@@ -1,6 +1,6 @@
 ---
 name: flutter_scene-idioms
-version: 46
+version: 47
 description: Write correct flutter_scene code. Use this whenever building 3D with the flutter_scene Dart/Flutter engine (rendering a scene, geometry, materials, lighting, loading a .glb model, animation, custom shaders). It corrects the wrong assumptions models carry from three.js, Godot, and Unity, and names the APIs and traps that are specific to this engine.
 ---
 
@@ -28,6 +28,8 @@ flutter pub add flutter_scene
 dart run flutter_scene:init      # installs the build hook, sets up assets
 flutter run --enable-flutter-gpu # native; add -d chrome for web
 ```
+
+For a new game, `dart run flutter_scene:init --template game` also writes a small working game to `lib/main.dart`. `dart run flutter_scene:dev run` runs the app so the other `flutter_scene:dev` commands can capture and drive it (see the verification loop skill).
 
 `flutter_scene:init` is required setup, not optional. Rendering is gated on `Scene.initializeStaticResources()`; until it completes the engine prints "Flutter Scene is not ready to render. Skipping frame." If that load fails (a web build that could not fetch its shader bundle, say), a `SceneView` with an `errorBuilder: (context, error, retry)` shows it and calls `retry()` when the app chooses; nothing retries on its own, and without an `errorBuilder` the view reports the error and stays on its loading widget.
 
@@ -116,7 +118,7 @@ Low-end and GLES-class GPUs (Raspberry Pi, web, integrated Linux) get a budget, 
 ## Traps that fail silently (wrong pixels, no error)
 
 - **Custom `ShaderMaterial` output is linear HDR premultiplied by alpha.** No tone mapping or gamma in your shader; the `ResolvePass` applies exposure, tone mapping, and the display transform. Linearize sRGB texture samples yourself. See `doc/materials.md`.
-- **Flutter colors are sRGB, engine color fields are linear.** Assigning a `Color`'s channels (or `vector_math`'s `Colors.*`) to `baseColorFactor`, `emissiveFactor`, a light's or fog's `color` washes out midtones. Use `material.setBaseColor(color)`, `setEmissiveColor`, `light.setColor`, `fog.setColor`, or `color.toLinearRgba()`/`toLinearRgb()`. Even then the default `pbrNeutral` tone curve moves unlit colors (white lands at 240). For flat content that must match widgets, set `scene.toneMapping = ToneMappingMode.linear`; to keep the curve for the rest of the scene, set `displayReferred = true` on those `UnlitMaterial`s instead (costs an extra layer and pass).
+- **Flutter colors are sRGB, engine color fields are linear.** Assigning a `Color`'s channels (or `vector_math`'s `Colors.*`) to `baseColorFactor`, `emissiveFactor`, a light's or fog's `color` washes out midtones. Use `material.setBaseColor(color.toRgba())`, `setEmissiveColor`, `light.setColor`, `fog.setColor` (each takes an `Rgba`, which `Color.toRgba()` gives), or `color.toLinearRgba()`/`toLinearRgb()`. Even then the default `pbrNeutral` tone curve moves unlit colors (white lands at 240). For flat content that must match widgets, set `scene.toneMapping = ToneMappingMode.linear`; to keep the curve for the rest of the scene, set `displayReferred = true` on those `UnlitMaterial`s instead (costs an extra layer and pass).
 - **Never hand-roll a per-triangle winding flip to fix glTF orientation.** The importers handle the coordinate conversion; a manual flip leaves normals and IBL wrong.
 - **Do not emit a vertex buffer at the wrong stride.** Unskinned is 72 bytes/vertex, skinned is 104; the attribute order is fixed. Use `GeometryBuilder`, do not guess the layout.
 - **Surfaces that share a plane flicker as the camera moves (z-fighting), and one screenshot can look fine.**

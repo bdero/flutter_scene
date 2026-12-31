@@ -620,7 +620,7 @@ Still silent.
 
 **Symptom.** Midtones come out lighter and washed out, because the fields are linear and the values are sRGB. Unlit white still renders as 240, not 255, because the default `pbrNeutral` tone curve rolls off highlights.
 
-**Do instead.** Convert with `material.setBaseColor(color)`, `setEmissiveColor`, `light.setColor`, `fog.setColor`, or `color.toLinearRgba()`/`toLinearRgb()` for any other linear field. For an all-flat scene, set `scene.toneMapping = ToneMappingMode.linear` (with `exposure` 1.0) so the resolve is identity. When the rest of the scene keeps its tone curve, set `displayReferred = true` on the `UnlitMaterial`s that must match; they composite past the tone curve at the cost of one extra layer and pass, cast no shadows, and do not sort against translucent geometry. Unenforceable at runtime.
+**Do instead.** Convert with `material.setBaseColor(color.toRgba())`, `setEmissiveColor`, `light.setColor`, `fog.setColor` (each takes an `Rgba`, which `Color.toRgba()` gives), or `color.toLinearRgba()`/`toLinearRgb()` for any other linear field. For an all-flat scene, set `scene.toneMapping = ToneMappingMode.linear` (with `exposure` 1.0) so the resolve is identity. When the rest of the scene keeps its tone curve, set `displayReferred = true` on the `UnlitMaterial`s that must match; they composite past the tone curve at the cost of one extra layer and pass, cast no shadows, and do not sort against translucent geometry. Unenforceable at runtime.
 
 ---
 

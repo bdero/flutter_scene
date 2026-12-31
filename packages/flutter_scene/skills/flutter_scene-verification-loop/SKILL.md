@@ -1,6 +1,6 @@
 ---
 name: flutter_scene-verification-loop
-version: 7
+version: 8
 description: Close the visual-iteration loop when building or debugging a flutter_scene 3D app so you see your own output and self-correct. Use whenever a change affects what renders (geometry, materials, lighting, shaders, post-processing) or a frame looks wrong (black, washed-out, see-through, missing geometry).
 ---
 
@@ -12,9 +12,9 @@ flutter_scene renders 3D. A rendering change you cannot see is a guess, and gues
 
 ## The loop
 
-1. **Run.** Launch the app with `flutter run --enable-flutter-gpu` (native; the flag is mandatory and it is the only run flag, see the idioms skill). Where the editor MCP is connected, `run_project` launches the managed session instead.
-2. **Settle.** A live frame is a moving target. Auto-exposure is still ramping, particles have a random phase, an animation is mid-clip, IBL re-bakes after the first present. Let the scene reach steady state (a few frames, or until the image stops changing) before you trust a capture. Do not screenshot the first frame and reason from it.
-3. **Capture the frame AND read the console.** A screenshot alone hides errors that print; the console alone hides wrong pixels. Take both every time. Baseline path is a screenshot plus the run log; with the editor MCP it is `screenshot_viewport` plus `get_console`.
+1. **Run.** Launch the app with `dart run flutter_scene:dev run -d <device>` from the project directory and leave it running (it wraps `flutter run`, adds `--enable-flutter-gpu` on native targets, and lets the other `flutter_scene:dev` commands find the app). Plain `flutter run --enable-flutter-gpu` works too; pass its VM service URI to each command with `--uri`. Where the editor MCP is connected, `run_project` launches the managed session instead.
+2. **Settle.** A live frame is a moving target. Auto-exposure is still ramping, particles have a random phase, an animation is mid-clip, IBL re-bakes after the first present. Let the scene reach steady state (a few frames, or until the image stops changing) before you trust a capture. Do not screenshot the first frame and reason from it. `dart run flutter_scene:dev snapshot` waits for the engine's readiness gates before it captures, and `--settle` also freezes scene time and renders until the image stops changing.
+3. **Capture the frame AND read the console.** A screenshot alone hides errors that print; the console alone hides wrong pixels. Take both every time. The pair is `dart run flutter_scene:dev snapshot --annotate` plus `dart run flutter_scene:dev logs`; with the editor MCP it is `screenshot_viewport` plus `get_console`.
 4. **Localize before editing.** When something is wrong, find where it goes wrong before you touch code. Read an intermediate buffer, read a single pixel's exact value, or scan for non-finite values. A NaN or Inf propagates silently into black or garbage downstream, so the first pass that produced it is the culprit, not the pass where you see the black. `references/loop.md` has the tool table and a symptom to action map.
 5. **Correct, repeat.** Make one change, run the loop again. One change per iteration keeps cause and effect legible.
 
@@ -67,9 +67,15 @@ These rules prevent false diagnoses, hollow passes, and measurement traps during
 
 ## Be honest about tooling
 
-The richest observation tooling lives behind the editor MCP (`flutter_scene_mcp`): screenshots, console, NaN scans, render-graph capture, per-pass and per-pixel readback, viewport debug modes. A general-purpose observation server for an arbitrary running game is still being built, so do not assume those tools exist for every project. When the MCP is not connected, the baseline loop is still fully usable: `flutter run --enable-flutter-gpu`, read the console, take a screenshot. Do not claim a capability you cannot reach in the current project.
+Two tiers exist, and you should know which one you are holding.
+
+**`dart run flutter_scene:dev`, in any project.** A debug build of any flutter_scene app answers it with no code added. It captures the frame the app showed (`snapshot`, with `--annotate` drawing each node's box and id), prints the live scene graph (`tree`, `inspect`), changes it (`set`), freezes and steps time (`pause`, `step`, `timescale`), sends taps, drags and keys (`tap`, `drag`, `key`), blocks until something is true (`wait`), reads render stats and runs the depth and winding audits (`stats`, `audit`), switches debug views (`debug-view`), and calls commands the app registered with `SceneDevCommands.register` (`commands`, `call`). Every command takes `--json`, and `dart run flutter_scene:dev mcp` serves them as MCP tools. `references/loop.md` has the table.
+
+**The editor MCP (`flutter_scene_mcp`), when connected.** It adds the render graph tools, NaN scans, per-pass images and per-pixel readback. Do not assume those exist unless the MCP is connected for the current project.
+
+Release and profile builds carry neither. Do not claim a capability you cannot reach in the current project.
 
 ## More depth
 
-- `references/loop.md` for the full editor-MCP tool table, the symptom to action map (black frame, washed-out, see-through, missing geometry), and the settle details.
+- `references/loop.md` for the dev tool and editor MCP tables, the symptom to action map (black frame, washed-out, see-through, missing geometry), and the settle details.
 - The `flutter_scene-idioms` skill (`references/traps.md`) for the underlying mistakes each symptom points back to (wrong vertex layout, hand-rolled winding flip, transform-in-place, the blank-frame causes).
