@@ -237,6 +237,9 @@ abstract class Geometry {
   @internal
   int get localBoundsVersion => _localBoundsVersion;
 
+  // TODO(pre-pass): never cleared, so a geometry that sat still for one walk
+  // and then gets new bounds every frame forces a full walk each frame.
+  // Count the settled items reading it and clear the flag when none is left.
   /// Whether a render item of a settled node reads this geometry, so a
   /// bounds change must reach the scene pre-pass through [PrePassEpoch].
   /// Set by the pre-pass; geometry rebuilt every frame (particles, trails)

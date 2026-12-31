@@ -1,10 +1,9 @@
 import 'dart:math' as math;
-
 import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene_core/src/base/foundation.dart' show engineErrorReporter;
+import 'package:scene_core/src/base/foundation.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
 // ignore: implementation_imports
@@ -25,15 +24,103 @@ class _FakeMaterial implements Material {
   bool get drawsNothing => hidden;
 
   @override
+  bool get drawsNothingCanChange => false;
+
+  @override
   Set<RenderInput> get sceneInputs => const {};
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
 }
 
-/// A material whose draws-nothing flips without a setter (a resource
-/// finishing loading).
-class _VaryingMaterial extends _FakeMaterial implements VaryingDrawsNothing {}
+/// A material whose draws-nothing flips without a setter (an intensity
+/// reaching zero).
+class _VaryingMaterial extends _FakeMaterial {
+  @override
+  bool get drawsNothingCanChange => true;
+}
+
+/// A material that draws nothing until its load lands, once.
+class _LoadingMaterial extends _FakeMaterial {
+  _LoadingMaterial() {
+    hidden = true;
+  }
+
+  @override
+  bool get drawsNothingCanChange => hidden;
+}
+
+final class _FakeSlot extends gpu.UniformSlot {
+  @override
+  int? get sizeInBytes => 96;
+
+  @override
+  int? getMemberOffsetInBytes(String memberName) =>
+      const {'decal_inverse': 0, 'decal_fade': 64}[memberName];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _FakeShader extends gpu.Shader {
+  @override
+  gpu.UniformSlot getUniformSlot(String uniformName) => _FakeSlot();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+// Holds nothing, so a load from it never lands on its own.
+final class _NoAssets extends AssetSource {
+  @override
+  Future<ByteData> load(String key) async => throw AssetNotFoundException(key);
+}
+
+const Map<String, Object?> _decalMetadata = {
+  'shading_model': 'lit',
+  'blending': 'opaque',
+  'parameters': [
+    {'name': 'decal_inverse', 'type': 'mat4'},
+    {'name': 'decal_fade', 'type': 'float', 'default': 1.0},
+  ],
+};
+
+/// A material made from a definition, still loading.
+FmatMaterial _pendingFmat() => FmatMaterial(
+  FmatDefinition.unrecorded(
+    const FmatSource<FmatFeature>('shaders/probe.fmat'),
+    const {},
+  ),
+  bundle: _NoAssets(),
+);
+
+/// A subclass with work of its own in every pre-pass.
+base class _PerFrameNode extends Node {
+  _PerFrameNode({super.name, super.mesh});
+
+  int frames = 0;
+
+  @override
+  void scenePrePass(double deltaSeconds, [bool ancestorsVisible = true]) {
+    super.scenePrePass(deltaSeconds, ancestorsVisible);
+    frames++;
+  }
+}
+
+/// Pre-passes another tree from its tick.
+class _NestedWalk extends Component {
+  _NestedWalk(this.other);
+
+  final Node other;
+  void Function()? before;
+
+  @override
+  void update(double deltaSeconds) {
+    before?.call();
+    before = null;
+    other.scenePrePass(deltaSeconds);
+  }
+}
 
 class _FakeGeometry implements Geometry {
   int version = 0;
@@ -55,32 +142,6 @@ class _FakeGeometry implements Geometry {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
-}
-
-/// The loaded shader a `.fmat` material is handed (no GPU).
-final class _FakeShader extends gpu.Shader {
-  @override
-  gpu.UniformSlot getUniformSlot(String uniformName) => _FakeSlot();
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-final class _FakeSlot extends gpu.UniformSlot {
-  @override
-  int? get sizeInBytes => 16;
-
-  @override
-  int? getMemberOffsetInBytes(String memberName) => null;
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// Holds nothing, so a background material load from it fails.
-final class _NoAssets extends AssetSource {
-  @override
-  Future<ByteData> load(String key) async => throw AssetNotFoundException(key);
 }
 
 /// Moves its node a little every frame once loaded.
@@ -409,7 +470,7 @@ void main() {
       expect(itemOf(leaf).receivesShadows, isTrue);
     });
 
-    test('a .fmat material that loads after its node settled', () async {
+    test('a .fmat material that loads after its node sat still', () async {
       final previous = engineErrorReporter;
       // The load from [_NoAssets] fails once the test has handed the material
       // its shaders; that report is not what this test is about.
@@ -428,7 +489,11 @@ void main() {
       for (var i = 0; i < 3; i++) {
         root.scenePrePass(_frame);
       }
-      expect(_visitsOf(root), 0, reason: 'settled while loading');
+      expect(
+        _visitsOf(root),
+        greaterThan(0),
+        reason: 'a node whose material is still loading is walked',
+      );
       expect(itemOf(leaf).visible, isFalse);
       // What the background load hands over when it lands.
       loading.adoptLoaded(
@@ -438,6 +503,10 @@ void main() {
       expect(loading.drawsNothing, isFalse);
       root.scenePrePass(_frame);
       expect(itemOf(leaf).visible, isTrue);
+      for (var i = 0; i < 3; i++) {
+        root.scenePrePass(_frame);
+      }
+      expect(_visitsOf(root), 0, reason: 'settled once loaded');
       await loading.whenLoaded.then<void>((_) {}, onError: (Object _) {});
     });
 
@@ -943,6 +1012,547 @@ void main() {
       });
     }
   });
+
+  group('state the walk reads that no setter reports', () {
+    late EngineErrorReporter previousReporter;
+    final pending = <FmatMaterial>[];
+
+    FmatMaterial pendingFmat() {
+      final material = _pendingFmat();
+      pending.add(material);
+      return material;
+    }
+
+    setUp(() {
+      // The pending materials below fail their load, which is reported.
+      previousReporter = engineErrorReporter;
+      engineErrorReporter = (error, stack, context) {};
+    });
+    tearDown(() async {
+      for (final material in pending) {
+        await material.whenLoaded.then<void>((_) {}, onError: (_) {});
+      }
+      pending.clear();
+      engineErrorReporter = previousReporter;
+    });
+
+    test('a material made from a definition draws once its load lands', () {
+      bool script() {
+        final material = pendingFmat();
+        final node = _meshNode('fmat', _FakeGeometry(), material);
+        final root = Node(name: 'root')..add(node);
+        final scene = RenderScene();
+        root.debugMountInto(scene);
+        // Frames tick while the load is in flight.
+        _walk(root, 3);
+        expect(_itemOf(scene, node).visible, isFalse);
+        material.adoptLoaded(
+          fragmentShader: _FakeShader(),
+          metadata: _decalMetadata,
+        );
+        expect(material.drawsNothing, isFalse);
+        _walk(root, 3);
+        expect(_visitsOf(root), Node.debugPrePassSkipping ? 0 : 2);
+        return _itemOf(scene, node).visible;
+      }
+
+      Node.debugPrePassSkipping = false;
+      expect(script(), isTrue, reason: 'the full walk shows it');
+      Node.debugPrePassSkipping = true;
+      expect(script(), isTrue, reason: 'the skipping walk shows it too');
+    });
+
+    test('a decal with a loading material is projected once it loads', () {
+      bool script() {
+        final material = pendingFmat();
+        final DecalNode decal;
+        try {
+          decal = DecalNode(material: material, name: 'decal');
+        } catch (error) {
+          markTestSkipped('the decal box needs a GPU');
+          return true;
+        }
+        decal.project(
+          point: Vector3(1, 2, 3),
+          normal: Vector3(0, 1, 0),
+          size: 2,
+        );
+        final root = Node(name: 'root')..add(decal);
+        root.debugMountInto(RenderScene());
+        _walk(root, 3);
+        material.adoptLoaded(
+          fragmentShader: _FakeShader(),
+          metadata: _decalMetadata,
+        );
+        _walk(root, 3);
+        return material.parameters.isParameterAssigned('decal_inverse');
+      }
+
+      Node.debugPrePassSkipping = false;
+      expect(script(), isTrue, reason: 'the full walk writes the inverse');
+      Node.debugPrePassSkipping = true;
+      expect(script(), isTrue, reason: 'the skipping walk writes it too');
+    });
+
+    test('a node subclass has its pre-pass run every frame', () {
+      final custom = _PerFrameNode(name: 'custom');
+      final still = _meshNode('still', _FakeGeometry(), _FakeMaterial());
+      final root = Node(name: 'root')
+        ..add(Node(name: 'group')..add(custom))
+        ..add(Node(name: 'other')..add(still));
+      root.debugMountInto(RenderScene());
+      _walk(root, 10);
+      expect(custom.frames, 10);
+      // Its plain neighbors still settle.
+      expect(_visitsOf(root), 3, reason: 'root, group, custom');
+    });
+
+    test('a ticking component keeps its node and ancestors walked', () async {
+      final custom = _PerFrameNode(name: 'withComponent')
+        ..addComponent(_NestedWalk(Node(name: 'nothing')));
+      final root = Node(name: 'root')..add(Node(name: 'group')..add(custom));
+      root.debugMountInto(RenderScene());
+      _walk(root);
+      await Future<void>.delayed(Duration.zero); // onLoad completes
+      _walk(root, 9);
+      expect(custom.frames, 10);
+    });
+
+    test('a tree pre-passed from a tick leaves the tree order alone', () async {
+      final geometry = _FakeGeometry();
+      final material = _FakeMaterial();
+      final detached = Node(name: 'detached')
+        ..add(_meshNode('d0', geometry, material));
+      final a = _meshNode('a', geometry, material);
+      final b = Node(name: 'b')..addComponent(_NestedWalk(detached));
+      final c = _meshNode('c', geometry, material);
+      final root = Node(name: 'root')..addAll([a, b, c]);
+      root.debugMountInto(RenderScene());
+      for (final skipping in [false, true]) {
+        Node.debugPrePassSkipping = skipping;
+        _walk(root);
+        await Future<void>.delayed(Duration.zero); // onLoad completes
+        _walk(root, 2);
+        expect(
+          [root.treeIndex, a.treeIndex, b.treeIndex, c.treeIndex],
+          [0, 1, 2, 3],
+          reason: 'skipping $skipping',
+        );
+        expect(
+          [detached.treeIndex, detached.children.single.treeIndex],
+          [0, 1],
+        );
+      }
+    });
+
+    test('an equal highlight color replaces the vector held', () {
+      final node = _meshNode('n', _FakeGeometry(), _FakeMaterial());
+      final root = Node(name: 'root')..add(node);
+      final scene = RenderScene();
+      root.debugMountInto(scene);
+      node.highlightColor = Vector4(1, 0, 0, 1);
+      _walk(root, 3);
+      final next = Vector4(1, 0, 0, 1);
+      node.highlightColor = next;
+      next.setValues(0, 1, 0, 1);
+      _walk(root, 2);
+      expect(node.highlightColor, same(next));
+      expect(_itemOf(scene, node).highlightColor, Vector4(0, 1, 0, 1));
+    });
+
+    test('an equal highlight color edited in place after it settled', () {
+      _expectEquivalent(() {
+        final materials = [_FakeMaterial()];
+        final node = _meshNode('n', _FakeGeometry(), materials[0]);
+        final root = Node(name: 'root')..add(node);
+        final scene = RenderScene();
+        root.debugMountInto(scene);
+        node.highlightColor = Vector4(1, 0, 0, 1);
+        _walk(root, 3);
+        final next = Vector4(1, 0, 0, 1);
+        node.highlightColor = next;
+        _walk(root, 3);
+        next.setValues(0, 1, 0, 1);
+        _walk(root);
+        expect(_itemOf(scene, node).highlightColor, Vector4(0, 1, 0, 1));
+        return _snapshot(scene, materials);
+      });
+    });
+
+    test('a subtree hidden for a capture shows again', () {
+      _expectEquivalent(() {
+        final materials = [_FakeMaterial()];
+        final geometry = _FakeGeometry();
+        final leaf = _meshNode('leaf', geometry, materials[0]);
+        final group = Node(name: 'group')..add(leaf);
+        final root = Node(name: 'root')
+          ..addAll([group, _meshNode('other', geometry, materials[0])]);
+        final scene = RenderScene();
+        root.debugMountInto(scene);
+        _walk(root, 3);
+        // Hidden only while the capture syncs, with no walk in between.
+        group.visible = false;
+        root.syncRenderItems();
+        expect(_itemOf(scene, leaf).visible, isFalse);
+        group.visible = true;
+        _walk(root);
+        expect(_itemOf(scene, leaf).visible, isTrue);
+        return _snapshot(scene, materials);
+      });
+    });
+
+    test('a tree pre-passed before it mounts refreshes its new items', () {
+      _expectEquivalent(() {
+        final materials = [_FakeMaterial()];
+        final leaf = _meshNode('leaf', _FakeGeometry(), materials[0])
+          ..localTransform = Matrix4.translationValues(6, 0, 0);
+        final root = Node(name: 'root')..add(leaf);
+        // Walked while unmounted: no items yet, so everything settles.
+        _walk(root, 3);
+        final scene = RenderScene();
+        root.debugMountInto(scene);
+        _walk(root);
+        expect(_itemOf(scene, leaf).worldTransform.getTranslation().x, 6);
+        return _snapshot(scene, materials);
+      });
+    });
+  });
+
+  // Scripts run with skipping on and off, which must end in the same state.
+  group('equivalence of scripted edits', () {
+    test('a highlight color edited in place', () {
+      _expectEquivalent(() {
+        final materials = [_FakeMaterial()];
+        final node = _meshNode('n', _FakeGeometry(), materials[0]);
+        final root = Node(name: 'root')..add(node);
+        final scene = RenderScene();
+        root.debugMountInto(scene);
+        node.highlightColor = Vector4(1, 0, 0, 1);
+        _walk(root, 3);
+        node.highlightColor!.setValues(0, 1, 0, 1);
+        _walk(root);
+        return _snapshot(scene, materials);
+      });
+    });
+
+    test('a shared mesh edited before and after it is watched', () {
+      _expectEquivalent(() {
+        final materials = [_FakeMaterial(), _FakeMaterial()];
+        final geometry = _FakeGeometry();
+        final mesh = Mesh(geometry, materials[0]);
+        final a = Node(name: 'a', mesh: mesh);
+        final b = Node(name: 'b', mesh: mesh);
+        final root = Node(name: 'root')..addAll([a, b]);
+        final scene = RenderScene();
+        root.debugMountInto(scene);
+        final out = <String>[];
+        _walk(root);
+        mesh.primitives.add(MeshPrimitive(geometry, materials[1]));
+        _walk(root);
+        out.addAll(_snapshot(scene, materials));
+        _walk(root, 3);
+        mesh.primitives.removeAt(0);
+        _walk(root);
+        out.addAll(_snapshot(scene, materials));
+        _walk(root, 3);
+        mesh.primitives[0] = MeshPrimitive(geometry, materials[0]);
+        _walk(root);
+        return out..addAll(_snapshot(scene, materials));
+      });
+    });
+
+    test('a hidden node keeps up with its unwatched mesh', () {
+      _expectEquivalent(() {
+        final materials = [_FakeMaterial(), _FakeMaterial()];
+        final geometry = _FakeGeometry();
+        final node = _meshNode('n', geometry, materials[0])..visible = false;
+        final group = Node(name: 'group')..add(node);
+        final root = Node(name: 'root')..add(group);
+        final scene = RenderScene();
+        root.debugMountInto(scene);
+        _walk(root, 3);
+        node.mesh!.primitives.add(MeshPrimitive(geometry, materials[1]));
+        node.mesh!.primitives.first.material = materials[1];
+        _walk(root, 2);
+        final out = _snapshot(scene, materials);
+        node.visible = true;
+        _walk(root);
+        out.addAll(_snapshot(scene, materials));
+        group.visible = false;
+        _walk(root, 2);
+        // A mesh swap that keeps the items shows them at once; the next
+        // walk must hide them again under the hidden ancestor.
+        node.mesh = Mesh.primitives(
+          primitives: [
+            MeshPrimitive(geometry, materials[0]),
+            MeshPrimitive(geometry, materials[0]),
+          ],
+        );
+        _walk(root);
+        return out..addAll(_snapshot(scene, materials));
+      });
+    });
+
+    test('a subtree moved between two roots and back', () {
+      _expectEquivalent(() {
+        final materials = [_FakeMaterial(), _FakeMaterial()];
+        final geometry = _FakeGeometry();
+        final leaf = _meshNode('leaf', geometry, materials[0]);
+        final sub = Node(name: 'sub')
+          ..localTransform = Matrix4.translationValues(1, 0, 0)
+          ..add(leaf);
+        final rootA = Node(name: 'rootA')
+          ..addAll([_meshNode('a0', geometry, materials[0]), sub]);
+        final rootB = Node(name: 'rootB')
+          ..localTransform = Matrix4.translationValues(0, 5, 0)
+          ..add(_meshNode('b0', geometry, materials[0]));
+        final sceneA = RenderScene();
+        final sceneB = RenderScene();
+        rootA.debugMountInto(sceneA);
+        rootB.debugMountInto(sceneB);
+        final out = <String>[];
+        void frame() {
+          rootA.scenePrePass(_frame);
+          rootB.scenePrePass(_frame);
+          out
+            ..addAll(_snapshot(sceneA, materials))
+            ..addAll(_snapshot(sceneB, materials));
+        }
+
+        for (var i = 0; i < 3; i++) {
+          frame();
+        }
+        // A shared-object change the first scene never walks for.
+        leaf.mesh!.primitives.single.material = materials[1];
+        sub.detach();
+        rootB.add(sub);
+        frame();
+        frame();
+        sub.detach();
+        rootA.children.insert(0, Node(name: 'pad'));
+        rootA.add(sub);
+        frame();
+        frame();
+        return out;
+      });
+    });
+
+    test('children reordered in place', () {
+      _expectEquivalent(() {
+        final materials = [_FakeMaterial()];
+        final geometry = _FakeGeometry();
+        final root = Node(name: 'root');
+        for (var i = 0; i < 4; i++) {
+          final group = Node(name: 'g$i');
+          for (var j = 0; j <= i; j++) {
+            group.add(_meshNode('g${i}n$j', geometry, materials[0]));
+          }
+          root.add(group);
+        }
+        final scene = RenderScene();
+        root.debugMountInto(scene);
+        _walk(root, 3);
+        final out = <String>[];
+        // Swap two subtrees of different sizes, then two of the same size
+        // inside one group.
+        final first = root.children[0];
+        root.children[0] = root.children[3];
+        root.children[3] = first;
+        _walk(root);
+        out.addAll(_snapshot(scene, materials));
+        _walk(root, 2);
+        final group = root.children[0];
+        final child = group.children[1];
+        group.children[1] = group.children[2];
+        group.children[2] = child;
+        _walk(root);
+        return out..addAll(_snapshot(scene, materials));
+      });
+    });
+
+    test('a primitive whose reader left, then read by another node', () {
+      _expectEquivalent(() {
+        final materials = [_FakeMaterial()];
+        final geometry = _FakeGeometry();
+        final primitive = MeshPrimitive(geometry, materials[0]);
+        Node reader(String name) => Node(
+          name: name,
+          mesh: Mesh.primitives(primitives: [primitive]),
+        );
+        final a = reader('a');
+        final b = reader('b');
+        final c = reader('c');
+        final root = Node(name: 'root')..add(a);
+        final scene = RenderScene();
+        root.debugMountInto(scene);
+        final out = <String>[];
+        _walk(root, 3);
+        root.remove(a);
+        root.add(b);
+        _walk(root, 3);
+        primitive.visible = false;
+        _walk(root);
+        out.addAll(_snapshot(scene, materials));
+        // The list edit leaves b as the stale reader of the old primitive.
+        b.mesh!.primitives[0] = MeshPrimitive(geometry, materials[0]);
+        root.add(c);
+        _walk(root);
+        primitive.visible = true;
+        _walk(root);
+        out.addAll(_snapshot(scene, materials));
+        // Clones own their primitives.
+        final clone = c.clone()..name = 'clone';
+        root.add(clone);
+        _walk(root, 3);
+        clone.mesh!.primitives.single.visible = false;
+        _walk(root);
+        return out..addAll(_snapshot(scene, materials));
+      });
+    });
+
+    test('another root pre-passed from inside a tick', () async {
+      Future<List<String>> script() async {
+        final materials = [_FakeMaterial(), _FakeMaterial()];
+        final geometry = _FakeGeometry();
+        final other = Node(name: 'other');
+        for (var i = 0; i < 3; i++) {
+          other.add(_meshNode('o$i', geometry, materials[0]));
+        }
+        final nested = _NestedWalk(other);
+        final late1 = _meshNode('late1', geometry, materials[0]);
+        final root = Node(name: 'root')
+          ..addAll([
+            _meshNode('early', geometry, materials[0]),
+            Node(name: 'ticker')..addComponent(nested),
+            Node(name: 'lateGroup')
+              ..addAll([late1, _meshNode('late2', geometry, materials[0])]),
+          ]);
+        final scene = RenderScene();
+        final otherScene = RenderScene();
+        root.debugMountInto(scene);
+        other.debugMountInto(otherScene);
+        _walk(root);
+        await Future<void>.delayed(Duration.zero); // onLoad completes
+        _walk(root, 4);
+        final out = <String>[];
+        // A shared-object change and a move, made from the tick just before
+        // the nested walk, which both trees must see this frame.
+        nested.before = () {
+          late1.mesh!.primitives.single.material = materials[1];
+          other.children[1].localTransform = Matrix4.translationValues(3, 0, 0);
+          late1.parent!.localTransform = Matrix4.translationValues(0, 4, 0);
+        };
+        for (var i = 0; i < 3; i++) {
+          _walk(root);
+          out
+            ..addAll(_snapshot(scene, materials))
+            ..addAll(_snapshot(otherScene, materials));
+        }
+        return out;
+      }
+
+      Node.debugPrePassSkipping = false;
+      final full = await script();
+      Node.debugPrePassSkipping = true;
+      expect(await script(), full);
+    });
+
+    test('syncRenderItems between skipped walks', () {
+      _expectEquivalent(() {
+        final materials = [_FakeMaterial(), _FakeMaterial()];
+        final geometry = _FakeGeometry();
+        final a = _meshNode('a', geometry, materials[0]);
+        final b = _meshNode('b', geometry, materials[0]);
+        final group = Node(name: 'group')..addAll([a, b]);
+        final root = Node(name: 'root')..add(group);
+        final scene = RenderScene();
+        root.debugMountInto(scene);
+        _walk(root, 3);
+        final out = <String>[];
+        a.localTransform = Matrix4.translationValues(2, 0, 0);
+        b.mesh!.primitives.single.material = materials[1];
+        group.visible = false;
+        root.syncRenderItems();
+        out.addAll(_snapshot(scene, materials));
+        _walk(root);
+        out.addAll(_snapshot(scene, materials));
+        group.visible = true;
+        root.syncRenderItems();
+        _walk(root);
+        out.addAll(_snapshot(scene, materials));
+        _walk(root);
+        return out..addAll(_snapshot(scene, materials));
+      });
+    });
+
+    test('a tree settled before it joins a mounted one', () {
+      _expectEquivalent(() {
+        final materials = [_FakeMaterial()];
+        final leaf = _meshNode('leaf', _FakeGeometry(), materials[0])
+          ..localTransform = Matrix4.translationValues(6, 0, 0);
+        final sub = Node(name: 'sub')..add(leaf);
+        // Walked while detached: no items yet, so everything settles.
+        _walk(sub, 3);
+        final root = Node(name: 'root');
+        final scene = RenderScene();
+        root.debugMountInto(scene);
+        _walk(root, 3);
+        root.add(sub);
+        _walk(root);
+        return _snapshot(scene, materials);
+      });
+    });
+  });
+
+  // The random edits of the groups above, plus state they leave out.
+  group('equivalence with every input', () {
+    for (var seed = 1; seed <= 24; seed++) {
+      test('seed $seed', () async {
+        await _equivalence(
+          seed,
+          frames: 120,
+          listEdits: true,
+          shared: true,
+          extras: true,
+        );
+      });
+    }
+  });
+}
+
+RenderItem _itemOf(RenderScene scene, Node node) =>
+    scene.items.firstWhere((i) => identical(i.sourceNode, node));
+
+void _walk(Node root, [int times = 1]) {
+  for (var i = 0; i < times; i++) {
+    root.scenePrePass(_frame);
+  }
+}
+
+/// Every item's pre-pass state, by owning node name.
+List<String> _snapshot(RenderScene scene, List<Material> materials) {
+  final lines = <String>[];
+  for (final item in scene.items) {
+    final node = item.sourceNode as Node;
+    lines.add(
+      '${node.name} #${node.treeIndex} vis=${item.visible} '
+      'pvis=${item.primitiveVisible} layers=${item.layers} '
+      'order=${item.renderOrder} moving=${item.isMoving} '
+      'cast=${item.primitiveCastsShadow} '
+      'mat=${materials.indexOf(item.material)} '
+      'hl=${item.highlightColor} '
+      't=${item.worldTransform.getTranslation()}',
+    );
+  }
+  return lines..sort();
+}
+
+/// Runs [script] with skipping off and on and expects the same result.
+void _expectEquivalent<T>(T Function() script) {
+  Node.debugPrePassSkipping = false;
+  final full = script();
+  Node.debugPrePassSkipping = true;
+  expect(script(), full, reason: 'skipping must match the full walk');
 }
 
 class _Copy {
@@ -978,11 +1588,17 @@ Future<void> _equivalence(
   required int frames,
   bool listEdits = false,
   bool shared = false,
+  bool extras = false,
 }) async {
   final geometries = [for (var i = 0; i < 3; i++) _FakeGeometry()];
+  final loading = [
+    if (extras) _LoadingMaterial(),
+    if (extras) _LoadingMaterial(),
+  ];
   final materials = [
     for (var i = 0; i < 3; i++) _FakeMaterial(),
     _VaryingMaterial(),
+    ...loading,
   ];
   Node build() => _village(4, 3, geometries[0], materials[0]);
   final copies = [_Copy(build()), _Copy(build())];
@@ -991,7 +1607,7 @@ Future<void> _equivalence(
   final visits = [0, 0];
 
   void edit() {
-    var kind = rng.nextInt(shared ? 27 : (listEdits ? 24 : 19));
+    var kind = rng.nextInt(extras ? 38 : (shared ? 27 : (listEdits ? 24 : 19)));
     // Edits that walk every node (shared primitive state, debug views) are
     // rarer, so most frames can skip.
     if (const {9, 11, 15}.contains(kind) && rng.nextInt(3) > 0) kind = 0;
@@ -1105,9 +1721,70 @@ Future<void> _equivalence(
         case 26:
           final list = node.mesh?.primitives;
           if (list != null) list[pick % list.length].visible = pick.isEven;
+        // State and paths the edits above leave out.
+        case 27:
+          node.receivesShadows = pick.isEven;
+        case 28:
+          node.position = Vector3(0, pick % 5 - 2.0, 0);
+        case 29:
+          // An equal vector replaces the one held, and is edited later.
+          node.highlightColor = node.highlightColor?.clone();
+        case 30:
+          node.highlightColor?.x = pick % 2 * 1.0;
+        case 31:
+          node.mutateLocalTransform(
+            (m) => m.setTranslationRaw(0, 0, pick % 3 * 1.0),
+          );
+        case 32:
+          final parent = node.parent;
+          if (parent != null) {
+            node.globalTransform = Matrix4.translationValues(
+              pick % 4 * 1.0,
+              1,
+              0,
+            );
+          }
+        case 33:
+          // Hidden for a capture and shown again, with no walk in between.
+          final was = node.visible;
+          node.visible = !was;
+          copy.root.syncRenderItems();
+          node.visible = was;
+        case 34:
+          if (pick % 6 == 0) {
+            node.add(
+              _PerFrameNode(
+                name: 'custom$nextName',
+                mesh: Mesh(geometries[pick % geometries.length], materials[0]),
+              ),
+            );
+          }
+        case 35:
+          final drifter = node.getComponent<_Drifter>();
+          if (drifter != null) node.removeComponent(drifter);
+        case 36:
+          if (node.mesh == null) {
+            node.mesh = Mesh(
+              geometries[pick % geometries.length],
+              materials[pick % materials.length],
+            );
+          } else if (pick % 4 == 0) {
+            node.mesh = null;
+          }
+        case 37:
+          if (pick % 4 == 0) {
+            node.addComponent(
+              MeshComponent(
+                Mesh(
+                  geometries[pick % geometries.length],
+                  materials[pick % materials.length],
+                ),
+              ),
+            );
+          }
       }
     }
-    if (kind == 12) nextName++;
+    if (kind == 12 || kind == 34) nextName++;
   }
 
   for (var f = 0; f < frames; f++) {
@@ -1124,8 +1801,12 @@ Future<void> _equivalence(
       }
     }
     if (rng.nextInt(7) == 0) {
-      final m = materials.last;
+      final m = materials[3];
       m.hidden = !m.hidden;
+    }
+    // A load lands once, for good.
+    for (final material in loading) {
+      if (rng.nextInt(40) == 0) material.hidden = false;
     }
     for (var c = 0; c < 2; c++) {
       Node.debugPrePassSkipping = c == 0;
@@ -1148,7 +1829,11 @@ Future<void> _equivalence(
 List<String> _state(_Copy copy) {
   final nodes = copy.nodes;
   final index = {for (var i = 0; i < nodes.length; i++) nodes[i]: i};
-  final out = <String>[for (final n in nodes) '${n.name} tree=${n.treeIndex}'];
+  final out = <String>[
+    for (final n in nodes)
+      '${n.name} tree=${n.treeIndex}'
+          '${n is _PerFrameNode ? ' frames=${n.frames}' : ''}',
+  ];
   final items = copy.renderScene.items.toList()
     ..sort((x, y) => x.sequence.compareTo(y.sequence));
   for (final item in items) {
@@ -1165,6 +1850,7 @@ List<String> _state(_Copy copy) {
         item.lightChannelMask,
         item.shadowStatic,
         item.shadowCastingMode,
+        item.receivesShadows,
         item.primitiveCastsShadow,
         item.highlightColor,
         item.isMoving,

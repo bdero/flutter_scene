@@ -14,7 +14,6 @@ import 'package:scene3d/src/material/fmat_material.dart';
 import 'package:scene3d/src/material/vertex_attributes.dart';
 import 'package:scene3d/src/render/frame_transients.dart';
 import 'package:scene3d/src/shader_variants/engine_sources.dart';
-import 'package:scene3d/src/pre_pass_epoch.dart';
 
 /// How a [ShadowCatcherMaterial] evaluates its shadow term each frame.
 /// {@category Materials}
@@ -87,7 +86,7 @@ extension type const ShadowCatcherFeature._(String name)
 /// (the `Scene` constructor starts it); the material draws with the engine's
 /// bundled catcher shader, which loads there.
 /// {@category Materials}
-class ShadowCatcherMaterial extends Material implements VaryingDrawsNothing {
+class ShadowCatcherMaterial extends Material {
   @override
   bool get participatesInDebugViews => true;
 
@@ -296,6 +295,10 @@ class ShadowCatcherMaterial extends Material implements VaryingDrawsNothing {
   @override
   bool get drawsNothing =>
       _shadowIntensity == 0 || !physicalMaterialResourcesReady;
+
+  @internal
+  @override
+  bool get drawsNothingCanChange => true;
 
   @internal
   @override

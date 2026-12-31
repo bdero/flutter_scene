@@ -215,6 +215,12 @@ class FmatMaterial extends Material implements HotReloadableFmat {
   @internal
   bool get drawsNothing => _mainShader == null;
 
+  // Until the shaders arrive. A failed load never brings them, and a later
+  // reload still may.
+  @override
+  @internal
+  bool get drawsNothingCanChange => _mainShader == null;
+
   void _startLoad(FmatDefinition<FmatFeature> definition, AssetSource? bundle) {
     _loading = true;
     _materialLoadsInFlight++;

@@ -26,7 +26,6 @@ import 'package:scene3d/src/scene_encoder.dart'
     show currentSceneEncoderViewport;
 import 'package:scene3d/src/text/color_glyph_cache.dart';
 import 'package:scene3d/src/text/curve_glyph_cache.dart';
-import 'package:scene3d/src/pre_pass_epoch.dart';
 
 /// Floats in one glyph record: axes, origin, color, extents and glyph, a
 /// vec4 each, as `flutter_scene_text.vert` reads them.
@@ -463,7 +462,7 @@ bool get _withoutCanvas => loadedCanvasShaderLibrary == null;
 /// The encoder writes per-draw state onto this material, which hands it to
 /// [surface] before binding it with the glyph data of [page].
 @internal
-class TextGlyphMaterial extends Material implements VaryingDrawsNothing {
+class TextGlyphMaterial extends Material {
   TextGlyphMaterial(this.surface, this.page) {
     name = surface.name;
   }
@@ -526,6 +525,9 @@ class TextGlyphMaterial extends Material implements VaryingDrawsNothing {
 
   @override
   bool get drawsNothing => _withoutCanvas || surface.drawsNothing;
+
+  @override
+  bool get drawsNothingCanChange => true;
 
   @override
   bool get displayReferred => surface.displayReferred;
@@ -621,7 +623,7 @@ class TextGlyphMaterial extends Material implements VaryingDrawsNothing {
 /// [page] (`TextColorFragment`), ordered, culled and cut like the text's
 /// [surface] material, and casting shadows shaped by the paint.
 @internal
-class TextColorGlyphMaterial extends Material implements VaryingDrawsNothing {
+class TextColorGlyphMaterial extends Material {
   TextColorGlyphMaterial(this.surface, this.page) {
     name = surface.name;
     setFragmentShaderName('TextColorFragment');
@@ -641,6 +643,9 @@ class TextColorGlyphMaterial extends Material implements VaryingDrawsNothing {
 
   @override
   bool get drawsNothing => _withoutCanvas || surface.drawsNothing;
+
+  @override
+  bool get drawsNothingCanChange => true;
 
   @override
   bool get castsShadowWhenTranslucent => true;
@@ -722,7 +727,7 @@ class TextColorGlyphMaterial extends Material implements VaryingDrawsNothing {
 /// translucent sort's tree-order tie-break keeps them below.
 // TODO(text-effect-shadows): cast shadows shaped by the effects.
 @internal
-class TextEffectMaterial extends Material implements VaryingDrawsNothing {
+class TextEffectMaterial extends Material {
   TextEffectMaterial(
     this.surface,
     this.page, {
@@ -780,6 +785,9 @@ class TextEffectMaterial extends Material implements VaryingDrawsNothing {
 
   @override
   bool get drawsNothing => _withoutCanvas || surface.drawsNothing;
+
+  @override
+  bool get drawsNothingCanChange => true;
 
   @override
   void bind(

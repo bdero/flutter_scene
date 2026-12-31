@@ -1096,9 +1096,18 @@ abstract class Material {
   /// Refreshed per frame by the scene pre-pass, so a material can toggle it
   /// live. The base material always draws; the shadow catcher returns true at
   /// `shadowIntensity == 0` as a true early-out. An override that is not
-  /// constant must also implement `VaryingDrawsNothing`.
+  /// constant must override [drawsNothingCanChange] too.
   @internal
   bool get drawsNothing => false;
+
+  /// Whether [drawsNothing] can still change while this material stays
+  /// assigned, with nothing marking the nodes that draw it (a shader that is
+  /// still loading, an intensity that can reach zero).
+  ///
+  /// The scene pre-pass skips nodes that settled, and re-reads the items of
+  /// such a material every frame instead.
+  @internal
+  bool get drawsNothingCanChange => false;
 
   /// Whether this material needs a resource that is still loading (the
   /// physical shader bundle) to draw correctly. A scene holds its frames while

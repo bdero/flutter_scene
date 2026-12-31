@@ -3,6 +3,9 @@ import 'dart:math' as math;
 
 import 'package:scene_core/src/base/foundation.dart';
 
+// TODO(pre-pass): one epoch serves every scene, so a change in one scene
+// costs all the others a full walk. Keep one per render scene, reached from
+// the shared objects through the nodes that read them.
 /// Changes the scene pre-pass cannot pin to one node.
 ///
 /// The pre-pass skips a subtree that settled on an earlier frame and that no
@@ -29,14 +32,6 @@ abstract final class PrePassEpoch {
     skipping = false;
   }
 }
-
-/// Marks a material whose `drawsNothing` can change while it stays assigned,
-/// without any setter on its mesh or node (a resource finishing loading, an
-/// intensity reaching zero). The pre-pass re-reads its items every frame
-/// instead of skipping their node. Every non-constant override of
-/// `drawsNothing` must implement this.
-@internal
-abstract interface class VaryingDrawsNothing {}
 
 /// A public list the scene pre-pass reads, which reports every edit.
 ///
