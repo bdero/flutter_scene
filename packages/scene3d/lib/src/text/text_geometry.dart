@@ -299,17 +299,58 @@ abstract final class TextGeometry {
       tolerance: tolerance,
       smoothAngle: smoothAngle,
     );
+    final materials = [
+      material,
+      bevelMaterial ?? material,
+      sideMaterial ?? material,
+      backMaterial ?? material,
+    ];
     return Mesh.primitives(
       primitives: [
-        if (a.front.isNotEmpty) MeshPrimitive(a.front.build(), material),
-        if (a.bevel.isNotEmpty)
-          MeshPrimitive(a.bevel.build(), bevelMaterial ?? material),
-        if (a.side.isNotEmpty)
-          MeshPrimitive(a.side.build(), sideMaterial ?? material),
-        if (a.back.isNotEmpty)
-          MeshPrimitive(a.back.build(), backMaterial ?? material),
+        for (final (geometry, slot) in _merged([
+          a.front,
+          a.bevel,
+          a.side,
+          a.back,
+        ], _groupsOf(materials)))
+          MeshPrimitive(geometry, materials[slot]),
       ],
     );
+  }
+
+  // For each slot, the first slot that has the same material.
+  static List<int> _groupsOf(List<Material> materials) => [
+    for (final material in materials)
+      materials.indexWhere((other) => identical(other, material)),
+  ];
+
+  // One geometry per material in use with the slot it came from.
+  static List<(MeshGeometry, int)> _merged(
+    List<ExtrusionArrays> slots,
+    List<int> groups,
+  ) => [
+    for (final (arrays, slot) in mergeParts(slots, groups))
+      (arrays.build(), slot),
+  ];
+
+  /// The arrays of [slots] joined wherever [groups] gives them the same
+  /// number, each with its first slot, so parts that share a material share
+  /// a draw. Empty results are left out.
+  @internal
+  static List<(ExtrusionArrays, int)> mergeParts(
+    List<ExtrusionArrays> slots,
+    List<int> groups,
+  ) {
+    final merged = <(ExtrusionArrays, int)>[];
+    for (var g = 0; g < slots.length; g++) {
+      if (groups[g] != g) continue;
+      final arrays = ExtrusionArrays._();
+      for (var i = g; i < slots.length; i++) {
+        if (groups[i] == g) arrays._append(slots[i]);
+      }
+      if (arrays.isNotEmpty) merged.add((arrays, g));
+    }
+    return merged;
   }
 
   /// Each glyph of [layout] extruded as a solid of its own, to move, turn
@@ -755,38 +796,38 @@ final class ExtrudedGlyph {
   /// The solid's box around the glyph's origin. The front face is at z = 0.
   final Aabb3 bounds;
 
-  late final MeshGeometry? _front = _parts.front.isNotEmpty
-      ? _parts.front.build()
-      : null;
-  late final MeshGeometry? _bevel = _parts.bevel.isNotEmpty
-      ? _parts.bevel.build()
-      : null;
-  late final MeshGeometry? _side = _parts.side.isNotEmpty
-      ? _parts.side.build()
-      : null;
-  late final MeshGeometry? _back = _parts.back.isNotEmpty
-      ? _parts.back.build()
-      : null;
+  // Geometry built so far, by which parts were drawn together, each with
+  // the slot whose material draws it.
+  final Map<String, List<(MeshGeometry, int)>> _built = {};
 
   /// The solid drawn with [material], or with [bevelMaterial], [sideMaterial]
-  /// and [backMaterial] on those parts when given. Meshes from one glyph
-  /// share its geometry.
+  /// and [backMaterial] on those parts when given. Parts that share a
+  /// material share a draw, and meshes from one glyph share its geometry.
   Mesh mesh(
     Material material, {
     Material? bevelMaterial,
     Material? sideMaterial,
     Material? backMaterial,
-  }) => Mesh.primitives(
-    primitives: [
-      if (_front case final geometry?) MeshPrimitive(geometry, material),
-      if (_bevel case final geometry?)
-        MeshPrimitive(geometry, bevelMaterial ?? material),
-      if (_side case final geometry?)
-        MeshPrimitive(geometry, sideMaterial ?? material),
-      if (_back case final geometry?)
-        MeshPrimitive(geometry, backMaterial ?? material),
-    ],
-  );
+  }) {
+    final arrays = [_parts.front, _parts.bevel, _parts.side, _parts.back];
+    final materials = [
+      material,
+      bevelMaterial ?? material,
+      sideMaterial ?? material,
+      backMaterial ?? material,
+    ];
+    final groups = TextGeometry._groupsOf(materials);
+    final built = _built[groups.join()] ??= TextGeometry._merged(
+      arrays,
+      groups,
+    );
+    return Mesh.primitives(
+      primitives: [
+        for (final (geometry, slot) in built)
+          MeshPrimitive(geometry, materials[slot]),
+      ],
+    );
+  }
 }
 
 /// One material slot's vertices from [TextGeometry.extrudeArrays]: per
@@ -830,6 +871,16 @@ final class ExtrusionArrays {
     ..add(a)
     ..add(b)
     ..add(c);
+
+  void _append(ExtrusionArrays other) {
+    final first = vertexCount;
+    positions.addAll(other.positions);
+    normals.addAll(other.normals);
+    uvs.addAll(other.uvs);
+    for (final index in other.indices) {
+      indices.add(first + index);
+    }
+  }
 
   /// The arrays as a mesh geometry.
   MeshGeometry build() => MeshGeometry.fromArrays(

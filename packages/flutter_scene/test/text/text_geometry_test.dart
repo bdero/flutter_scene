@@ -195,6 +195,41 @@ void main() {
       }
     });
 
+    test('parts that share a material share a draw', () {
+      final a = TextGeometry.extrudeGlyphs(
+        layout,
+        depth: 20,
+        bevel: const TextBevel.chamfer(3),
+        tolerance: 0.5,
+      ).first.arrays;
+      final slots = [a.front, a.bevel, a.side, a.back];
+      final total = slots.fold(0, (n, slot) => n + slot.vertexCount);
+
+      // One material throughout.
+      final (all, first) = TextGeometry.mergeParts(slots, [0, 0, 0, 0]).single;
+      expect(first, 0);
+      expect(all.vertexCount, total);
+      expect(all.indices.reduce(math.max), total - 1);
+      check(all);
+
+      // The front alone, then the bevel, sides and back together.
+      final dressed = TextGeometry.mergeParts(slots, [0, 1, 1, 1]);
+      expect(dressed.map((part) => part.$2), [0, 1]);
+      expect(dressed.first.$1.vertexCount, a.front.vertexCount);
+      expect(dressed.last.$1.vertexCount, total - a.front.vertexCount);
+      check(dressed.last.$1);
+
+      // No bevel, so nothing to draw for it.
+      final plain = TextGeometry.extrudeGlyphs(layout, depth: 20).first.arrays;
+      expect(
+        TextGeometry.mergeParts(
+          [plain.front, plain.bevel, plain.side, plain.back],
+          [0, 1, 2, 3],
+        ).map((part) => part.$2),
+        [0, 2, 3],
+      );
+    });
+
     test('bevels inset the face and stay within their depth', () {
       final plain = TextGeometry.extrudeArrays(
         layout,
