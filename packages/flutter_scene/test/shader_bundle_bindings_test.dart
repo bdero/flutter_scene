@@ -50,7 +50,8 @@ void main() {
   test('every bundled shader keeps all of its declared samplers', () async {
     // With the standard lit entries the build writes itself.
     final manifest = <String, dynamic>{
-      for (final bundle in ['base', 'canvas']) ...engineManifest(bundle),
+      for (final bundle in ['base', 'canvas', 'points'])
+        ...engineManifest(bundle),
     };
     final impellerc = await findImpellerC();
     final temp = Directory.systemTemp.createTempSync('bundle_bindings');
