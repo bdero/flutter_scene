@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:scene_core/src/base/foundation.dart' show internal;
 
+import 'package:scene3d/src/canvas/blurred_round_rect.dart';
 import 'package:scene3d/src/canvas/canvas_encoder.dart';
 import 'package:scene3d/src/canvas/canvas_gradient.dart';
 import 'package:scene3d/src/canvas/canvas_layers.dart';
@@ -1101,6 +1102,43 @@ final class DrawList2D {
           : CanvasPixelMinimum.none,
       color: color,
       gradient: gradient,
+    );
+  }
+
+  /// Fills [rect], its corners rounded to [cornerRadius], blurred by a
+  /// Gaussian of standard deviation [sigma], as a soft shadow or glow.
+  ///
+  /// [sigma] is in the list's units, like the rect. The blur is the closed
+  /// form Flutter's canvas uses for a blurred rect, round rect or circle (a
+  /// radius of half the side), so it costs one shape whatever its size, and
+  /// reaches about three [sigma] past the rect's edges. Draws nothing when
+  /// the rect has no area.
+  void drawBlurredRRect(
+    Rect2D rect,
+    double cornerRadius,
+    double sigma,
+    Rgba color,
+  ) {
+    final width = rect.width.abs(), height = rect.height.abs();
+    final blur = BlurredRoundRect.of(width, height, cornerRadius, sigma);
+    if (blur == null) return;
+    _shape(
+      type: CanvasShapeType.blurredRoundRect,
+      centerX: rect.center.x,
+      centerY: rect.center.y,
+      halfWidth: width / 2,
+      halfHeight: height / 2,
+      radiusBottomRight: blur.adjustX,
+      radiusTopRight: blur.adjustY,
+      radiusBottomLeft: blur.r1,
+      radiusTopLeft: blur.exponent,
+      splits: Float64List(4)..[0] = blur.pad,
+      extra: Float64List(8)
+        ..[4] = blur.exponentInv
+        ..[5] = blur.sInv
+        ..[6] = blur.minEdge
+        ..[7] = blur.scale,
+      color: color,
     );
   }
 

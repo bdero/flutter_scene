@@ -271,6 +271,32 @@ float distanceFromRoundedSuperellipse(vec2 p, vec2 size) {
                                         size.y, degree.y);
 }
 
+// computeErf7 from the engine's rrect.glsl: the error function to seven
+// terms.
+float blurErf(float x) {
+  x *= 1.1283791671;
+  float xx = x * x;
+  x = x + (0.24295 + (0.03395 + 0.0104 * xx) * xx) * (x * xx);
+  return x / sqrt(1.0 + x * x);
+}
+
+// The coverage of a round rect blurred by a Gaussian
+// (impeller/entity/shaders/rrect_blur.frag): its values ride in the radii
+// (the adjusted half size, the radius and the corner's exponent) and the
+// gradient points (one over the exponent, one over the standard deviation,
+// the shorter side and the scale). See BlurredRoundRect.
+float blurredRoundRectCoverage(vec2 p) {
+  vec2 adjusted = abs(p) - v_radii.xy;
+  // Never zero, which pow leaves undefined on some backends.
+  vec2 positive = max(adjusted, vec2(1e-9));
+  float d_pos = pow(pow(positive.x, v_radii.w) + pow(positive.y, v_radii.w),
+                    v_gradient_points.x);
+  float d = d_pos + min(max(adjusted.x, adjusted.y), 0.0) - v_radii.z;
+  float s_inv = v_gradient_points.y;
+  return v_gradient_points.w *
+         (blurErf(s_inv * (v_gradient_points.z + d)) - blurErf(s_inv * d));
+}
+
 // Converts linear coverage alpha to perceptual alpha.
 float gammaCorrectedAlpha(float alpha, vec3 foreground_rgb) {
   float alpha_dark = 1.0 - sqrt(1.0 - alpha);
@@ -334,7 +360,8 @@ void CanvasShapeParts(out vec4 fill, out float coverage) {
       base_sdf = distanceFromQuadrantRect(p_local, extents);
     }
   } else {
-    // A gradient triangle, inside everywhere it draws.
+    // A gradient triangle or a blurred round rect, inside everywhere it
+    // draws.
     base_sdf = -1.0;
   }
   float gradient_pixel_size = length(vec2(dFdx(base_sdf), dFdy(base_sdf)));
@@ -411,7 +438,9 @@ void CanvasShapeParts(out vec4 fill, out float coverage) {
   // No early return. One compiles to a loop the function breaks out of, and
   // Direct3D reads derivatives inside such a loop as zero, which would
   // harden every edge antialiased from the ones above.
-  if (type > 6.5) {
+  if (type > 7.5) {
+    coverage = blurredRoundRectCoverage(p);
+  } else if (type > 6.5) {
     // Whole pixels, multisampling smoothing the edges as it does for solid
     // path triangles.
     coverage = 1.0;

@@ -36,7 +36,8 @@ in vec4 i_origin; // xy the origin in layer units, z flags (bit 0: round caps
 in vec4 i_color;  // straight-alpha RGBA
 in vec4 i_shape;  // xy the center, zw the half extents, local units
 in vec4 i_radii;  // corner radii, bottom right, top right, bottom left, top
-                  // left; a gradient triangle's third corner and focal point
+                  // left; a gradient triangle's third corner and focal point;
+                  // a blurred round rect's adjust (xy), radius and exponent
 in vec4 i_stroke; // x width, y join, z stroked, w pixel minimum mode; a
                   // superellipse quadrant's splits instead
 in vec4 i_gradient; // x kind (0 none, 1 linear, 2 radial), y ramp row, z
@@ -102,7 +103,9 @@ vec4 CanvasShapeVertex() {
   // A superellipse quadrant has no stroke or pixel minimum, its splits
   // riding there. A gradient triangle has neither either.
   bool quadrant_shape = i_origin.w > 5.5 && i_origin.w < 6.5;
-  bool triangle = i_origin.w > 6.5;
+  bool triangle = i_origin.w > 6.5 && i_origin.w < 7.5;
+  // A blurred round rect, which has neither either.
+  bool blurred = i_origin.w > 7.5;
   // Rect::ExpandToMinTransformedSize, with the alpha scaled by the area ratio
   // unless the record keeps it (hairline lines).
   float pixel_minimum = quadrant_shape ? 0.0 : i_stroke.w;
@@ -119,7 +122,10 @@ vec4 CanvasShapeVertex() {
   // UberSDFGeometry::GetExpandedBounds, one antialiasing pixel plus half the
   // stroke, the stroke at least one pixel wide.
   vec2 pad = pixel_size;
-  if (i_stroke.z > 0.5 && !quadrant_shape) {
+  if (blurred) {
+    // As far as its blur reaches, which rides where a stroke's width does.
+    pad = vec2(i_stroke.x);
+  } else if (i_stroke.z > 0.5 && !quadrant_shape) {
     pad += 0.5 * max(vec2(i_stroke.x), pixel_size);
   }
   vec2 local = (corner * 2.0 - 1.0) * (half_size + pad);

@@ -1,3 +1,7 @@
+## Unreleased
+
+* `DrawList2D.drawBlurredRRect` fills a rect, round rect or circle blurred by a Gaussian, for soft shadows and glows, as one shape whatever its size.
+
 ## 0.25.2
 
 * Fix a disposed `Scene` keeping its last frame's lighting, environment maps and render target alive until another scene draws.

@@ -130,6 +130,12 @@ enum CanvasShapeType {
   /// filled or stroked with one, which multisampling antialiases as it does
   /// solid path triangles (see [QuadRecordList.addGradientTriangle]).
   gradientTriangle,
+
+  /// A round rect blurred by a Gaussian, as Flutter's canvas draws a blurred
+  /// rect, round rect or circle (see BlurredRoundRect). It has no stroke or
+  /// gradient; the blur's values fill 16..19 and 28..31, and how far it
+  /// reaches past the shape's edges sits at 20.
+  blurredRoundRect,
 }
 
 /// How a stroked shape's corners join, numbered as the shape shader reads
@@ -1130,8 +1136,12 @@ final class QuadRecordList {
             continue;
           }
           if (kind == CanvasRecordKind.shape) {
-            // A superellipse quadrant holds splits where a stroke would be.
-            final pad = data[o + 7] > CanvasShapeType.analyticCircle.index
+            // A superellipse quadrant holds splits where a stroke would be,
+            // and a blurred round rect how far its blur reaches.
+            final type = data[o + 7];
+            final pad = type == CanvasShapeType.blurredRoundRect.index
+                ? data[o + 20]
+                : type > CanvasShapeType.analyticCircle.index
                 ? 0.0
                 : data[o + 20] * 0.5;
             x0 = data[o + 12] - data[o + 14] - pad;
