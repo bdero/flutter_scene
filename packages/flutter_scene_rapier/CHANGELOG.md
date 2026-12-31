@@ -1,5 +1,6 @@
 ## Unreleased
 
+* `build_from_source: true` under `hooks: user_defines: flutter_scene_rapier:` forces a source build, and `prebuilt_base_url` moves the download. The environment variables that did this never reached the hook under `flutter build`.
 * A source build resolves its crates from the package's `Cargo.lock`.
 * BREAKING: world snapshots are encoded by the package's own code, and the native library no longer depends on an unmaintained crate. A snapshot saved by an earlier release no longer loads.
 

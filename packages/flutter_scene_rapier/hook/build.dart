@@ -20,10 +20,15 @@
 // SDK does not yet support static linking of code assets, so even iOS
 // ships the cdylib (bundled into a framework by the SDK).
 //
-// Environment overrides:
-//   FLUTTER_SCENE_RAPIER_BUILD_FROM_SOURCE=1  force a source build
-//   FLUTTER_SCENE_RAPIER_PREBUILT_BASE_URL=<url>  override the manifest's
-//       download base URL (for mirrors or local testing)
+// Overrides, set under `hooks: user_defines: flutter_scene_rapier:` in the
+// app's or the workspace's pubspec:
+//   build_from_source: true  force a source build
+//   prebuilt_base_url: <url>  override the manifest's download base URL (for
+//       mirrors or local testing)
+//
+// The environment variables FLUTTER_SCENE_RAPIER_BUILD_FROM_SOURCE=1 and
+// FLUTTER_SCENE_RAPIER_PREBUILT_BASE_URL do the same where they reach the
+// hook, which they do not under a hook runner that filters its environment.
 
 import 'dart:io';
 
@@ -73,7 +78,9 @@ Future<Uri> _resolveLibrary(
   String triple,
   BuildOutputBuilder output,
 ) async {
-  final forceSource = Platform.environment[_buildFromSourceEnv] == '1';
+  final forceSource =
+      input.userDefines['build_from_source'] == true ||
+      Platform.environment[_buildFromSourceEnv] == '1';
 
   final manifestFile = File.fromUri(
     input.packageRoot.resolve('native_binaries.json'),
@@ -111,7 +118,11 @@ Future<Uri> _downloadPrebuilt(
   NativeBinaryEntry entry,
   String triple,
 ) async {
-  final baseUrl = Platform.environment[_baseUrlOverrideEnv] ?? manifest.baseUrl;
+  final defined = input.userDefines['prebuilt_base_url'];
+  final baseUrl =
+      (defined is String ? defined : null) ??
+      Platform.environment[_baseUrlOverrideEnv] ??
+      manifest.baseUrl;
   final url = Uri.parse('$baseUrl/${manifest.tag}/${entry.file}');
 
   // Cache one file per version+triple in the shared output directory so
