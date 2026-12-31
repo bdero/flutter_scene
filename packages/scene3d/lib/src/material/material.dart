@@ -126,6 +126,18 @@ gpu.SamplerOptions samplerOrPlaceholder(
   gpu.SamplerOptions sampler,
 ) => texture == null ? placeholderSampler : sampler;
 
+/// The bytes of an element's 24-bit index one element id image holds, in
+/// green and blue. Two images hold the whole index, since alpha may not
+/// survive a readback.
+@internal
+enum ElementIdBytes {
+  /// Bits 16 to 23 in green and 8 to 15 in blue.
+  high,
+
+  /// Bits 0 to 7 in green.
+  low,
+}
+
 /// Base class for shading a [MeshPrimitive].
 ///
 /// A material owns the fragment shader plus any per-material parameters
@@ -1443,9 +1455,22 @@ abstract class Material {
   @internal
   gpu.Shader? get objectMaskShader => null;
 
-  /// Binds what an [objectMaskShader] reads besides `MaskInfo`.
+  /// Binds what an [objectMaskShader] reads besides `MaskInfo`. With
+  /// [elementIds], a material that [masksElements] writes those bytes of
+  /// each element's index beside the draw's slot instead of the mask color.
   @internal
-  void bindObjectMask(gpu.RenderPass pass, gpu.Shader shader) {}
+  void bindObjectMask(
+    gpu.RenderPass pass,
+    gpu.Shader shader,
+    TransientWriter transientsBuffer, {
+    ElementIdBytes? elementIds,
+  }) {}
+
+  /// Whether this material's [objectMaskShader] can write element id images,
+  /// the index of the point or splat under each pixel beside the draw's slot
+  /// in the red channel.
+  @internal
+  bool get masksElements => false;
 
   /// Binds the mask texture and MaskInfo parameters consumed by the masked
   /// depth fragment shaders; [shader] is the masked variant the pass drew

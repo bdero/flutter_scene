@@ -1526,6 +1526,12 @@ abstract class Geometry {
   bool get drawsInstancesTogether =>
       instancedVertexLayout != null && bindsModelTransformInstance;
 
+  /// The local position of element [index] of a geometry whose material
+  /// masks elements (a point, a splat), or null for a geometry without
+  /// them. A pick reads it to place its hit.
+  @internal
+  vm.Vector3? elementPosition(int index) => null;
+
   /// Whether this geometry should be drawn without back-face culling.
   ///
   /// Material-driven passes (the color pass) read the cull mode from the
