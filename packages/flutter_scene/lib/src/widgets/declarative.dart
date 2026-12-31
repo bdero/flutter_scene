@@ -3,6 +3,8 @@ import 'dart:async' show Completer;
 import 'package:flutter/foundation.dart'
     show
         Uint8List,
+        ValueListenable,
+        ValueNotifier,
         debugPrint,
         immutable,
         internal,
@@ -40,6 +42,7 @@ import 'package:scene3d/src/components/component.dart';
 import 'package:scene3d/src/components/materials_variants_component.dart';
 import 'package:scene3d/src/geometry/geometry.dart';
 import 'package:scene3d/src/hot_reload/hot_reload_coordinator.dart';
+import 'package:scene3d/src/load_control.dart';
 import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/mesh.dart';
 import 'package:scene3d/src/node.dart';
@@ -577,6 +580,11 @@ abstract class SceneModelSource {
   /// The default imports [load]'s bytes as a `.glb`. Override to import
   /// through another pipeline (or, in tests, to produce a hand-built tree
   /// with no GPU).
+  ///
+  /// A [SceneModel] calls this inside `runWithLoadControl`, so the engine's
+  /// loaders stop when the last widget showing the model goes away, and
+  /// report progress, with nothing passed here. A source doing work of its
+  /// own, a download say, reads [LoadCancelToken.current] to stop it too.
   Future<Node> createNode() async => Node.fromGlbBytes(await load());
 }
 
@@ -830,7 +838,11 @@ class _ModelTemplateCache {
     _ModelTemplateEntry entry,
   ) async {
     try {
-      return await source.createNode();
+      return await runWithLoadControl(
+        source.createNode,
+        cancelToken: entry.cancelToken,
+        onProgress: (progress) => entry.progress.value = progress,
+      );
     } catch (_) {
       // Evict so a later mount retries instead of caching the failure. Only
       // if this entry is still the one installed for the key: a hot reload
@@ -852,9 +864,17 @@ class _ModelTemplateCache {
   // re-imports from scratch; add a small keep-alive or unify with the
   // SceneRegistry template cache.
   static void release(_ModelTemplateLease lease) {
+    // A lease given up while its import ran is released at once, and again
+    // when the import's future settles.
+    if (lease._released) return;
+    lease._released = true;
     final entry = lease._entry;
     entry.refCount--;
-    if (entry.refCount <= 0 && identical(_entries[lease._cacheKey], entry)) {
+    if (entry.refCount > 0) return;
+    // Nobody is left to show it, so an import still running stops. One that
+    // already finished ignores the cancel.
+    entry.cancelToken.cancel();
+    if (identical(_entries[lease._cacheKey], entry)) {
       _entries.remove(lease._cacheKey);
     }
   }
@@ -868,12 +888,20 @@ class _ModelTemplateLease {
   _ModelTemplateLease._(this._entry, this._cacheKey);
   final _ModelTemplateEntry _entry;
   final String _cacheKey;
+  bool _released = false;
   Future<Node> get template => _entry.template;
+  ValueListenable<LoadProgress?> get progress => _entry.progress;
 }
 
 class _ModelTemplateEntry {
   late final Future<Node> template;
   int refCount = 0;
+
+  // Cancelled when the last lease is released.
+  final LoadCancelToken cancelToken = LoadCancelToken();
+
+  // The import's latest report, shared by every widget waiting on it.
+  final ValueNotifier<LoadProgress?> progress = ValueNotifier(null);
 }
 
 /// A declarative imported model: loads a `.glb` and mounts it as a node.
@@ -920,6 +948,7 @@ class SceneModel extends _SceneNodeWidgetBase {
     this.placeholder,
     this.error,
     this.onLoaded,
+    this.onProgress,
     super.name,
     super.position,
     super.rotation,
@@ -940,6 +969,7 @@ class SceneModel extends _SceneNodeWidgetBase {
     this.placeholder,
     this.error,
     this.onLoaded,
+    this.onProgress,
     super.name,
     super.position,
     super.rotation,
@@ -985,6 +1015,14 @@ class SceneModel extends _SceneNodeWidgetBase {
   /// imported content imperatively (play animations, look up nodes).
   final void Function(Node modelRoot)? onLoaded;
 
+  /// Called as the model loads, with the stage it is in and how far along
+  /// it is. Widgets showing the same model share one load and hear the same
+  /// reports. Use it to drive a progress bar outside the scene.
+  ///
+  /// Loading stops by itself when the last widget showing the model is
+  /// removed or given another source.
+  final LoadProgressCallback? onProgress;
+
   @override
   State<SceneModel> createState() => _SceneModelState();
 }
@@ -995,6 +1033,7 @@ class _SceneModelState extends State<SceneModel>
   Object? _loadError;
   int _loadGeneration = 0;
   _ModelTemplateLease? _heldTemplateLease;
+  _ModelTemplateLease? _pendingTemplateLease;
   bool _warnedUnknownVariant = false;
   final SceneAnimationBinder _animations = SceneAnimationBinder();
 
@@ -1022,8 +1061,19 @@ class _SceneModelState extends State<SceneModel>
     final generation = ++_loadGeneration;
     final source = widget.source;
     final lease = _ModelTemplateCache.acquire(source);
+    void reportProgress() {
+      final progress = lease.progress.value;
+      if (progress == null || generation != _loadGeneration) return;
+      widget.onProgress?.call(progress);
+    }
+
+    lease.progress.addListener(reportProgress);
+    // An import already under way has reported before this widget listened.
+    reportProgress();
+    _pendingTemplateLease = lease;
     try {
       final template = await lease.template;
+      if (identical(_pendingTemplateLease, lease)) _pendingTemplateLease = null;
       if (!mounted || generation != _loadGeneration) {
         _ModelTemplateCache.release(lease);
         return;
@@ -1052,14 +1102,17 @@ class _SceneModelState extends State<SceneModel>
       // work like an onLoaded callback) lands here too, and there dispose
       // releases the held lease, so releasing again would double-count a
       // shared entry.
+      if (identical(_pendingTemplateLease, lease)) _pendingTemplateLease = null;
       if (!identical(_heldTemplateLease, lease)) {
         _ModelTemplateCache.release(lease);
       }
+      // A cancelled load is one this widget gave up on, not a failure.
       if (!mounted || generation != _loadGeneration) {
         return;
       }
       setState(() => _loadError = e);
     } finally {
+      lease.progress.removeListener(reportProgress);
       // Only the generation that is still current settles the once-only
       // gate: a stale generation finishing after a source change (or
       // dispose, which bumps the generation itself) must not complete the
@@ -1104,6 +1157,13 @@ class _SceneModelState extends State<SceneModel>
     if (held != null) {
       _ModelTemplateCache.release(held);
       _heldTemplateLease = null;
+    }
+    // A load still running is given up now, not when it finishes, so an
+    // import nobody else waits on stops.
+    final pending = _pendingTemplateLease;
+    if (pending != null) {
+      _ModelTemplateCache.release(pending);
+      _pendingTemplateLease = null;
     }
   }
 

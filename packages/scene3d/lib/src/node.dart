@@ -17,6 +17,7 @@ import 'package:scene3d/src/geometry/mesh_data.dart';
 import 'package:scene3d/src/geometry/morph_targets.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/light.dart' show ShadowCastingMode;
+import 'package:scene3d/src/load_control.dart';
 import 'package:scene3d/src/runtime_importer/runtime_importer.dart';
 import 'package:scene3d/src/scene.dart';
 import 'package:scene3d/src/animation.dart';
@@ -1434,6 +1435,10 @@ base class Node implements SceneGraph {
   /// its full-size pixels are never held. A KTX2 image (`KHR_texture_basisu`)
   /// starts at its first stored mip level that fits instead.
   ///
+  /// [cancelToken] stops the load at its next step, completing with a
+  /// [LoadCancelledException], and [onProgress] hears each stage and each
+  /// texture as it finishes.
+  ///
   /// A GLB that references images or buffers by relative URI resolves them
   /// through [resolveTexture] and [resolveUri]; see [importGlb].
   ///
@@ -1449,6 +1454,8 @@ base class Node implements SceneGraph {
     GltfTextureResolver? resolveTexture,
     GltfWarningCallback? onWarning,
     int? maxTextureSize,
+    LoadCancelToken? cancelToken,
+    LoadProgressCallback? onProgress,
   }) {
     return importGlb(
       bytes,
@@ -1456,6 +1463,8 @@ base class Node implements SceneGraph {
       resolveTexture: resolveTexture,
       onWarning: onWarning,
       maxTextureSize: maxTextureSize,
+      cancelToken: cancelToken,
+      onProgress: onProgress,
     );
   }
 
@@ -1469,6 +1478,8 @@ base class Node implements SceneGraph {
     GltfTextureResolver? resolveTexture,
     GltfWarningCallback? onWarning,
     int? maxTextureSize,
+    LoadCancelToken? cancelToken,
+    LoadProgressCallback? onProgress,
   }) async {
     final byteData = await defaultAssetSource.load(assetPath);
     return importGlb(
@@ -1480,6 +1491,8 @@ base class Node implements SceneGraph {
       resolveTexture: resolveTexture,
       onWarning: onWarning,
       maxTextureSize: maxTextureSize,
+      cancelToken: cancelToken,
+      onProgress: onProgress,
     );
   }
 
@@ -1513,6 +1526,8 @@ base class Node implements SceneGraph {
     GltfTextureResolver? resolveTexture,
     GltfWarningCallback? onWarning,
     int? maxTextureSize,
+    LoadCancelToken? cancelToken,
+    LoadProgressCallback? onProgress,
   }) {
     return importGltf(
       gltfJson,
@@ -1520,6 +1535,8 @@ base class Node implements SceneGraph {
       resolveTexture: resolveTexture,
       onWarning: onWarning,
       maxTextureSize: maxTextureSize,
+      cancelToken: cancelToken,
+      onProgress: onProgress,
     );
   }
 

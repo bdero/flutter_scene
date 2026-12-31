@@ -22,6 +22,9 @@
 * `dart run flutter_scene:convert model.fbx` converts an FBX or USD file to a `.glb` beside it with Blender 5.0 or newer, stamped with the source's hash, to commit with the source. `--check` fails when one is missing or stale.
 * `buildScenes` builds FBX and USD sources from that `.glb`. It converts a missing or stale one itself where it finds Blender, and otherwise fails naming the file and both fixes. `loadScene('assets/model.fbx')` loads the result.
 * `importGlbToSceneDocument` and `importGltfToSceneDocument` are exported from `export.dart`, for converting a file with no renderer.
+* `LoadCancelToken` stops a load that is no longer wanted. `loadScene`, `Node.fromGlbBytes`, `Node.fromGlbAsset` and `Node.fromGltfBytes` take `cancelToken` and complete with a `LoadCancelledException`, skipping the textures not yet decoded.
+* The same loaders take `onProgress`, which hears each `LoadStage` and each texture as it finishes, with `LoadProgress.fraction` for a progress bar.
+* `SceneModel` stops its import when the last widget showing the model is removed or given another source, and reports through `onProgress`. A custom `SceneModelSource` reads `LoadCancelToken.current` and calls `reportLoadProgress` for work of its own.
 * Fix the offline glTF import normalizing the rotation of nodes under a skin, which drifted by a bit on every import.
 
 ## 0.25.2

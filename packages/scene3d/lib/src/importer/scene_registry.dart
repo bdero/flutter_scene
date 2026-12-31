@@ -15,6 +15,7 @@ import '../fscene/reload/reload.dart';
 import '../fscene/source/source_scene_loader.dart';
 import '../fscene/stream/stream.dart' as stream;
 import '../hot_reload/hot_reload_coordinator.dart';
+import '../load_control.dart';
 import '../node.dart';
 import '../scene.dart';
 
@@ -40,6 +41,22 @@ final Map<String, Future<_SceneTemplate>> _sceneTemplates = {};
 /// claim cannot drop a template another caller is still loading instances
 /// from.
 final Map<String, int> _sceneTemplateHolders = {};
+
+/// The cancel token and progress listeners of each template still loading.
+/// The token belongs to the template and not to a caller, since callers
+/// share it, and is cancelled when the last caller waiting gives up.
+final Map<String, _TemplateLoad> _sceneTemplateLoads = {};
+
+class _TemplateLoad {
+  final LoadCancelToken token = LoadCancelToken();
+  final List<LoadProgressCallback> listeners = [];
+
+  void report(LoadProgress progress) {
+    for (final listener in List.of(listeners)) {
+      listener(progress);
+    }
+  }
+}
 
 /// One manifest-backed registry per asset bundle for the top-level helpers.
 /// Bundle identity is the cache boundary, and [Expando] lets a discarded
@@ -236,6 +253,8 @@ final class SceneRegistry {
     FsceneComponentRegistry? registry,
     SceneReloadCallback? onReload,
     Scene? applyStageTo,
+    LoadCancelToken? cancelToken,
+    LoadProgressCallback? onProgress,
   }) async {
     // Debug source-direct mode: when the app was launched with a scene
     // source root and this scene's source exists there, read it (and its
@@ -252,7 +271,11 @@ final class SceneRegistry {
           registry: registry,
           onReload: onReload,
           applyStageTo: applyStageTo,
+          cancelToken: cancelToken,
+          onProgress: onProgress,
         );
+      } on LoadCancelledException {
+        rethrow;
       } catch (e) {
         // An unreadable source (sandboxed app) turns source loading off and
         // falls through to the bundled DataAsset below.
@@ -301,6 +324,8 @@ final class SceneRegistry {
       registry: registry,
       onReload: onReload,
       applyStageTo: applyStageTo,
+      cancelToken: cancelToken,
+      onProgress: onProgress,
     );
   }
 
@@ -348,40 +373,84 @@ final class SceneRegistry {
     FsceneComponentRegistry? registry,
     SceneReloadCallback? onReload,
     Scene? applyStageTo,
+    LoadCancelToken? cancelToken,
+    LoadProgressCallback? onProgress,
   }) async {
     final assetBundle = bundle;
+    final control = resolveLoadControl(cancelToken, onProgress);
+    final token = control.token;
+    final progress = control.progress;
+    token?.throwIfCancelled();
 
-    Future<_SceneTemplate> loadTemplate() async {
+    Future<_SceneTemplate> loadTemplate(_TemplateLoad load) async {
       final seen = <String>{key};
+      load.report(const LoadProgress(LoadStage.reading));
       final document = await readComposed(seen);
+      load.token.throwIfCancelled();
       final resources = ResourceRealizer(document, bundle: assetBundle);
-      await resources.preload();
+      await resources.preload(cancelToken: load.token, onProgress: load.report);
       return _SceneTemplate(document, resources, seen);
     }
 
-    final pending = _sceneTemplates[key] ??= loadTemplate();
+    var pending = _sceneTemplates[key];
+    var load = _sceneTemplateLoads[key];
+    if (pending == null) {
+      final started = load = _TemplateLoad();
+      _sceneTemplateLoads[key] = started;
+      // Listening before the load starts, so its first report is heard.
+      if (progress != null) started.listeners.add(progress);
+      pending = _sceneTemplates[key] = loadTemplate(started).whenComplete(() {
+        if (identical(_sceneTemplateLoads[key], started)) {
+          _sceneTemplateLoads.remove(key);
+        }
+      });
+    } else if (progress != null) {
+      load?.listeners.add(progress);
+    }
     // Claimed before the await so a concurrent release cannot evict the
     // shared pending template while this caller is still realizing.
     _sceneTemplateHolders.update(key, (n) => n + 1, ifAbsent: () => 1);
 
     final _SceneTemplate template;
     try {
-      template = await pending;
+      template = token == null
+          ? await pending
+          : await Future.any([
+              pending,
+              token.whenCancelled.then<_SceneTemplate>(
+                (_) => throw const LoadCancelledException(),
+              ),
+            ]);
+    } on LoadCancelledException {
+      // This caller gave up. Others may still be waiting on the template, so
+      // its own load stops only when this was the last claim on it.
+      if (identical(_sceneTemplates[key], pending) &&
+          _releaseSceneTemplateClaim(key)) {
+        load?.token.cancel();
+      } else if (!identical(_sceneTemplates[key], pending)) {
+        _releaseSceneTemplateClaim(key);
+      }
+      rethrow;
     } catch (_) {
       // Don't leave a failed load cached; the next call retries. A later
       // load may already have replaced it, so only drop this one.
       if (identical(_sceneTemplates[key], pending)) _sceneTemplates.remove(key);
       _releaseSceneTemplateClaim(key);
       rethrow;
+    } finally {
+      if (progress != null) load?.listeners.remove(progress);
     }
 
     try {
+      token?.throwIfCancelled();
+      progress?.call(const LoadProgress(LoadStage.building));
       final root = await realizeSceneAsync(
         template.document,
         registry: registry,
         bundle: assetBundle,
         resources: template.resources,
       );
+      token?.throwIfCancelled();
       if (applyStageTo != null) {
         await realizeStage(
           template.document,
@@ -453,6 +522,7 @@ final class SceneRegistry {
           },
         );
       }
+      progress?.call(const LoadProgress.done());
       return root;
     } catch (_) {
       // The caller has no Node to pair with releaseScene after a failed
@@ -658,6 +728,12 @@ String _sceneId(String sourcePath) {
 /// [registry] to realize app-defined component types, and [onReload] to
 /// re-apply per-instance customizations after a hot reload patches the
 /// returned scene in place.
+///
+/// [cancelToken] gives up on the load, completing with a
+/// [LoadCancelledException]. The scene's shared resources keep loading while
+/// another caller still waits on them and stop when none does. [onProgress]
+/// hears each stage and each texture as it finishes. Both default to those
+/// of an enclosing [runWithLoadControl].
 // The build reads the calls to this, so the engine itself calls what it
 // wraps.
 @RecordUse()
@@ -668,6 +744,8 @@ Future<Node> loadScene(
   FsceneComponentRegistry? registry,
   SceneReloadCallback? onReload,
   Scene? applyStageTo,
+  LoadCancelToken? cancelToken,
+  LoadProgressCallback? onProgress,
 }) async {
   final sceneRegistry = await _sharedSceneRegistry(bundle);
   return sceneRegistry.loadScene(
@@ -677,6 +755,8 @@ Future<Node> loadScene(
     registry: registry,
     onReload: onReload,
     applyStageTo: applyStageTo,
+    cancelToken: cancelToken,
+    onProgress: onProgress,
   );
 }
 

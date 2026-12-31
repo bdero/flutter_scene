@@ -18,6 +18,7 @@ import 'package:scene3d/src/fscene/realize/resource_origin.dart';
 import 'package:scene3d/src/fscene/realize/views.dart';
 import 'package:scene3d/src/fmat/material_registry.dart';
 import 'package:scene3d/src/geometry/geometry.dart';
+import 'package:scene3d/src/load_control.dart';
 import 'package:scene3d/src/geometry/interleaved_layout.dart';
 import 'package:scene3d/src/geometry/morph_targets.dart';
 import 'package:scene3d/src/geometry/morphed_geometry.dart';
@@ -286,20 +287,44 @@ class ResourceRealizer {
   /// Set [includeEnvironments] false to skip realizing [EnvironmentResource]s
   /// (which build GPU prefilter cubes, the expensive part). The editor uses this
   /// to re-realize just a changed material without re-baking environments.
-  Future<void> preload({bool includeEnvironments = true}) async {
+  ///
+  /// [cancelToken] stops the work at its next step, completing with a
+  /// [LoadCancelledException] and leaving the textures not yet started
+  /// undecoded. [onProgress] hears each texture as it finishes.
+  Future<void> preload({
+    bool includeEnvironments = true,
+    LoadCancelToken? cancelToken,
+    LoadProgressCallback? onProgress,
+  }) async {
     // Textures first: an fmat material's parameter overrides may reference a
     // texture resource, which must be decoded before the override resolves it.
-    final textures = <Future<void>>[];
-    for (final resource in document.resources.values) {
-      // Every texture preloads, not only the ones the sync path cannot do at
-      // all: an rgba8 payload realizes synchronously but builds its mip chain
-      // on the calling thread, and preloading moves that off it. Entries
-      // carried over by [adoptUnchanged] are already live.
-      if (resource is TextureResource && !_textures.containsKey(resource.id)) {
-        textures.add(_preloadTexture(resource));
-      }
-    }
-    await Future.wait(textures);
+    final pending = [
+      for (final resource in document.resources.values)
+        // Every texture preloads, not only the ones the sync path cannot do
+        // at all: an rgba8 payload realizes synchronously but builds its mip
+        // chain on the calling thread, and preloading moves that off it.
+        // Entries carried over by [adoptUnchanged] are already live.
+        if (resource is TextureResource && !_textures.containsKey(resource.id))
+          resource,
+    ];
+    var finished = 0;
+    void report() => onProgress?.call(
+      LoadProgress(
+        LoadStage.textures,
+        completed: finished,
+        total: pending.length,
+      ),
+    );
+    report();
+    await Future.wait([
+      for (final resource in pending)
+        _preloadTexture(resource, cancelToken).whenComplete(() {
+          finished++;
+          report();
+        }),
+    ]);
+    cancelToken?.throwIfCancelled();
+    onProgress?.call(const LoadProgress(LoadStage.materials));
 
     final materials = <Future<void>>[];
     for (final resource in document.resources.values) {
@@ -313,6 +338,7 @@ class ResourceRealizer {
       }
     }
     await Future.wait(materials);
+    cancelToken?.throwIfCancelled();
 
     // Environments are GPU-bound and async (they build prefilter cubes and may
     // load image assets), so realize them here and cache the result for the
@@ -349,13 +375,21 @@ class ResourceRealizer {
     }
   }
 
-  Future<void> _preloadTexture(TextureResource res) async {
+  Future<void> _preloadTexture(
+    TextureResource res, [
+    LoadCancelToken? cancelToken,
+  ]) async {
     try {
+      // Decodes queue behind one another, so a texture reached after the
+      // cancel is never started.
+      cancelToken?.throwIfCancelled();
       _textures[res.id] = tagResourceOrigin(
         await _loadTextureAsync(res),
         document,
         res.id,
       );
+    } on LoadCancelledException {
+      rethrow;
     } catch (e) {
       debugPrint('fscene: failed to load texture ${res.id}: $e; placeholder');
       _textures[res.id] = _placeholderTexture();
