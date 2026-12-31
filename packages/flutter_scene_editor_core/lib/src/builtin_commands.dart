@@ -3861,4 +3861,5 @@ final List<CommandEntry> builtinCommands = [
   detachFromPrefab,
   ...terrainCommands,
   ...animationCommands,
+  ...sequenceCommands,
 ];

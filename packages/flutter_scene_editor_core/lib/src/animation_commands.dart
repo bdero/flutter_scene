@@ -19,6 +19,8 @@ import 'change.dart';
 import 'command.dart';
 import 'params.dart';
 
+part 'sequence_commands.dart';
+
 AnimationClipResource _requireClip(CommandContext ctx, LocalId id) {
   final resource = ctx.document.resource(id);
   if (resource is! AnimationClipResource) {
