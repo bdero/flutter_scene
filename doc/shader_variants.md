@@ -121,6 +121,8 @@ hooks:
 
 An app that builds its own `.fmat` materials sets the same list as `flutter_scene_lighting_features` under its own package name, so its materials match.
 
+`light_profiles: false` removes `PointLight.profile` and `SpotLight.profile`. A light that has one then draws as a plain point or spot light.
+
 ## Warming up
 
 A pipeline compiles the first time something draws with it, which can stall a frame. Warm-up compiles them ahead of time, offscreen.

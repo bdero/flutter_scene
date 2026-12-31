@@ -29,8 +29,9 @@ fragment {
   // Visibility contribution of every shadow-casting spot and point light
   // whose tiles ride the shared atlas after the directional cascades, over
   // this item's punctual-light slice. Each light's shadow is weighted by its
-  // range attenuation (and a spot's cone) so a light that cannot reach this
-  // point cannot darken it. Returns 1 fully lit .. 0 fully shadowed.
+  // range attenuation (and a spot's cone and a light profile) so a light that
+  // cannot reach this point cannot darken it. Returns 1 fully lit .. 0 fully
+  // shadowed.
   float CatcherSpotShadowVisibility(highp vec3 world_pos, vec3 n) {
     float visibility = 1.0;
 #ifndef FLUTTER_SCENE_SKIP_SHADOWS
@@ -66,16 +67,37 @@ fragment {
         float inv_range = l1.w;
         float range_factor = dist_sq * inv_range * inv_range;
         float window = clamp(1.0 - range_factor * range_factor, 0.0, 1.0);
-        if (l0.w > 1.5) {
-          vec4 l2 = FetchPunctualTexel(light_row, 2);
+        bool spot = l0.w > 1.5;
+        float angular = 1.0;
+        highp vec4 l2 = vec4(0.0);
+        if (spot) {
+          l2 = FetchPunctualTexel(light_row, 2);
           float cd = dot(normalize(l2.xyz), -light_dir);
           float cone = clamp(cd * l2.w + l3.x, 0.0, 1.0);
-          float weight = window * window * cone * cone;
+          angular = cone * cone;
+        }
+#ifndef FLUTTER_SCENE_NO_LIGHT_PROFILES
+        // A light profile (the quarter in the type) is the falloff inside a
+        // spot's outer cone, as in the lit path.
+        if (l0.w - floor(l0.w + 0.5) > 0.125 && angular > 0.0) {
+          highp vec4 l11 = FetchPunctualTexel(light_row, 11);
+          if (!spot) {
+            l2 = FetchPunctualTexel(light_row, 2);
+          }
+          highp vec3 to_receiver = -to_light * inversesqrt(max(dist_sq, 1e-8));
+          angular = min(
+              LightProfileIntensity(int(l11.x + 0.5), l2.xyz, l11.yzw,
+                                    to_receiver),
+              1.0);
+        }
+#endif
+        float weight = window * window * angular;
+        if (weight <= 0.0) continue;
+        if (spot) {
           float spot_visibility =
               SampleSpotShadow(light_row, world_pos, n);
           visibility *= 1.0 - weight * (1.0 - spot_visibility);
         } else {
-          float weight = window * window;
           float point_visibility =
               SamplePointShadow(light_row, world_pos, n);
           visibility *= 1.0 - weight * (1.0 - point_visibility);

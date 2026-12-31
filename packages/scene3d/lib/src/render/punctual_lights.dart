@@ -11,7 +11,9 @@ import 'package:scene3d/src/components/sphere_area_light_component.dart';
 import 'package:scene3d/src/components/spot_light_component.dart';
 import 'package:scene3d/src/components/tube_area_light_component.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene3d/src/light.dart' show SpotCookiePattern;
+import 'package:scene3d/src/generated_assets/lighting_features.dart';
+import 'package:scene3d/src/light.dart'
+    show SpotCookiePattern, debugWarnCompiledOutLightingFeatures;
 import 'package:scene3d/src/light_profile.dart';
 import 'package:scene3d/src/node.dart';
 import 'package:scene3d/src/render/projection_params.dart';
@@ -21,6 +23,7 @@ import 'package:scene3d/src/render/point_shadow.dart';
 import 'package:scene3d/src/render/render_scene.dart';
 import 'package:scene3d/src/render/shadow_atlas_layout.dart';
 import 'package:scene3d/src/render/spot_shadow.dart';
+import 'package:scene3d/src/shaders.dart' show compiledOutLightingFeatures;
 
 /// The per-object punctual light budget: how many lights the per-object
 /// culling path lists for a single item (the fallback for channel masks above
@@ -38,7 +41,8 @@ const int kMaxFroxelLights = 255;
 
 // A punctual light is one row of the parameters texture, twelve RGBA32F
 // texels wide:
-//   col 0: position.xyz, type   (0 directional, 1 point, 2 spot)
+//   col 0: position.xyz, type   (0 directional, 1 point, 2 spot), plus a
+//          quarter for a light with a light profile
 //   col 1: color.rgb * intensity, inverse range (0 = infinite)
 //   col 2: direction.xyz, spot angular scale
 //   col 3: spot angular offset, shadow slot (-1 = none), falloff exponent,
@@ -55,7 +59,8 @@ const int kMaxFroxelLights = 255;
 //   col 10: a spot's procedural cookie (pattern, scale, rotation, strength).
 //   col 11: light profile row (-1 = none), then the world direction of its
 //          azimuth 0, zero for a round one. Its axis is col 2, which a point
-//          light uses for nothing else.
+//          light uses for nothing else. The shader reads this texel only for
+//          a light whose type carries the quarter.
 // Light profiles follow the light rows (see [LightProfile.packed]).
 // The shader reads these by computed UV, sidestepping the GLSL ES 1.00 ban on
 // dynamically indexing a uniform array in a fragment shader. The shadow data
@@ -74,17 +79,53 @@ const int kPunctualLightStride = _floatsPerLight;
 @internal
 const int kPunctualProfileOffset = 44;
 
-// A light profile's rows after the light rows: two filled rows of samples per
-// azimuth.
-const int _rowsPerProfileColumn = kProfilePolarSamples ~/ _floatsPerLight;
+// TODO(light-profile-budget): profiles past the budget lose their shape. Give
+// them a texture of their own, or pack fewer azimuths for a profile that
+// needs fewer, so the budget is rarely met.
+/// The most rows the parameters texture holds once it carries a light
+/// profile, the smallest texture height a supported device may be limited to.
+/// A lopsided profile that does not fit is packed round, and a round one that
+/// does not fit is left off its lights.
+@internal
+const int kMaxPunctualParamRows = 2048;
+
+// What a light with a light profile adds to its type.
+const double _profiledType = 0.25;
 
 // A point light's profile is measured from its node's -Y.
 final Vector3 _pointProfileAxis = Vector3(0.0, -1.0, 0.0);
 
-// The rows lopsided profiles may fill, 32 of them, which keeps the texture
-// within every device's size limit. Further ones are packed round.
-const int _maxLopsidedProfileRows =
-    32 * kProfileAzimuthSamples * _rowsPerProfileColumn;
+/// Whether the lit shaders read light profiles. A build that compiled them
+/// out ([compiledOut], defaulting to the loaded bundle's set) packs none, so
+/// [points] and [spots] draw without theirs.
+@internal
+bool lightProfilesCompiledIn(
+  List<PointLightComponent> points,
+  List<SpotLightComponent> spots, {
+  Set<LightingFeature>? compiledOut,
+}) {
+  final off = compiledOut ?? compiledOutLightingFeatures;
+  if (!off.contains(LightingFeature.lightProfiles)) return true;
+  if (points.any((c) => c.light.profile != null) ||
+      spots.any((c) => c.light.profile != null)) {
+    debugWarnCompiledOutLightingFeatures({LightingFeature.lightProfiles}, off);
+  }
+  return false;
+}
+
+bool _warnedProfileBudget = false;
+
+// Says once, in debug builds, that the light profiles outgrew the texture.
+void _debugWarnProfileBudget() {
+  if (!kDebugMode || _warnedProfileBudget) return;
+  _warnedProfileBudget = true;
+  debugPrint(
+    'flutter_scene: the scene\'s lights and light profiles need more than '
+    '$kMaxPunctualParamRows rows of the light texture, so some profiles draw '
+    'averaged around their axis or not at all. Share one LightProfile '
+    'between lights of the same kind.',
+  );
+}
 
 // The per-object light-index buffer is packed into a 2D texture at most this
 // many texels wide (each texel one light index in .r), so a large scene's
@@ -321,8 +362,8 @@ class _PackedLights {
   final int count;
   final List<CullableLight> cullables;
 
-  /// Rows in [params]: the [count] light rows, then the light
-  /// profiles' rows.
+  /// Rows in [params], the [count] light rows and then the light profiles'
+  /// rows.
   final int rows;
 }
 
@@ -404,6 +445,7 @@ class PunctualLightBuffer {
       sphereAreas,
       tubeAreas,
       primaryDirectional: primaryDirectional,
+      lightProfiles: lightProfilesCompiledIn(points, spots),
     );
     final count = packed.count;
     if (count == 0) {
@@ -1129,7 +1171,8 @@ class PunctualLightBuffer {
   /// Packs the additional analytic lights into the parameters buffer, returning
   /// it and the light count. Pure and GPU-independent so the texel layout,
   /// falloff, and cone math can be unit tested; [build] wraps it with culling
-  /// and the texture uploads.
+  /// and the texture uploads. Without [lightProfiles] no light keeps its
+  /// profile.
   static (Float32List, int) packLights({
     required List<DirectionalLightComponent> directionals,
     DirectionalLightComponent? primaryDirectional,
@@ -1138,6 +1181,7 @@ class PunctualLightBuffer {
     List<RectAreaLightComponent> areas = const [],
     List<SphereAreaLightComponent> sphereAreas = const [],
     List<TubeAreaLightComponent> tubeAreas = const [],
+    bool lightProfiles = true,
   }) {
     final packed = _packLights(
       directionals,
@@ -1149,6 +1193,7 @@ class PunctualLightBuffer {
       primaryDirectional:
           primaryDirectional ??
           (directionals.isEmpty ? null : directionals.first),
+      lightProfiles: lightProfiles,
     );
     return (packed.params, packed.count);
   }
@@ -1161,6 +1206,7 @@ class PunctualLightBuffer {
     List<SphereAreaLightComponent> sphereAreas,
     List<TubeAreaLightComponent> tubeAreas, {
     DirectionalLightComponent? primaryDirectional,
+    bool lightProfiles = true,
   }) {
     final additionalDirectionalCount = directionals
         .where((d) => !identical(d, primaryDirectional))
@@ -1173,22 +1219,23 @@ class PunctualLightBuffer {
         sphereAreas.length +
         tubeAreas.length;
     // Light profiles ride after the light rows, each packed once. A light's
-    // texel 11.x names its profile's first row (-1: none).
-    final profiles = <LightProfile, ({int row, Float32List samples})>{};
+    // texel 11.x names its profile's first row, or -1 for none.
+    Map<LightProfile, ({int row, Float32List samples})>? profiles;
     var rows = count;
-    var lopsidedRows = 0;
     for (final profile in [
-      for (final c in points) ?c.light.profile,
-      for (final c in spots) ?c.light.profile,
+      if (lightProfiles)
+        for (final c in points) ?c.light.profile,
+      if (lightProfiles)
+        for (final c in spots) ?c.light.profile,
     ]) {
+      profiles ??= {};
       if (profiles.containsKey(profile)) continue;
       var samples = profile.packed;
-      if (!profile.isRound) {
-        final size = samples.length ~/ _floatsPerLight;
-        if (lopsidedRows + size > _maxLopsidedProfileRows) {
-          samples = profile.packedRound;
-        } else {
-          lopsidedRows += size;
+      if (rows + samples.length ~/ _floatsPerLight > kMaxPunctualParamRows) {
+        _debugWarnProfileBudget();
+        samples = profile.packedRound;
+        if (rows + samples.length ~/ _floatsPerLight > kMaxPunctualParamRows) {
+          continue;
         }
       }
       profiles[profile] = (row: rows, samples: samples);
@@ -1198,8 +1245,10 @@ class PunctualLightBuffer {
     for (var r = 0; r < count; r++) {
       floats[r * _floatsPerLight + kPunctualProfileOffset] = -1.0;
     }
-    for (final (:row, :samples) in profiles.values) {
-      floats.setAll(row * _floatsPerLight, samples);
+    if (profiles != null) {
+      for (final (:row, :samples) in profiles.values) {
+        floats.setAll(row * _floatsPerLight, samples);
+      }
     }
     void writeProfile(
       int base,
@@ -1207,13 +1256,14 @@ class PunctualLightBuffer {
       Node node,
       Vector3 direction,
     ) {
-      final placed = profiles[profile];
+      final placed = profiles?[profile];
       if (placed == null) return;
       final (:axis, :front) = lightProfileFrame(
         node.globalTransform.getRotation(),
         direction,
       );
       floats
+        ..[base + 3] += _profiledType
         ..[base + 8] = axis.x
         ..[base + 9] = axis.y
         ..[base + 10] = axis.z

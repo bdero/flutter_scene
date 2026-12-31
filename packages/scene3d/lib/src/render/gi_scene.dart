@@ -20,7 +20,7 @@ const int kGiInstanceStride = 16;
 /// emission, then the albedo and emission tiles (-1 for none).
 const int kGiMaterialStride = 12;
 
-/// Floats per light record: the lit shader's first four parameter texels and
+/// Floats per light record, the lit shader's first four parameter texels and
 /// its light profile texel.
 const int kGiLightStride = 20;
 
@@ -185,6 +185,10 @@ class GiScene {
       primaryDirectional: scene.primaryDirectionalLight,
       points: scene.pointLights,
       spots: scene.spotLights,
+      lightProfiles: lightProfilesCompiledIn(
+        scene.pointLights,
+        scene.spotLights,
+      ),
     );
     final paramsEnd = count * kPunctualLightStride;
     final lightsEnd = count * kGiLightStride;

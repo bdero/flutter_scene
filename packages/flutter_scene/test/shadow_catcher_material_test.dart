@@ -125,6 +125,57 @@ Future<int> _sunShadowAlpha({
   return bytes.getUint8((size ~/ 2 * size + size ~/ 2) * 4 + 3);
 }
 
+// Draws a catcher plane under a hidden caster lit from above by [light], and
+// returns the alpha the catcher left at the middle of the shadow.
+Future<int> _punctualShadowAlpha(Component light) async {
+  const size = 32;
+  final scene = Scene()
+    ..antiAliasingMode = AntiAliasingMode.none
+    ..maxGpuFramesInFlight = 0;
+  addTearDown(scene.dispose);
+  scene.add(
+    Node(
+      mesh: Mesh(
+        PlaneGeometry(width: 4, depth: 4),
+        ShadowCatcherMaterial(aoStrength: 0),
+      ),
+    ),
+  );
+  scene.add(
+    Node(mesh: Mesh(CuboidGeometry(Vector3.all(1)), UnlitMaterial()))
+      ..localTransform = Matrix4.translation(Vector3(0, 1, 0))
+      ..shadowCastingMode = ShadowCastingMode.shadowsOnly,
+  );
+  scene.add(
+    Node(localTransform: Matrix4.translation(Vector3(0, 3, 0)))
+      ..addComponent(light),
+  );
+  final camera = PerspectiveCamera(
+    position: Vector3(0, 4, 4),
+    target: Vector3.zero(),
+  );
+  final target = RenderTexture(
+    width: size,
+    height: size,
+    update: RenderTextureUpdate.everyFrame,
+  );
+  scene.views.add(RenderView(camera: camera, target: target));
+  for (var frame = 0; frame < 3; frame++) {
+    final recorder = ui.PictureRecorder();
+    scene.render(
+      camera,
+      ui.Canvas(recorder),
+      viewport: const ui.Rect.fromLTWH(0, 0, size + 0.0, size + 0.0),
+      pixelRatio: 1.0,
+    );
+    recorder.endRecording().dispose();
+  }
+  final image = target.texture!.asImage();
+  final bytes = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+  image.dispose();
+  return bytes.getUint8((size ~/ 2 * size + size ~/ 2) * 4 + 3);
+}
+
 Set<String> _samplerNames(Object? reflection) {
   final samplers =
       (reflection as Map<String, Object?>)['sampled_images'] as List<Object?>?;
@@ -366,6 +417,35 @@ void main() {
         await _sunShadowAlpha(catcherChannels: 0x02, mode: mode),
         0,
         reason: "$mode off the sun's channel",
+      );
+    }
+  }, skip: noGpu);
+
+  test('a light profile weights the shadow a catcher draws', () async {
+    debugPhysicalMaterialResourcesReadyOverride = null;
+    await Scene.preload();
+    // Lit all around, and dark from the axis to the sides, where the catcher
+    // lies.
+    final lit = LightProfile([1, 1]);
+    final dark = LightProfile([0, 0, 1]);
+    final lamps = <String, Component Function(LightProfile?)>{
+      'spot': (profile) =>
+          SpotLightComponent(SpotLight(castsShadow: true, profile: profile)),
+      'point': (profile) =>
+          PointLightComponent(PointLight(castsShadow: true, profile: profile)),
+    };
+    for (final MapEntry(key: name, value: lamp) in lamps.entries) {
+      final plain = await _punctualShadowAlpha(lamp(null));
+      expect(plain, greaterThan(100), reason: name);
+      expect(
+        await _punctualShadowAlpha(lamp(lit)),
+        closeTo(plain, 8),
+        reason: '$name, lit towards the catcher',
+      );
+      expect(
+        await _punctualShadowAlpha(lamp(dark)),
+        0,
+        reason: '$name, dark towards the catcher',
       );
     }
   }, skip: noGpu);

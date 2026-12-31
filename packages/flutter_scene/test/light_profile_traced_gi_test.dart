@@ -1,6 +1,6 @@
-// Ray traced global illumination bounces a lamp by its light profile: between a
-// red ceiling and a green floor, a lamp that shines only up tints a white wall
-// red, and the same lamp turned over tints it green.
+// Ray traced global illumination bounces a lamp by its light profile. Between
+// a red ceiling and a green floor, a lamp that shines only up tints a white
+// wall red, and the same lamp turned over tints it green.
 @TestOn('vm')
 library;
 
@@ -83,7 +83,7 @@ void main() {
     for (var degrees = 0; degrees <= 180; degrees += 10)
       degrees <= 40 ? 1.0 : 0.0,
   ];
-  // Both shine down. The spot's cone points up, against its profile.
+  // Both shine down, the spot through a cone wider than its beam.
   final lamps = <String, Component Function()>{
     'point': () => PointLightComponent(
       PointLight(intensity: 30, profile: LightProfile(beam)),
@@ -91,8 +91,8 @@ void main() {
     'spot': () => SpotLightComponent(
       SpotLight(
         intensity: 30,
-        direction: Vector3(0, 1, 0),
-        profile: LightProfile(beam.reversed.toList()),
+        outerConeAngle: 1.0,
+        profile: LightProfile(beam),
       ),
     ),
   };
@@ -108,4 +108,24 @@ void main() {
       expect(upRed, greaterThan(upGreen + 40));
     }, skip: noGpu);
   }
+
+  test('a profiled spot bounces nothing from outside its cone', () async {
+    if (!IrradianceFeed.rayTraced.isSupported) {
+      markTestSkipped('Requires compute shaders.');
+      return;
+    }
+    // A profile lit all around, which only the cone keeps off the ceiling and
+    // the wall.
+    final (red, green) = await _wall(
+      SpotLightComponent(
+        SpotLight(
+          intensity: 30,
+          outerConeAngle: 40 * math.pi / 180,
+          profile: LightProfile([1, 1]),
+        ),
+      ),
+      0,
+    );
+    expect(green, greaterThan(red + 40));
+  }, skip: noGpu);
 }

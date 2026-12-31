@@ -68,7 +68,8 @@ uniform highp sampler2D ssao_texture;
 // by computed UV (not a dynamically-indexed uniform array, which older GLSL
 // forbids in a fragment shader). frag_info.radiance_blend.z is the row count; a
 // white placeholder is bound and never read when it is zero. Column layout:
-//   0: position.xyz, type (0 directional, 1 point, 2 spot, 3 area)
+//   0: position.xyz, type (0 directional, 1 point, 2 spot, 3 area), plus a
+//      quarter for a light with a light profile
 //   1: color.rgb * intensity, inverse range (0 = infinite)
 //   2: direction.xyz, spot angular scale
 //   3: spot angular offset, shadow slot (-1 = none), falloff exponent,
@@ -78,7 +79,7 @@ uniform highp sampler2D ssao_texture;
 //   8-9: the shadow tile placement and sampling parameters
 //   10: a spot's procedural cookie (pattern, scale, rotation, strength)
 //   11: light profile row (-1 = none), its azimuth 0 direction.xyz (zero for
-//       a round one)
+//       a round one), read only when the type carries the quarter
 // Light profiles follow the light rows (see LightProfileIntensity).
 uniform highp sampler2D punctual_lights;
 // The per-object light-index buffer: a 2D RGBA32F texture whose texels (row

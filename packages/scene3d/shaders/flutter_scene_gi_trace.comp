@@ -60,9 +60,9 @@ layout(binding = 4) readonly buffer Materials {
 }
 materials;
 
-// Five per punctual light: the lit shader's first four parameter texels, then
-// its light profile's first element here (-1 = none) and the direction of the
-// profile's azimuth 0. The profiles follow the lights.
+// Five per punctual light, the lit shader's first four parameter texels and
+// then its light profile's first element here (-1 = none) with the direction
+// of the profile's azimuth 0. The profiles follow the lights.
 layout(binding = 5) readonly buffer Lights {
   vec4 data[];
 }
@@ -309,17 +309,20 @@ vec3 PunctualIrradiance(vec3 position, vec3 normal) {
                   max(pow(max(dist_sq, source_radius * source_radius),
                           l3.z * 0.5),
                       1e-4);
-      if (l4.x > -0.5) {
-        float profile = LightProfileIntensity(int(l4.x + 0.5), l2.xyz, l4.yzw,
-                                              -to_light);
-        if (profile <= 0.0) continue;
-        radiance *= profile;
-      } else if (type > 1.5) {
+      float angular = 1.0;
+      if (type > 1.5) {
         float cone = clamp(dot(normalize(l2.xyz), -to_light) * l2.w + l3.x,
                            0.0, 1.0);
         if (cone <= 0.0) continue;
-        radiance *= cone * cone;
+        angular = cone * cone;
       }
+      // A profile is the whole falloff inside a spot's outer cone.
+      if (l4.x > -0.5) {
+        angular = LightProfileIntensity(int(l4.x + 0.5), l2.xyz, l4.yzw,
+                                        -to_light);
+        if (angular <= 0.0) continue;
+      }
+      radiance *= angular;
     }
     float n_dot_l = dot(normal, to_light);
     if (n_dot_l <= 0.0) continue;

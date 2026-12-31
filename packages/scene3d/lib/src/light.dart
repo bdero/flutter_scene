@@ -1179,9 +1179,11 @@ class SpotLight {
   /// How bright the light is in each direction around [direction], such as an
   /// IES file's.
   ///
-  /// When set it is the beam: it replaces the inner/outer cone falloff. The
-  /// outer cone still sets the shadow map's frustum, so keep it wide enough to
-  /// cover the lit part of the profile.
+  /// Inside the outer cone the profile is the whole falloff, in place of the
+  /// ramp from [innerConeAngle] to [outerConeAngle]. Nothing is lit outside
+  /// the outer cone whatever the profile holds there, since the shadow map
+  /// and the cookie reach no further. Set [outerConeAngle] to cover the part
+  /// of the profile that should show.
   LightProfile? profile;
 
   /// Linear RGB color of the light. Flutter colors are sRGB; set one with

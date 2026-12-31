@@ -1,5 +1,6 @@
 // A light profile's intensity by direction (see light_profile.dart), shared by
-// the lit shader and traced global illumination. The including shader defines
+// the lit shader, the shadow catcher and traced global illumination. The
+// including shader defines
 //   highp vec4 LightProfileTexel(int first, int texel)
 // which reads four samples of the profile that starts at `first`.
 //

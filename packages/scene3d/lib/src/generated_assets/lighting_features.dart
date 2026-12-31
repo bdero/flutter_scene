@@ -57,7 +57,11 @@ enum LightingFeature {
   advancedAmbientOcclusion(
     'advanced_ambient_occlusion',
     'FLUTTER_SCENE_NO_ADVANCED_SSAO',
-  );
+  ),
+
+  /// `PointLight.profile` and `SpotLight.profile`. A light with one draws as
+  /// a plain point or spot light without it.
+  lightProfiles('light_profiles', 'FLUTTER_SCENE_NO_LIGHT_PROFILES');
 
   const LightingFeature(this.key, this.define);
 

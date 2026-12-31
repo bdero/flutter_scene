@@ -6,6 +6,7 @@ library;
 
 import 'dart:io';
 
+import 'package:flutter_gpu_shaders/environment.dart';
 import 'package:scene3d/src/fmat/build_materials.dart'
     show emitFragmentShaderVariants;
 import 'package:scene3d/src/fmat/fmat.dart';
@@ -88,6 +89,16 @@ void main() {
           LightingFeature.varianceShadows,
           LightingFeature.shadowTransmission,
         },
+      );
+    });
+
+    test('light profiles compile out by name', () {
+      expect(parseCompiledOutLightingFeatures({'light_profiles': false}), {
+        LightingFeature.lightProfiles,
+      });
+      expect(
+        LightingFeature.lightProfiles.define,
+        'FLUTTER_SCENE_NO_LIGHT_PROFILES',
       );
     });
 
@@ -261,6 +272,48 @@ void main() {
         RegExp('(defined\\(|#ifn?def )${feature.define}\\b').hasMatch(source),
         isTrue,
         reason: '${feature.define} compiles nothing out',
+      );
+    }
+  });
+
+  test('the lit shaders compile, smaller, without light profiles', () async {
+    final impellerc = await findImpellerC();
+    final temp = Directory.systemTemp.createTempSync('light_profiles_off');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    // The size of the OpenGL ES source of the entry that samples shadows.
+    Future<int> compiledSize(String fmat, Set<LightingFeature> off) async {
+      final variants = emitFragmentShaderVariants(
+        compileFmat(fmat, fileName: 'probe.fmat'),
+        generateShadowVariant: true,
+        compiledOutLightingFeatures: off,
+      );
+      final entry = variants.keys.singleWhere((k) => k.endsWith('Shadow'));
+      final stem = '$entry${off.length}';
+      File.fromUri(
+        temp.uri.resolve('$stem.frag'),
+      ).writeAsStringSync(variants[entry]!);
+      final output = File.fromUri(temp.uri.resolve('$stem.glsl'));
+      final result = await Process.run(impellerc.toFilePath(), [
+        '--opengl-es',
+        '--input-type=frag',
+        '--input=${temp.uri.resolve('$stem.frag').toFilePath()}',
+        '--sl=${output.path}',
+        '--spirv=${temp.uri.resolve('$stem.spirv').toFilePath()}',
+        '--include=${Directory.current.uri.resolve('shaders/').toFilePath()}',
+        '--include=${impellerc.resolve('./shader_lib').toFilePath()}',
+        '--gles-language-version=300',
+      ]);
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+      return output.lengthSync();
+    }
+
+    for (final fmat in [
+      _litFmat,
+      File('assets/materials/shadow_catcher.fmat').readAsStringSync(),
+    ]) {
+      expect(
+        await compiledSize(fmat, {LightingFeature.lightProfiles}),
+        lessThan(await compiledSize(fmat, const {})),
       );
     }
   });

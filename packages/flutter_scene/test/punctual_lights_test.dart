@@ -7,12 +7,14 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
+import 'package:scene3d/src/generated_assets/lighting_features.dart';
 import 'package:scene3d/src/render/point_shadow.dart';
 import 'package:scene3d/src/render/gi_scene.dart';
 import 'package:scene3d/src/render/punctual_lights.dart';
 import 'package:scene3d/src/render/render_scene.dart';
 import 'package:scene3d/src/render/shadow_atlas_layout.dart';
 import 'package:scene3d/src/render/spot_shadow.dart';
+import 'package:scene_core/src/base/foundation.dart' show debugPrintSink;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -151,6 +153,10 @@ void main() {
       expect(params[44], 3.0, reason: 'the first light names row 3');
       expect(params[row + 44], 3.0, reason: 'a shared profile is packed once');
       expect(params[2 * row + 44], -1.0, reason: 'no profile');
+      // The type carries a quarter for a light whose texel 11 is worth reading.
+      expect(params[3], 1.25);
+      expect(params[row + 3], 1.25);
+      expect(params[2 * row + 3], 1.0);
       // The source radius keeps texel 3.w.
       expect(params[15], closeTo(0.25, 1e-6));
       expect(params.sublist(8, 11), [0, -1, 0], reason: 'the axis');
@@ -200,6 +206,8 @@ void main() {
       expect(count, 3);
       expect(params[44], -1.0, reason: 'directional');
       expect(params[row + 44], 3.0, reason: 'spot');
+      expect(params[row + 3], 2.25, reason: 'a spot with a profile');
+      expect([params[3], params[2 * row + 3]], [0.0, 3.0]);
       expect(params[2 * row + 44], -1.0, reason: 'area');
       expect(params[row + 10], closeTo(1, 1e-6), reason: 'the unit axis');
       // Aimed along +Z, azimuth 0 turns from +Z to +Y.
@@ -230,7 +238,13 @@ void main() {
       expect(at(2, 19), closeTo(1, 1e-6), reason: 'azimuth 0 is +Z');
     });
 
-    test('lopsided profiles past the budget are packed round', () {
+    test('light profiles stop at the row budget and say so once', () {
+      final messages = <String?>[];
+      final sink = debugPrintSink;
+      debugPrintSink = messages.add;
+      addTearDown(() => debugPrintSink = sink);
+      const row = _floatsPerLight;
+
       final (params, _) = PunctualLightBuffer.packLights(
         directionals: const [],
         points: [
@@ -239,10 +253,60 @@ void main() {
         ],
         spots: const [],
       );
-      expect(params.length, (33 + 32 * 64 + 2) * _floatsPerLight);
-      final last = 32 * _floatsPerLight;
-      expect(params[last + 44], 33.0 + 32 * 64);
-      expect(params.sublist(last + 45, last + 48), [0, 0, 0]);
+      // 33 lights, the 31 lopsided profiles that fit at 64 rows each, and the
+      // last two packed round at 2 rows each.
+      expect(params.length, (33 + 31 * 64 + 2 * 2) * row);
+      expect(params.length ~/ row, lessThanOrEqualTo(kMaxPunctualParamRows));
+      expect(params[30 * row + 47], 1.0, reason: 'the last lopsided one');
+      expect(params[31 * row + 44], 33.0 + 31 * 64);
+      expect(params.sublist(31 * row + 45, 31 * row + 48), [0, 0, 0]);
+      expect(params[32 * row + 44], 33.0 + 31 * 64 + 2);
+      expect(params[32 * row + 3], 1.25);
+
+      // With one row to spare not even a round profile fits, so the light
+      // draws without it.
+      final (crowded, count) = PunctualLightBuffer.packLights(
+        directionals: const [],
+        points: [
+          _pointAt(Vector3.zero(), PointLight(profile: LightProfile([1, 0]))),
+          for (var i = 1; i < kMaxPunctualParamRows - 1; i++)
+            _pointAt(Vector3.zero(), PointLight()),
+        ],
+        spots: const [],
+      );
+      expect(count, kMaxPunctualParamRows - 1);
+      expect(crowded.length, count * row);
+      expect(crowded[3], 1.0);
+      expect(crowded[44], -1.0);
+
+      expect(
+        messages.where((m) => m!.contains('$kMaxPunctualParamRows rows')),
+        hasLength(1),
+      );
+    });
+
+    test('a build without light profiles packs none', () {
+      final points = [
+        _pointAt(Vector3.zero(), PointLight(profile: LightProfile([1, 0]))),
+      ];
+      expect(lightProfilesCompiledIn(points, const []), isTrue);
+      expect(
+        lightProfilesCompiledIn(
+          points,
+          const [],
+          compiledOut: {LightingFeature.lightProfiles},
+        ),
+        isFalse,
+      );
+      final (params, _) = PunctualLightBuffer.packLights(
+        directionals: const [],
+        points: points,
+        spots: const [],
+        lightProfiles: false,
+      );
+      expect(params.length, _floatsPerLight);
+      expect(params[3], 1.0);
+      expect(params[44], -1.0);
     });
 
     test('an infinite-range point light encodes inverse range 0', () {

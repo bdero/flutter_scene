@@ -13,6 +13,11 @@ import 'package:flutter_test/flutter_test.dart';
 
 String _shader(String name) => File('shaders/$name').readAsStringSync();
 
+// The direction a light profile is read along. fp16 steps its cosine with
+// the axis by 1/2048, which is degrees of polar angle inside a narrow beam.
+const _profileDirection =
+    'highp vec3 to_receiver = -to_light * inversesqrt(max(dist_sq, 1e-8));';
+
 // The channel test's operands, declared by both loops that walk froxel
 // records.
 const _nodeChannelMask =
@@ -168,6 +173,7 @@ fragment {
       // 24-bit channel masks, which fp16 cannot hold past 11 bits.
       _nodeChannelMask,
       _punctualRecord,
+      _profileDirection,
       'highp vec3 direct = vec3(0.0);',
       'highp vec3 ambient =',
       'highp vec3 out_color = ambient',
@@ -181,8 +187,20 @@ fragment {
       'highp vec2 slice = PunctualLightSlice();',
       _nodeChannelMask,
       _punctualRecord,
+      _profileDirection,
     ]) {
       expect(catcher, contains(decl));
+    }
+    // The profile's own angles and samples are highp end to end.
+    final profile = _shader('light_profile.glsl');
+    for (final decl in [
+      'highp float LightProfileIntensity(int first, highp vec3 axis, '
+          'highp vec3 front,',
+      'highp vec3 to_receiver) {',
+      'highp float polar = acos(clamp(dot(axis, to_receiver), -1.0, 1.0));',
+      'highp float LightProfileSample(int first, int i)',
+    ]) {
+      expect(profile, contains(decl));
     }
     // The BRDF terms that can exceed fp16 clamp to its range.
     expect(_shader('pbr.glsl'), contains('kMediumpFloatMax'));
