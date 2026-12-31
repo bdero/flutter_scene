@@ -66,6 +66,7 @@ import 'canvas/canvas_shaders.dart'
         canvasShaderLibraryPending,
         canvasShadersReady,
         initializeCanvasShaderLibrary;
+import 'material/engine_lighting.dart' show EngineLightingUniforms;
 import 'material/environment.dart';
 import 'material/material.dart';
 import 'material/fmat_material.dart'
@@ -1224,6 +1225,7 @@ base class Scene implements SceneGraph {
     }
     _disposed = true;
     removeMaterialMutationListener(_materialListener);
+    EngineLightingUniforms.forgetLighting();
     _releasePace(notify: false);
     surface.dispose();
     _externalSurface.dispose();

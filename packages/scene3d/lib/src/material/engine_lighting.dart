@@ -696,6 +696,28 @@ class EngineLightingUniforms {
     _viewInfoMemo.clear();
   }
 
+  /// Drops every static reference to the last frame's [Lighting] (its shadow
+  /// atlas, SSAO map and environment maps) and render pass (its render
+  /// target), so a disposed [Scene] does not keep them alive until another
+  /// scene draws. [Scene.dispose] calls this; the next draw rebuilds the
+  /// templates and rebinds, exactly as after a pass change.
+  static void forgetLighting() {
+    invalidateBindMemo();
+    _templateLighting = null;
+    _sunTemplateBuilt = false;
+    _noSunTemplateBuilt = false;
+  }
+
+  /// Whether a [Lighting] or render pass of an earlier frame is still
+  /// referenced here, which [forgetLighting] clears.
+  @visibleForTesting
+  static bool get debugHoldsLighting =>
+      _templateLighting != null ||
+      _memoPass != null ||
+      _texturesMemo.isNotEmpty ||
+      _fogMemo.isNotEmpty ||
+      _viewInfoMemo.isNotEmpty;
+
   static bool _memoPassIs(gpu.RenderPass pass) {
     if (identical(pass, _memoPass)) return true;
     _memoPass = pass;
