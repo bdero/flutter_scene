@@ -1,8 +1,8 @@
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
-import 'package:brotli_fast/brotli_fast.dart';
 
+import 'brotli.dart';
 import 'font_data.dart';
 
 const _decodedLimit = 256 * 1024 * 1024;
