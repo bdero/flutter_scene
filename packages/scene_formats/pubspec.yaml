@@ -4,9 +4,9 @@ version: 0.1.0
 repository: https://github.com/bdero/flutter_scene
 homepage: https://fscene.dev
 topics:
-  - 3d
   - mesh
   - gamedev
+  - graphics
 platforms:
   macos:
   ios:
