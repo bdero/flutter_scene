@@ -1,5 +1,3 @@
-import 'dart:async';
-
 // ignore: implementation_imports
 import 'package:scene/scene.dart';
 import 'package:flutter/gestures.dart';
@@ -7,10 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_scene_editor_core/flutter_scene_editor_core.dart';
 import 'package:forui/forui.dart';
-import 'package:native_mouse_cursor/native_mouse_cursor.dart';
 
 import 'live_fields.dart';
 import '../shell/editor_theme.dart';
+import '../shell/pointer_lock_drag.dart';
 
 /// A single editable field driven by a [UiFieldDescriptor].
 ///
@@ -455,7 +453,7 @@ class ScrubbableNumberField extends StatefulWidget {
   /// multi-selection whose nodes disagree; [value] still seeds the edit.
   final bool mixed;
 
-  /// Disables native pointer wrapping in widget tests.
+  /// Disables the pointer lock in widget tests.
   @visibleForTesting
   final bool enableInfiniteDrag;
 
@@ -469,10 +467,7 @@ class _ScrubbableNumberFieldState extends State<ScrubbableNumberField> {
   final _text = TextEditingController();
   final _textFocus = FocusNode();
   final _interactionFocus = FocusNode();
-  final _infiniteDrag = InfiniteDragController(
-    axis: InfiniteDragAxis.horizontal,
-    edgeMargin: 24,
-  );
+  final _drag = PointerLockDrag();
 
   bool _hovered = false;
   bool _editing = false;
@@ -485,8 +480,6 @@ class _ScrubbableNumberFieldState extends State<ScrubbableNumberField> {
   double _startValue = 0;
   double _rawValue = 0;
   double _editStartValue = 0;
-  int _dragSerial = 0;
-  Future<void> _updates = Future.value();
 
   String _format(double value) {
     final canonical = value.abs() < 0.0005 ? 0.0 : value;
@@ -564,7 +557,6 @@ class _ScrubbableNumberFieldState extends State<ScrubbableNumberField> {
     _rawValue = widget.value;
     _pending = true;
     _dragging = false;
-    _dragSerial++;
   }
 
   void _onPointerMove(PointerMoveEvent event) {
@@ -574,17 +566,8 @@ class _ScrubbableNumberFieldState extends State<ScrubbableNumberField> {
       if (displacement.distance < _dragThreshold) return;
       _pending = false;
       _dragging = true;
-      final serial = _dragSerial;
       if (widget.enableInfiniteDrag) {
-        unawaited(
-          _infiniteDrag.start(
-            event.position,
-            viewportSize: MediaQuery.sizeOf(context),
-            onLockedDelta: (delta) {
-              if (mounted && serial == _dragSerial) _applyDelta(delta.dx);
-            },
-          ),
-        );
+        _drag.start((delta) => _applyDelta(delta.dx));
       }
       _applyDelta(displacement.dx);
       return;
@@ -594,16 +577,7 @@ class _ScrubbableNumberFieldState extends State<ScrubbableNumberField> {
       _applyDelta(event.delta.dx);
       return;
     }
-    final serial = _dragSerial;
-    final viewportSize = MediaQuery.sizeOf(context);
-    _updates = _updates.then((_) async {
-      final dx = await _infiniteDrag.update(
-        globalPosition: event.position,
-        delta: event.delta,
-        viewportSize: viewportSize,
-      );
-      if (mounted && serial == _dragSerial) _applyDelta(dx);
-    });
+    _drag.move(event.delta);
   }
 
   void _applyDelta(double dx) {
@@ -633,21 +607,13 @@ class _ScrubbableNumberFieldState extends State<ScrubbableNumberField> {
     }
     if (!_dragging) return;
     _dragging = false;
-    final serial = _dragSerial;
-    unawaited(_finishDrag(serial));
-  }
-
-  Future<void> _finishDrag(int serial) async {
-    await _updates;
-    await _infiniteDrag.end();
-    if (!mounted || serial != _dragSerial) return;
+    _drag.end();
     if (_displayValue != _startValue) widget.onCommit(_displayValue);
     setState(() {});
   }
 
   void _cancelDrag() {
     if (!_pending && !_dragging) return;
-    _dragSerial++;
     _pointer = null;
     _pending = false;
     _dragging = false;
@@ -655,7 +621,7 @@ class _ScrubbableNumberFieldState extends State<ScrubbableNumberField> {
     _rawValue = _startValue;
     _text.text = _format(_startValue);
     widget.onPreview?.call(_startValue);
-    unawaited(_infiniteDrag.cancel());
+    _drag.end();
     setState(() {});
   }
 
@@ -678,7 +644,7 @@ class _ScrubbableNumberFieldState extends State<ScrubbableNumberField> {
 
   @override
   void dispose() {
-    _infiniteDrag.dispose();
+    _drag.dispose();
     _textFocus
       ..removeListener(_onTextFocusChanged)
       ..dispose();

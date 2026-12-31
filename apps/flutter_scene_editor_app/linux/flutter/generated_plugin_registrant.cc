@@ -7,13 +7,13 @@
 #include "generated_plugin_registrant.h"
 
 #include <file_selector_linux/file_selector_plugin.h>
-#include <native_mouse_cursor/native_mouse_cursor_plugin.h>
+#include <gamepads_linux/gamepads_linux_plugin.h>
 
 void fl_register_plugins(FlPluginRegistry* registry) {
   g_autoptr(FlPluginRegistrar) file_selector_linux_registrar =
       fl_plugin_registry_get_registrar_for_plugin(registry, "FileSelectorPlugin");
   file_selector_plugin_register_with_registrar(file_selector_linux_registrar);
-  g_autoptr(FlPluginRegistrar) native_mouse_cursor_registrar =
-      fl_plugin_registry_get_registrar_for_plugin(registry, "NativeMouseCursorPlugin");
-  native_mouse_cursor_plugin_register_with_registrar(native_mouse_cursor_registrar);
+  g_autoptr(FlPluginRegistrar) gamepads_linux_registrar =
+      fl_plugin_registry_get_registrar_for_plugin(registry, "GamepadsLinuxPlugin");
+  gamepads_linux_plugin_register_with_registrar(gamepads_linux_registrar);
 }
