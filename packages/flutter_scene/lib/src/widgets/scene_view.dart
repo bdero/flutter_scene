@@ -682,6 +682,9 @@ class _SceneViewState extends State<SceneView>
     // leaves a late timer half a refresh. Measure on each platform how late
     // the wake timer fires (p99 and max) and the delay from vsync to tick,
     // then turn the midpoint wake on, or shrink the margin, where both fit.
+    // Windows does not sleep at all until then, since its timers can fire a
+    // system timer tick late, which at 120 Hz is past the margin.
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) return;
     final sleep = computePacedTickerSleep(
       targetPeriod: period,
       measuredVsyncInterval: _pace.vsyncInterval,
