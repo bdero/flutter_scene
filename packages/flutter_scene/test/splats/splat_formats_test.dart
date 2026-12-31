@@ -10,6 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
 import 'package:scene3d/src/splats/splat_codec.dart';
 // ignore: implementation_imports
+import 'package:scene3d/src/splats/splat_container_formats.dart';
+// ignore: implementation_imports
 import 'package:scene3d/src/splats/splat_data.dart';
 // ignore: implementation_imports
 import 'package:scene3d/src/splats/splat_gltf.dart';
@@ -130,7 +132,7 @@ void main() {
 
   group('compressed PLY', () {
     test('two chunks with color bounds and degree 1', () {
-      final data = decodeSplats(
+      final data = decodeContainerSplats(
         fixture('splats.compressed.ply'),
         SplatFormat.compressedPly,
       ).data;
@@ -140,7 +142,7 @@ void main() {
 
     test('a file without color bounds or spherical harmonics', () {
       expectMatches(
-        decodeSplats(
+        decodeContainerSplats(
           fixture('splats_plain.compressed.ply'),
           SplatFormat.compressedPly,
         ).data,
@@ -151,7 +153,7 @@ void main() {
     test('a truncated file is rejected', () {
       final bytes = fixture('splats.compressed.ply');
       expect(
-        () => decodeSplats(
+        () => decodeContainerSplats(
           Uint8List.sublistView(bytes, 0, bytes.length - 100),
           SplatFormat.compressedPly,
         ),
@@ -231,7 +233,7 @@ void main() {
       expect(splatFormatOfPath('scene.bin'), isNull);
     });
 
-    test('decodeSplats packs every format for the renderer', () {
+    test('every format packs for the renderer', () {
       for (final name in const [
         'splats_v3.spz',
         'splats.compressed.ply',
@@ -239,7 +241,7 @@ void main() {
         'splats.glb',
       ]) {
         final bytes = fixture(name);
-        final packed = decodeSplats(bytes, sniffSplatFormat(bytes));
+        final packed = decodeContainerSplats(bytes, sniffSplatFormat(bytes));
         expect(packed.data.count, expectedOf(name).count, reason: name);
         expect(
           packed.paramsTexels.length,

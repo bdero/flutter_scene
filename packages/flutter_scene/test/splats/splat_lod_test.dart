@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:scene3d/src/geometry/splat_geometry.dart';
 // ignore: implementation_imports
 import 'package:scene3d/src/splats/splat_codec.dart';
+// ignore: implementation_imports
+import 'package:scene3d/src/splats/splat_container_formats.dart';
 
 import 'fixtures/splat_fixtures.g.dart';
 
@@ -128,8 +130,8 @@ void main() {
 
     test('a compressed format thins after it decodes', () {
       final bytes = base64.decode(kSplatFixtures['splats_v3.spz']!);
-      final whole = decodeSplats(bytes, SplatFormat.spz).data;
-      final packed = decodeSplats(
+      final whole = decodeContainerSplats(bytes, SplatFormat.spz).data;
+      final packed = decodeContainerSplats(
         bytes,
         SplatFormat.spz,
         options: const SplatDecodeOptions(stride: 4),
@@ -195,6 +197,20 @@ void main() {
         expect(passes.first.stride, 16);
         expect(passes.first.coverageScale, 4.0);
       }
+    });
+
+    test('a container format decodes off the calling thread', () async {
+      // The decoders are a deferred library, which the decoding isolate
+      // loads for itself.
+      final bytes = base64.decode(kSplatFixtures['splats_v4.spz']!);
+      final splats = await GaussianSplats.fromBytes(bytes);
+      expect(splats.count, 23);
+      expect(splats.isOrderedByImportance, isTrue);
+      final passes = await GaussianSplats.passesFromBytes(
+        base64.decode(kSplatFixtures['splats_v3.sog']!),
+        coarseStride: 4,
+      ).toList();
+      expect(passes.last.count, 39);
     });
 
     test('a component draws each pass and keeps its settings', () async {

@@ -13,11 +13,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/importer/gltf.dart';
 import 'package:scene3d/src/splats/splat_codec.dart';
+import 'package:scene3d/src/splats/splat_container_formats.dart';
+import 'package:scene3d/src/splats/splat_data.dart';
 import 'package:scene3d/src/splats/splat_decode_task.dart';
 import 'package:scene3d/src/texture/basisu/basis_ktx2_task.dart';
 import 'package:scene3d/src/texture/mipmap.dart';
 import 'package:scene3d/src/workers/decode_task.dart';
 import 'package:scene3d/src/workers/decode_worker_tasks.dart';
+
+import 'splats/fixtures/splat_fixtures.g.dart';
 
 /// What a message to or from a worker goes through: numbers lose their
 /// integer type, maps and lists are rebuilt, and typed data is copied.
@@ -50,7 +54,15 @@ void main() {
   test('every task has a name of its own and is listed for the worker', () {
     final names = [for (final task in decodeWorkerTasks) task.name];
     expect(names.toSet(), hasLength(names.length));
-    expect(names, containsAll(['gltfPack', 'standardKtx2', 'splatDecode']));
+    expect(
+      names,
+      containsAll([
+        'gltfPack',
+        'standardKtx2',
+        'splatDecode',
+        'splatContainerDecode',
+      ]),
+    );
   });
 
   group('GltfPackTask', () {
@@ -292,6 +304,53 @@ void main() {
       expect(actual.paramsHeight, expected.paramsHeight);
       expect(actual.shTexels, expected.shTexels);
       expect(actual.shStride, expected.shStride);
+    });
+  });
+
+  group('ContainerSplatDecodeTask', () {
+    const task = ContainerSplatDecodeTask();
+
+    test('decodes a container format the same through a worker', () {
+      final SplatDecodeRequest request = (
+        bytes: base64.decode(kSplatFixtures['splats.glb']!),
+        format: SplatFormat.gltf,
+        alphaCullThreshold: 1 / 255,
+        maxShDegree: 2,
+        mirrorZ: false,
+        files: null,
+        stride: 2,
+      );
+      final expected = task.run(request);
+      final actual = _throughWorker(task, request);
+      expect(actual.data.count, expected.data.count);
+      expect(actual.data.count, greaterThan(0));
+      expect(actual.data.positions, expected.data.positions);
+      expect(actual.data.sh, expected.data.sh);
+      expect(actual.paramsTexels, expected.paramsTexels);
+      // What the file states and how the set was decoded cross too.
+      expect(actual.fileColorSpace, SplatColorSpace.linear);
+      expect(actual.orderedByImportance, isTrue);
+      expect(actual.stride, 2);
+    });
+
+    test('a loose SOG crosses as its files by name', () {
+      final files = <String, Uint8List>{
+        'meta.json': Uint8List.fromList(utf8.encode('{"version":2}')),
+        'means_l.webp': Uint8List.fromList([1, 2, 3]),
+      };
+      final SplatDecodeRequest request = (
+        bytes: files['meta.json']!,
+        format: SplatFormat.sog,
+        alphaCullThreshold: 1 / 255,
+        maxShDegree: 2,
+        mirrorZ: false,
+        files: files,
+        stride: 1,
+      );
+      final crossed = task.decodeMessage(_cloned(task.encodeMessage(request)));
+      expect(crossed.files!.keys, files.keys);
+      expect(crossed.files!['means_l.webp'], [1, 2, 3]);
+      expect(crossed.stride, 1);
     });
   });
 

@@ -1,4 +1,5 @@
 import '../importer/src/gltf/pack_document.dart';
+import '../splats/splat_container_formats.dart';
 import '../splats/splat_decode_task.dart';
 import '../texture/basisu/basis_ktx2_task.dart';
 import 'decode_task.dart';
@@ -11,6 +12,7 @@ const List<DecodeTask<Object?, Object?>> decodeWorkerTasks = [
   _Erased(GltfPackTask()),
   _Erased(StandardKtx2Task()),
   _Erased(SplatDecodeTask()),
+  _Erased(ContainerSplatDecodeTask()),
 ];
 
 // Lets tasks of different message and result types share one list.
