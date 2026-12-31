@@ -6,7 +6,7 @@
 //   node tools/standalone_web/probe.mjs --root <dir> [--path '/?backend=webgpu']
 //       [--wait ready] [--screenshot out.png] [--timeout 120] [--bench <seconds>]
 //       [--min-colors 200] [--gzip] [--throttle <Mbps>:<latency ms>]
-//       [--runs <count>] [--exclude <regex>] [--summary]
+//       [--runs <count>] [--exclude <regex>] [--include <regex>] [--summary]
 //       [--chrome <binary>] [--flag=--some-chrome-flag ...]
 //
 // The page reports progress through `data-scene` on its root element. The
@@ -14,7 +14,8 @@
 //
 // `download` lists every file fetched before the first frame with its raw
 // and gzip size, and totals them by kind. --exclude leaves the paths it
-// matches out of the totals (a model, say) and lists them apart. --runs
+// matches out of the totals (a model, say) and lists them apart, and
+// --include counts only the paths it matches (one package's share). --runs
 // repeats the cold load and reports the median time to the first frame.
 // --summary prints a table instead of the JSON report.
 import { spawn, spawnSync } from 'node:child_process';
@@ -348,8 +349,9 @@ function gzipSize(file) {
 }
 
 // The files in [requests], with totals overall and by kind. Paths matching
-// [exclude] are listed apart and stay out of every total.
-function describeDownload(root, requests, exclude) {
+// [exclude], or not matching [include] when given, are listed apart and stay
+// out of every total.
+function describeDownload(root, requests, exclude, include) {
   const served = requests.filter((request) => request.status === 200);
   const files = served.map((request) => ({
     path: request.path,
@@ -357,7 +359,9 @@ function describeDownload(root, requests, exclude) {
     bytes: request.bytes,
     gzipBytes: gzipSize(join(root, request.path)),
   })).sort((a, b) => b.gzipBytes - a.gzipBytes);
-  const counted = files.filter((file) => !exclude?.test(file.path));
+  const counts = (file) =>
+    !exclude?.test(file.path) && (include?.test(file.path) ?? true);
+  const counted = files.filter(counts);
   const byKind = {};
   for (const file of counted) {
     const kind = (byKind[file.kind] ??= { files: 0, bytes: 0, gzipBytes: 0 });
@@ -371,7 +375,7 @@ function describeDownload(root, requests, exclude) {
     gzipBytes: sum(counted.map((file) => file.gzipBytes)),
     byKind,
     byFile: counted,
-    excluded: files.filter((file) => exclude?.test(file.path)),
+    excluded: files.filter((file) => !counts(file)),
     missing: requests.filter((request) => request.status !== 200).map((request) => request.path),
   };
 }
@@ -426,6 +430,7 @@ try {
     socket.addEventListener('error', () => fail(new Error('DevTools socket failed.')));
   });
   const exclude = args.exclude ? new RegExp(args.exclude) : null;
+  const include = args.include ? new RegExp(args.include) : null;
   const runs = Math.max(1, +(args.runs ?? 1));
   const firstFrames = [];
   // One connection, attached to a fresh page for each run.
@@ -497,7 +502,7 @@ try {
     if (ready) firstFrames.push(+ready.ms.toFixed(1));
     // What the page fetched after its first frame is not part of reaching it.
     const before = ready ? requests.filter((request) => request.at <= ready.wall) : [...requests];
-    report.download = describeDownload(root, before, exclude);
+    report.download = describeDownload(root, before, exclude, include);
     report.download.afterFirstFrame = requests.length - before.length;
     if (report.state !== args.wait) break;
     if (run < runs - 1) await session.send('Target.closeTarget', { targetId }, null);
