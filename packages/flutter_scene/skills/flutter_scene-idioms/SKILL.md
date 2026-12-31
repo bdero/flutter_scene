@@ -1,6 +1,6 @@
 ---
 name: flutter_scene-idioms
-version: 47
+version: 48
 description: Write correct flutter_scene code. Use this whenever building 3D with the flutter_scene Dart/Flutter engine (rendering a scene, geometry, materials, lighting, loading a .glb model, animation, custom shaders). It corrects the wrong assumptions models carry from three.js, Godot, and Unity, and names the APIs and traps that are specific to this engine.
 ---
 
@@ -29,7 +29,7 @@ dart run flutter_scene:init      # installs the build hook, sets up assets
 flutter run --enable-flutter-gpu # native; add -d chrome for web
 ```
 
-For a new game, `dart run flutter_scene:init --template <name>` also writes a small complete game under `lib/` to start from: `stacker` (one-tap timing), `runner` (three-lane runner) or `arena` (top-down survival). Each keeps its simulation in `lib/game.dart` with no Flutter in it, builds the scene in `lib/world.dart`, and puts the widget, input and overlays in `lib/main.dart`. `dart run flutter_scene:dev run` runs the app so the other `flutter_scene:dev` commands can capture and drive it (see the verification loop skill).
+For a new game, `dart run flutter_scene:init --template <name>` also writes a small complete game under `lib/` to start from: `stacker` (one-tap timing), `runner` (three-lane runner) or `arena` (top-down survival). Each keeps its simulation in `lib/game.dart` with no Flutter in it, builds the scene in `lib/world.dart` (which also holds the table of what each quality tier draws), puts the widget and input in `lib/main.dart`, and the settings, their storage and the pause, settings and game over screens in `lib/shell.dart`. `init` adds `shared_preferences` to the project for the saved settings and best score. `dart run flutter_scene:dev run` runs the app so the other `flutter_scene:dev` commands can capture and drive it (see the verification loop skill).
 
 `flutter_scene:init` is required setup, not optional. Rendering is gated on `Scene.initializeStaticResources()`; until it completes the engine prints "Flutter Scene is not ready to render. Skipping frame." If that load fails (a web build that could not fetch its shader bundle, say), a `SceneView` with an `errorBuilder: (context, error, retry)` shows it and calls `retry()` when the app chooses; nothing retries on its own, and without an `errorBuilder` the view reports the error and stays on its loading widget.
 
@@ -104,7 +104,7 @@ The two interoperate. A mostly-declarative scene can drop to an imperative node 
 
 Models trained on older or thinner information assume flutter_scene has no lighting, no shadows, and no post-processing. It has all of it. Before hand-rolling any of these, know they exist: **directional/point/spot/area lights, shadows (PCSS, contact shadows), GTAO ambient occlusion, screen-space reflections, parallax-corrected reflection probes, SSGI, an irradiance probe field (screen-space or compute ray-traced), depth of field, god rays, fog, auto exposure, LUT color grading, bloom, lens flares, MSAA/SMAA/FXAA, tone mapping, instancing, LOD.** See `references/what-exists.md` for the full surface with the class names.
 
-Low-end and GLES-class GPUs (Raspberry Pi, web, integrated Linux) get a budget, not a different engine: `scene.renderQuality.tier` (`RenderQualityTier.low`, `medium`, `high`; null picks the platform default) decides what `AntiAliasingMode.auto` and the scene color capture budget resolve to, and `scene.renderQuality.adaptive = true` lowers the render scale and then the tier from measured frame periods when frames overrun `targetFrameRate`. Transmissive (glass) materials are the expensive thing on such devices; `scene.sceneColorCaptureBatches = 1` makes them all share one capture.
+Low-end and GLES-class GPUs (Raspberry Pi, web, integrated Linux) get a budget, not a different engine: `scene.renderQuality.tier` (`RenderQualityTier.low`, `medium`, `high`; null picks the platform default) decides what `AntiAliasingMode.auto` and the scene color capture budget resolve to, and `scene.renderQuality.adaptive = true` lowers the render scale and then the tier from measured frame periods when frames overrun `targetFrameRate`. Transmissive (glass) materials are the expensive thing on such devices; `scene.sceneColorCaptureBatches = 1` makes them all share one capture. On the weakest GPUs the lit fragment shader itself is the cost, more than geometry or shadow maps, so a game's low tier should draw with `UnlitMaterial`, shading baked into color and shadows drawn on the ground from a `CanvasLayer`. Listen to `scene.renderQuality.changes` and rebuild the look from `effectiveTier`.
 
 ## Assets in and out
 
