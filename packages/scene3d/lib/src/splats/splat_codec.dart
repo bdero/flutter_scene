@@ -52,7 +52,9 @@ class SplatDecodeOptions {
     this.alphaCullThreshold = 1.0 / 255.0,
     this.maxShDegree = 2,
     this.mirrorZ = false,
-  });
+    this.stride = 1,
+    this.orderByImportance = false,
+  }) : assert(stride >= 1);
 
   /// Splats whose decoded opacity falls below this are dropped at load.
   final double alphaCullThreshold;
@@ -65,6 +67,16 @@ class SplatDecodeOptions {
   /// [mirrorSplatsZ]), for sets authored under the legacy left-handed
   /// convention.
   final bool mirrorZ;
+
+  /// Keeps one splat in every [stride], for a coarse first pass over a file.
+  /// The training PLY and `.splat` layouts skip the rest without reading
+  /// them.
+  final int stride;
+
+  /// Reorders the set from its largest, most opaque splats to its smallest
+  /// and faintest (see [orderSplatsByImportance]), so a prefix of it is a
+  /// coarse form of the whole.
+  final bool orderByImportance;
 }
 
 /// A decoded splat set together with its GPU-ready texel arrays.
@@ -82,6 +94,8 @@ class PackedSplats {
     this.shHeight = 0,
     this.shStride = 0,
     this.fileColorSpace,
+    this.orderedByImportance = false,
+    this.stride = 1,
   });
 
   /// The decoded splat arrays (kept for sorting, bounds, and readback).
@@ -90,6 +104,13 @@ class PackedSplats {
   /// The color space the file states for its colors, or null for a format
   /// that states none.
   final SplatColorSpace? fileColorSpace;
+
+  /// Whether [data] runs from its most important splat to its least, so a
+  /// prefix of it is a coarse form of the set.
+  final bool orderedByImportance;
+
+  /// The stride the set was thinned by at decode, 1 for a whole set.
+  final int stride;
 
   /// RGBA32F parameter texels, [kParamsTexelsPerSplat] per splat, laid out as
   /// `pos.xyz, opacity | cov.xx,xy,xz,yy | cov.yz,zz,0,0 | color.rgb, 0`.
@@ -135,27 +156,132 @@ PackedSplats decodeSplats(
   Map<String, Uint8List>? files,
 }) {
   SplatColorSpace? fileColorSpace;
-  final SplatData data;
+  SplatData data;
   switch (format) {
     case SplatFormat.ply:
       data = parseSplatPly(bytes, options: options);
     case SplatFormat.splat:
       data = parseSplatFile(bytes, options: options);
     case SplatFormat.compressedPly:
-      data = parseCompressedSplatPly(bytes, options: options);
+      data = strideSplats(
+        parseCompressedSplatPly(bytes, options: options),
+        options.stride,
+      );
     case SplatFormat.spz:
-      data = parseSplatSpz(bytes, options: options);
+      data = strideSplats(
+        parseSplatSpz(bytes, options: options),
+        options.stride,
+      );
     case SplatFormat.sog:
-      data = files != null
-          ? parseSplatSogFiles(files, options: options)
-          : parseSplatSog(bytes, options: options);
+      data = strideSplats(
+        files != null
+            ? parseSplatSogFiles(files, options: options)
+            : parseSplatSog(bytes, options: options),
+        options.stride,
+      );
     case SplatFormat.gltf:
       final gltf = parseSplatGltf(bytes, options: options);
-      data = gltf.data;
+      data = strideSplats(gltf.data, options.stride);
       fileColorSpace = gltf.colorSpace;
   }
   if (options.mirrorZ) mirrorSplatsZ(data);
-  return packSplats(data, fileColorSpace: fileColorSpace);
+  if (options.orderByImportance) data = orderSplatsByImportance(data);
+  return packSplats(
+    data,
+    fileColorSpace: fileColorSpace,
+    orderedByImportance: options.orderByImportance,
+    stride: options.stride,
+  );
+}
+
+/// [data] reordered from its most important splat to its least, where a
+/// splat's importance is its opacity times the area of its footprint.
+///
+/// A renderer that draws only the first splats of the result draws the ones
+/// that carry most of the picture, which is what makes a prefix of the set a
+/// usable coarse form of it. Splats of equal importance keep their order.
+SplatData orderSplatsByImportance(SplatData data) {
+  final count = data.count;
+  if (count < 2) return data;
+  // Importance spans many orders of magnitude, so sort on its logarithm,
+  // quantized to 16 bits, with a counting sort.
+  final keys = Uint16List(count);
+  var lo = double.infinity, hi = double.negativeInfinity;
+  final logs = Float32List(count);
+  for (var i = 0; i < count; i++) {
+    final o = i * 3;
+    final volume =
+        data.scales[o].abs() *
+        data.scales[o + 1].abs() *
+        data.scales[o + 2].abs();
+    // The two-thirds power of a volume is an area.
+    final value =
+        math.log(math.max(data.opacities[i], 1e-6)) +
+        (2.0 / 3.0) * math.log(math.max(volume, 1e-30));
+    logs[i] = value;
+    if (value < lo) lo = value;
+    if (value > hi) hi = value;
+  }
+  final scale = hi > lo ? 65535.0 / (hi - lo) : 0.0;
+  final histogram = Uint32List(65536);
+  for (var i = 0; i < count; i++) {
+    // Descending, so the largest value takes key 0.
+    final key = ((hi - logs[i]) * scale).toInt().clamp(0, 65535);
+    keys[i] = key;
+    histogram[key]++;
+  }
+  var sum = 0;
+  for (var k = 0; k < 65536; k++) {
+    final n = histogram[k];
+    histogram[k] = sum;
+    sum += n;
+  }
+  final order = Uint32List(count);
+  for (var i = 0; i < count; i++) {
+    order[histogram[keys[i]]++] = i;
+  }
+  return _permuteSplats(data, order, count);
+}
+
+/// Every [stride]th splat of [data], or [data] itself at a stride of 1.
+SplatData strideSplats(SplatData data, int stride) {
+  if (stride <= 1) return data;
+  final kept = (data.count + stride - 1) ~/ stride;
+  final order = Uint32List(kept);
+  for (var i = 0; i < kept; i++) {
+    order[i] = i * stride;
+  }
+  return _permuteSplats(data, order, kept);
+}
+
+// The splats of [data] at [order], the first [count] of it.
+SplatData _permuteSplats(SplatData data, Uint32List order, int count) {
+  final out = SplatData.zeroed(count, shDegree: data.shDegree);
+  final sh = data.sh, outSh = out.sh;
+  final shStride = SplatData.shRestCoeffCount(data.shDegree) * 3;
+  for (var w = 0; w < count; w++) {
+    final i = order[w];
+    final s = i * 3, d = w * 3;
+    out.positions[d] = data.positions[s];
+    out.positions[d + 1] = data.positions[s + 1];
+    out.positions[d + 2] = data.positions[s + 2];
+    out.scales[d] = data.scales[s];
+    out.scales[d + 1] = data.scales[s + 1];
+    out.scales[d + 2] = data.scales[s + 2];
+    out.colors[d] = data.colors[s];
+    out.colors[d + 1] = data.colors[s + 1];
+    out.colors[d + 2] = data.colors[s + 2];
+    final q = i * 4, r = w * 4;
+    out.rotations[r] = data.rotations[q];
+    out.rotations[r + 1] = data.rotations[q + 1];
+    out.rotations[r + 2] = data.rotations[q + 2];
+    out.rotations[r + 3] = data.rotations[q + 3];
+    out.opacities[w] = data.opacities[i];
+    if (sh != null && outSh != null) {
+      outSh.setRange(w * shStride, (w + 1) * shStride, sh, i * shStride);
+    }
+  }
+  return out;
 }
 
 /// Reflects [data] in place across its local `z = 0` plane, `S = diag(1, 1,
@@ -207,6 +333,7 @@ PackedSplats decodeSplatsForIsolate(
     int maxShDegree,
     bool mirrorZ,
     Map<String, Uint8List>? files,
+    int stride,
   })
   args,
 ) {
@@ -217,6 +344,8 @@ PackedSplats decodeSplatsForIsolate(
       alphaCullThreshold: args.alphaCullThreshold,
       maxShDegree: args.maxShDegree,
       mirrorZ: args.mirrorZ,
+      stride: args.stride,
+      orderByImportance: true,
     ),
     files: args.files,
   );
@@ -283,8 +412,9 @@ SplatData parseSplatPly(
   }
 
   // Count survivors of the alpha cull first, so the arrays allocate once.
+  final step = options.stride;
   var kept = 0;
-  for (var i = 0; i < total; i++) {
+  for (var i = 0; i < total; i += step) {
     final op = _sigmoid(
       view.getFloat32(i * stride + opacityOff, Endian.little),
     );
@@ -295,7 +425,7 @@ SplatData parseSplatPly(
   final sh = out.sh;
   final restBase = sh != null ? require('f_rest_0') : 0;
   var w = 0;
-  for (var i = 0; i < total; i++) {
+  for (var i = 0; i < total; i += step) {
     final base = i * stride;
     final opacity = _sigmoid(view.getFloat32(base + opacityOff, Endian.little));
     if (opacity < options.alphaCullThreshold) continue;
@@ -364,14 +494,15 @@ SplatData parseSplatFile(
   final total = bytes.length ~/ stride;
   final view = ByteData.sublistView(bytes);
 
+  final step = options.stride;
   var kept = 0;
-  for (var i = 0; i < total; i++) {
+  for (var i = 0; i < total; i += step) {
     if (bytes[i * stride + 27] / 255.0 >= options.alphaCullThreshold) kept++;
   }
 
   final out = SplatData.zeroed(kept);
   var w = 0;
-  for (var i = 0; i < total; i++) {
+  for (var i = 0; i < total; i += step) {
     final base = i * stride;
     final opacity = bytes[base + 27] / 255.0;
     if (opacity < options.alphaCullThreshold) continue;
@@ -409,7 +540,12 @@ SplatData parseSplatFile(
 /// The 3D covariance is precomputed here (`M = R * S`, `Sigma = M * Mt`) so
 /// the vertex shader fetches six floats instead of rebuilding it from the
 /// quaternion and scales per vertex.
-PackedSplats packSplats(SplatData data, {SplatColorSpace? fileColorSpace}) {
+PackedSplats packSplats(
+  SplatData data, {
+  SplatColorSpace? fileColorSpace,
+  bool orderedByImportance = false,
+  int stride = 1,
+}) {
   final count = data.count;
   final paramsWidth = _textureWidthFor(count * kParamsTexelsPerSplat);
   final paramsHeight = math.max(
@@ -496,6 +632,8 @@ PackedSplats packSplats(SplatData data, {SplatColorSpace? fileColorSpace}) {
     shHeight: shHeight,
     shStride: shStride,
     fileColorSpace: fileColorSpace,
+    orderedByImportance: orderedByImportance,
+    stride: stride,
   );
 }
 

@@ -278,6 +278,7 @@ void main() {
         maxShDegree: 2,
         mirrorZ: true,
         files: null,
+        stride: 1,
       );
       final expected = task.run(request);
       final actual = _throughWorker(task, request);

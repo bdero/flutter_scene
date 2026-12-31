@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'package:scene3d/src/components/mesh_component.dart';
@@ -27,13 +29,71 @@ class SplatComponent extends MeshComponent {
     return SplatComponent._(splats, geometry, material);
   }
 
-  SplatComponent._(this.splats, this._geometry, SplatMaterial material)
-    : super(Mesh(_geometry, material));
+  SplatComponent._(this._splats, this._geometry, this._material)
+    : super(Mesh(_geometry, _material));
 
-  /// The splat set this component draws.
-  final GaussianSplats splats;
+  /// A component that draws each set of [passes] as it arrives, the coarse
+  /// pass of a progressive load and then the whole set
+  /// (`GaussianSplats.passesFromAsset`). Completes once the first set is
+  /// ready to draw. The settings made on the component carry over when a
+  /// later set replaces an earlier one.
+  ///
+  /// ```dart
+  /// final component = await SplatComponent.fromPasses(
+  ///   GaussianSplats.passesFromAsset('assets/garden.ply'),
+  /// );
+  /// scene.add(Node()..addComponent(component));
+  /// ```
+  static Future<SplatComponent> fromPasses(Stream<GaussianSplats> passes) {
+    final first = Completer<SplatComponent>();
+    SplatComponent? component;
+    passes.listen(
+      (splats) {
+        final existing = component;
+        if (existing == null) {
+          first.complete(component = SplatComponent(splats));
+        } else {
+          existing.splats = splats;
+        }
+      },
+      onError: (Object error, StackTrace stack) {
+        // A failure after the first pass leaves the coarse set drawing.
+        if (!first.isCompleted) first.completeError(error, stack);
+      },
+      onDone: () {
+        if (!first.isCompleted) {
+          first.completeError(StateError('The splat load produced no set.'));
+        }
+      },
+    );
+    return first.future;
+  }
 
-  final SplatGeometry _geometry;
+  GaussianSplats _splats;
+  SplatGeometry _geometry;
+  final SplatMaterial _material;
+
+  /// The splat set this component draws. Assigning another replaces it and
+  /// keeps the component's settings.
+  GaussianSplats get splats => _splats;
+  set splats(GaussianSplats value) {
+    if (identical(value, _splats)) return;
+    final old = _geometry;
+    final next = SplatGeometry(value)
+      ..opacity = old.opacity
+      ..splatScale = old.splatScale
+      ..tint = old.tint
+      ..shDegree = old.requestedShDegree
+      ..antialiased = old.antialiased
+      ..maxSplats = old.maxSplats
+      ..lodPixelSize = old.lodPixelSize
+      ..minLodFraction = old.minLodFraction
+      ..setCropBox(old.cropBox, mode: old.cropMode);
+    old.disposeSorter();
+    _splats = value;
+    _geometry = next;
+    mesh = Mesh(next, _material);
+  }
 
   @override
   void onUnmount() {
@@ -58,6 +118,26 @@ class SplatComponent extends MeshComponent {
   /// set carries.
   int get shDegree => _geometry.shDegree;
   set shDegree(int value) => _geometry.shDegree = value;
+
+  /// The most splats drawn, the largest and most opaque first, or 0 for no
+  /// limit. A loaded set is ordered for this; one built with
+  /// `GaussianSplats.fromData` is when asked to be.
+  int get maxSplats => _geometry.maxSplats;
+  set maxSplats(int value) => _geometry.maxSplats = value;
+
+  /// The size on screen, in pixels, at which the set draws every splat.
+  /// Smaller than that it draws fewer, in proportion to the area it covers,
+  /// so a distant capture costs little. 0, the default, always draws them
+  /// all.
+  double get lodPixelSize => _geometry.lodPixelSize;
+  set lodPixelSize(double value) => _geometry.lodPixelSize = value;
+
+  /// The least share of the set [lodPixelSize] thins it to.
+  double get minLodFraction => _geometry.minLodFraction;
+  set minLodFraction(double value) => _geometry.minLodFraction = value;
+
+  /// How many splats the last frame drew.
+  int get drawnSplats => _geometry.drawnSplats;
 
   /// Whether small-footprint opacity compensation (anti-aliased
   /// rasterization) is enabled.

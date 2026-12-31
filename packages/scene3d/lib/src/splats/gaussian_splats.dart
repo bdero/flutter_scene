@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/base/assets.dart';
@@ -29,6 +30,8 @@ class GaussianSplats {
           packed.fileColorSpace ??
           SplatColorSpace.displayReferred,
       data = packed.data,
+      isOrderedByImportance = packed.orderedByImportance,
+      stride = packed.stride,
       paramsWidth = packed.paramsWidth,
       paramsHeight = packed.paramsHeight,
       shWidth = packed.shWidth,
@@ -53,10 +56,21 @@ class GaussianSplats {
   /// Procedural colors are usually already linear, so [colorSpace] defaults
   /// to [SplatColorSpace.linear]. For large captured sets prefer [fromBytes],
   /// which decodes and packs off-thread.
+  ///
+  /// The splats keep the order given unless [orderByImportance] is set,
+  /// which a set needs for `SplatComponent.maxSplats` and
+  /// `SplatComponent.lodPixelSize` to thin it.
   factory GaussianSplats.fromData(
     SplatData data, {
     SplatColorSpace colorSpace = SplatColorSpace.linear,
-  }) => GaussianSplats._(packSplats(data), colorSpace);
+    bool orderByImportance = false,
+  }) => GaussianSplats._(
+    packSplats(
+      orderByImportance ? orderSplatsByImportance(data) : data,
+      orderedByImportance: orderByImportance,
+    ),
+    colorSpace,
+  );
 
   /// Loads and decodes a splat file from the asset bundle.
   ///
@@ -104,6 +118,7 @@ class GaussianSplats {
     required int maxShDegree,
     required SplatColorSpace? colorSpace,
     required bool mirrorZ,
+    int stride = 1,
   }) async {
     final data = await defaultAssetSource.load(assetPath);
     final bytes = data.buffer.asUint8List(
@@ -129,11 +144,82 @@ class GaussianSplats {
       bytes,
       format: format ?? splatFormatOfPath(assetPath),
       files: files,
+      stride: stride,
       alphaCullThreshold: alphaCullThreshold,
       maxShDegree: maxShDegree,
       colorSpace: colorSpace,
       mirrorZ: mirrorZ,
     );
+  }
+
+  /// Loads a splat file from the asset bundle in two passes, a coarse one
+  /// that arrives early and then the whole set. See [passesFromBytes].
+  static Stream<GaussianSplats> passesFromAsset(
+    String assetPath, {
+    SplatFormat? format,
+    int coarseStride = 16,
+    double alphaCullThreshold = 1.0 / 255.0,
+    int maxShDegree = 2,
+    SplatColorSpace? colorSpace,
+  }) async* {
+    final passes = [
+      for (final stride in [coarseStride, 1])
+        _loadAsset(
+          assetPath,
+          format: format,
+          alphaCullThreshold: alphaCullThreshold,
+          maxShDegree: maxShDegree,
+          colorSpace: colorSpace,
+          mirrorZ: false,
+          stride: stride,
+        ),
+    ];
+    yield* _inOrder(passes);
+  }
+
+  /// Decodes splat file [bytes] in two passes, so a large capture shows
+  /// something long before it has finished loading.
+  ///
+  /// The first set holds one splat in every [coarseStride], drawn larger to
+  /// cover for the rest ([coverageScale]), and the second holds them all.
+  /// Both decode at once on background isolates. In the uncompressed
+  /// layouts the coarse pass skips the splats it drops without reading them,
+  /// so it takes about a [coarseStride]th of the time. When the whole set is
+  /// ready first, it is the only one.
+  ///
+  /// `SplatComponent.fromPasses` draws each pass as it arrives.
+  static Stream<GaussianSplats> passesFromBytes(
+    Uint8List bytes, {
+    SplatFormat? format,
+    int coarseStride = 16,
+    double alphaCullThreshold = 1.0 / 255.0,
+    int maxShDegree = 2,
+    SplatColorSpace? colorSpace,
+  }) => _inOrder([
+    for (final stride in [coarseStride, 1])
+      _decode(
+        bytes,
+        format: format,
+        alphaCullThreshold: alphaCullThreshold,
+        maxShDegree: maxShDegree,
+        colorSpace: colorSpace,
+        mirrorZ: false,
+        stride: stride,
+      ),
+  ]);
+
+  // Yields the coarse pass and then the whole set, or the whole set alone
+  // when it lands first.
+  static Stream<GaussianSplats> _inOrder(
+    List<Future<GaussianSplats>> passes,
+  ) async* {
+    final whole = passes.last;
+    var wholeLanded = false;
+    // A failure surfaces from the await below, not as an unhandled error.
+    whole.then<void>((_) => wholeLanded = true, onError: (Object _) {});
+    final coarse = await passes.first;
+    if (!wholeLanded) yield coarse;
+    yield await whole;
   }
 
   /// Decodes splat file [bytes] on a background isolate.
@@ -164,6 +250,7 @@ class GaussianSplats {
     required SplatColorSpace? colorSpace,
     required bool mirrorZ,
     Map<String, Uint8List>? files,
+    int stride = 1,
   }) async {
     final sniffed = files != null
         ? SplatFormat.sog
@@ -175,6 +262,7 @@ class GaussianSplats {
       maxShDegree: maxShDegree,
       mirrorZ: mirrorZ,
       files: files,
+      stride: stride,
     ), debugLabel: 'decodeSplats');
     return GaussianSplats._(packed, colorSpace);
   }
@@ -185,6 +273,19 @@ class GaussianSplats {
 
   /// How [data]'s colors map into the linear HDR pipeline.
   final SplatColorSpace colorSpace;
+
+  /// Whether [data] runs from its largest, most opaque splats to its
+  /// smallest and faintest, so the renderer can draw a prefix of it as a
+  /// coarse form of the set. True of every loaded set.
+  final bool isOrderedByImportance;
+
+  /// The stride the set was thinned by when it was decoded, 1 for a whole
+  /// set. See [passesFromBytes].
+  final int stride;
+
+  /// How much larger a thinned set's splats draw to cover for the ones it
+  /// left out, the square root of [stride] held under 4. 1 for a whole set.
+  double get coverageScale => math.min(4.0, math.sqrt(stride));
 
   /// Local-space bounds of the set (splat centers padded by three standard
   /// deviations), or null for an empty set.
