@@ -1,40 +1,43 @@
 import 'package:jaspr/dom.dart' show Styles;
 import 'package:jaspr/jaspr.dart';
+import 'package:scene3d/view.dart';
 
-import 'reduced_motion_policy.dart';
-import 'scene_render_mode.dart';
 import 'scene_view_element.dart';
 
-// The server never calls these functions. Their parameters are dynamic,
-// so that an app can use the types of the engine without importing it.
+// The server never calls these, and names no engine type in them, so a
+// server program does not compile the engine. An app passes the same
+// closures it would in the browser.
 
+typedef SceneContentBuilder = List<Component> Function(BuildContext context);
+typedef SceneCreatedCallback = dynamic Function(dynamic scene);
 typedef SceneCameraBuilder = dynamic Function(Duration elapsed);
-typedef SceneTickCallback = void Function(Duration elapsed, double deltaSeconds);
-typedef SceneLoadingBuilder = Component Function(BuildContext context, double progress);
-typedef SceneErrorBuilder = Component Function(BuildContext context, Object error, VoidCallback retry);
-typedef ScenePointerCallback = void Function(ScenePointerEvent event);
-typedef ScenePointerEvent = dynamic;
+typedef SceneTickCallback =
+    void Function(Duration elapsed, double deltaSeconds);
+typedef SceneLoadingBuilder =
+    Component Function(BuildContext context, double progress);
+typedef SceneErrorBuilder =
+    Component Function(BuildContext context, Object error, VoidCallback retry);
+typedef ScenePointerCallback = void Function(dynamic event);
 
+/// The server's controller, which is never attached to a view.
 class SceneViewController {
   bool get isAttached => false;
   dynamic get scene => null;
-  dynamic get camera => null;
   void requestFrame({int? settleFrames}) {}
 }
 
-/// The server's version of a view, which only renders the canvas and the loading state.
-///
-/// It doesn't import the engine, which would otherwise be compiled each time the server starts.
-/// Its constructor has to match the one of the client.
+/// The server's view, which writes the canvas and the loading state and
+/// draws nothing. Its constructor matches the browser's, which a test
+/// checks.
 class SceneView extends StatelessComponent {
   const SceneView({
     this.builder,
     this.onCreated,
     this.cameraBuilder,
+    this.cameraInput = true,
     this.controller,
     this.environmentIntensity = 1.0,
     this.exposure = 1.0,
-    this.autoTick = true,
     this.renderMode = SceneRenderMode.continuous,
     this.settleFrames = 1,
     this.maxFrameRate,
@@ -56,13 +59,13 @@ class SceneView extends StatelessComponent {
     super.key,
   });
 
-  final List<Component> Function(BuildContext context)? builder;
-  final void Function(dynamic scene)? onCreated;
+  final SceneContentBuilder? builder;
+  final SceneCreatedCallback? onCreated;
   final SceneCameraBuilder? cameraBuilder;
+  final bool cameraInput;
   final SceneViewController? controller;
   final double environmentIntensity;
   final double exposure;
-  final bool autoTick;
   final SceneRenderMode renderMode;
   final int settleFrames;
   final double? maxFrameRate;
@@ -90,7 +93,7 @@ class SceneView extends StatelessComponent {
       classes: classes,
       styles: styles,
       attributes: attributes,
-      children: [?loadingBuilder?.call(context, 0)],
+      overlay: loadingBuilder?.call(context, 0),
     );
   }
 }

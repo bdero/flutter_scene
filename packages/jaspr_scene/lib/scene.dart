@@ -1,21 +1,22 @@
-/// The components and engine objects that make up the content of a `SceneView`.
+/// What goes inside a `SceneView`: the scene components, and the engine.
 ///
-/// Only import this library on the client. It includes the whole engine, which can't run on the server.
+/// Import this in the browser only. It carries the whole engine, which
+/// cannot draw on a server. A site that renders on the server reaches the
+/// components built with it through `@Import.onWeb`.
 ///
-/// This also exports the engine itself (`package:scene3d/scene.dart`).
-/// The engine's `Component` class is available as [SceneComponent],
-/// since Jaspr has a `Component` of its own.
+/// The engine (`package:scene3d/scene.dart`) is exported from here, with
+/// its `Component` class renamed [SceneComponent], since Jaspr has a
+/// `Component` of its own.
 library;
 
 export 'package:scene3d/scene.dart' hide Component;
-export 'package:vector_math/vector_math.dart' show Aabb3, Matrix3, Matrix4, Quaternion, Ray, Vector2, Vector3, Vector4;
+export 'package:vector_math/vector_math.dart'
+    show Aabb3, Matrix3, Matrix4, Quaternion, Ray, Vector2, Vector3, Vector4;
 
-export 'src/camera_controllers.dart';
-export 'src/camera_controls.dart' show CameraControls;
 export 'src/engine.dart' show SceneEngine;
 export 'src/scene_anchor.dart' show SceneAnchor;
 export 'src/scene_component.dart' show SceneComponent;
-export 'src/scene_model.dart'
-    show BuiltModelSource, MemoryModelSource, SceneAnimationSpec, SceneModel, SceneModelSource, UrlModelSource;
-export 'src/scene_nodes.dart' show SceneMesh, SceneNode, SceneNodeController, SceneNodeHost, SceneSubtree;
-export 'src/scene_view.dart' show SceneScope;
+export 'src/scene_model.dart' show BuiltModelSource, SceneModel, UrlModelSource;
+export 'src/scene_nodes.dart'
+    show SceneMesh, SceneNode, SceneNodeHost, SceneSubtree;
+export 'src/scene_scope.dart' show SceneScope;

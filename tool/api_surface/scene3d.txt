@@ -40,7 +40,9 @@ package:scene3d/audio.dart
   LowPassEffect class
   ReverbEffect class
 package:scene3d/browser.dart
+  BrowserCameraInput class
   BrowserSceneHost class
+  BrowserScenePicker class
   BrowserSceneView class
   CanvasPresenter class
   UrlAssetSource class
@@ -97,6 +99,17 @@ package:scene3d/canvas.dart
   TextLane enum
   TileMode2D enum
   loadFmatMaterial2D function
+package:scene3d/declarative.dart
+  AssetModelSource class
+  MemoryModelSource class
+  SceneAnimationSpec class
+  SceneModelBinding class
+  SceneModelProps class
+  SceneModelSource class
+  SceneNodeBinding class
+  SceneNodeController class
+  SceneNodeHostBinding class
+  SceneNodeProps class
 package:scene3d/decode_worker.dart
   main function
 package:scene3d/export.dart
@@ -330,6 +343,7 @@ package:scene3d/scene.dart
   AnimationStateChange class
   AnimationStateMachineComponent class
   AntiAliasingMode enum
+  AssetModelSource class
   AssetNotFoundException class
   AssetSource class
   AutoExposureSettings class
@@ -342,6 +356,7 @@ package:scene3d/scene.dart
   BoxVolumeBounds class
   Camera class
   CameraComponent class
+  CameraController class
   CameraProjection class
   CapsuleGeometry class
   CapturedDraw class
@@ -411,6 +426,7 @@ package:scene3d/scene.dart
   FilmGrainSettings class
   FlipbookModule class
   FloatDistribution class
+  FlyCameraController class
   FmatDefinition class
   FmatFeature extension type
   FmatMaterial class
@@ -419,6 +435,7 @@ package:scene3d/scene.dart
   FmatSource extension type
   Fog class
   FogMode enum
+  FollowCameraController class
   FrameCompletion class
   GaussianSplats class
   Geometry class
@@ -460,6 +477,7 @@ package:scene3d/scene.dart
   IrradianceProbeGrid class
   IrradianceVolumeComponent class
   IrradianceVolumeMode enum
+  KeyUsage class
   Ktx2FormatException class
   LatheGeometry class
   LensFlareSettings class
@@ -490,6 +508,7 @@ package:scene3d/scene.dart
   MaterialParameters class
   MaterialsVariantsComponent class
   MemoryCategory class
+  MemoryModelSource class
   MemoryReport class
   Mesh class
   MeshAttributeData class
@@ -517,6 +536,7 @@ package:scene3d/scene.dart
   NodeFilter class
   NormalDebugMaterial class
   OffAxisProjection class
+  OrbitCameraController class
   OrthographicCamera class
   OrthographicContain class
   OrthographicCover class
@@ -570,6 +590,7 @@ package:scene3d/scene.dart
   Rect2D class
   RectAreaLight class
   RectAreaLightComponent class
+  ReducedMotionPolicy enum
   ReflectionProbeComponent class
   ReflectionProbeRefreshMode enum
   RenderCounters class
@@ -603,6 +624,7 @@ package:scene3d/scene.dart
   SamplingQuality enum
   ScanlinesEffect class
   Scene class
+  SceneAnimationSpec class
   SceneCapture class
   SceneDebugSettings class
   SceneDevArgument class
@@ -616,13 +638,17 @@ package:scene3d/scene.dart
   SceneFeatures class
   SceneGraph mixin
   SceneListenable class
+  SceneModelSource class
+  SceneNodeController class
   SceneNotifier class
   ScenePath class
   ScenePathFrame class
   ScenePickHit class
+  ScenePointerEvent class
   SceneRaycastHit class
   SceneRegistry class
   SceneReloadCallback type alias
+  SceneRenderMode enum
   SceneTickListener class
   SceneTransitionEffect class
   SceneTransitionStyle enum
@@ -813,6 +839,9 @@ package:scene3d/scene.dart
   shaderSourceWindow function
   smoothingWeight function
   takeMemoryReport function
+package:scene3d/view.dart
+  ReducedMotionPolicy enum
+  SceneRenderMode enum
 package:scene3d/web_build.dart
   WebAssetBuild type alias
   buildDefaultWebAssets function

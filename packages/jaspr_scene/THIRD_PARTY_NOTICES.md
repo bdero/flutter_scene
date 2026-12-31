@@ -1,10 +1,11 @@
 # Third-party notices
 
-The camera controllers and the declarative scene components are ported from
-[flutter_scene](https://github.com/bdero/flutter_scene), which has the following license:
+The asset builder, the split between the server's view and the browser's, the HTML anchors and the pointer callbacks are derived from the `jaspr_scene` package Kilian Schulte wrote in the [Jaspr](https://github.com/schultek/jaspr) repository, which has the following license:
 
 ```text
-Copyright (c) 2023 Brandon DeRosier
+MIT License
+
+Copyright (c) 2025 The Jaspr Authors. All rights reserved.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -22,4 +23,5 @@ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
 AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.```
+SOFTWARE.
+```

@@ -1,5 +1,6 @@
-include: package:jaspr_repo/package.yaml
+include: package:lints/recommended.yaml
 
-linter:
-  rules:
-    avoid_types_as_parameter_names: false
+analyzer:
+  exclude:
+    # A Jaspr app with its own dependencies, analyzed from its own directory.
+    - example/**

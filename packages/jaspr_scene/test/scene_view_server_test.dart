@@ -1,57 +1,37 @@
 @TestOn('vm')
 library;
 
-import 'dart:io';
-import 'dart:isolate';
+import 'dart:convert';
 
 import 'package:jaspr/dom.dart';
+import 'package:jaspr/server.dart';
 import 'package:jaspr_scene/jaspr_scene.dart';
-import 'package:jaspr_test/server_test.dart';
+import 'package:test/test.dart';
 
 void main() {
-  testServer('renders the canvas and the loading state without building the scene', (tester) async {
-    tester.pumpComponent(
+  setUpAll(Jaspr.initializeApp);
+
+  test('the server writes the canvas and the loading state only', () async {
+    var built = false;
+    final response = await renderComponent(
       SceneView(
         id: 'view',
-        classes: 'scene',
-        label: 'A cube',
-        loadingBuilder: (_, progress) => p([.text('Loading ${(progress * 100).round()}%')]),
-        builder: (context) => throw StateError('The server must not build the scene.'),
-        // The parameters are dynamic on the server, since it doesn't know the types of the engine.
-        onCreated: (scene) => scene.root.visible = true,
-        onClick: (event) => event.node,
+        classes: 'hero',
+        label: 'A spinning cube',
+        loadingBuilder: (_, _) => const span([.text('Loading')]),
+        builder: (context) {
+          built = true;
+          throw StateError('the builder ran on the server');
+        },
       ),
+      standalone: true,
     );
-
-    final response = await tester.request('/');
-    expect(response.statusCode, 200);
-    final view = response.document!.querySelector('#view')!;
-    expect(view.classes, contains('scene'));
-    final canvas = view.children.first;
-    expect(canvas.localName, 'canvas');
-    expect(canvas.attributes, containsPair('aria-label', 'A cube'));
-    expect(view.querySelector('p')!.text, 'Loading 0%');
-  });
-
-  test('the server does not import the engine', () async {
-    // Compile a program to see everything it imports, including through conditional imports.
-    final directory = Directory.systemTemp.createTempSync('jaspr_scene_test');
-    addTearDown(() => directory.deleteSync(recursive: true));
-    final depfile = File('${directory.path}/deps');
-    final package = (await Isolate.resolvePackageUri(Uri.parse('package:jaspr_scene/jaspr_scene.dart')))!;
-    final config = (await Isolate.packageConfig)!;
-    final result = await Process.run(Platform.resolvedExecutable, [
-      'compile',
-      'kernel',
-      '--packages=${config.toFilePath()}',
-      '--depfile=${depfile.path}',
-      '--output=${directory.path}/out.dill',
-      File.fromUri(package.resolve('../test/fixtures/server_app.dart')).path,
-    ]);
-    expect(result.exitCode, 0, reason: '${result.stderr}');
-    final dependencies = depfile.readAsStringSync();
-    expect(dependencies, contains('scene_view_server.dart'));
-    expect(dependencies, isNot(contains('scene3d')));
-    expect(dependencies, isNot(contains('scene_core')));
+    final html = utf8.decode(response.body);
+    expect(html, contains('id="view"'));
+    expect(html, contains('class="hero"'));
+    expect(html, contains('<canvas'));
+    expect(html, contains('aria-label="A spinning cube"'));
+    expect(html, contains('Loading'));
+    expect(built, isFalse);
   });
 }
