@@ -107,6 +107,8 @@ Vector3 reflectBeam(Vector3 incident, Vector3 normal) =>
 /// change around it, and call [markDirty] when it does.
 /// {@category Lighting and environment}
 // TODO(beam-fresnel-split): follow the reflected part at a glass surface too.
+// TODO(beam-disabled-landing-light): drop the landing light when `enabled`
+// is set to false, which a component is not told of.
 class BeamComponent extends Component {
   /// Creates a beam.
   BeamComponent({
