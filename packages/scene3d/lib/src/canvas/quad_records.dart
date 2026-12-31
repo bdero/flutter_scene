@@ -349,6 +349,23 @@ final class QuadRecordList {
     return _runs[index];
   }
 
+  /// The end (exclusive) of the draw that record [first] of [run] belongs to,
+  /// counting records from the run's start.
+  ///
+  /// The records of an overdraw-prevented draw share a depth no other draw
+  /// has. A run that does not prevent overdraw is one draw.
+  int drawEnd(CanvasRun run, int first) {
+    if (!run.preventOverdraw) return run.count;
+    // Only kinds of one slot carry a depth.
+    final base = run.start * kQuadRecordFloats + 7;
+    final depth = _data[base + first * kQuadRecordFloats];
+    var end = first + 1;
+    while (end < run.count && _data[base + end * kQuadRecordFloats] == depth) {
+      end++;
+    }
+    return end;
+  }
+
   /// The text gamma's contrast and gamma for glyph records (see
   /// shaders/text_gamma.glsl); 0 and 1 leave coverage unchanged.
   double textContrast = 0;

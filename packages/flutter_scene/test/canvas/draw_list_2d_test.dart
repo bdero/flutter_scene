@@ -332,4 +332,73 @@ void main() {
     expect(list.records.needsDepth, isFalse);
     expect(list.canPreventOverdraw, isTrue);
   });
+
+  test('drawEnd finds where each overdraw-prevented draw stops', () {
+    final strip = Float64List.fromList([0, 0, 10, 0, 0, 10, 10, 10]);
+    void stroke(DrawList2D list, {bool protect = true}) =>
+        list.drawTriangleStripComponents(
+          strip,
+          1,
+          1,
+          1,
+          0.5,
+          preventOverdraw: protect,
+        );
+    // The records of each draw in every run.
+    List<List<int>> draws(DrawList2D list) => [
+      for (var i = 0; i < list.runCount; i++)
+        () {
+          final run = list.records.run(i);
+          final counts = <int>[];
+          for (var at = 0; at < run.count;) {
+            final end = list.records.drawEnd(run, at);
+            counts.add(end - at);
+            at = end;
+          }
+          return counts;
+        }(),
+    ];
+
+    final one = DrawList2D();
+    stroke(one);
+    expect(draws(one), [
+      [2],
+    ]);
+    // Two in a row share a run, and an unprotected draw between them does not.
+    final two = DrawList2D();
+    stroke(two);
+    stroke(two);
+    expect(draws(two), [
+      [2, 2],
+    ]);
+    final split = DrawList2D();
+    stroke(split, protect: false);
+    stroke(split, protect: false);
+    stroke(split);
+    stroke(split, protect: false);
+    stroke(split);
+    stroke(split);
+    expect(draws(split), [
+      [4],
+      [2],
+      [2],
+      [2, 2],
+    ]);
+    // Lists joined into one layer keep their draws apart.
+    final joined = DrawList2D();
+    for (var i = 0; i < 2; i++) {
+      joined.records.appendTransformed(
+        two.records,
+        a: 1,
+        b: 0,
+        c: 0,
+        d: 1,
+        tx: 5,
+        ty: 0,
+      );
+    }
+    expect(draws(joined), [
+      [2, 2, 2, 2],
+    ]);
+  });
 }
