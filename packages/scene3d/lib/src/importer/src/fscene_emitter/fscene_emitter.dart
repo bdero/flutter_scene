@@ -477,10 +477,29 @@ LocalId? _buildAnimation(
         AnimationClipResource(
           document.newId(),
           name: animation.name ?? '',
+          frameRate: _sampleGrid(document, tracks),
           tracks: tracks,
         ),
       )
       .id;
+}
+
+// The frame grid the tracks' samples sit on, so a track converted to
+// keyframes later lands every key on a frame. Falls back to the default
+// grid when the samples fit no common rate.
+FrameRate _sampleGrid(SceneDocument document, List<AnimationTrackSpec> tracks) {
+  final seen = <LocalId>{};
+  final times = <double>[];
+  for (final track in tracks) {
+    final data = track.data;
+    if (data is! SampledTrackData || !seen.add(data.timeline)) continue;
+    final bytes = document.payload(data.timeline)?.bytes;
+    if (bytes == null) continue;
+    times.addAll(
+      bytes.buffer.asFloat32List(bytes.offsetInBytes, bytes.lengthInBytes ~/ 4),
+    );
+  }
+  return FrameRate.fitting(times) ?? FrameRate.fps60;
 }
 
 // One path track per target node of a KHR_animation_pointer channel, the

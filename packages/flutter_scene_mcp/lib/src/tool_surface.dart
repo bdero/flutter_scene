@@ -545,8 +545,8 @@ class EditorToolSurface {
       const ToolDefinition(
         name: 'preview_animation_time',
         description:
-            'Pose the live scene at a time of a clip on a player node '
-            '(transient; the document never changes). Combine with '
+            'Pose the live scene at a frame or a time of a clip on a player '
+            'node (transient; the document never changes). Combine with '
             'screenshot_viewport to see the pose. End with '
             'end_animation_preview to restore the rest pose.',
         inputSchema: {
@@ -557,9 +557,17 @@ class EditorToolSurface {
               'description': 'The player node (slash path or id token).',
             },
             'clip': {'type': 'string', 'description': 'The clip name.'},
-            't': {'type': 'number', 'description': 'Time in seconds.'},
+            'frame': {
+              'type': 'number',
+              'description':
+                  'A frame on the clip\'s frame rate. May be fractional.',
+            },
+            't': {
+              'type': 'number',
+              'description': 'Time in seconds, when frame is not given.',
+            },
           },
-          'required': ['ref', 'clip', 't'],
+          'required': ['ref', 'clip'],
         },
       ),
     if (setAnimationParameter != null)
@@ -1783,17 +1791,28 @@ class EditorToolSurface {
       case 'preview_animation_time':
         final node = _resolve(_requireRef(args));
         final clip = args['clip'];
-        final t = args['t'];
-        if (clip is! String || t is! num) {
-          throw const ToolError('clip (string) and t (number) are required');
+        final frame = args['frame'];
+        var t = args['t'];
+        if (clip is! String || (frame is! num && t is! num)) {
+          throw const ToolError(
+            'clip (string) and one of frame or t (numbers) are required',
+          );
         }
-        final posed = previewAnimation!(node.id, clip, t.toDouble());
+        if (frame is num) {
+          final named = session.document.resources.values
+              .whereType<AnimationClipResource>()
+              .where((c) => c.name == clip);
+          if (named.isEmpty) throw ToolError('No clip named "$clip"');
+          t = named.first.frameRate.secondsAt(frame);
+        }
+        final seconds = (t! as num).toDouble();
+        final posed = previewAnimation!(node.id, clip, seconds);
         if (!posed) {
           throw ToolError(
             'No clip named "$clip" on a player at "${args['ref']}"',
           );
         }
-        return {'posed': true, 't': t.toDouble()};
+        return {'posed': true, 't': seconds, if (frame is num) 'frame': frame};
       case 'end_animation_preview':
         endAnimationPreview!(_resolve(_requireRef(args)).id);
         return {'restored': true};
@@ -2352,6 +2371,11 @@ class EditorToolSurface {
     };
   }
 
+  static List<int> _frameRateJson(FrameRate rate) => [
+    rate.numerator,
+    rate.denominator,
+  ];
+
   Map<String, Object?> _listAnimationClips() {
     // Which nodes' player components reference each clip.
     final users = <LocalId, List<String>>{};
@@ -2375,6 +2399,7 @@ class EditorToolSurface {
           {
             'id': clip.id.toToken(),
             'name': clip.name,
+            'frameRate': _frameRateJson(clip.frameRate),
             if (clip.duration != null) 'duration': clip.duration,
             'loop': clip.loop.name,
             'tracks': clip.tracks.length,
@@ -2394,7 +2419,7 @@ class EditorToolSurface {
       throw ToolError('Not an animation clip: $token');
     }
     Map<String, Object?> tangent(KeyTangent? t) => {
-      if (t != null) 'value': [t.dt, t.dv],
+      if (t != null) 'value': [t.df, t.dv],
     };
     Object encodeLane(AnimationCurveLane lane) => switch (lane) {
       ScalarCurveLane() => {
@@ -2402,7 +2427,7 @@ class EditorToolSurface {
         'keys': [
           for (final k in lane.keys)
             {
-              't': k.t,
+              'f': k.frame,
               'v': k.v,
               'i': k.interp.name,
               if (k.inTangent != null) 'tin': tangent(k.inTangent)['value'],
@@ -2415,7 +2440,7 @@ class EditorToolSurface {
         'keys': [
           for (final k in lane.keys)
             {
-              't': k.t,
+              'f': k.frame,
               'q': [k.q.x, k.q.y, k.q.z, k.q.w],
               'i': k.interp.name,
             },
@@ -2425,13 +2450,19 @@ class EditorToolSurface {
         'lane': 'v',
         'keys': [
           for (final k in lane.keys)
-            {'t': k.t, 'v': encodePropertyValue(k.value, (id) => id.toToken())},
+            {
+              'f': k.frame,
+              'v': encodePropertyValue(k.value, (id) => id.toToken()),
+            },
         ],
       },
     };
     return {
       'id': clip.id.toToken(),
       'name': clip.name,
+      // Every `f` below, and the duration, counts frames on this rate.
+      'frameRate': _frameRateJson(clip.frameRate),
+      'secondsPerFrame': clip.frameRate.secondsAt(1),
       if (clip.duration != null) 'duration': clip.duration,
       'loop': clip.loop.name,
       'tracks': [
@@ -2475,7 +2506,7 @@ class EditorToolSurface {
       'events': [
         for (final event in clip.events)
           {
-            't': event.t,
+            'f': event.frame,
             'name': event.name,
             if (event.payload != null) 'payload': event.payload,
           },

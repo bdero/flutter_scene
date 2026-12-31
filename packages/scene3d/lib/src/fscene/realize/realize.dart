@@ -382,7 +382,10 @@ void _serializeAnimations(
   SerializeContext context,
   Map<Node, LocalId> ids,
 ) {
+  // TODO(animation-serialize-duration): an authored duration and loop mode
+  // are not written back, since the engine animation keeps only its end time.
   for (final animation in _liveAnimations(root)) {
+    final rate = animationFrameRate(animation);
     final tracks = <AnimationTrackSpec>[];
     for (final channel in animation.channels) {
       final resolver = channel.resolver;
@@ -445,21 +448,23 @@ void _serializeAnimations(
               : AnimationTrackProperties.scale;
           data = KeyframedTrackData(
             lanes: [
-              if (resolver.x != null) _scalarLane('x', resolver.x!),
-              if (resolver.y != null) _scalarLane('y', resolver.y!),
-              if (resolver.z != null) _scalarLane('z', resolver.z!),
+              if (resolver.x != null) _scalarLane('x', resolver.x!, rate),
+              if (resolver.y != null) _scalarLane('y', resolver.y!, rate),
+              if (resolver.z != null) _scalarLane('z', resolver.z!, rate),
             ],
           );
         case engine.CurveRotationResolver():
           property = AnimationTrackProperties.rotation;
-          data = KeyframedTrackData(lanes: [_rotationLane(resolver.curve)]);
+          data = KeyframedTrackData(
+            lanes: [_rotationLane(resolver.curve, rate)],
+          );
         case engine.CurveWeightsResolver():
           property = AnimationTrackProperties.weights;
           data = KeyframedTrackData(
             lanes: [
               for (var i = 0; i < resolver.lanes.length; i++)
                 if (resolver.lanes[i] != null)
-                  _scalarLane('$i', resolver.lanes[i]!),
+                  _scalarLane('$i', resolver.lanes[i]!, rate),
             ],
           );
         default:
@@ -482,7 +487,7 @@ void _serializeAnimations(
       );
     }
     for (final track in animation.propertyTracks) {
-      final data = _propertyTrackData(track);
+      final data = _propertyTrackData(track, rate);
       if (data == null) continue;
       tracks.add(
         AnimationTrackSpec(
@@ -498,10 +503,15 @@ void _serializeAnimations(
       AnimationClipResource(
         clipId,
         name: animation.name,
+        frameRate: rate,
         tracks: tracks,
         events: [
           for (final event in animation.events)
-            AnimationEventKey(event.t, event.name, payload: event.payload),
+            AnimationEventKey(
+              rate.nearestFrame(event.t),
+              event.name,
+              payload: event.payload,
+            ),
         ],
       ),
     );
@@ -562,70 +572,83 @@ AnimationKeyInterp _specInterp(engine.CurveKeyMode mode) => switch (mode) {
   engine.CurveKeyMode.bezier => AnimationKeyInterp.bezier,
 };
 
-ScalarCurveLane _scalarLane(String name, engine.ScalarCurve curve) =>
-    ScalarCurveLane(
-      name,
-      keys: [
-        for (var i = 0; i < curve.times.length; i++)
-          ScalarKey(
-            curve.times[i],
-            curve.values[i],
-            interp: _specInterp(curve.modes[i]),
-            inTangent: KeyTangent(
-              curve.tangents[i * 4],
-              curve.tangents[i * 4 + 1],
-            ),
-            outTangent: KeyTangent(
-              curve.tangents[i * 4 + 2],
-              curve.tangents[i * 4 + 3],
-            ),
-          ),
-      ],
-    );
+// Engine curves keep seconds and the document keeps frames on [rate]'s
+// grid. A curve built in code with a key between frames snaps to the nearest
+// one.
+// TODO(animation-serialize-grid): pick a finer grid, or report the key, when
+// a code-built curve does not fit the grid it is written on.
+ScalarCurveLane _scalarLane(
+  String name,
+  engine.ScalarCurve curve,
+  FrameRate rate,
+) => ScalarCurveLane(
+  name,
+  keys: [
+    for (var i = 0; i < curve.times.length; i++)
+      ScalarKey(
+        rate.nearestFrame(curve.times[i]),
+        curve.values[i],
+        interp: _specInterp(curve.modes[i]),
+        inTangent: KeyTangent(
+          rate.frameAt(curve.tangents[i * 4]),
+          curve.tangents[i * 4 + 1],
+        ),
+        outTangent: KeyTangent(
+          rate.frameAt(curve.tangents[i * 4 + 2]),
+          curve.tangents[i * 4 + 3],
+        ),
+      ),
+  ],
+);
 
-RotationCurveLane _rotationLane(engine.RotationCurve curve) =>
+RotationCurveLane _rotationLane(engine.RotationCurve curve, FrameRate rate) =>
     RotationCurveLane(
       keys: [
         for (var i = 0; i < curve.times.length; i++)
           RotationKey(
-            curve.times[i],
+            rate.nearestFrame(curve.times[i]),
             Quaternion.copy(curve.values[i]),
             interp: _specInterp(curve.modes[i]),
             inTangent: KeyTangent(
-              curve.tangents[i * 4],
+              rate.frameAt(curve.tangents[i * 4]),
               curve.tangents[i * 4 + 1],
             ),
             outTangent: KeyTangent(
-              curve.tangents[i * 4 + 2],
+              rate.frameAt(curve.tangents[i * 4 + 2]),
               curve.tangents[i * 4 + 3],
             ),
           ),
       ],
     );
 
-AnimationTrackData? _propertyTrackData(engine.PropertyTrack track) =>
-    switch (track.evaluator) {
-      engine.LanesEvaluator(:final lanes) => KeyframedTrackData(
-        lanes: [
-          for (var i = 0; i < lanes.length; i++)
-            if (lanes[i] != null)
-              _scalarLane(_laneNameFor(track.kind, i), lanes[i]!),
+AnimationTrackData? _propertyTrackData(
+  engine.PropertyTrack track,
+  FrameRate rate,
+) => switch (track.evaluator) {
+  engine.LanesEvaluator(:final lanes) => KeyframedTrackData(
+    lanes: [
+      for (var i = 0; i < lanes.length; i++)
+        if (lanes[i] != null)
+          _scalarLane(_laneNameFor(track.kind, i), lanes[i]!, rate),
+    ],
+  ),
+  engine.QuaternionEvaluator(:final curve) => KeyframedTrackData(
+    lanes: [_rotationLane(curve, rate)],
+  ),
+  engine.DiscreteEvaluator(:final curve) => KeyframedTrackData(
+    lanes: [
+      DiscreteCurveLane(
+        keys: [
+          for (var i = 0; i < curve.times.length; i++)
+            DiscreteKey(
+              rate.nearestFrame(curve.times[i]),
+              _wrapDiscrete(curve.values[i]),
+            ),
         ],
       ),
-      engine.QuaternionEvaluator(:final curve) => KeyframedTrackData(
-        lanes: [_rotationLane(curve)],
-      ),
-      engine.DiscreteEvaluator(:final curve) => KeyframedTrackData(
-        lanes: [
-          DiscreteCurveLane(
-            keys: [
-              for (var i = 0; i < curve.times.length; i++)
-                DiscreteKey(curve.times[i], _wrapDiscrete(curve.values[i])),
-            ],
-          ),
-        ],
-      ),
-    };
+    ],
+  ),
+};
 
 String _laneNameFor(engine.TrackValueKind kind, int index) {
   const vector = ['x', 'y', 'z', 'w'];

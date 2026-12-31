@@ -90,7 +90,8 @@ class AnimationEditingScope extends InheritedNotifier<AnimationEditingState> {
 /// The authored length of [clip] in seconds (its duration, else the last
 /// key or sample across every track).
 double clipLength(SceneDocument document, AnimationClipResource clip) {
-  if (clip.duration != null) return clip.duration!;
+  if (clip.durationSeconds case final seconds?) return seconds;
+  final rate = clip.frameRate;
   var end = 0.0;
   void consider(double t) {
     if (t > end) end = t;
@@ -111,38 +112,39 @@ double clipLength(SceneDocument document, AnimationClipResource clip) {
         for (final lane in lanes) {
           switch (lane) {
             case ScalarCurveLane(:final keys):
-              if (keys.isNotEmpty) consider(keys.last.t);
+              if (keys.isNotEmpty) consider(rate.secondsAt(keys.last.frame));
             case RotationCurveLane(:final keys):
-              if (keys.isNotEmpty) consider(keys.last.t);
+              if (keys.isNotEmpty) consider(rate.secondsAt(keys.last.frame));
             case DiscreteCurveLane(:final keys):
-              if (keys.isNotEmpty) consider(keys.last.t);
+              if (keys.isNotEmpty) consider(rate.secondsAt(keys.last.frame));
           }
         }
     }
   }
   for (final event in clip.events) {
-    consider(event.t);
+    consider(rate.secondsAt(event.frame));
   }
   return end;
 }
 
 /// The union of key times across a keyframed track's lanes (the dopesheet's
-/// aggregated diamonds), sorted ascending.
-List<double> trackKeyTimes(AnimationTrackSpec track) {
-  final times = <double>{};
+/// aggregated diamonds), in seconds on [rate], sorted ascending.
+/// `rate.nearestFrame` turns one back into the frame it came from.
+List<double> trackKeyTimes(AnimationTrackSpec track, FrameRate rate) {
+  final frames = <int>{};
   if (track.data case KeyframedTrackData(:final lanes)) {
     for (final lane in lanes) {
       switch (lane) {
         case ScalarCurveLane(:final keys):
-          times.addAll(keys.map((k) => k.t));
+          frames.addAll(keys.map((k) => k.frame));
         case RotationCurveLane(:final keys):
-          times.addAll(keys.map((k) => k.t));
+          frames.addAll(keys.map((k) => k.frame));
         case DiscreteCurveLane(:final keys):
-          times.addAll(keys.map((k) => k.t));
+          frames.addAll(keys.map((k) => k.frame));
       }
     }
   }
-  return times.toList()..sort();
+  return [for (final frame in frames.toList()..sort()) rate.secondsAt(frame)];
 }
 
 /// The JSON-shaped live value of [property] on [nodeId] for keying (the
@@ -229,7 +231,7 @@ bool animationKeyedAtPlayhead(
       ? null
       : controller.displayDocument.resources[editing.clipId!];
   if (index == null || clip is! AnimationClipResource) return false;
-  for (final t in trackKeyTimes(clip.tracks[index])) {
+  for (final t in trackKeyTimes(clip.tracks[index], clip.frameRate)) {
     if ((t - editing.playhead).abs() < 5e-4) return true;
   }
   return false;
@@ -273,11 +275,13 @@ Future<bool> keyAnimationPropertyAtPlayhead(
   // after the key from painting the stale edit back over it.
   final pending = controller.pendingAnimationEdits[(nodeId, property)];
   controller.clearPendingAnimationEdit(nodeId, property);
+  final rate = (controller.document.resources[clipId] as AnimationClipResource)
+      .frameRate;
   try {
     await controller.run('keyAnimationValue', {
       'clipId': clipId.toToken(),
       'track': index,
-      't': editing.playhead,
+      'frame': rate.nearestFrame(editing.playhead),
       'value': keyed,
     });
   } on CommandException {
@@ -456,7 +460,6 @@ class _AnimationPanelState extends State<AnimationPanel>
   static const double _trackListWidth = 240;
 
   double _pixelsPerSecond = 160;
-  final int _fps = 60;
   bool _snap = true;
   bool _playing = false;
   bool _curveMode = false;
@@ -570,10 +573,13 @@ class _AnimationPanelState extends State<AnimationPanel>
     controller.previewAnimationTime(playerNode, clip.name, editing.playhead);
   }
 
+  // The active clip's frame grid, which its keys and events sit on.
+  FrameRate get _rate => _activeClip?.frameRate ?? FrameRate.fps60;
+
   void _seek(double t, {bool snap = true}) {
     var time = t.clamp(0.0, _length);
-    if (snap && _snap && _fps > 0) {
-      time = (time * _fps).roundToDouble() / _fps;
+    if (snap && _snap) {
+      time = _rate.secondsAt(_rate.nearestFrame(time)).clamp(0.0, _length);
     }
     editing.seek(time);
     _applyPreview();
@@ -785,7 +791,7 @@ class _AnimationPanelState extends State<AnimationPanel>
     await controller.run('keyAnimationValue', {
       'clipId': editing.clipId!.toToken(),
       'track': trackIndex,
-      't': editing.playhead,
+      'frame': clip.frameRate.nearestFrame(editing.playhead),
       'value': value,
     });
   }
@@ -805,7 +811,7 @@ class _AnimationPanelState extends State<AnimationPanel>
           'clipId': editing.clipId!.toToken(),
           'track': trackIndex,
           'lane': laneName,
-          'times': [t],
+          'frames': [clip.frameRate.nearestFrame(t)],
         });
       }
     }
@@ -816,19 +822,19 @@ class _AnimationPanelState extends State<AnimationPanel>
     _keyDrag = null;
     if (drag == null || !_clipEditable) return;
     final (trackIndex, from, delta) = drag;
-    var snapped = delta;
-    if (_snap && _fps > 0) {
-      snapped = ((from + delta) * _fps).roundToDouble() / _fps - from;
-    }
-    if (snapped == 0) {
+    // Keys sit on whole frames, so a drag always lands on one.
+    final rate = _rate;
+    final fromFrame = rate.nearestFrame(from);
+    final moved = rate.nearestFrame(from + delta) - fromFrame;
+    if (moved == 0) {
       setState(() {});
       return;
     }
     await controller.run('moveAnimationKeys', {
       'clipId': editing.clipId!.toToken(),
       'track': trackIndex,
-      'times': [from],
-      'delta': snapped,
+      'frames': [fromFrame],
+      'delta': moved,
     });
   }
 
@@ -1178,7 +1184,9 @@ class _AnimationPanelState extends State<AnimationPanel>
 
   List<_ToolAction> _viewActions(ColorScheme scheme) => [
     (
-      tooltip: _snap ? 'Snapping on (1/$_fps s)' : 'Snapping off',
+      tooltip: _snap
+          ? 'The playhead snaps to frames ($_rate a second)'
+          : 'The playhead moves freely',
       label: 'Snap to frames',
       icon: Icon(
         Icons.grid_on,
@@ -1318,7 +1326,6 @@ class _AnimationPanelState extends State<AnimationPanel>
                           clip.tracks.isEmpty ? 0 : clip.tracks.length - 1,
                         ),
                       ),
-                      snapFps: _snap ? _fps : 0,
                       playhead: editing.playhead,
                       onScrub: _seek,
                     )
@@ -1511,8 +1518,11 @@ class _AnimationPanelState extends State<AnimationPanel>
                         pixelsPerSecond: _pixelsPerSecond,
                         length: _length,
                         playhead: editing.playhead,
-                        fps: _fps,
-                        events: [for (final e in clip.events) e.t],
+                        fps: _rate.framesPerSecond,
+                        events: [
+                          for (final e in clip.events)
+                            clip.frameRate.secondsAt(e.frame),
+                        ],
                       ),
                     ),
                   ),
@@ -1560,7 +1570,10 @@ class _AnimationPanelState extends State<AnimationPanel>
                             scheme: scheme,
                             pixelsPerSecond: _pixelsPerSecond,
                             playhead: editing.playhead,
-                            keyTimes: trackKeyTimes(clip.tracks[index]),
+                            keyTimes: trackKeyTimes(
+                              clip.tracks[index],
+                              clip.frameRate,
+                            ),
                             sampled:
                                 clip.tracks[index].data is SampledTrackData,
                             sampledEnd:
@@ -1592,7 +1605,11 @@ class _AnimationPanelState extends State<AnimationPanel>
   AnimationClipResource _singleTrackClip(
     AnimationClipResource clip,
     int index,
-  ) => AnimationClipResource(clip.id, tracks: [clip.tracks[index]]);
+  ) => clip.copyWith(
+    clearDuration: true,
+    tracks: [clip.tracks[index]],
+    events: const [],
+  );
 
   int? _rowAt(double dy) {
     final offset = _verticalTimeline.hasClients ? _verticalTimeline.offset : 0;
@@ -1606,7 +1623,7 @@ class _AnimationPanelState extends State<AnimationPanel>
     if (index == null) return null;
     final t = position.dx / _pixelsPerSecond;
     double? best;
-    for (final keyTime in trackKeyTimes(clip.tracks[index])) {
+    for (final keyTime in trackKeyTimes(clip.tracks[index], clip.frameRate)) {
       final distance = (keyTime - t).abs() * _pixelsPerSecond;
       if (distance < 6 && (best == null || distance < (best - t).abs())) {
         best = keyTime;
@@ -1651,7 +1668,9 @@ class _RulerPainter extends CustomPainter {
   final double pixelsPerSecond;
   final double length;
   final double playhead;
-  final int fps;
+  // TODO(animation-frame-ruler): label the ruler in frames on this rate,
+  // since keys and events sit on frames.
+  final double fps;
   final List<double> events;
 
   @override

@@ -230,6 +230,41 @@ void main() {
       expect(refs, hasLength(clips.length));
     });
 
+    for (final name in ['dash.glb', 'two_triangles.glb']) {
+      test('an imported clip sits on a frame rate its samples fit ($name)', () {
+        final path = _resolve('examples/assets_src/$name');
+        if (!File(path).existsSync()) {
+          // ignore: avoid_print
+          print('Test data missing ($path) - skipping.');
+          return;
+        }
+        final document = importGlbToSceneDocument(File(path).readAsBytesSync());
+        final clips = document.resources.values
+            .whereType<AnimationClipResource>();
+        expect(clips, isNotEmpty);
+        for (final clip in clips) {
+          final times = <double>[];
+          for (final track in clip.tracks) {
+            final data = track.data as SampledTrackData;
+            final bytes = document.payload(data.timeline)!.bytes!;
+            times.addAll(
+              bytes.buffer.asFloat32List(
+                bytes.offsetInBytes,
+                bytes.lengthInBytes ~/ 4,
+              ),
+            );
+          }
+          // The corpus is authored on whole frames, so the importer finds
+          // the rate and converting a track to keyframes loses nothing.
+          expect(
+            times.every(clip.frameRate.isOnGrid),
+            isTrue,
+            reason: '"${clip.name}" at ${clip.frameRate} a second',
+          );
+        }
+      });
+    }
+
     test('joint attributes without a skin emit unskinned geometry', () {
       final document = importGlbToSceneDocument(_jointedStaticGlb());
       final geometry =

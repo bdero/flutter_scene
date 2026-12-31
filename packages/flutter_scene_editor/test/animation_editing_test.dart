@@ -63,7 +63,7 @@ void main() {
                   '',
                   keys: [
                     ScalarKey(0, 1, interp: AnimationKeyInterp.linear),
-                    ScalarKey(1, 3, interp: AnimationKeyInterp.linear),
+                    ScalarKey(60, 3, interp: AnimationKeyInterp.linear),
                   ],
                 ),
               ],
@@ -176,7 +176,7 @@ void main() {
       expect(track.targetPath, 'lamp');
       final lane =
           (track.data as KeyframedTrackData).lanes.single as DiscreteCurveLane;
-      expect(lane.keys.single.t, 0.25);
+      expect(lane.keys.single.frame, 15);
       expect((lane.keys.single.value as BoolValue).value, isTrue);
       expect(
         animationKeyedAtPlayhead(controller, editing, scene.lampId, 'visible'),

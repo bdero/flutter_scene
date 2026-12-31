@@ -249,21 +249,10 @@ void _inlineExternalClips(SceneDocument out, PrefabResolver resolve) {
           // the name paths.
           final inlined = remapAnimationClip(clip, shared);
           out.addResource(
-            AnimationClipResource(
-              inlined.id,
-              name: inlined.name,
-              duration: inlined.duration,
-              loop: inlined.loop,
-              events: inlined.events,
+            inlined.copyWith(
               tracks: [
                 for (final track in inlined.tracks)
-                  AnimationTrackSpec(
-                    targetPath: track.targetPath,
-                    property: track.property,
-                    muted: track.muted,
-                    locked: track.locked,
-                    data: track.data,
-                  ),
+                  track.copyWith(clearTarget: true),
               ],
             ),
           );
