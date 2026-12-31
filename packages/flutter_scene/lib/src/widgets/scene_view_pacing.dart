@@ -10,12 +10,18 @@ Duration pacedFrameSlack(Duration targetPeriod) => targetPeriod ~/ 4;
 /// (defaulting to [targetPeriod]). [frameWork] is the time already spent
 /// processing this tick. Wake after a skipped refresh, with time for a late
 /// timer to still catch a refresh that can render.
+///
+/// The wake leaves a margin of `1.25 * vsync` (at least 6 ms) before the
+/// refresh that renders, and null is returned when that would not skip a
+/// refresh. [midpointWake] sleeps then too, waking halfway between the one
+/// skipped refresh and the next, which leaves a late timer half a refresh.
 Duration? computePacedTickerSleep({
   required Duration targetPeriod,
   required Duration? measuredVsyncInterval,
   required bool sawSkippedVsync,
   Duration? remaining,
   Duration frameWork = Duration.zero,
+  bool midpointWake = false,
 }) {
   if (measuredVsyncInterval == null) return null;
   final vsyncUs = measuredVsyncInterval.inMicroseconds;
@@ -32,12 +38,15 @@ Duration? computePacedTickerSleep({
   // as the ticker. Leave the usual late-timer margin when there is room.
   final nextVsync = (eligibleUs + vsyncUs - 1) ~/ vsyncUs;
   final marginUs = math.max((vsyncUs * 1.25).round(), _kMinWakeMarginUs);
-  // If only one refresh is skipped, use the midpoint between it and the
-  // refresh that renders. This is the common 30 fps on 60 Hz case.
-  final wakeUs = math.max(
-    vsyncUs + vsyncUs ~/ 2,
-    nextVsync * vsyncUs - marginUs,
-  );
+  var wakeUs = nextVsync * vsyncUs - marginUs;
+  if (midpointWake) {
+    // If only one refresh is skipped, use the midpoint between it and the
+    // refresh that renders. This is the common 30 fps on 60 Hz case.
+    wakeUs = math.max(vsyncUs + vsyncUs ~/ 2, wakeUs);
+  } else if (wakeUs <= vsyncUs) {
+    // The ticker would be awake again for the very next refresh.
+    return null;
+  }
   final sleepUs = wakeUs - frameWork.inMicroseconds;
   return sleepUs < 2000 ? null : Duration(microseconds: sleepUs);
 }

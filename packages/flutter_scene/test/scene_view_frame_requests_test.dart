@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -101,7 +102,12 @@ void main() {
       expect(awake.frames, refreshRate * 2);
       expect(paced.ticks, awake.ticks);
       expect(paced.ticks.length, inInclusiveRange(59, 61));
-      expect(paced.frames, lessThan(awake.frames - 30));
+      if (refreshRate == 60 && !kIsWeb) {
+        // A frame every other refresh leaves a native timer too little margin.
+        expect(paced.frames, awake.frames);
+      } else {
+        expect(paced.frames, lessThan(awake.frames - 30));
+      }
     });
   }
 
