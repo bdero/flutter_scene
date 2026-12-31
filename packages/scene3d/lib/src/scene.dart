@@ -8,6 +8,8 @@ import 'package:scene_core/src/base/listenable.dart';
 import 'package:scene_core/src/base/host.dart';
 import 'package:scene_core/src/base/assets.dart';
 import 'package:scene3d/src/hot_reload/hot_reload_coordinator.dart';
+import 'package:scene3d/src/dev/dev_clock.dart';
+import 'package:scene3d/src/dev/dev_service.dart';
 import 'package:scene3d/src/coplanar_overlaps.dart'
     as coplanar
     show CoplanarOverlap, CoplanarOverlapScan, describeCoplanarOverlaps;
@@ -383,10 +385,20 @@ base class Scene implements SceneGraph {
     _liveScenes.add(this);
     renderScene.onSceneMutated = _onSceneMutated;
     root.registerAsRoot(this);
+    if (kDebugMode) SceneDevService.ensureRegistered();
   }
 
   // Scenes to repair when the browser restores the graphics context.
   static final LiveObjects<Scene> _liveScenes = _watchGraphicsContext();
+
+  /// Every scene not yet collected, oldest first, disposed ones included.
+  @internal
+  static List<Scene> get liveScenes => _liveScenes.all;
+
+  /// Pauses, scales and steps this scene's implicit ticks. Debug builds
+  /// only.
+  @internal
+  late final SceneDevClock devClock = SceneDevClock();
 
   static LiveObjects<Scene> _watchGraphicsContext() {
     final scenes = LiveObjects<Scene>();
@@ -3718,6 +3730,10 @@ base class Scene implements SceneGraph {
     _repaintRequested.notify();
   }
 
+  /// Runs the per-frame tick a render runs, for tests without a GPU.
+  @visibleForTesting
+  void debugTickFrame() => _tickFrame();
+
   // Ticks the scene once for this frame unless update() already did.
   void _tickFrame() {
     // Advance the scene once per frame (not once per view): tick components
@@ -3726,7 +3742,8 @@ base class Scene implements SceneGraph {
     if (!_tickedThisFrame && _captureHolds == 0) {
       final nowMillis = DateTime.now().millisecondsSinceEpoch;
       final lastMillis = _lastTickMillis ?? nowMillis;
-      _tick((nowMillis - lastMillis) / 1000.0);
+      final wallDelta = (nowMillis - lastMillis) / 1000.0;
+      _tick(kDebugMode ? devClock.takeFrameDelta(wallDelta) : wallDelta);
     }
     _tickedThisFrame = false;
   }
