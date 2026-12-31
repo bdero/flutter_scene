@@ -1,6 +1,6 @@
 ---
 name: flutter_scene-looks
-version: 6
+version: 7
 description: Give a flutter_scene render a deliberate, polished look. Use this whenever a scene looks flat, dull, or washed out, or whenever the ask is to make it look good, because a good look is lighting plus post-processing, not geometry. Ships copy-paste EnvironmentSettings presets that configure the whole stack coherently.
 ---
 
@@ -19,6 +19,8 @@ scene.environmentSettings = EnvironmentSettings(/* fields below */);
 ```
 
 That one assignment configures tone mapping, exposure, image-based-lighting intensity, and the entire post stack, **including** fog, god rays, depth of field, and auto exposure. You do not need to touch `scene.fog`, `scene.godRays`, `scene.depthOfField`, or `scene.autoExposure` separately; those are the live per-effect objects, but `EnvironmentSettings` carries all of their fields and applies them for you. Every effect is off by default, so a preset only names the fields it turns on.
+
+**The assignment replaces the sky too.** `EnvironmentSettings` also carries `skybox`, `skyEnvironment`, `sunLight` and `environment`, and assigning it writes all of them, so a `scene.skybox` set beforehand is cleared by a preset that does not name one. Pass the sky and the environment map inside the same `EnvironmentSettings(skybox: ..., environment: ...)`, or assign them after it. A sky that vanished and a frame that went grey right after a look was applied is this.
 
 `EnvironmentSettings` is also a blendable snapshot. Read the current look with `scene.environmentSettings`, and cross-fade two looks with `EnvironmentSettings.lerp(a, b, t)` driven from an animation. That is how you transition day to night or ramp an effect in.
 
