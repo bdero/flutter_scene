@@ -9,6 +9,7 @@ import 'src/fscene_emitter/fscene_emitter.dart';
 /// image file) to its bytes, or null when it cannot be found. Used by
 /// [importGltfToSceneDocument] for multi-file `.gltf` assets; data URIs are
 /// handled internally and never reach the resolver.
+/// {@category Assets and loading}
 typedef GltfUriResolver = Uint8List? Function(String uri);
 
 /// Converts a single-file glTF binary (`.glb`) to an `.fscene` [SceneDocument]
@@ -19,6 +20,7 @@ typedef GltfUriResolver = Uint8List? Function(String uri);
 /// `dart:io`, so it runs at runtime on any platform. [onWarning], when given,
 /// receives non-fatal import issues (currently, an unrecognized extension);
 /// without it they print instead.
+/// {@category Assets and loading}
 SceneDocument importGlbToSceneDocument(
   Uint8List glbBytes, {
   bool compressTextures = false,
@@ -87,6 +89,7 @@ void _deliverWarnings(
 /// they print instead.
 ///
 /// Single-file `.glb` uses [importGlbToSceneDocument] instead.
+/// {@category Assets and loading}
 SceneDocument importGltfToSceneDocument(
   Uint8List gltfBytes, {
   required GltfUriResolver resolveUri,

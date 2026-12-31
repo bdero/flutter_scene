@@ -7,6 +7,7 @@ Mesh file format readers and writers for the Scene engine, in pure Dart. Each fo
 | `package:scene_formats/obj.dart` | Wavefront OBJ, MTL | |
 | `package:scene_formats/stl.dart` | STL, binary and ASCII | STL, binary and ASCII |
 | `package:scene_formats/ply.dart` | PLY, ASCII and both binary byte orders | |
+| `package:scene_formats/usdz.dart` | | USDZ |
 
 Meshes come back right-handed and Y-up with counter-clockwise front faces and a top-left texture origin. Files authored Z-up convert with the `sourceUpAxis` option on each reader.
 
@@ -53,6 +54,18 @@ final opacity = file.element('vertex')!.property('opacity')!.values;
 ```
 
 `readPly` decodes every element into typed list columns, whatever the element and property names, so point clouds and splat files read the same way as meshes.
+
+## USDZ
+
+```dart
+import 'package:scene_formats/usdz.dart';
+
+final usdz = writeUsdz(document);
+```
+
+`writeUsdz` takes a `SceneDocument` and writes a package an augmented reality viewer on a phone opens, with each mesh at its world transform and a preview surface material with its textures. Animation is not written. `writeSceneStl` in `stl.dart` writes the same scene as one solid.
+
+A document comes from `importGlbToSceneDocument` in `package:scene3d/export.dart`, or from a live node graph through `serializeSceneForExport`.
 
 ## Other formats
 
