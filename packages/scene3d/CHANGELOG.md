@@ -27,6 +27,7 @@
 * The same loaders take `onProgress`, which hears each `LoadStage` and each texture as it finishes, with `LoadProgress.fraction` for a progress bar.
 * `runWithLoadControl` gives a token and a progress callback to every loader started inside it, and `reportLoadProgress` reports to it.
 * `enableDecodeWorkers` starts a pool of web workers that parse and pack glTF meshes, decode Draco and meshopt data, transcode KTX2 textures and decode splat files, so loading a model does not stall a web page. `dart run flutter_scene:decode_worker` compiles the worker script to serve beside the page. Without the pool, and natively, nothing changes.
+* Fix `serializeScene` throwing for a material whose texture is a `Texture2D`, which is what the glTF importer and `loadTexture` assign.
 * Fix the offline glTF import normalizing the rotation of nodes under a skin, which drifted by a bit on every import.
 
 ## 0.25.2
