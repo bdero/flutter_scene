@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:scene3d/src/render/frame_transients.dart';
 
 import '../support/gpu_available.dart';
+import 'support/widget_script.dart';
 
 const int _size = 96;
 
@@ -76,6 +77,33 @@ int _differing(Uint8List a, Uint8List b, {int tolerance = 8}) {
   var count = 0;
   for (var i = 0; i < a.length; i++) {
     if ((a[i] - b[i]).abs() > tolerance) count++;
+  }
+  return count;
+}
+
+// Pixels more than [tolerance] levels apart whose eight neighbors are too:
+// an area drawn differently, where a lone row or column of them is an edge
+// antialiased differently.
+int _areaApart(Uint8List a, Uint8List b, {int tolerance = 24}) {
+  expect(a.length, b.length);
+  final apart = Uint8List(_size * _size);
+  for (var i = 0; i < a.length; i++) {
+    if ((a[i] - b[i]).abs() > tolerance) apart[i ~/ 4] = 1;
+  }
+  var count = 0;
+  for (var y = 1; y < _size - 1; y++) {
+    for (var x = 1; x < _size - 1; x++) {
+      var all = true;
+      for (var dy = -1; dy <= 1 && all; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+          if (apart[(y + dy) * _size + x + dx] == 0) {
+            all = false;
+            break;
+          }
+        }
+      }
+      if (all) count++;
+    }
   }
   return count;
 }
@@ -255,6 +283,74 @@ void main() {
   }, skip: noGpu);
 
   test(
+    'fills with a blur mask draw on the GPU as the engine draws them',
+    () async {
+      // A box shadow's blur, from its radius, and one given outright.
+      ui.Paint blurred(int color, double sigma) => ui.Paint()
+        ..color = ui.Color(color)
+        ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, sigma);
+      final boxShadow = blurred(0x80000000, 6 * 0.57735 + 0.5);
+      final glow = blurred(0xFF3060F0, 2);
+      void script(ui.Canvas canvas) {
+        canvas
+          ..drawRect(
+            const ui.Rect.fromLTWH(0, 0, 96, 96),
+            ui.Paint()..color = const ui.Color(0xFFF4F0FA),
+          )
+          ..drawRRect(ui.RRect.fromLTRBXY(10, 10, 60, 40, 8, 8), boxShadow)
+          ..drawRect(const ui.Rect.fromLTWH(66, 12, 22, 26), glow)
+          ..drawCircle(const ui.Offset(24, 68), 12, boxShadow)
+          ..save()
+          ..translate(50, 56)
+          ..rotate(-0.15)
+          ..scale(1.3)
+          ..drawRRect(ui.RRect.fromLTRBXY(0, 0, 28, 20, 5, 5), glow)
+          ..restore();
+      }
+
+      final adapter = SceneCanvas(maxSegments: 64);
+      final actual = await _throughAdapter(adapter, script);
+      final reference = await _pixels(script);
+      expect(adapter.stats.fallbacksByCall, isEmpty);
+      expect(adapter.stats.gpuCalls, 5);
+      expect(
+        _differing(actual, reference, tolerance: 3),
+        lessThanOrEqualTo(64),
+      );
+    },
+    skip: noGpu,
+  );
+
+  test('a blur mask that cannot be read stays with the engine', () async {
+    final rrect = ui.RRect.fromLTRBXY(16, 16, 80, 44, 8, 8);
+    void script(ui.Canvas canvas) {
+      canvas
+        // Neither a tenth nor a box shadow's quarter radius.
+        ..drawRRect(
+          rrect,
+          ui.Paint()
+            ..color = const ui.Color(0xFF000000)
+            ..maskFilter = const ui.MaskFilter.blur(
+              ui.BlurStyle.normal,
+              3.14159,
+            ),
+        )
+        ..drawRRect(
+          rrect.shift(const ui.Offset(0, 40)),
+          ui.Paint()
+            ..color = const ui.Color(0xFF000000)
+            ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.outer, 3),
+        );
+    }
+
+    final adapter = SceneCanvas(maxSegments: 64);
+    final actual = await _throughAdapter(adapter, script);
+    final reference = await _pixels(script);
+    expect(adapter.stats.fallbacksByCall, {'drawRRect': 2});
+    expect(_differing(actual, reference), 0);
+  }, skip: noGpu);
+
+  test(
     'a shadow whose blur has no closed form stays with the engine',
     () async {
       final oval = ui.Path()..addOval(const ui.Rect.fromLTWH(10, 10, 60, 30));
@@ -307,6 +403,51 @@ void main() {
     expect(_differing(actual, reference), lessThanOrEqualTo(16));
     wide.dispose();
     centered.dispose();
+  }, skip: noGpu);
+
+  test('a stroked rect or oval given upside down strokes the same '
+      'shape', () async {
+    final stroke = ui.Paint()
+      ..color = const ui.Color(0xFF10C0A0)
+      ..style = ui.PaintingStyle.stroke
+      ..strokeWidth = 3;
+    void script(ui.Canvas canvas) {
+      canvas
+        ..drawRect(const ui.Rect.fromLTRB(10, 44, 40, 8), stroke)
+        ..drawRect(const ui.Rect.fromLTRB(88, 10, 54, 40), stroke)
+        ..drawOval(const ui.Rect.fromLTRB(12, 90, 44, 56), stroke);
+    }
+
+    final adapter = SceneCanvas();
+    final actual = await _throughAdapter(adapter, script);
+    final reference = await _pixels(script);
+    expect(adapter.stats.fallbacksByCall, isEmpty);
+    expect(_areaApart(actual, reference), 0);
+  }, skip: noGpu);
+
+  // Edges may differ by a sample of coverage here and there, where shapes
+  // and clips land between pixels, so this holds areas to account.
+  // TODO(scene-canvas-fuzz-edges): hold edges too, once clips and shapes at
+  // fractional positions antialias as the engine's do.
+  test('random widget-shaped frames cover what the same calls cover on '
+      'Flutter\'s canvas', () async {
+    final adapter = SceneCanvas(maxSegments: 64);
+    // More seeds for a longer search.
+    const seeds = int.fromEnvironment(
+      'SCENE_CANVAS_FUZZ_SEEDS',
+      defaultValue: 60,
+    );
+    for (var seed = 0; seed < seeds; seed++) {
+      final script = widgetScript(seed);
+      final reference = await _pixels(script.paint);
+      // Paths and text take a few frames to reach the GPU.
+      final actual = await _throughAdapter(adapter, script.paint, frames: 6);
+      expect(
+        _areaApart(actual, reference),
+        0,
+        reason: 'seed $seed\n${script.calls.join('\n')}',
+      );
+    }
   }, skip: noGpu);
 
   test('segments survive a shed of render targets', () async {

@@ -1822,7 +1822,8 @@ final class SceneCanvas implements ui.Canvas {
 
   // Why a GPU call with [paint] must fall back, or null when it need not.
   // Also notes the call's blend mode for the records it admits.
-  SceneCanvasFallback? _gpuBlocker(ui.Paint? paint) {
+  // [masked] lets a mask filter by, for a call that draws the blur itself.
+  SceneCanvasFallback? _gpuBlocker(ui.Paint? paint, {bool masked = false}) {
     _callBlend = paint?.blendMode ?? ui.BlendMode.srcOver;
     if (!_gpuEnabled) return SceneCanvasFallback.call;
     final level = _top;
@@ -1841,7 +1842,7 @@ final class SceneCanvas implements ui.Canvas {
     if (paint != null &&
         (paint.shader != null ||
             paint.colorFilter != null ||
-            paint.maskFilter != null ||
+            (paint.maskFilter != null && !masked) ||
             paint.imageFilter != null ||
             paint.invertColors)) {
       return SceneCanvasFallback.paint;
@@ -2022,6 +2023,14 @@ final class SceneCanvas implements ui.Canvas {
 
   @override
   void drawRect(ui.Rect rect, ui.Paint paint) {
+    // The engine draws a rect given backward or upside down as the same
+    // rect, and so strokes its outline.
+    final sorted = _sortedRect(rect);
+    if (!identical(sorted, rect)) return drawRect(sorted, paint);
+    if (paint.maskFilter != null &&
+        _drawBlurredFill(rect, 0, paint, (c) => c.drawRect(rect, paint))) {
+      return;
+    }
     var blocker = _gpuBlocker(paint);
     if (blocker == null && _top.emptyClip) return;
     if (blocker == null &&
@@ -2908,6 +2917,17 @@ final class SceneCanvas implements ui.Canvas {
     _wrappedCanvas.drawLine(p1, p2, paint);
   }
 
+  // [rect] with its edges in order.
+  static ui.Rect _sortedRect(ui.Rect rect) {
+    if (!(rect.left > rect.right || rect.top > rect.bottom)) return rect;
+    return ui.Rect.fromLTRB(
+      math.min(rect.left, rect.right),
+      math.min(rect.top, rect.bottom),
+      math.max(rect.left, rect.right),
+      math.max(rect.top, rect.bottom),
+    );
+  }
+
   // [rrect] with its edges in order, the radii staying at their named
   // corners, which is how the engine reads one given backward or upside down.
   // ui.RRect.scaleRadii needs it, since it scales by a negative side.
@@ -2952,6 +2972,23 @@ final class SceneCanvas implements ui.Canvas {
         drawOval(rrect.outerRect, paint);
         return;
       }
+    }
+    // The engine blurs a round rect with one corner radius in closed form.
+    if (paint.maskFilter != null &&
+        scaled.tlRadiusX == scaled.tlRadiusY &&
+        scaled.tlRadiusX == scaled.trRadiusX &&
+        scaled.tlRadiusX == scaled.trRadiusY &&
+        scaled.tlRadiusX == scaled.brRadiusX &&
+        scaled.tlRadiusX == scaled.brRadiusY &&
+        scaled.tlRadiusX == scaled.blRadiusX &&
+        scaled.tlRadiusX == scaled.blRadiusY &&
+        _drawBlurredFill(
+          scaled.outerRect,
+          scaled.tlRadiusX,
+          paint,
+          (c) => c.drawRRect(rrect, paint),
+        )) {
+      return;
     }
     var blocker = _shapeBlocker(paint);
     if (blocker == null && !DrawList2D.supportsRRect(_rrect2D(rrect))) {
@@ -3153,6 +3190,19 @@ final class SceneCanvas implements ui.Canvas {
 
   @override
   void drawOval(ui.Rect rect, ui.Paint paint) {
+    final sorted = _sortedRect(rect);
+    if (!identical(sorted, rect)) return drawOval(sorted, paint);
+    // The engine blurs a circle in closed form, and any other oval as a path.
+    if (paint.maskFilter != null &&
+        (rect.width - rect.height).abs() <= 1e-3 &&
+        _drawBlurredFill(
+          rect,
+          rect.width / 2,
+          paint,
+          (c) => c.drawOval(rect, paint),
+        )) {
+      return;
+    }
     var blocker = _shapeBlocker(paint);
     if (_gpuBlocker(paint) == null && _tessellates(paint)) {
       if (_top.emptyClip) return;
@@ -3207,6 +3257,15 @@ final class SceneCanvas implements ui.Canvas {
 
   @override
   void drawCircle(ui.Offset c, double radius, ui.Paint paint) {
+    if (paint.maskFilter != null &&
+        _drawBlurredFill(
+          ui.Rect.fromCircle(center: c, radius: radius),
+          radius,
+          paint,
+          (canvas) => canvas.drawCircle(c, radius, paint),
+        )) {
+      return;
+    }
     var blocker = _shapeBlocker(paint);
     if (_gpuBlocker(paint) == null && _tessellates(paint)) {
       // The engine antialiases circles analytically over the polygon it
@@ -3693,7 +3752,15 @@ final class SceneCanvas implements ui.Canvas {
     'SceneCanvas paragraph cache',
   );
 
-  static const int _maxTextPixels = 2048;
+  // A text raster's longest side, where the device's largest texture allows
+  // it, and its most pixels. A long line is wide and short, so the side
+  // limit alone would turn away text that costs little.
+  static const int _maxTextSide = 8192;
+  static const int _maxTextArea = 2048 * 2048;
+  static final int _textSideLimit = math.min(
+    _maxTextSide,
+    gpu.gpuContext.maxTextureSize,
+  );
   static const int _maxTextRasters = 4;
   static const int _maxTextSightings = 8;
 
@@ -3766,7 +3833,10 @@ final class SceneCanvas implements ui.Canvas {
     final phaseY = ((minY - originY) * 64).round() / 64;
     // Also turns away a box that is not finite, which has no whole size.
     final spanX = maxX - originX, spanY = maxY - originY;
-    if (!(spanX <= _maxTextPixels - 1 && spanY <= _maxTextPixels - 1)) {
+    final side = _textSideLimit - 1;
+    if (!(spanX <= side &&
+        spanY <= side &&
+        (spanX + 1) * (spanY + 1) <= _maxTextArea)) {
       return false;
     }
     final pixelWidth = spanX.ceil() + 1;
@@ -4180,9 +4250,46 @@ final class SceneCanvas implements ui.Canvas {
     }
     if (rect.isEmpty || !rect.isFinite) return null;
 
-    // The transform to device pixels as the engine will hold it when it
-    // draws: this canvas's, under the wrapped canvas's own, scaled by
-    // whatever lies outside the picture.
+    final device = _deviceBasis();
+    if (device == null) return true;
+    final occluderZ = _shadowPixelRatio * elevation;
+    final sigma = _shadowSigma(
+      occluderZ,
+      math.sqrt(device.c * device.c + device.d * device.d),
+      device.maxSigma,
+    );
+    if (sigma == null) return null;
+    // The engine moves the shadow down the screen by the occluder's height
+    // in device pixels, whichever way the canvas is turned. Here that is a
+    // move in the wrapped canvas's space.
+    final base = _baseTransform;
+    final down = occluderZ / device.outer;
+    return _admitBlurredRRect(
+      rect,
+      radius,
+      sigma,
+      _shadowColor(color),
+      moveX: -base[4] * down / device.baseDet,
+      moveY: base[0] * down / device.baseDet,
+    );
+  }
+
+  // The linear part of the transform to device pixels as the engine will
+  // hold it when it draws (this canvas's, under the wrapped canvas's own,
+  // scaled by whatever lies outside the picture), the scale outside the
+  // wrapped canvas, the wrapped canvas's determinant, and the widest blur
+  // the engine draws under it, which is 500 device pixels along either
+  // axis. Null when the transform flattens everything.
+  ({
+    double a,
+    double b,
+    double c,
+    double d,
+    double outer,
+    double baseDet,
+    double maxSigma,
+  })?
+  _deviceBasis() {
     final m = _top.matrix;
     final base = _baseTransform;
     final baseScale = math.max(
@@ -4196,23 +4303,34 @@ final class SceneCanvas implements ui.Canvas {
     final d = outer * (base[1] * m[4] + base[5] * m[5]);
     final det = (a * d - b * c).abs();
     final baseDet = base[0] * base[5] - base[1] * base[4];
-    if (det == 0 || baseDet == 0) return true;
-    final occluderZ = _shadowPixelRatio * elevation;
-    // The widest blur the engine draws is 500 device pixels along either
-    // axis.
-    final maxSigma =
-        500 *
-        math.min(math.sqrt(d * d + b * b), math.sqrt(c * c + a * a)) /
-        det;
-    final sigma = _shadowSigma(occluderZ, math.sqrt(c * c + d * d), maxSigma);
-    if (sigma == null) return null;
+    if (det == 0 || baseDet == 0) return null;
+    return (
+      a: a,
+      b: b,
+      c: c,
+      d: d,
+      outer: outer,
+      baseDet: baseDet,
+      maxSigma:
+          500 *
+          math.min(math.sqrt(d * d + b * b), math.sqrt(c * c + a * a)) /
+          det,
+    );
+  }
+
+  // Draws [rect] with [radius] corners blurred by [sigma], moved by
+  // ([moveX], [moveY]) in the wrapped canvas's space. Returns null when the
+  // blur has no closed form here, and false when no segment would take it.
+  bool? _admitBlurredRRect(
+    ui.Rect rect,
+    double radius,
+    double sigma,
+    Rgba color, {
+    double moveX = 0,
+    double moveY = 0,
+  }) {
     final blur = BlurredRoundRect.of(rect.width, rect.height, radius, sigma);
     if (blur == null) return null;
-    // The engine moves the shadow down the screen by the occluder's height
-    // in device pixels, whichever way the canvas is turned. Here that is a
-    // move in the wrapped canvas's space.
-    final down = occluderZ / outer;
-    final moveX = -base[4] * down / baseDet, moveY = base[0] * down / baseDet;
     _localBounds(
       rect.left - blur.pad,
       rect.top - blur.pad,
@@ -4227,11 +4345,105 @@ final class SceneCanvas implements ui.Canvas {
     _clipBounds();
     if (_bRight <= _bLeft || _bBottom <= _bTop) return true;
     if (!_admitGpu()) return false;
+    final m = _top.matrix;
     _list
       ..setTransform(m[0], m[1], m[4], m[5], m[12] + moveX, m[13] + moveY)
-      ..drawBlurredRRect(_rect2D(rect), radius, sigma, _shadowColor(color));
+      ..drawBlurredRRect(_rect2D(rect), radius, sigma, color);
     stats.gpuCalls++;
     stats.gpuRecords++;
+    return true;
+  }
+
+  // dart:ui shows a mask filter's blur only in its description, to one
+  // decimal, so the standard deviation is read from there and confirmed by
+  // equality: as shown, or as a box shadow's for a blur radius in quarters
+  // (Shadow.convertRadiusToSigma). Null for any other style or value, which
+  // the wrapped canvas draws.
+  // TODO(scene-canvas-mask-blur): read the style and sigma once dart:ui
+  // exposes them.
+  static final RegExp _normalBlur = RegExp(
+    r'^MaskFilter\.blur\(BlurStyle\.normal, ([0-9.]+)\)$',
+  );
+  static final Map<String, double?> _blurSigmas = {};
+
+  static final Float32List _single = Float32List(1);
+
+  static double? _blurSigmaOf(ui.MaskFilter filter) {
+    final text = filter.toString();
+    // A paint keeps the value in single precision, so candidates compare as
+    // that.
+    bool isIt(double sigma) =>
+        ui.MaskFilter.blur(ui.BlurStyle.normal, sigma) == filter;
+    double single(double sigma) {
+      _single[0] = sigma;
+      return _single[0];
+    }
+
+    final known = _blurSigmas[text];
+    if (known != null && isIt(known)) return known;
+    final match = _normalBlur.firstMatch(text);
+    final shown = match == null ? null : double.tryParse(match.group(1)!);
+    if (shown == null) return null;
+    double? found;
+    if (isIt(shown)) {
+      found = shown;
+    } else if (isIt(single(shown))) {
+      found = single(shown);
+    } else {
+      final radius = (shown - 0.5) / 0.57735;
+      final last = ((radius + 0.1) * 4).floor();
+      for (var q = ((radius - 0.1) * 4).ceil(); q <= last; q++) {
+        final sigma = q / 4 * 0.57735 + 0.5;
+        if (isIt(sigma)) {
+          found = sigma;
+          break;
+        }
+        if (isIt(single(sigma))) {
+          found = single(sigma);
+          break;
+        }
+      }
+    }
+    if (found != null) {
+      if (_blurSigmas.length >= 64) _blurSigmas.clear();
+      _blurSigmas[text] = found;
+    }
+    return found;
+  }
+
+  // Draws a fill whose paint has a blur mask on the GPU, when the shape is
+  // one the engine blurs in closed form ([rect] with [radius] corners) and
+  // the blur can be read. Returns false when the call should go on as it
+  // would without this, which falls back.
+  bool _drawBlurredFill(
+    ui.Rect rect,
+    double radius,
+    ui.Paint paint,
+    void Function(ui.Canvas canvas) source,
+  ) {
+    final filter = paint.maskFilter;
+    if (filter == null ||
+        _engineShadows != true ||
+        paint.style != ui.PaintingStyle.fill ||
+        rect.isEmpty ||
+        !rect.isFinite ||
+        _gpuBlocker(paint, masked: true) != null) {
+      return false;
+    }
+    final sigma = _blurSigmaOf(filter);
+    // Under half a pixel the engine draws the shape unblurred.
+    if (sigma == null || (sigma - 0.5) * 1.73205080757 <= 1e-3) return false;
+    if (_top.emptyClip) return true;
+    final device = _deviceBasis();
+    if (device == null) return true;
+    final drew = _admitBlurredRRect(
+      rect,
+      radius,
+      math.min(sigma, math.max(device.maxSigma, 1e-3)),
+      _rgba(paint.color),
+    );
+    if (drew != true) return false;
+    if (_mirroring) _mirrorShape(paint, source);
     return true;
   }
 
@@ -4285,7 +4497,43 @@ final class SceneCanvas implements ui.Canvas {
       }
     }
     // A shadow that drew nothing matches nothing.
-    return inked > 200;
+    if (inked <= 200) return false;
+
+    // A blur mask is the same blur, its standard deviation as given.
+    const maskSigma = 3.0;
+    final maskRecorder = ui.PictureRecorder();
+    ui.Canvas(maskRecorder).drawRRect(
+      shape,
+      ui.Paint()
+        ..color = const ui.Color(0xFF000000)
+        ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, maskSigma),
+    );
+    final maskPicture = maskRecorder.endRecording();
+    final maskImage = await maskPicture.toImage(size, size);
+    maskPicture.dispose();
+    final maskBytes = await maskImage.toByteData(
+      format: ui.ImageByteFormat.rawRgba,
+    );
+    maskImage.dispose();
+    final maskBlur = BlurredRoundRect.of(
+      shape.width,
+      shape.height,
+      6,
+      maskSigma,
+    );
+    if (maskBytes == null || maskBlur == null) return false;
+    for (var y = 0; y < size; y++) {
+      for (var x = 0; x < size; x++) {
+        final dx = x + 0.5 - shape.center.dx, dy = y + 0.5 - shape.center.dy;
+        final inside =
+            dx.abs() <= shape.width / 2 + maskBlur.pad &&
+            dy.abs() <= shape.height / 2 + maskBlur.pad;
+        final expected = inside ? maskBlur.coverageAt(dx, dy) * 255 : 0.0;
+        final actual = maskBytes.getUint8((y * size + x) * 4 + 3);
+        if ((actual - expected).abs() > 3) return false;
+      }
+    }
+    return true;
   }
 
   static ui.Paint _copyPaint(ui.Paint paint) => ui.Paint.from(paint);
