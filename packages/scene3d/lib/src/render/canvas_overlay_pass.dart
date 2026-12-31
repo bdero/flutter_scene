@@ -18,6 +18,9 @@ import 'package:scene3d/src/shaders.dart';
 import 'package:vector_math/vector_math.dart';
 import 'package:scene_core/src/base/geometry.dart';
 
+// TODO(overlay-cost): the pass copies the display image into a multisampled
+// target and resolves it, about 3 ms a frame at 720p on a slow GPU however
+// little a layer holds. Draw the last display step straight into that target.
 /// Draws the overlay canvas layers over the display image, after
 /// anti-aliasing, in layer order with each layer's content in its own order.
 ///
