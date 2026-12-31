@@ -277,8 +277,10 @@ jobs:
           flutter test --platform chrome ${{ matrix.compiler == 'dart2wasm' && '--wasm' || '' }} $files
 
   # The engine on a web page with no Flutter in it. Builds the shaders with the
-  # standalone command, compiles the page with dart2js, and checks what each
-  # backend draws in headless Chrome.
+  # standalone command, compiles the pages with dart2js, and checks what each
+  # backend draws in headless Chrome. It also holds the viewer page's download
+  # to its first frame against the recorded budget
+  # (tools/standalone_web/download_budget.json).
   # TODO(flutter-free-graph): the Flutter SDK is here only for its impellerc
   # and because flutter_gpu_shaders still depends on it. Once that dependency
   # is gone, set up plain Dart, turn on the pinned impellerc download, and
@@ -293,14 +295,16 @@ jobs:
           - backend: webgl2
             define: ""
             build: ""
-            path: /
+            suffix: ""
+            query: ""
             chrome: --flag=--use-angle=swiftshader --flag=--enable-unsafe-swiftshader
           # WebGPU gets the flags Flutter's headless Chrome launch adds on
           # Linux as well, so it runs under what the other WebGPU lanes do.
           - backend: webgpu
             define: -Dflutter_scene.webgpu=true
             build: --webgpu
-            path: /?backend=webgpu
+            suffix: _webgpu
+            query: "?backend=webgpu"
             chrome: >-
               --flag=--enable-unsafe-webgpu --flag=--enable-features=Vulkan
               --flag=--use-vulkan=swiftshader --flag=--no-sandbox
@@ -331,22 +335,111 @@ jobs:
         run: dart analyze --fatal-infos .
       - name: Build the engine assets
         working-directory: examples/web_standalone
-        run: dart run scene3d:build --output web --scene assets_src/dash.glb ${{ matrix.build }}
-      - name: Compile the page
+        run: >-
+          dart run scene3d:build --output web --scene assets_src/dash.glb
+          --scene assets_src/flutter_logo_baked.glb ${{ matrix.build }}
+      # dart.vm.product is what makes these release builds of the engine,
+      # which Flutter's tool passes and a plain compile does not.
+      - name: Compile the pages
         working-directory: examples/web_standalone
-        run: dart compile js -O2 ${{ matrix.define }} -o web/${{ matrix.backend == 'webgpu' && 'main_webgpu' || 'main' }}.dart.js web/main.dart
+        run: |
+          for page in main viewer deferred; do
+            dart compile js -O4 -Ddart.vm.product=true ${{ matrix.define }} \
+              -o "web/${page}${{ matrix.suffix }}.dart.js" "web/${page}.dart"
+          done
       - name: Render in Chrome
         run: >-
           node tools/standalone_web/probe.mjs
-          --root examples/web_standalone/web --path '${{ matrix.path }}'
+          --root examples/web_standalone/web --path '/${{ matrix.query }}'
           --min-colors 200 --screenshot standalone_${{ matrix.backend }}.png
           ${{ matrix.chrome }}
-      - name: Upload the frame
+      # Turns effects on whose shaders are not on the page yet, and fails if
+      # a frame it shows meanwhile is missing a draw.
+      - name: Load shaders on first use
+        run: >-
+          node tools/standalone_web/probe.mjs --summary
+          --root examples/web_standalone/web
+          --path '/deferred.html${{ matrix.query }}' --min-colors 100
+          ${{ matrix.chrome }}
+      - name: Fetch the base budget
+        if: github.event_name == 'pull_request'
+        run: git fetch --depth=1 origin "${{ github.base_ref }}"
+      - name: Check the download budget
+        run: >-
+          node tools/standalone_web/budget.mjs
+          --key viewer_${{ matrix.backend }}
+          ${{ github.event_name == 'pull_request' && '--base FETCH_HEAD' || '' }}
+          --
+          --root examples/web_standalone/web
+          --path '/viewer.html${{ matrix.query }}' --gzip --runs 3
+          --min-colors 50 --exclude 'flutter_logo|scene\.'
+          --screenshot viewer_${{ matrix.backend }}.png
+          ${{ matrix.chrome }}
+      # Informational. The runner draws in software, so this says how the
+      # download paces the first frame and not how fast a GPU compiles.
+      - name: Time the first frame at 10 Mbps
+        run: >-
+          node tools/standalone_web/probe.mjs --summary
+          --root examples/web_standalone/web
+          --path '/viewer.html${{ matrix.query }}' --gzip --runs 3
+          --throttle 10:40 --exclude 'flutter_logo|scene\.'
+          ${{ matrix.chrome }}
+      - name: Upload the frames
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: standalone-web-${{ matrix.backend }}
-          path: standalone_${{ matrix.backend }}.png
+          path: |
+            standalone_${{ matrix.backend }}.png
+            viewer_${{ matrix.backend }}.png
+
+  # The engine's share of what a Flutter web page downloads before its first
+  # frame (its shaders, tables and manifests), held against the same budget
+  # file. Flutter's own runtime is not the engine's to shrink.
+  flutter_web_budget:
+    name: Hold the engine's web download in Flutter
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The SDK cache turns over daily, so runs stay on a recent master.
+      - name: Pick the Flutter cache day
+        run: echo "FLUTTER_CACHE_DAY=$(date -u +%Y%m%d)" >> "$GITHUB_ENV"
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+          cache-key: flutter-:os:-:channel:-:version:-:arch:-${{ env.FLUTTER_CACHE_DAY }}
+          pub-cache: true
+          pub-cache-key: flutter-pub-:os:-:arch:-${{ hashFiles('**/pubspec.yaml') }}
+      - name: Resolve workspace dependencies
+        run: flutter pub get
+      - name: Build the viewer
+        working-directory: examples/stress_bench
+        run: >-
+          flutter build web --release --no-web-resources-cdn
+          -t lib/web_viewer.dart
+      - name: Fetch the base budget
+        if: github.event_name == 'pull_request'
+        run: git fetch --depth=1 origin "${{ github.base_ref }}"
+      - name: Check the download budget
+        run: >-
+          node tools/standalone_web/budget.mjs
+          --key flutter_viewer_webgl2
+          ${{ github.event_name == 'pull_request' && '--base FETCH_HEAD' || '' }}
+          --
+          --root examples/stress_bench/build/web --gzip --runs 3
+          --min-colors 50 --timeout 300
+          --include '/assets/packages/(flutter_scene|scene3d)/'
+          --screenshot flutter_viewer.png
+          --flag=--use-angle=swiftshader --flag=--enable-unsafe-swiftshader
+          --flag=--no-sandbox
+      - name: Upload the frame
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: flutter-web-budget
+          path: flutter_viewer.png
 
   # The WebGPU backend's browser tests, on a GPU-less runner through
   # SwiftShader. Without the Vulkan flags Chrome renders WebGPU but every read
