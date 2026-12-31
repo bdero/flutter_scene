@@ -11,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/src/flutter/canvas_presenter.dart';
 import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
 import 'package:flutter_scene/src/flutter/listenables.dart';
+import 'package:flutter_scene/src/dev/flutter_dev_host.dart';
 import 'package:scene3d/src/camera.dart';
 import 'package:scene3d/src/hot_reload/hot_reload_coordinator.dart';
 import 'package:scene3d/src/material/environment.dart';
@@ -620,12 +621,22 @@ class _SceneViewState extends State<SceneView>
       HotReloadCoordinator.instance.assetsRefreshed.addListener(
         _onAssetsRefreshed,
       );
+      _devView = FlutterSceneDevHost.instance.mount(
+        context: context,
+        scene: () => _scene,
+        camera: () => _lastBuiltCamera ?? widget.camera,
+        presentsToDomCanvas: () => _domCanvas != null,
+        requestFrame: _handleControllerRequestFrame,
+      );
     }
     _revealed = !_gated;
     if (_gated) {
       _startRevealWatch();
     }
   }
+
+  // This view's entry in the dev service's view list. Debug builds only.
+  FlutterSceneDevView? _devView;
 
   void _onAssetsRefreshed() {
     if (_isOnDemand) {
@@ -999,8 +1010,16 @@ class _SceneViewState extends State<SceneView>
         ? revealElapsed.inMicroseconds / 1e6
         : now.difference(_lastTickTime!).inMicroseconds / 1e6;
     _lastTickTime = now;
+    // TODO(dev-service): elapsed is the ticker's wall time, so a camera or
+    // view builder driven by it ignores the dev clock's pause and step. Sum
+    // the dev clock's deltas and report that.
     _elapsed.value = revealElapsed;
-    widget.onTick?.call(revealElapsed, deltaSeconds);
+    // The dev clock pauses, scales and steps the scene's own tick, so game
+    // code driven from here follows it.
+    widget.onTick?.call(
+      revealElapsed,
+      kDebugMode ? _scene.devClock.peekFrameDelta(deltaSeconds) : deltaSeconds,
+    );
     // A scene mutation in onTick can request a repaint. This frame already
     // paints that mutation, so keep the next deadline it just computed.
     _frameDue = nextFrameDue;
@@ -1152,6 +1171,8 @@ class _SceneViewState extends State<SceneView>
       HotReloadCoordinator.instance.assetsRefreshed.removeListener(
         _onAssetsRefreshed,
       );
+      final devView = _devView;
+      if (devView != null) FlutterSceneDevHost.instance.unmount(devView);
     }
     SemanticsBinding.instance.removeSemanticsEnabledListener(
       _onSemanticsChanged,

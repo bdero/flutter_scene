@@ -321,6 +321,15 @@ export 'src/render/render_graph_capture.dart'
         CapturedUniformBlock,
         RenderGraphCaptureRequest,
         RenderGraphCaptureResult;
+export 'src/dev/dev_command.dart'
+    show
+        SceneDevArgument,
+        SceneDevArgumentType,
+        SceneDevCommand,
+        SceneDevCommandHandler,
+        SceneDevCommands,
+        SceneDevTools;
+export 'src/dev/dev_error.dart' show SceneDevException;
 export 'src/render/debug_view.dart'
     show
         DebugOverlay,
