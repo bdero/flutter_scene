@@ -335,6 +335,10 @@ const double _pauseSeconds = 0.5;
 /// Whether a frame period of [seconds], after one of [previous] seconds, is
 /// the app pausing and not the device being slow. A pause is one long gap,
 /// and long frames in a row are a slow device.
+// TODO(adaptive-quality): a display that is off still delivers a few frames a
+// second with no lifecycle change, which reads as a slow device and steps
+// quality down until it wakes. Tell the two apart, perhaps from the raster
+// thread's own frame time.
 @internal
 bool isPauseGap(double seconds, {required double previous}) =>
     seconds >= _pauseSeconds && previous < seconds / 2;
