@@ -1,10 +1,14 @@
 import 'dart:io';
 
 import 'package:scene3d/src/fmat/init_command.dart';
+import 'package:scene3d/src/fmat/starter_template.dart';
 
 Future<void> main(List<String> args) async {
   if (args.contains('-h') || args.contains('--help')) {
-    stdout.writeln('Usage: dart run flutter_scene:init [--skills|--no-skills]');
+    stdout.writeln(
+      'Usage: dart run flutter_scene:init [--template <name>] [--force] '
+      '[--skills|--no-skills]',
+    );
     stdout.writeln('');
     stdout.writeln(
       'Sets this project up for flutter_scene: installs hook/build.dart, '
@@ -20,7 +24,21 @@ Future<void> main(List<String> args) async {
       'flutter_scene:skills instead.',
     );
     stdout.writeln('');
+    stdout.writeln(
+      '--template <name> also writes a starter app to lib/main.dart and a '
+      'flutter_scene section to AGENTS.md. The templates are '
+      '${starterTemplateNames.join(', ')}. An entry point that has been '
+      'edited is left alone unless --force is passed.',
+    );
+    stdout.writeln('');
     stdout.writeln(manualInstallInstructions);
+    return;
+  }
+
+  final template = _option(args, '--template');
+  if (args.contains('--template') && template == null) {
+    stderr.writeln('--template needs a name.');
+    exitCode = 64;
     return;
   }
 
@@ -32,6 +50,16 @@ Future<void> main(List<String> args) async {
   if (result.status == InitHookStatus.needsManualInstall) {
     exitCode = 1;
     return;
+  }
+
+  if (template != null) {
+    final starter = await installStarterTemplate(
+      template,
+      force: args.contains('--force'),
+    );
+    final ok = starter.status == StarterTemplateStatus.installed;
+    (ok ? stdout : stderr).writeln(starter.message);
+    if (!ok) exitCode = 1;
   }
 
   await _handleSkill(args);
@@ -111,4 +139,16 @@ Future<void> _handleSkill(List<String> args) async {
 
   final skill = await installFlutterSceneSkills();
   stdout.writeln(skill.message);
+}
+
+// The value of [name], given as `--name value` or `--name=value`.
+String? _option(List<String> args, String name) {
+  for (var i = 0; i < args.length; i++) {
+    final arg = args[i];
+    if (arg.startsWith('$name=')) return arg.substring(name.length + 1);
+    if (arg != name || i + 1 >= args.length) continue;
+    final value = args[i + 1];
+    if (!value.startsWith('--')) return value;
+  }
+  return null;
 }
