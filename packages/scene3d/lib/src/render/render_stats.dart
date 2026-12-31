@@ -13,6 +13,8 @@ library;
 
 import 'package:scene_core/src/base/foundation.dart';
 
+import 'render_quality.dart' show isPauseGap;
+
 /// Integer counters accumulated over a frame, a view, or a pass.
 /// {@category Debugging and profiling}
 class RenderCounters {
@@ -276,6 +278,7 @@ class RenderStats {
     _active = null;
     _latest = frame;
     _frameCount++;
+    if (frame.drewScene) _recordPeriod(frame.timestampMicros);
     if (historyLength <= 0) {
       _history.clear();
       return;
@@ -286,41 +289,72 @@ class RenderStats {
     }
   }
 
-  /// A gap between frames this long means the scene stopped drawing, not that
-  /// it is slow.
-  static const int _pauseMicros = 500000;
+  /// How much running time a rate covers, in microseconds.
+  static const int _rateMicros = 1000000;
 
-  /// Fewer periods than this do not make a rate.
-  static const int _minPeriods = 5;
+  /// Fewest periods that make a rate once they cover [_rateMicros], and
+  /// before then.
+  static const int _minPeriods = 3;
+  static const int _minEarlyPeriods = 5;
 
-  /// Frames the scene drew per second over [history], from when they
-  /// started. Pauses of half a second or more are left out. Null until there
-  /// are enough frames.
+  /// Most periods kept, enough for a second on a fast display.
+  static const int _maxPeriods = 240;
+
+  // Kept apart from the history, which frames that only hold their image fill
+  // up on a slow device.
+  final List<int> _periods = [];
+  int? _lastStartMicros;
+  int _lastPeriodMicros = 0;
+
+  /// Frames the scene drew per second, over about the last second of running.
+  ///
+  /// It covers at least three frames, so on a device slower than 3 frames per
+  /// second it reaches further back. A pause, one long gap among shorter
+  /// frames, is left out. Null until there are enough frames, which starts
+  /// over when the quality tier or render scale changes and when the app
+  /// returns from the background, a warm-up or a load.
   double? get framesPerSecond {
-    final periods = framePeriods();
-    if (periods.length < _minPeriods) return null;
     var total = 0;
-    for (final micros in periods) {
-      total += micros;
+    var count = 0;
+    while (count < _periods.length &&
+        (count < _minPeriods || total < _rateMicros)) {
+      count++;
+      total += _periods[_periods.length - count];
     }
-    return periods.length * 1e6 / total;
+    final enough = total >= _rateMicros ? _minPeriods : _minEarlyPeriods;
+    return count < enough ? null : count * 1e6 / total;
   }
 
-  /// The times between the starts of consecutive drawn frames in [history],
-  /// in microseconds, oldest first and without pauses.
+  /// The times between the starts of consecutive drawn frames since the last
+  /// [restartRate], in microseconds, oldest first and without pauses.
   @internal
-  List<int> framePeriods() {
-    final periods = <int>[];
-    int? last;
-    for (final frame in _history) {
-      if (!frame.drewScene) continue;
-      final start = frame.timestampMicros;
-      if (last != null && start > last && start - last < _pauseMicros) {
-        periods.add(start - last);
-      }
-      last = start;
-    }
-    return periods;
+  List<int> framePeriods() => List.of(_periods);
+
+  /// Forgets the frame periods measured so far, for a change that makes them
+  /// say nothing about the frames to come.
+  @internal
+  void restartRate() {
+    _periods.clear();
+    _lastPeriodMicros = 0;
+    breakRate();
+  }
+
+  /// Leaves the time until the next frame out of the rate.
+  @internal
+  void breakRate() => _lastStartMicros = null;
+
+  void _recordPeriod(int startMicros) {
+    final last = _lastStartMicros;
+    _lastStartMicros = startMicros;
+    if (last == null) return;
+    final micros = startMicros - last;
+    final previous = _lastPeriodMicros;
+    _lastPeriodMicros = micros;
+    // The system clock can be set back.
+    if (micros <= 0) return;
+    if (isPauseGap(micros / 1e6, previous: previous / 1e6)) return;
+    _periods.add(micros);
+    if (_periods.length > _maxPeriods) _periods.removeAt(0);
   }
 
   /// Records a drawn frame that started at [timestampMicros], for tests.
