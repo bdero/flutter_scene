@@ -1,4 +1,4 @@
-## Unreleased
+## 0.2.4
 
 * A not-a-number height in a `HeightFieldShape` is a hole.
 

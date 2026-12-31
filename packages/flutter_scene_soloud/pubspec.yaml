@@ -2,7 +2,7 @@ name: flutter_scene_soloud
 description: SoLoud audio backend for flutter_scene. Implements the abstract audio contract from flutter_scene over the SoLoud engine via flutter_soloud.
 repository: https://github.com/bdero/flutter_scene
 homepage: https://github.com/bdero/flutter_scene
-version: 0.3.0
+version: 0.3.1
 
 resolution: workspace
 
@@ -18,7 +18,7 @@ dependencies:
   vector_math: ^2.1.4
 
 dev_dependencies:
-  scene3d: 0.25.0
+  scene3d: 0.25.2
   flutter_lints: ^5.0.0
   flutter_test:
     sdk: flutter

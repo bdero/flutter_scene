@@ -1,4 +1,4 @@
-## Unreleased
+## 0.3.1
 
 * Requires flutter_soloud 5.6.1, which fixes a crash in the audio thread on Linux and Windows when the output device is stopped, as backgrounding the app does, after it had stopped by itself (#730).
 * A voice moved with `AudioVoice.setBus` while it plays stays on its new bus. It went back to the bus it left when another sound started right after.
