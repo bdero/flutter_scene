@@ -38,8 +38,40 @@ gpu.Texture buildBrdfLutTexture({
   int sampleCount = kDfgLutSampleCount,
   Uint16List? ltcHalfData,
   Uint16List? dfgHalfData,
+  bool reserveLtcTiles = false,
 }) {
-  final tiles = ltcHalfData != null ? 3 : 1;
+  final texture = gpu.gpuContext.createTexture(
+    gpu.StorageMode.hostVisible,
+    size * (ltcHalfData != null || reserveLtcTiles ? 3 : 1),
+    size,
+    format: gpu.PixelFormat.r16g16b16a16Float,
+  );
+  texture.overwrite(
+    ByteData.sublistView(
+      brdfLutHalfData(
+        size: size,
+        sampleCount: sampleCount,
+        ltcHalfData: ltcHalfData,
+        dfgHalfData: dfgHalfData,
+        reserveLtcTiles: reserveLtcTiles,
+      ),
+    ),
+  );
+  return texture;
+}
+
+/// The half-float pixels [buildBrdfLutTexture] uploads. With
+/// [reserveLtcTiles] and no [ltcHalfData] the atlas keeps its three tiles
+/// with the two area light ones left at zero, to be filled in once the
+/// tables arrive.
+Uint16List brdfLutHalfData({
+  int size = kDfgLutSize,
+  int sampleCount = kDfgLutSampleCount,
+  Uint16List? ltcHalfData,
+  Uint16List? dfgHalfData,
+  bool reserveLtcTiles = false,
+}) {
+  final tiles = ltcHalfData != null || reserveLtcTiles ? 3 : 1;
   final width = size * tiles;
   final halfData = Uint16List(width * size * 4);
   // The DFG terms come from the shipped `assets/dfg.bin` when the caller read
@@ -83,12 +115,5 @@ gpu.Texture buildBrdfLutTexture({
     }
   }
 
-  final texture = gpu.gpuContext.createTexture(
-    gpu.StorageMode.hostVisible,
-    width,
-    size,
-    format: gpu.PixelFormat.r16g16b16a16Float,
-  );
-  texture.overwrite(ByteData.sublistView(halfData));
-  return texture;
+  return halfData;
 }

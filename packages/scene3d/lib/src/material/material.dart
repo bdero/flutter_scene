@@ -275,18 +275,97 @@ abstract class Material {
   /// `Scene.preload`.
   static Future<void> initializeStaticResources() async {
     if (_brdfLutTexture == null) {
-      final ltc = await defaultAssetSource.load(
-        'packages/$engineAssetPackage/assets/ltc.bin',
-      );
+      // A page fetches the area light tables when a scene first holds an
+      // area light. Read from disk they cost nothing to load up front.
+      final tables = kIsWeb ? null : _readAreaLightTables();
       final dfg = await _loadDfgTable();
+      final ltc = await tables;
       _brdfLutTexture = buildBrdfLutTexture(
-        ltcHalfData: ltc.buffer.asUint16List(
-          ltc.offsetInBytes,
-          ltc.lengthInBytes ~/ 2,
-        ),
+        ltcHalfData: ltc,
         dfgHalfData: dfg,
+        reserveLtcTiles: true,
       );
+      if (ltc == null) {
+        _dfgTable = dfg;
+      } else {
+        _areaLightTablesReady = true;
+      }
     }
+  }
+
+  static Future<Uint16List> _readAreaLightTables() async {
+    final ltc = await defaultAssetSource.load(
+      'packages/$engineAssetPackage/assets/ltc.bin',
+    );
+    return ltc.buffer.asUint16List(ltc.offsetInBytes, ltc.lengthInBytes ~/ 2);
+  }
+
+  // The DFG tile, kept until the area light tables join it in the atlas.
+  static Uint16List? _dfgTable;
+  static bool _areaLightTablesReady = false;
+  static bool _areaLightTablesFailed = false;
+  static Future<void>? _areaLightTablesLoad;
+
+  /// Whether the tables rect, tube and sphere area lights are shaded with
+  /// are in the lookup texture. A scene that holds such a light keeps its
+  /// last frame until they are.
+  @internal
+  static bool get areaLightTablesReady => _areaLightTablesReady;
+
+  /// Completes when an in-flight load of the area light tables settles, or
+  /// null when none is in flight. Never completes with an error.
+  @internal
+  static Future<void>? get areaLightTablesLoad =>
+      _areaLightTablesReady ? null : _areaLightTablesLoad;
+
+  /// Starts the area light tables loading without awaiting them, for a scene
+  /// that has just come to hold an area light. A failure is reported once,
+  /// and area lights then shade without them.
+  @internal
+  static void requestAreaLightTables() {
+    if (_areaLightTablesReady ||
+        _areaLightTablesLoad != null ||
+        _areaLightTablesFailed) {
+      return;
+    }
+    _areaLightTablesLoad = loadAreaLightTables().then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stack) {
+        _areaLightTablesFailed = true;
+        reportEngineError(
+          error,
+          stack,
+          context:
+              'while loading the area light tables. Rect, tube and sphere '
+              'area lights shade without them',
+        );
+      },
+    );
+  }
+
+  /// Whether a scene should wait for the area light tables: they are not in
+  /// yet and their load has not failed.
+  @internal
+  static bool get awaitsAreaLightTables =>
+      !_areaLightTablesReady && !_areaLightTablesFailed;
+
+  /// Loads the area light tables into the lookup texture, for
+  /// `Scene.preload`. Retries after a failure and completes with it.
+  @internal
+  static Future<void> loadAreaLightTables() async {
+    if (_areaLightTablesReady) return;
+    _areaLightTablesFailed = false;
+    await initializeStaticResources();
+    if (_areaLightTablesReady) return;
+    final ltc = await _readAreaLightTables();
+    if (_areaLightTablesReady) return;
+    _brdfLutTexture!.overwrite(
+      ByteData.sublistView(
+        brdfLutHalfData(ltcHalfData: ltc, dfgHalfData: _dfgTable),
+      ),
+    );
+    _dfgTable = null;
+    _areaLightTablesReady = true;
   }
 
   /// Reads the precomputed DFG table, or integrates it off the current isolate

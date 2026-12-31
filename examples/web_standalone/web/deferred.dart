@@ -101,6 +101,16 @@ Future<void> _run(web.Element root) async {
     () => scene.ambientOcclusion.enabled = true,
     () => scene.antiAliasingMode = AntiAliasingMode.smaa,
     () => scene.depthOfField.enabled = true,
+    // An area light is shaded with tables the page has yet to fetch.
+    () => scene.add(
+      Node()
+        ..localTransform = Matrix4.translation(Vector3(0, 2.5, 0))
+        ..addComponent(
+          RectAreaLightComponent(
+            RectAreaLight(color: Vector3(1.0, 0.6, 0.3), intensity: 20.0),
+          ),
+        ),
+    ),
   ];
   var step = -1;
   var baseline = 0;

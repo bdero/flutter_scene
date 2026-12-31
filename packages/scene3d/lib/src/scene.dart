@@ -510,6 +510,10 @@ base class Scene implements SceneGraph {
   /// [ShaderMaterial] created beforehand reads to check its stage interfaces
   /// on Apple platforms.
   ///
+  /// [areaLights] loads the tables rect, tube and sphere area lights are
+  /// shaded with, which a web page otherwise fetches when a scene first holds
+  /// one, holding its last frame meanwhile. Elsewhere they load with the rest.
+  ///
   /// On the web the engine's shaders are fetched, in a part every scene draws
   /// with and one part for each lit shader variant and each screen-space
   /// effect. [effects] and [shaderVariants] both default to fetching all of
@@ -535,6 +539,7 @@ base class Scene implements SceneGraph {
     bool compute = false,
     bool effects = true,
     bool shaderVariants = true,
+    bool areaLights = false,
   }) async {
     // Only a first call, before any scene exists, still has the choice.
     if (_initializeStaticResources == null) {
@@ -549,6 +554,7 @@ base class Scene implements SceneGraph {
       if (terrain) TerrainMaterial.preload(),
       if (smaa) SmaaPass.initializeStaticResources(),
       if (compute) EngineComputeShaders.whenLoaded(),
+      if (areaLights) Material.loadAreaLightTables(),
       ?stageInterfacesLoad,
     ]);
   }
@@ -580,6 +586,19 @@ base class Scene implements SceneGraph {
           canvasShaderLibraryPending ||
           fmatMaterialLoadsPending) &&
       renderScene.anyMaterial(_awaitsDeferredResources);
+
+  // Whether this scene holds an area light and the tables it is shaded with
+  // are still on their way. Starts them loading.
+  bool get _awaitingAreaLightTables {
+    if (Material.areaLightTablesReady) return false;
+    if (renderScene.rectAreaLights.isEmpty &&
+        renderScene.tubeAreaLights.isEmpty &&
+        renderScene.sphereAreaLights.isEmpty) {
+      return false;
+    }
+    Material.requestAreaLightTables();
+    return Material.awaitsAreaLightTables;
+  }
 
   // The load of base shader chunks this scene's last frame found missing.
   // While it is in flight the scene holds its last frame without drawing
@@ -635,6 +654,9 @@ base class Scene implements SceneGraph {
         ? physicalShaderChunksLoad
         : null;
     final baseChunks = chunkedBaseShaderLibrary?.pendingLoad;
+    final areaLightTables = _awaitingAreaLightTables
+        ? Material.areaLightTablesLoad
+        : null;
     final wantsSmaa =
         effectiveAntiAliasingMode == AntiAliasingMode.smaa ||
         [...this.views, ...views].any(
@@ -656,6 +678,7 @@ base class Scene implements SceneGraph {
       ?interfaces,
       ?physicalChunks,
       ?baseChunks,
+      ?areaLightTables,
       ?smaa,
       ?compute,
     ]);
@@ -3367,7 +3390,9 @@ base class Scene implements SceneGraph {
     // which can give a material a feature that needs them.
     if (_awaitingPhysicalResources ||
         _awaitingStageInterfaces ||
-        _awaitingShaderChunks) {
+        _awaitingShaderChunks ||
+        _awaitingAreaLightTables) {
+      _repaintWhenLoaded(Material.areaLightTablesLoad);
       _repaintWhenLoaded(physicalMaterialResourcesLoad);
       _repaintWhenLoaded(physicalShaderChunksLoad);
       _repaintWhenLoaded(parallaxShaderLibraryLoad);
@@ -4066,11 +4091,21 @@ base class Scene implements SceneGraph {
     declaredSceneFeatureBits = features?.bits;
     _beginCanvasFrame();
 
-    if (_awaitingPhysicalResources || _awaitingStageInterfaces) {
+    // TODO(external-target-shader-chunks): a frame drawn here that finds a
+    // lit shader still on its way is presented without that draw. Skip it
+    // after the fact, as the canvas path does, once a surface frame can be
+    // handed back unpresented from inside the graph.
+    if (_awaitingPhysicalResources ||
+        _awaitingStageInterfaces ||
+        _awaitingShaderChunks ||
+        _awaitingAreaLightTables) {
       _repaintWhenLoaded(physicalMaterialResourcesLoad);
+      _repaintWhenLoaded(physicalShaderChunksLoad);
       _repaintWhenLoaded(parallaxShaderLibraryLoad);
       _repaintWhenLoaded(fmatMaterialLoadsSettled);
       _repaintWhenLoaded(stageInterfacesLoad);
+      _repaintWhenLoaded(chunkedBaseShaderLibrary?.pendingLoad);
+      _repaintWhenLoaded(Material.areaLightTablesLoad);
       renderStats.endFrame(pipelineCacheSize: pipelineCacheSize);
       rendererSubmissions.endFrame();
       return FrameCompletion.skipped();
