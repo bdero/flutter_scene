@@ -1,9 +1,10 @@
 // Directional volumetric god rays (crepuscular rays) as a full-screen
 // post-process. Marches the view ray from the camera to the depth-buffer
 // surface, sampling the directional light's cascaded shadow map per step to
-// decide where sunlight reaches, and accumulates single-scattering with a
-// Henyey-Greenstein phase and Beer-Lambert extinction. The in-scattered light
-// is added to the linear-HDR scene color before tone mapping.
+// decide where sunlight reaches and what colored casters tint it, and
+// accumulates single-scattering with a Henyey-Greenstein phase and
+// Beer-Lambert extinction. The in-scattered light is added to the linear-HDR
+// scene color before tone mapping.
 //
 // Runs through the custom-pass API: `input_color` is the scene color,
 // `input_depth` the engine's linear (view-space) depth, `input_shadow` the
@@ -36,7 +37,8 @@ cam;
 // Per-cascade world->light-clip matrices, view-space split distances, the light
 // travel direction (xyz) with the cascade count in w, the light color, and the
 // cascades' atlas placement (xy one tile's UV extent, z cascades per row, w the
-// light's shadow strength).
+// light's shadow strength). light_color.w is 1 when each cascade has a
+// companion tile of colored caster transmittance.
 uniform PostShadowInfo {
   mat4 light_space_matrix[4];
   vec4 cascade_splits;
@@ -74,40 +76,68 @@ vec3 ViewPositionAt(vec2 uv) {
       vec3(cam.camera_right.w, cam.camera_up.w, cam.camera_forward.w));
 }
 
-// One cascade's shadow test at light-clip coordinate LC, writing 1 (lit) or 0
-// (shadowed) to RESULT. Literal indices avoid dynamic uniform indexing.
-#define TRY_CASCADE(IDX, LC, RESULT)                                       \
-  {                                                                        \
-    vec4 lc = (LC);                                                        \
-    vec3 proj = lc.xyz / lc.w;                                             \
-    if (abs(proj.x) < 1.0 && abs(proj.y) < 1.0 &&                          \
-        proj.z >= 0.0 && proj.z <= 1.0) {                                  \
-      vec2 tile_uv = clamp(proj.xy * 0.5 + 0.5, vec2(0.001), vec2(0.999)); \
-      float cols = max(shadow.cascade_atlas.z, 1.0);                       \
-      float row = floor((float(IDX) + 0.5) / cols);                        \
-      vec2 cell = vec2(float(IDX) - row * cols, row);                      \
-      /* atlas stored top-down */                                          \
-      vec2 atlas_uv =                                                      \
-          (cell + vec2(tile_uv.x, 1.0 - tile_uv.y)) * shadow.cascade_atlas.xy; \
-      float caster = texture(input_shadow, atlas_uv).r;                    \
-      RESULT = (proj.z - kShadowBias) <= caster ? 1.0 : 0.0;               \
-      return RESULT;                                                       \
-    }                                                                      \
+// The atlas UV of tile_uv in the cascade tile at grid [cell]. Tiles are
+// stored top-down.
+vec2 CascadeAtlasUv(vec2 cell, vec2 tile_uv) {
+  return (cell + vec2(tile_uv.x, 1.0 - tile_uv.y)) * shadow.cascade_atlas.xy;
+}
+
+// The grid cell of cascade tile [index].
+vec2 CascadeCell(float index) {
+  float cols = max(shadow.cascade_atlas.z, 1.0);
+  float row = floor((index + 0.5) / cols);
+  return vec2(index - row * cols, row);
+}
+
+// Takes the first cascade containing light-clip coordinate LC. Literal
+// indices avoid dynamic uniform indexing.
+#define FIND_CASCADE(IDX, LC)                    \
+  if (!found) {                                  \
+    vec4 lc = (LC);                              \
+    vec3 p = lc.xyz / lc.w;                      \
+    if (abs(p.x) < 1.0 && abs(p.y) < 1.0 &&      \
+        p.z >= 0.0 && p.z <= 1.0) {              \
+      found = true;                              \
+      proj = p;                                  \
+      index = float(IDX);                        \
+    }                                            \
   }
 
-// Sunlight visibility at ray step [fi], lit outside every cascade.
-float ShadowVisibilityStep(
+// Sunlight reaching ray step [fi]. Black in shadow, the nearest colored
+// caster's transmittance behind one, white otherwise and outside every
+// cascade.
+vec3 SunlightAtStep(
     vec4 lc0_0, vec4 dlc_0,
     vec4 lc0_1, vec4 dlc_1,
     vec4 lc0_2, vec4 dlc_2,
     vec4 lc0_3, vec4 dlc_3,
     float fi, int count) {
-  float result = 1.0;
-  if (count > 0) TRY_CASCADE(0, lc0_0 + fi * dlc_0, result);
-  if (count > 1) TRY_CASCADE(1, lc0_1 + fi * dlc_1, result);
-  if (count > 2) TRY_CASCADE(2, lc0_2 + fi * dlc_2, result);
-  if (count > 3) TRY_CASCADE(3, lc0_3 + fi * dlc_3, result);
-  return 1.0;
+  vec3 result = vec3(1.0);
+  bool found = false;
+  vec3 proj = vec3(0.0);
+  float index = 0.0;
+  if (count > 0) FIND_CASCADE(0, lc0_0 + fi * dlc_0)
+  if (count > 1) FIND_CASCADE(1, lc0_1 + fi * dlc_1)
+  if (count > 2) FIND_CASCADE(2, lc0_2 + fi * dlc_2)
+  if (count > 3) FIND_CASCADE(3, lc0_3 + fi * dlc_3)
+  if (found) {
+    vec2 tile_uv = clamp(proj.xy * 0.5 + 0.5, vec2(0.001), vec2(0.999));
+    float caster =
+        textureLod(input_shadow, CascadeAtlasUv(CascadeCell(index), tile_uv),
+                   0.0).r;
+    if ((proj.z - kShadowBias) > caster) {
+      result = vec3(0.0);
+    } else if (shadow.light_color.w > 0.5) {
+      // The companion tile holds the tint in rgb and the caster's depth in a.
+      vec4 tint = textureLod(
+          input_shadow,
+          CascadeAtlasUv(CascadeCell(index + float(count)), tile_uv), 0.0);
+      if (proj.z > tint.a + 1e-4) {
+        result = tint.rgb;
+      }
+    }
+  }
+  return result;
 }
 
 // Interleaved gradient noise (Jimenez), animated by frame time, to jitter the
@@ -184,14 +214,14 @@ void main() {
     lc0_3 = shadow.light_space_matrix[3] * vec4(start_pos, 1.0);
     dlc_3 = shadow.light_space_matrix[3] * vec4(step_vec, 0.0);
   }
-  float lit_sum = 0.0;
+  vec3 lit_sum = vec3(0.0);
   for (int i = 0; i < kMaxSteps; i++) {
     if (i >= steps) break;
-    lit_sum += ShadowVisibilityStep(
+    lit_sum += SunlightAtStep(
         lc0_0, dlc_0, lc0_1, dlc_1, lc0_2, dlc_2, lc0_3, dlc_3,
         float(i), count);
   }
-  float avg_lit = lit_sum / float(steps);
+  vec3 avg_lit = lit_sum / float(steps);
 
   // The shaft color is the god-rays color directly (default white), not the
   // light's direct radiance: a shadow-only sun (intensityScale 0, all lighting

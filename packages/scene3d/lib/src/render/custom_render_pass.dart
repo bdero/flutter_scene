@@ -38,9 +38,10 @@ import 'package:scene3d/src/render/viewport_camera.dart' show depthRasterOf;
 /// intensity, and where the cascades sit in the shadow [atlas]. Layout:
 /// `mat4 light_space_matrix[4]` (world -> cascade clip), `vec4
 /// cascade_splits` (view-space split distance per cascade), `vec4
-/// light_direction` (xyz direction, w = cascade count), `vec4 light_color`,
-/// `vec4 cascade_atlas` (see [RenderPassContext.shadowInfo]), whose w is
-/// the light's [shadowStrength].
+/// light_direction` (xyz direction, w = cascade count), `vec4 light_color`
+/// (w is 1 when the atlas carries colored transmission tiles), `vec4
+/// cascade_atlas` (see [RenderPassContext.shadowInfo]), whose w is the
+/// light's [shadowStrength].
 ByteData packPostShadowInfo(
   List<ShadowCascade> cascades,
   Vector3 direction,
@@ -61,6 +62,11 @@ ByteData packPostShadowInfo(
   f[72] = color.x;
   f[73] = color.y;
   f[74] = color.z;
+  if (atlas != null &&
+      count > 0 &&
+      atlas.cascadeTransmissionTiles.length >= count) {
+    f[75] = 1.0;
+  }
   if (atlas != null && atlas.cascadeColumns > 0) {
     final extent = atlas.cascadeUvExtent;
     f[76] = extent.x;
@@ -848,11 +854,17 @@ class RenderPassContext {
   /// four `mat4` world->cascade-clip matrices, a `vec4` of the cascades'
   /// view-space split distances, a `vec4` light direction (xyz world travel
   /// direction, w = cascade count), a `vec4` light color (rgb, premultiplied
-  /// by intensity), and a `vec4` cascade atlas placement: xy one cascade
+  /// by intensity, with w 1 when colored casters wrote transmission tiles),
+  /// and a `vec4` cascade atlas placement: xy one cascade
   /// tile's extent in atlas UV and z the cascades per row, so cascade `i` with
   /// tile UV `uv` samples `(vec2(i % z, i / z) + vec2(uv.x, 1.0 - uv.y)) * xy`.
   /// Its w is the light's `DirectionalLight.shadowStrength`, which a pass
   /// fades its shadowing by.
+  ///
+  /// With transmission tiles, cascade `i` of `n` has a companion tile at
+  /// index `i + n` in the same grid, holding the nearest colored translucent
+  /// caster's linear transmittance in rgb and its depth in a. A point deeper
+  /// than that depth receives the light tinted by it.
   /// Bind it under a `PostShadowInfo` block via
   /// [applyShader]'s `uniforms`. Null when [shadowMap] is null.
   ByteData? get shadowInfo =>
