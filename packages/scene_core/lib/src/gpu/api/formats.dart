@@ -180,6 +180,9 @@ enum SamplerAddressMode { clampToEdge, repeat, mirror }
 
 enum IndexType { int16, int32 }
 
+/// How a mesh's vertices assemble into what is drawn, a list or strip of
+/// triangles or lines, or separate points.
+/// {@category Geometry}
 enum PrimitiveType { triangle, triangleStrip, line, lineStrip, point }
 
 enum CullMode { none, frontFace, backFace }
