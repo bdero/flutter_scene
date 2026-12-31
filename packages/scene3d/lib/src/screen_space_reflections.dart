@@ -59,15 +59,17 @@ class ScreenSpaceReflectionsSettings {
   /// distant geometry at a higher trace cost.
   double maxDistance = 24.4;
 
-  /// The maximum thickness behind a depth sample that can accept a hit,
-  /// measured in world units along the view axis.
+  /// The most a ray may pass behind a surface and still hit it, in world
+  /// units along the view axis. Caps [relativeThickness].
   double thickness = 0.46;
 
-  /// Surface thickness as a fraction of the sample's view depth, capped by
-  /// [thickness] and clamped to 0..1. The default of 0.025 makes nearby
-  /// surfaces use a thinner hit range, reducing reflections from rays that
-  /// pass behind foreground objects.
-  double relativeThickness = 0.025;
+  /// How far a ray may pass behind a surface and still hit it, as a fraction
+  /// (0..1) of the surface's view depth. Never less than about two pixels,
+  /// never more than [thickness].
+  ///
+  /// Raise it to fill holes where a foreground object hides what a ray
+  /// should reach. Lower it when thin objects reflect as wide bands.
+  double relativeThickness = 0.02;
 
   /// Pixels advanced along the screen per march step. `1` samples every
   /// pixel the reflection crosses (highest quality, most costly); larger

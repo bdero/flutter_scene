@@ -45,7 +45,7 @@ void main() {
     expect(initial, isNot(contains('"relativeThickness"')));
     expect(
       effects(readFscene(initial)).screenSpaceReflectionsRelativeThickness,
-      0.025,
+      0.02,
     );
 
     session.run('setEnvironmentProperties', {
@@ -62,6 +62,45 @@ void main() {
     session.undo();
     expect(writeFscene(session.document), initial);
   });
+
+  test(
+    'relative SSR thickness edited after a read replaces the stored one',
+    () {
+      final author = EditorSession.empty();
+      author.run('createEnvironmentResource', {});
+      EnvironmentResource environment(SceneDocument document) =>
+          document.resources.values.whereType<EnvironmentResource>().single;
+      void setRelativeThickness(EditorSession session, double value) =>
+          session.run('setEnvironmentProperties', {
+            'environmentId': environment(session.document).id.toToken(),
+            'properties': {'screenSpaceReflectionsRelativeThickness': value},
+          });
+      setRelativeThickness(author, 0.01);
+
+      final session = EditorSession.fromFscene(writeFscene(author.document));
+      expect(
+        environment(
+          session.document,
+        ).effects.screenSpaceReflectionsRelativeThickness,
+        0.01,
+      );
+
+      setRelativeThickness(session, 0.05);
+      expect(
+        environment(
+          readFscene(writeFscene(session.document)),
+        ).effects.screenSpaceReflectionsRelativeThickness,
+        0.05,
+      );
+
+      // The default is not written, so no stale value may come back.
+      setRelativeThickness(session, 0.02);
+      expect(
+        writeFscene(session.document),
+        isNot(contains('"relativeThickness"')),
+      );
+    },
+  );
 
   test('setSkybox sets a procedural sky + sky lighting and reverts', () {
     final session = EditorSession.empty();

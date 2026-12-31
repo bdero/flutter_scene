@@ -829,7 +829,7 @@ class EnvironmentEffectsSpec {
     this.screenSpaceReflectionsIntensity = 1.0,
     this.screenSpaceReflectionsMaxDistance = 24.4,
     this.screenSpaceReflectionsThickness = 0.46,
-    this.screenSpaceReflectionsRelativeThickness = 0.025,
+    this.screenSpaceReflectionsRelativeThickness = 0.02,
     this.screenSpaceReflectionsStride = 9.0,
     this.screenSpaceReflectionsMaxSteps = 90,
     this.screenSpaceReflectionsBlur = 0.3,
