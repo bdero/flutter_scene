@@ -120,7 +120,8 @@ float Band(int glyph, int band, float slice_lo, float slice_hi, vec2 p,
 // units.
 float Coverage(vec2 p, vec2 box, int glyph) {
   vec4 extents = Fetch(glyph);
-  int bands = int(Fetch(glyph + 1).x + 0.5);
+  vec2 lists = Fetch(glyph + 1).xy;
+  int bands = int(lists.x + 0.5);
   float band_size = max((extents.w - extents.y) / float(bands), 1.0e-6);
   float y0 = p.y - 0.5 * box.y;
   float y1 = p.y + 0.5 * box.y;
@@ -128,8 +129,12 @@ float Coverage(vec2 p, vec2 box, int glyph) {
   int b1 = clamp(int(floor((y1 - extents.y) / band_size)), 0, bands - 1);
   float total = 0.0;
   if (b1 - b0 > 1) {
-    // A footprint spanning many bands reads the every-curve list once.
-    total = Band(glyph, bands, y0, y1, p, box);
+    // A footprint spanning a few bands reads the window of six around it,
+    // one starting at every second band, and one spanning many the
+    // every-curve list. The curves a window leaves out add nothing.
+    bool windowed = b1 - b0 < 5 && lists.y > 0.5;
+    total = Band(glyph, windowed ? bands + 1 + (b0 >> 1) : bands, y0, y1, p,
+                 box);
   } else {
     for (int k = 0; k < 2; k++) {
       int b = b0 + k;

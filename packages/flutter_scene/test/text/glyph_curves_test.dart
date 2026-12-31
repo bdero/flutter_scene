@@ -3,6 +3,7 @@ library;
 
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:scene3d/src/text/area_coverage.dart';
 import 'package:scene3d/src/text/glyph_curves.dart';
@@ -29,6 +30,31 @@ void main() {
     // Two contours of four quadratics each, split where they turn.
     expect(encoded.curveCount, greaterThanOrEqualTo(8));
     expect(encodeGlyphCurves(_face.outline(_face.glyphOf(0x20))), isNull);
+  });
+
+  test('a window of bands covers exactly as the every-curve list does', () {
+    var windowed = 0;
+    for (final ppem in [4.0, 7.0, 12.0, 16.0, 23.0]) {
+      final scale = ppem / _face.unitsPerEm;
+      for (var g = 0; g < _face.glyphCount; g++) {
+        final encoded = encodeGlyphCurves(_face.outline(g));
+        if (encoded == null || encoded.texels[5] == 0) continue;
+        // The same block with its windows hidden.
+        final every = Float32List.fromList(encoded.texels)..[5] = 0;
+        final bandSize =
+            (encoded.yMax - encoded.yMin) / encoded.texels[4].round();
+        if (1 / scale > bandSize) windowed++;
+        for (var y = encoded.yMin; y < encoded.yMax; y += 0.31 / scale) {
+          for (var x = encoded.xMin; x < encoded.xMax; x += 0.37 / scale) {
+            expect(
+              areaCoverage(encoded.texels, x, y, 1 / scale, 1 / scale),
+              areaCoverage(every, x, y, 1 / scale, 1 / scale),
+            );
+          }
+        }
+      }
+    }
+    expect(windowed, greaterThan(0));
   });
 
   test('curve-lane coverage is exact area at every size', () {

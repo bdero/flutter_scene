@@ -49,6 +49,7 @@
 * `dart run flutter_scene:dev` observes and drives a running debug app from a terminal. It captures frames (`snapshot`, with node boxes and ids under `--annotate`), prints and edits the live scene graph (`tree`, `inspect`, `set`), pauses, scales and steps time, sends taps, drags and keys, waits on conditions, and reads render stats and audits. Every command takes `--json`, and `mcp` serves them as MCP tools. See [dev_tools.md](https://github.com/bdero/flutter_scene/blob/master/doc/dev_tools.md).
 * `SceneDevCommands.register` exposes an app's own commands to those tools, and `SceneDevTools.enabled` turns the debug service off. Release and profile builds carry none of it.
 * `dart run flutter_scene:init --template <name>` writes a complete starter game under `lib/` and a flutter_scene section to `AGENTS.md`. The templates are `stacker` (a one-tap stacking game), `runner` (a three-lane runner) and `arena` (top-down survival), each with its own vector interface and bundled typefaces, a difficulty ramp, pause and settings screens and a saved best score. Each draws three quality tiers from one table, and its low tier uses no lit materials.
+* Small text drawn from glyph curves costs up to a third less GPU time, with the same pixels.
 
 ## 0.25.3
 
