@@ -4,7 +4,12 @@ import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/render/render_pass_compat.dart';
 
+import 'package:scene3d/src/material/material.dart'
+    show Material, placeholderSampler;
 import 'package:scene3d/src/post_process/post_effect.dart';
+import 'package:scene3d/src/render/custom_render_pass.dart' show RenderInput;
+import 'package:scene3d/src/render/depth_prepass.dart'
+    show kLinearDepthBlackboardKey;
 import 'package:scene3d/src/render/render_graph.dart';
 import 'package:scene3d/src/shaders.dart';
 import 'package:scene3d/src/scene_encoder.dart' show resolvePipeline;
@@ -25,7 +30,11 @@ class PostEffectPass extends RenderGraphPass {
     required gpu.Texture output,
     required Size2D dimensions,
     required double time,
+    double farDepth = 0.0,
+    double nearDepth = 0.0,
   }) : _effect = effect,
+       _farDepth = farDepth,
+       _nearDepth = nearDepth,
        _inputKey = inputKey,
        _outputKey = outputKey,
        _output = output,
@@ -38,6 +47,8 @@ class PostEffectPass extends RenderGraphPass {
   final gpu.Texture _output;
   final Size2D _dimensions;
   final double _time;
+  final double _farDepth;
+  final double _nearDepth;
 
   static final gpu.Shader _vertexShader =
       baseShaderLibrary['FullscreenVertex']!;
@@ -61,6 +72,14 @@ class PostEffectPass extends RenderGraphPass {
   static final gpu.SamplerOptions _linearClamp = gpu.SamplerOptions(
     minFilter: gpu.MinMagFilter.linear,
     magFilter: gpu.MinMagFilter.linear,
+    widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
+    heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
+  );
+
+  // The depth target is unfiltered float data.
+  static final gpu.SamplerOptions _nearestClamp = gpu.SamplerOptions(
+    minFilter: gpu.MinMagFilter.nearest,
+    magFilter: gpu.MinMagFilter.nearest,
     widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
     heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
   );
@@ -101,6 +120,29 @@ class PostEffectPass extends RenderGraphPass {
         shader.cachedUniformSlot('PostFrameInfo'),
         context.transientsBuffer.emplace(ByteData.sublistView(info)),
       );
+    }
+
+    if (_effect.inputs.contains(RenderInput.depth)) {
+      // A white placeholder stands in when the view drew no prepass (an
+      // invalid projection), which reads as depth 1 everywhere.
+      final depth = context.blackboard.get<gpu.Texture>(
+        kLinearDepthBlackboardKey,
+      );
+      renderPass.bindTexture(
+        shader.cachedUniformSlot('scene_depth'),
+        Material.whitePlaceholder(depth),
+        sampler: depth == null ? placeholderSampler : _nearestClamp,
+      );
+      final slot = shader.cachedUniformSlot('PostDepthInfo');
+      if (slot.sizeInBytes != null) {
+        final info = Float32List(4)
+          ..[0] = depth == null ? 0.0 : _farDepth
+          ..[1] = _nearDepth;
+        renderPass.bindUniform(
+          slot,
+          context.transientsBuffer.emplace(ByteData.sublistView(info)),
+        );
+      }
     }
 
     _effect.bindUniforms(renderPass, context.transientsBuffer);

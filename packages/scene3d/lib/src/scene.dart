@@ -5377,6 +5377,9 @@ base class Scene implements SceneGraph {
       customInputs.addAll(pass.inputs);
     }
     if (wantGodRays) customInputs.addAll(_godRaysPass.inputs);
+    for (final effect in postProcess.customEffects) {
+      if (effect.enabled && !debugActive) customInputs.addAll(effect.inputs);
+    }
 
     // Most scenes request no material scene inputs. Cache that whole-scene
     // answer across movement, then cull per view only when at least one
@@ -6455,6 +6458,12 @@ base class Scene implements SceneGraph {
       if (!effect.enabled || debugActive) {
         continue;
       }
+      // An effect whose shader is still loading sits out and repaints the
+      // scene once it lands.
+      if (!effect.prepare()) {
+        _repaintWhenLoaded(effect.pendingLoad);
+        continue;
+      }
       if (effect.insertion == PostInsertion.beforeTonemap) {
         beforeTonemap.add(effect);
       } else {
@@ -6593,6 +6602,8 @@ base class Scene implements SceneGraph {
           output: output,
           dimensions: pixelSize,
           time: postTime,
+          farDepth: projection.far,
+          nearDepth: projection.near,
         ),
       );
     }
@@ -6776,6 +6787,8 @@ base class Scene implements SceneGraph {
           output: output,
           dimensions: pixelSize,
           time: postTime,
+          farDepth: projection.far,
+          nearDepth: projection.near,
         ),
       );
     }
