@@ -15,6 +15,7 @@ dartdoc:
     - "Widgets"
     - "Accessibility"
     - "Gaussian splatting"
+    - "Point clouds"
     - "Assets and loading"
     - "Noise"
     - "Gameplay kit"

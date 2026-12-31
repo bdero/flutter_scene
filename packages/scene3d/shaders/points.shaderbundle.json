@@ -1,0 +1,22 @@
+{
+  "PointsVertex": {
+    "type": "vertex",
+    "file": "shaders/flutter_scene_points.vert"
+  },
+  "PointsFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_points.frag"
+  },
+  "PointsLinearDepthFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_points_depth.frag"
+  },
+  "PointsLinearDepthNormalFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_points_depth_normal.frag"
+  },
+  "PointsMaskFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_points_mask.frag"
+  }
+}

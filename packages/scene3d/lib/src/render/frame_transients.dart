@@ -76,6 +76,7 @@ class GpuSubmissionTracker {
   /// Marks the end of a frame's submissions, so [framesInFlight] can count
   /// whole frames the GPU has not finished.
   void endFrame() {
+    _endedFrames++;
     if (_frameEnds.isNotEmpty && _frameEnds.last == _lastId) return;
     if (_pending.isEmpty && _frameEnds.isEmpty) return;
     if (_displayFrame != null &&
@@ -91,6 +92,10 @@ class GpuSubmissionTracker {
       _frameKeys.removeAt(0);
     }
   }
+
+  /// How many frames have ended, for work a geometry spreads over frames.
+  int get endedFrames => _endedFrames;
+  int _endedFrames = 0;
 
   /// Ended frames whose last submission has not completed.
   int get framesInFlight => _countInFlight(null);

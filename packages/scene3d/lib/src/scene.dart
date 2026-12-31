@@ -67,6 +67,11 @@ import 'canvas/canvas_shaders.dart'
         canvasShaderLibraryPending,
         canvasShadersReady,
         initializeCanvasShaderLibrary;
+import 'points/points_shaders.dart'
+    show
+        initializePointsShaderLibrary,
+        pointsShaderLibraryLoad,
+        pointsShaderLibraryPending;
 import 'material/engine_lighting.dart' show EngineLightingUniforms;
 import 'material/environment.dart';
 import 'material/material.dart';
@@ -499,7 +504,9 @@ base class Scene implements SceneGraph {
   /// [ShadowCatcherMaterial]. [parallaxOcclusion] loads the shaders behind
   /// [PhysicallyBasedMaterial.parallaxScale], which load only when asked for
   /// since few scenes use them. [canvas] loads the shaders text and 2D
-  /// drawing use, likewise loaded only when asked for. [terrain] loads the
+  /// drawing use, likewise loaded only when asked for. [points] loads the
+  /// shaders of `PointsComponent`, `EyeDomeLighting` and splat picking, which
+  /// load the same way. [terrain] loads the
   /// shaders of `TerrainComponent`. [smaa] loads the tables
   /// [AntiAliasingMode.smaa] needs. [compute] loads the compute shaders
   /// behind [IrradianceFeed.rayTraced] and compute skinning, where the device
@@ -535,6 +542,7 @@ base class Scene implements SceneGraph {
     bool physicalMaterials = true,
     bool parallaxOcclusion = false,
     bool canvas = false,
+    bool points = false,
     bool terrain = false,
     bool smaa = false,
     bool compute = false,
@@ -552,6 +560,7 @@ base class Scene implements SceneGraph {
       if (physicalMaterials) initializePhysicalMaterialResources(),
       if (parallaxOcclusion) initializeParallaxShaderLibrary(),
       if (canvas) initializeCanvasShaderLibrary(),
+      if (points) initializePointsShaderLibrary(),
       if (terrain) TerrainMaterial.preload(),
       if (smaa) SmaaPass.initializeStaticResources(),
       if (compute) EngineComputeShaders.whenLoaded(),
@@ -585,6 +594,7 @@ base class Scene implements SceneGraph {
           physicalShaderChunksLoad != null ||
           parallaxShaderLibraryPending ||
           canvasShaderLibraryPending ||
+          pointsShaderLibraryPending ||
           fmatMaterialLoadsPending) &&
       renderScene.anyMaterial(_awaitsDeferredResources);
 
@@ -647,6 +657,7 @@ base class Scene implements SceneGraph {
         ? parallaxShaderLibraryLoad
         : null;
     final canvas = _awaitingPhysicalResources ? canvasShaderLibraryLoad : null;
+    final points = _awaitingPhysicalResources ? pointsShaderLibraryLoad : null;
     final materials = _awaitingPhysicalResources
         ? fmatMaterialLoadsSettled
         : null;
@@ -675,6 +686,7 @@ base class Scene implements SceneGraph {
       ?physical,
       ?parallax,
       ?canvas,
+      ?points,
       ?materials,
       ?interfaces,
       ?physicalChunks,
@@ -3489,6 +3501,7 @@ base class Scene implements SceneGraph {
       _repaintWhenLoaded(physicalMaterialResourcesLoad);
       _repaintWhenLoaded(physicalShaderChunksLoad);
       _repaintWhenLoaded(parallaxShaderLibraryLoad);
+      _repaintWhenLoaded(pointsShaderLibraryLoad);
       _repaintWhenLoaded(fmatMaterialLoadsSettled);
       _repaintWhenLoaded(stageInterfacesLoad);
       _repaintWhenLoaded(shaderChunksLoad);
@@ -4216,6 +4229,7 @@ base class Scene implements SceneGraph {
       _repaintWhenLoaded(physicalMaterialResourcesLoad);
       _repaintWhenLoaded(physicalShaderChunksLoad);
       _repaintWhenLoaded(parallaxShaderLibraryLoad);
+      _repaintWhenLoaded(pointsShaderLibraryLoad);
       _repaintWhenLoaded(fmatMaterialLoadsSettled);
       _repaintWhenLoaded(stageInterfacesLoad);
       _repaintWhenLoaded(shaderChunksLoad);
@@ -6169,6 +6183,7 @@ base class Scene implements SceneGraph {
             camera: camera,
             renderScene: renderScene,
             dimensions: depthDimensions,
+            viewDimensions: pixelSize,
             cameraForward: cameraForward,
             farDepth: projection.far,
             layerMask: view.layerMask,
