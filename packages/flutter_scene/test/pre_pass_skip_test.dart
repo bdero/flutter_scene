@@ -224,7 +224,7 @@ void main() {
   setUp(() => Node.debugPrePassSkipping = true);
   tearDown(() => Node.debugPrePassSkipping = true);
 
-  group('T-SF9-1 skipping', () {
+  group('skipping', () {
     test('a settled static tree is not walked again', () {
       final root = _village(3, 4, _FakeGeometry(), _FakeMaterial());
       root.debugMountInto(RenderScene());
@@ -254,7 +254,7 @@ void main() {
     });
   });
 
-  group('T-SF9-2 invalidation reaches skipped subtrees', () {
+  group('invalidation reaches skipped subtrees', () {
     late Node root;
     late RenderScene renderScene;
     late _FakeMaterial material;
@@ -435,7 +435,7 @@ void main() {
   // Random edits through the public API, the same on two copies of one
   // scene: one walked with skipping, one without. Every frame both must hold
   // the same render state.
-  group('T-SF9-3 equivalence with the full walk', () {
+  group('equivalence with the full walk', () {
     for (var seed = 1; seed <= 24; seed++) {
       test('seed $seed', () async {
         await _equivalence(seed, frames: 120);
@@ -447,7 +447,7 @@ void main() {
   // an edit made through them, not through a setter, must still reach a
   // settled subtree. Each case edits two copies of one settled scene, one
   // walked with skipping and one without, and compares their render state.
-  group('T-RB25L-1 state upstream added reaches settled subtrees', () {
+  group('state upstream added reaches settled subtrees', () {
     late Node root;
     late RenderScene renderScene;
     late _FakeMaterial material;
@@ -537,7 +537,7 @@ void main() {
     });
   });
 
-  group('T-FK1-1 list edits reach settled subtrees', () {
+  group('list edits reach settled subtrees', () {
     final geometries = <Geometry>[for (var i = 0; i < 3; i++) _FakeGeometry()];
     final materials = [for (var i = 0; i < 3; i++) _FakeMaterial()];
     MeshPrimitive primitive(int k) =>
@@ -738,7 +738,7 @@ void main() {
     }
   });
 
-  group('T-FK1-2 equivalence with list edits', () {
+  group('equivalence with list edits', () {
     for (var seed = 1; seed <= 12; seed++) {
       test('seed $seed', () async {
         await _equivalence(seed, frames: 120, listEdits: true);
@@ -771,7 +771,7 @@ void main() {
       settle();
     });
 
-    test('T-OPT12-1 · one primitive flag walks only its own branch', () {
+    test('one primitive flag walks only its own branch', () {
       expect(_visitsOf(root), 0, reason: 'settled before the change');
       final leaf = root.children[3].children[4];
       leaf.mesh!.primitives.single.visible = false;
@@ -785,7 +785,7 @@ void main() {
       expect(_visitsOf(root), 0, reason: 'settled again');
     });
 
-    test('T-OPT12-2 · the new flag shows at once and shadows are kept', () {
+    test('the new flag shows at once and shadows are kept', () {
       final leaf = root.children[1].children[2];
       final other = root.children[1].children[3];
       final primitive = leaf.mesh!.primitives.single;
@@ -802,132 +802,116 @@ void main() {
       expect(itemOf(leaf).drawsColor, isTrue);
     });
 
-    test(
-      'T-OPT12-3 · a shared mesh and a shared primitive reach every node',
-      () {
-        final shared = Mesh(geometry, material);
-        final a = root.children[0].children[0];
-        final b = root.children[4].children[7];
-        a.mesh = shared;
-        b.mesh = shared;
-        settle();
-        shared.primitives.single.visible = false;
-        root.scenePrePass(_frame);
-        expect(itemOf(a).primitiveVisible, isFalse);
-        expect(itemOf(b).primitiveVisible, isFalse);
-        shared.primitives.single.visible = true;
-        root.scenePrePass(_frame);
-        expect(itemOf(a).primitiveVisible, isTrue);
-        expect(itemOf(b).primitiveVisible, isTrue);
+    test('a shared mesh and a shared primitive reach every node', () {
+      final shared = Mesh(geometry, material);
+      final a = root.children[0].children[0];
+      final b = root.children[4].children[7];
+      a.mesh = shared;
+      b.mesh = shared;
+      settle();
+      shared.primitives.single.visible = false;
+      root.scenePrePass(_frame);
+      expect(itemOf(a).primitiveVisible, isFalse);
+      expect(itemOf(b).primitiveVisible, isFalse);
+      shared.primitives.single.visible = true;
+      root.scenePrePass(_frame);
+      expect(itemOf(a).primitiveVisible, isTrue);
+      expect(itemOf(b).primitiveVisible, isTrue);
 
-        // The same primitive in two different meshes.
-        final primitive = MeshPrimitive(geometry, material);
-        final c = root.children[2].children[1];
-        final d = root.children[5].children[2];
-        c.mesh = Mesh.primitives(primitives: [primitive]);
-        d.mesh = Mesh.primitives(primitives: [primitive]);
-        settle();
-        primitive.visible = false;
-        root.scenePrePass(_frame);
-        expect(itemOf(c).primitiveVisible, isFalse);
-        expect(itemOf(d).primitiveVisible, isFalse);
-        primitive.visible = true;
-        root.scenePrePass(_frame);
-        expect(itemOf(c).primitiveVisible, isTrue);
-        expect(itemOf(d).primitiveVisible, isTrue);
-      },
-    );
+      // The same primitive in two different meshes.
+      final primitive = MeshPrimitive(geometry, material);
+      final c = root.children[2].children[1];
+      final d = root.children[5].children[2];
+      c.mesh = Mesh.primitives(primitives: [primitive]);
+      d.mesh = Mesh.primitives(primitives: [primitive]);
+      settle();
+      primitive.visible = false;
+      root.scenePrePass(_frame);
+      expect(itemOf(c).primitiveVisible, isFalse);
+      expect(itemOf(d).primitiveVisible, isFalse);
+      primitive.visible = true;
+      root.scenePrePass(_frame);
+      expect(itemOf(c).primitiveVisible, isTrue);
+      expect(itemOf(d).primitiveVisible, isTrue);
+    });
 
-    test(
-      'T-OPT12-4 · a moved mesh and a moved node reach the current reader',
-      () {
-        final mesh = Mesh(geometry, material);
-        final a = root.children[0].children[0];
-        final b = root.children[1].children[1];
-        a.mesh = mesh;
-        settle();
-        // The mesh moves to another node; the first one gets a new mesh.
-        a.mesh = Mesh(geometry, material);
-        b.mesh = mesh;
-        settle();
-        mesh.primitives.single.visible = false;
-        root.scenePrePass(_frame);
-        expect(itemOf(b).primitiveVisible, isFalse);
-        expect(itemOf(a).primitiveVisible, isTrue);
-        mesh.primitives.single.visible = true;
-        root.scenePrePass(_frame);
-        expect(itemOf(b).primitiveVisible, isTrue);
+    test('a moved mesh and a moved node reach the current reader', () {
+      final mesh = Mesh(geometry, material);
+      final a = root.children[0].children[0];
+      final b = root.children[1].children[1];
+      a.mesh = mesh;
+      settle();
+      // The mesh moves to another node; the first one gets a new mesh.
+      a.mesh = Mesh(geometry, material);
+      b.mesh = mesh;
+      settle();
+      mesh.primitives.single.visible = false;
+      root.scenePrePass(_frame);
+      expect(itemOf(b).primitiveVisible, isFalse);
+      expect(itemOf(a).primitiveVisible, isTrue);
+      mesh.primitives.single.visible = true;
+      root.scenePrePass(_frame);
+      expect(itemOf(b).primitiveVisible, isTrue);
 
-        // A node taken out and put under another parent.
-        final leaf = root.children[2].children[2];
-        leaf.detach();
-        root.children[3].add(leaf);
-        settle();
-        expect(_visitsOf(root), 0);
-        leaf.mesh!.primitives.single.visible = false;
-        expect(_visitsOf(root), lessThanOrEqualTo(3));
-        expect(itemOf(leaf).primitiveVisible, isFalse);
-        leaf.mesh!.primitives.single.visible = true;
-        root.scenePrePass(_frame);
-        expect(itemOf(leaf).primitiveVisible, isTrue);
-      },
-    );
+      // A node taken out and put under another parent.
+      final leaf = root.children[2].children[2];
+      leaf.detach();
+      root.children[3].add(leaf);
+      settle();
+      expect(_visitsOf(root), 0);
+      leaf.mesh!.primitives.single.visible = false;
+      expect(_visitsOf(root), lessThanOrEqualTo(3));
+      expect(itemOf(leaf).primitiveVisible, isFalse);
+      leaf.mesh!.primitives.single.visible = true;
+      root.scenePrePass(_frame);
+      expect(itemOf(leaf).primitiveVisible, isTrue);
+    });
 
-    test(
-      'T-OPT12-4b · a mesh handed over by retention leaves no stale reader',
-      () {
-        // Same geometry, so the swap takes the retention path: the old
-        // reader must be forgotten, or the next one makes the primitive shared.
-        final a = root.children[0].children[0];
-        final b = root.children[1].children[1];
-        final mesh = Mesh(geometry, material);
-        a.mesh = mesh;
-        settle();
-        a.mesh = Mesh(geometry, material);
-        b.mesh = mesh;
-        settle();
-        expect(_visitsOf(root), 0);
-        mesh.primitives.single.visible = false;
-        expect(_visitsOf(root), lessThanOrEqualTo(3));
-        expect(itemOf(b).primitiveVisible, isFalse);
-      },
-    );
+    test('a mesh handed over by retention leaves no stale reader', () {
+      // Same geometry, so the swap takes the retention path: the old
+      // reader must be forgotten, or the next one makes the primitive shared.
+      final a = root.children[0].children[0];
+      final b = root.children[1].children[1];
+      final mesh = Mesh(geometry, material);
+      a.mesh = mesh;
+      settle();
+      a.mesh = Mesh(geometry, material);
+      b.mesh = mesh;
+      settle();
+      expect(_visitsOf(root), 0);
+      mesh.primitives.single.visible = false;
+      expect(_visitsOf(root), lessThanOrEqualTo(3));
+      expect(itemOf(b).primitiveVisible, isFalse);
+    });
 
-    test(
-      'T-OPT12-5 · a tick toggles a primitive of an earlier or later node',
-      () async {
-        final early = root.children[0].children[0];
-        final late = root.children[5].children[8];
-        final earlyToggler = _Toggler(late.mesh!.primitives.single);
-        final lateToggler = _Toggler(early.mesh!.primitives.single);
-        early.addComponent(earlyToggler);
-        late.addComponent(lateToggler);
-        root.scenePrePass(_frame);
-        await Future<void>.delayed(Duration.zero); // onLoad completes
-        settle();
+    test('a tick toggles a primitive of an earlier or later node', () async {
+      final early = root.children[0].children[0];
+      final late = root.children[5].children[8];
+      final earlyToggler = _Toggler(late.mesh!.primitives.single);
+      final lateToggler = _Toggler(early.mesh!.primitives.single);
+      early.addComponent(earlyToggler);
+      late.addComponent(lateToggler);
+      root.scenePrePass(_frame);
+      await Future<void>.delayed(Duration.zero); // onLoad completes
+      settle();
 
-        // The earlier node's tick reaches the later node in the same frame.
-        earlyToggler.pending = false;
-        root.scenePrePass(_frame);
-        expect(itemOf(late).primitiveVisible, isFalse);
-        earlyToggler.pending = true;
-        root.scenePrePass(_frame);
-        expect(itemOf(late).primitiveVisible, isTrue);
+      // The earlier node's tick reaches the later node in the same frame.
+      earlyToggler.pending = false;
+      root.scenePrePass(_frame);
+      expect(itemOf(late).primitiveVisible, isFalse);
+      earlyToggler.pending = true;
+      root.scenePrePass(_frame);
+      expect(itemOf(late).primitiveVisible, isTrue);
 
-        // The later node's tick reaches the earlier one in the next frame.
-        lateToggler.pending = false;
-        root.scenePrePass(_frame);
-        expect(
-          itemOf(early).primitiveVisible,
-          isTrue,
-          reason: 'already walked',
-        );
-        root.scenePrePass(_frame);
-        expect(itemOf(early).primitiveVisible, isFalse);
-      },
-    );
+      // The later node's tick reaches the earlier one in the next frame.
+      lateToggler.pending = false;
+      root.scenePrePass(_frame);
+      expect(itemOf(early).primitiveVisible, isTrue, reason: 'already walked');
+      root.scenePrePass(_frame);
+      expect(itemOf(early).primitiveVisible, isFalse);
+    });
 
-    test('T-OPT12-6 · a primitive nobody read and a removed reader', () {
+    test('a primitive nobody read and a removed reader', () {
       // Never mounted, never walked.
       final lonely = Node(name: 'lonely', mesh: Mesh(geometry, material));
       lonely.mesh!.primitives.single.visible = false;
@@ -958,7 +942,7 @@ void main() {
       expect(() => taken.visible = false, returnsNormally);
       root.scenePrePass(_frame);
     });
-    test('T-OPT12-17 · a hidden reader is marked, not the epoch', () {
+    test('a hidden reader is marked, not the epoch', () {
       // Hidden since before it was ever walked visible (a far group).
       final far = Node(name: 'far', mesh: Mesh(geometry, material))
         ..visible = false;
@@ -1009,9 +993,9 @@ void main() {
     });
   });
 
-  // The same random edits as T-FK1-2, plus meshes and primitives shared
+  // The same random edits as the list edit group, plus meshes and primitives shared
   // between nodes and primitive flags switched on any of them.
-  group('T-OPT12-7 equivalence with shared primitives', () {
+  group('equivalence with shared primitives', () {
     for (var seed = 1; seed <= 24; seed++) {
       test('seed $seed', () async {
         await _equivalence(seed, frames: 120, listEdits: true, shared: true);
@@ -1736,7 +1720,7 @@ Future<void> _equivalence(
           if (pick % 5 == 0) node.addComponent(_Drifter());
         case 18:
           if (pick % 20 == 0) node.addComponent(_ParentDrifter());
-        // List edits (T-FK1-2): no setter is involved.
+        // List edits, where no setter is involved.
         case 19:
           node.mesh?.primitives.add(
             MeshPrimitive(
@@ -1762,7 +1746,7 @@ Future<void> _equivalence(
           if (children.length > 1) {
             children.setAll(0, children.reversed.toList());
           }
-        // Shared primitives (T-OPT12-7).
+        // Shared primitives.
         case 24:
           final source = nodes[pick % nodes.length].mesh;
           if (source != null) node.mesh = source;
