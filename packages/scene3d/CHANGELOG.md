@@ -20,6 +20,13 @@
 * `GaussianSplats.passesFromAsset` and `passesFromBytes` load a capture in two passes, and `SplatComponent.fromPasses` draws the coarse one while the rest decodes.
 * `SplatComponent.maxSplats` and `lodPixelSize` draw fewer splats, the largest and most opaque first. A loaded set's `data` is now in that order, not the file's.
 * A selected `SplatComponent` outlines the solid part of its splats, where it used to outline their quads.
+* `DrawList2D.drawPath` and `drawCanvasPath` with `smoothEdges` smooth strokes as well as fills, keep a shape its size, and blend each sample once where it overlaps itself.
+* `Scene.canvasMultisampling` turns off the overlay canvas's 4x multisampling, for devices where it costs more than it smooths.
+* `DrawList2D.saveLayer` textures are sized in 64 pixel steps and kept through size changes, so an animating layer stops reallocating.
+* A `saveLayer` too large for the device, or one it cannot allocate, draws its content without the layer instead of throwing.
+* Fills draw a quad or cubic that stays within 1/16 of a pixel of its chord as one segment.
+* `CanvasPath.getBounds` keeps its result until the path changes.
+* A list holds 32767 overdraw-prevented draws, down from 65535.
 
 ## 0.25.3
 
