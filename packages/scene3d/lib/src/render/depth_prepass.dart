@@ -30,7 +30,11 @@ import 'package:scene3d/src/render/render_graph.dart';
 import 'package:scene3d/src/render/render_layers.dart';
 import 'package:scene3d/src/render/render_scene.dart';
 import 'package:scene3d/src/scene_encoder.dart'
-    show cachedRenderPipeline, drawOrRejectPipeline, tryResolvePipeline;
+    show
+        cachedRenderPipeline,
+        currentSceneEncoderViewport,
+        drawOrRejectPipeline,
+        tryResolvePipeline;
 import 'package:scene3d/src/shaders.dart';
 import 'package:scene3d/src/render/frame_transients.dart';
 import 'package:scene3d/src/render/pass_camera.dart';
@@ -81,6 +85,7 @@ class DepthPrepass extends RenderGraphPass {
     required Size2D dimensions,
     required Vector3 cameraForward,
     required double farDepth,
+    Size2D? viewDimensions,
     int layerMask = kRenderLayerAll,
     Set<Node>? excludeNodes,
     bool writeNormals = false,
@@ -104,6 +109,7 @@ class DepthPrepass extends RenderGraphPass {
        _camera = camera,
        _renderScene = renderScene,
        _dimensions = dimensions,
+       _viewDimensions = viewDimensions ?? dimensions,
        _cameraForward = cameraForward,
        _farDepth = farDepth,
        _layerMask = layerMask,
@@ -134,6 +140,10 @@ class DepthPrepass extends RenderGraphPass {
   final Camera _camera;
   final RenderScene _renderScene;
   final Size2D _dimensions;
+
+  // The size of the view's color target, which a geometry sized in pixels
+  // (point sprites) measures against. This pass may draw at a lower size.
+  final Size2D _viewDimensions;
   final Vector3 _cameraForward;
   final double _farDepth;
   final int _layerMask;
@@ -201,6 +211,7 @@ class DepthPrepass extends RenderGraphPass {
   void execute(RenderGraphContext context) {
     final width = _dimensions.width.toInt();
     final height = _dimensions.height.toInt();
+    currentSceneEncoderViewport = _viewDimensions;
 
     final cameraTransform =
         _cameraTransform ?? rasterViewTransformOf(_camera, _dimensions);
@@ -1055,9 +1066,12 @@ class _DepthPrepassEncoder {
     // stage does not write.
     // TODO(custom-depth-prepass): derive the depth from gl_FragCoord for these,
     // so ambient occlusion and reflections see them.
+    // A material that brings a fragment for its geometry's own vertex stage
+    // (point sprites) draws through it.
     if (depthVertex == null &&
         materialVertex == null &&
-        !geometry.emitsStandardVaryings) {
+        !geometry.emitsStandardVaryings &&
+        surfaceShader == null) {
       return;
     }
     final activeVertex =

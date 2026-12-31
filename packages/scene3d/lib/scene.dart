@@ -219,6 +219,7 @@ export 'src/components/sphere_area_light_component.dart'
     show SphereAreaLightComponent;
 export 'src/components/tube_area_light_component.dart'
     show TubeAreaLightComponent;
+export 'src/components/points_component.dart' show PointsComponent;
 export 'src/components/splat_component.dart' show SplatComponent;
 export 'src/components/spot_light_component.dart' show SpotLightComponent;
 export 'src/render/lod.dart' show LodLevel;
@@ -266,6 +267,11 @@ export 'src/particles/distribution.dart'
         UniformCurveFloat,
         UniformFloat;
 export 'src/particles/spawner.dart' show ParticleBurst, Spawner;
+export 'src/geometry/points_geometry.dart'
+    show PointDrawStats, PointSizeUnit, PointsGeometry;
+export 'src/material/points_material.dart' show PointShape, PointsMaterial;
+export 'src/points/point_cloud.dart'
+    show PointChunk, PointCloud, PointColorSpace;
 export 'src/geometry/splat_geometry.dart' show SplatCropMode;
 export 'src/splats/gaussian_splats.dart' show GaussianSplats;
 export 'src/splats/splat_codec.dart' show SplatFormat;

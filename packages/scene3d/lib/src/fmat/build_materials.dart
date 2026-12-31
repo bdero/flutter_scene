@@ -175,6 +175,8 @@ const _frameworkShaderFiles = <String>[
   'octahedral.glsl',
   'parallax.glsl',
   'pbr.glsl',
+  'pick_id.glsl',
+  'points_sprite.glsl',
   'scene_inputs.glsl',
   'smaa.glsl',
   'ssao_depth_pack.glsl',

@@ -95,6 +95,10 @@ bool isParallaxSilhouetteEntry(String name) => name.startsWith('Parallax');
 /// The manifest of the text and 2D bundle, which loads on first use.
 const String _canvasBundleManifest = 'shaders/canvas.shaderbundle.json';
 
+/// The manifest of the points bundle (points, eye-dome lighting and the id
+/// pass), which loads on first use.
+const String _pointsBundleManifest = 'shaders/points.shaderbundle.json';
+
 /// The manifest of the engine's compute shaders, relative to flutter_scene's
 /// root. Kept out of the base bundle so a device without compute never loads
 /// them, and built for every target anyway, since every compiler accepts a
@@ -213,6 +217,16 @@ Future<void> _build({
         lightingOff: lightingOff,
         materialOff: materialOff,
       ),
+    _buildEngineShaderBundle(
+      buildInput: buildInput,
+      buildOutput: buildOutput,
+      sourceRoot: root,
+      id: 'points',
+      manifestPath: _pointsBundleManifest,
+      debugViews: debugViews,
+      lightingOff: lightingOff,
+      materialOff: materialOff,
+    ),
     buildEngineComputeShaderBundle(
       buildInput: buildInput,
       buildOutput: buildOutput,
