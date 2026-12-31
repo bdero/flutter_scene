@@ -75,6 +75,7 @@ export 'src/builtin_queries.dart'
         registerBuiltinQueries,
         propertyValueToJson,
         resourceKindOf;
+export 'src/change_summary.dart' show describeChanges;
 export 'src/depth_layering.dart'
     show
         checkDepthLayering,
