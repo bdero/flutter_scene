@@ -1253,20 +1253,51 @@ class SkinSpec {
   final bool legacyLeftHanded;
 }
 
-/// Well-known animation track property paths for node-level targets.
+/// The property paths an animation track can drive.
 ///
-/// Component properties are addressed as `components.<type>.<prop>`, the
-/// same path vocabulary prefab overrides use.
+/// A path is where the value sits in the target node's document entry, the
+/// grammar a prefab override uses too (`visible`, `transform.trs.t`,
+/// `components.<type>.<prop>`). So the string a track carries is the one the
+/// file shows for the node, the one the editor shows, and the one a command
+/// takes. Three kinds of target have no entry of their own on a node and get
+/// a path here instead, [weights], [material] and [path].
 /// {@category Documents}
 abstract final class AnimationTrackProperties {
   /// The target node's local translation (vec3).
-  static const String translation = 'transform.translation';
+  static const String translation = 'transform.trs.t';
 
   /// The target node's local rotation (quaternion).
-  static const String rotation = 'transform.rotation';
+  static const String rotation = 'transform.trs.r';
 
   /// The target node's local scale (vec3).
-  static const String scale = 'transform.scale';
+  static const String scale = 'transform.trs.s';
+
+  /// Why [property] is not a path a track can drive, or null when it is.
+  /// Checks the shape only, not that a component or a material has the
+  /// property named.
+  static String? invalidReason(String property) {
+    const node = {translation, rotation, scale, weights, visible};
+    if (node.contains(property)) return null;
+    final parts = property.split('.');
+    if (parts.first == 'components') {
+      return parts.length >= 3 && parts.every((p) => p.isNotEmpty)
+          ? null
+          : 'A component property is "components.<type>.<property>"';
+    }
+    if (parts.first == 'material') {
+      return parts.length >= 2 && parts.every((p) => p.isNotEmpty)
+          ? null
+          : 'A material property is "material.<key>"';
+    }
+    if (property.startsWith(pathPrefix)) {
+      return property.length > pathPrefix.length
+          ? null
+          : 'A pointer track is "path.<pointer>"';
+    }
+    return 'Unknown track property "$property". Use "$translation", '
+        '"$rotation", "$scale", "$visible", "$weights", '
+        '"components.<type>.<property>" or "material.<key>"';
+  }
 
   /// The target node's morph target weights. Sampled values are the
   /// flattened glTF shape, one weight per target per keyframe; the target
@@ -1280,6 +1311,10 @@ abstract final class AnimationTrackProperties {
   static String component(String type, String prop) => 'components.$type.$prop';
 
   /// The prefix of a node-relative pointer track (see [path]).
+  // TODO(animation-pointer-paths): an imported pointer names a light or a
+  // material in its own words, a second vocabulary beside [component] and
+  // [material]. Import those as the native paths and keep this for pointers
+  // with no native equivalent.
   static const String pathPrefix = 'path.';
 
   /// A track driving the node property [pointer] addresses. Pointers are

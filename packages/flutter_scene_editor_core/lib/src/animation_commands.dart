@@ -538,9 +538,10 @@ List<ComponentSpec>? _renamedAutoplay(
 final addAnimationTrack = CommandEntry(
   name: 'addAnimationTrack',
   doc:
-      'Add an empty keyframed track to a clip. The property path is '
-      '"transform.translation", "transform.rotation", "transform.scale", '
-      '"weights", "visible", or "components.<type>.<prop>".',
+      'Add an empty keyframed track to a clip. The property path is where '
+      'the value sits on the node, "transform.trs.t", "transform.trs.r", '
+      '"transform.trs.s", "visible", "weights", '
+      '"components.<type>.<prop>", or "material.<key>".',
   category: 'Animation',
   paramSchema: const [
     ParamSpec(name: 'clipId', type: ParamType.resourceRef, label: 'Clip'),
@@ -570,12 +571,16 @@ final addAnimationTrack = CommandEntry(
       }
       if (path.isEmpty) path = node.name;
     }
+    final property = requireString(params, 'property');
+    if (AnimationTrackProperties.invalidReason(property) case final reason?) {
+      throw CommandException(reason);
+    }
     final tracks = List.of(clip.tracks)
       ..add(
         AnimationTrackSpec(
           target: target,
           targetPath: path,
-          property: requireString(params, 'property'),
+          property: property,
           data: KeyframedTrackData(),
         ),
       );
@@ -895,7 +900,7 @@ final keyAnimationValue = CommandEntry(
       'Key a whole property value on a frame, writing every lane it spans in '
       'one undoable step. The value shape follows the property: a number, '
       'a bool or string (discrete), `{x, y, z}`, `{x, y, z, w}` (a rotation '
-      'quaternion on transform.rotation, vec4 lanes otherwise), or '
+      'quaternion on transform.trs.r, vec4 lanes otherwise), or '
       '`{r, g, b, a}`.',
   category: 'Animation',
   paramSchema: const [

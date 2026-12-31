@@ -32,10 +32,7 @@ void main() {
       ),
       isNull,
     );
-    expect(
-      binder(node, 'transform.translation', engine.TrackValueKind.vec3),
-      isNull,
-    );
+    expect(binder(node, 'transform.trs.t', engine.TrackValueKind.vec3), isNull);
   });
 
   test('a node with no mesh binds nothing', () {
