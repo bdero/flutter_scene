@@ -4,7 +4,15 @@ import 'package:vector_math/vector_math.dart';
 
 enum Phase { title, playing, over }
 
-enum GameEvent { began, banished, grew, flameLost, lightDied }
+enum GameEvent {
+  began,
+  waveBegan,
+  banished,
+  collected,
+  grew,
+  flameLost,
+  lightDied,
+}
 
 /// The three ways the lantern grows, in the order they repeat.
 enum Growth { fasterBolts, moreBolts, widerLight }
@@ -32,13 +40,31 @@ class Mover {
 }
 
 class Shade extends Mover {
-  Shade(super.x, super.y, {this.big = false, this.health = 1, this.speed = 0});
+  Shade(
+    super.x,
+    super.y, {
+    this.big = false,
+    this.health = 1,
+    this.speed = 0,
+    this.order = 0,
+  });
 
-  static const double fadeTime = 0.32;
+  static const double fadeTime = 0.42;
+
+  /// How long a shade falters at the edge of the light, and how long the rush
+  /// that follows lasts.
+  static const double falterTime = 0.45;
+  static const double rushTime = 0.9;
 
   final bool big;
   final double speed;
   int health;
+
+  /// Its place in the run, which keeps a crowd out of step.
+  final int order;
+
+  /// Seconds since it first met the light, or null before that.
+  double? sinceLit;
 
   /// Bolts already on their way, so the lantern does not waste shots.
   int _incoming = 0;
@@ -51,6 +77,17 @@ class Shade extends Mover {
   double hurt = 0;
 
   double get radius => big ? 0.72 : 0.4;
+
+  /// How fast it moves right now. It surges and slackens like something
+  /// alive, falters where the light begins, then commits.
+  double get pace {
+    final lit = sinceLit;
+    if (lit != null && lit < falterTime) return speed * 0.12;
+    final surge = 1 + 0.24 * math.sin(age * 4.2 + order * 1.7);
+    if (lit == null) return speed * surge;
+    final rush = math.max(0, 1 - (lit - falterTime) / rushTime);
+    return speed * (surge + 0.55 * rush);
+  }
 }
 
 class Bolt extends Mover {
@@ -68,7 +105,7 @@ class Game {
       final distance = 6 + (i * 0.61) % 1 * 1.8;
       final angle = i * 0.57 + (i * 0.37) % 1 * 0.3;
       shades.add(
-        Shade(math.cos(angle) * distance, math.sin(angle) * distance)
+        Shade(math.cos(angle) * distance, math.sin(angle) * distance, order: i)
           ..age = i * 1.7,
       );
     }
@@ -91,7 +128,7 @@ class Game {
   static const double dyingTime = 1.5;
 
   /// A fixed seed makes every run identical for the same inputs.
-  final int? seed;
+  int? seed;
 
   /// Told about each moment worth showing, with where it happened.
   void Function(GameEvent event, Vector2 at)? onEvent;
@@ -107,6 +144,7 @@ class Game {
   Phase phase = Phase.title;
   int score = 0;
   int best = 0;
+  bool isNewBest = false;
   int flames = maxFlames;
   int embersHeld = 0;
   int growths = 0;
@@ -123,6 +161,7 @@ class Game {
   double _untilSpawn = 0;
   double _untilBolt = 0;
   int _spawned = 0;
+  int _announced = 0;
 
   // Reused by the steering loops, which run for every pair of shades.
   final Vector2 _steer = Vector2.zero();
@@ -155,10 +194,12 @@ class Game {
     return (5 + 4 * wider) * (0.7 + 0.3 * flames / maxFlames);
   }
 
-  void start() {
-    _random = math.Random(seed ?? DateTime.now().microsecondsSinceEpoch);
+  void start({int? seed}) {
+    this.seed = seed ?? this.seed;
+    _random = math.Random(this.seed ?? DateTime.now().microsecondsSinceEpoch);
     phase = Phase.playing;
-    score = embersHeld = growths = _spawned = 0;
+    score = embersHeld = growths = _spawned = _announced = 0;
+    isNewBest = false;
     time = overTime = safeTime = _pending = 0;
     _untilSpawn = 0.6;
     _untilBolt = 0.4;
@@ -172,6 +213,14 @@ class Game {
       shade.fading = true;
     }
     onEvent?.call(GameEvent.began, keeper.position);
+  }
+
+  /// Moves a run on to the start of [wave] with the lantern grown [growths]
+  /// times, for tools and tests that need a late moment at once.
+  void skipTo({required int wave, required int growths}) {
+    time = (wave - 1) * waveLength;
+    this.growths = growths;
+    _announced = wave - 1;
   }
 
   /// Runs as many fixed steps as [seconds] covers. A long stall is dropped
@@ -195,6 +244,10 @@ class Game {
         }
       case Phase.playing:
         time += dt;
+        if (wave > _announced) {
+          _announced = wave;
+          onEvent?.call(GameEvent.waveBegan, keeper.position);
+        }
         safeTime = math.max(0, safeTime - dt);
         _walk(dt);
         _spawn(dt);
@@ -252,6 +305,7 @@ class Game {
           math.sin(angle) * distance,
           big: big,
           health: big ? 2 + wave : 1,
+          order: _spawned,
           speed: speed * (big ? 0.62 : 0.88 + _random.nextDouble() * 0.24),
         ),
       );
@@ -271,6 +325,9 @@ class Game {
       _steer.sub(shade.position);
       final distance = math.max(0.001, _steer.length);
       _steer.scale(1 / distance);
+      final lit = shade.sinceLit;
+      if (lit != null) shade.sinceLit = lit + dt;
+      if (lit == null && distance < lightReach + 0.7) shade.sinceLit = 0;
       // Once the light is dead they gather in a ring and only watch.
       if (phase == Phase.over) _steer.scale((distance - 4.6).clamp(-1.0, 1.0));
 
@@ -286,7 +343,7 @@ class Game {
       }
       shade.velocity
         ..scale(1 - ease)
-        ..addScaled(_steer, shade.speed * ease);
+        ..addScaled(_steer, shade.pace * ease);
       shade.hurt = math.max(0, shade.hurt - dt * 5);
       shade._move(dt);
     }
@@ -347,7 +404,13 @@ class Game {
     score++;
     for (var i = 0; i < (shade.big ? 3 : 1); i++) {
       if (embers.length >= maxEmbers) embers.removeAt(0);
-      embers.add(Mover(shade.position.x + i * 0.4, shade.position.y));
+      // It hops out sideways and settles before the keeper can draw it in.
+      final angle = _random.nextDouble() * math.pi * 2;
+      final ember = Mover(shade.position.x, shade.position.y);
+      ember.velocity
+        ..setValues(math.cos(angle), math.sin(angle))
+        ..scale(3.4);
+      embers.add(ember);
     }
     onEvent?.call(GameEvent.banished, shade.position);
   }
@@ -367,15 +430,19 @@ class Game {
       // Embers drift in when the keeper is close and settle again otherwise.
       const pull = 2.1;
       ember.velocity.scale(math.exp(-5 * dt));
-      if (distance < pull) {
-        final force = 14 + 40 * (1 - distance / pull);
-        ember.velocity.addScaled(_steer, force * dt / distance);
+      if (distance < pull && ember.age > 0.35) {
+        final force = (14 + 40 * (1 - distance / pull)) * dt / distance;
+        ember.velocity.addScaled(_steer, force);
+        // A sideways share bends the path into a curve around the keeper.
+        _away.setValues(-_steer.y, _steer.x);
+        ember.velocity.addScaled(_away, force * 0.45);
       }
       ember._move(dt);
     }
   }
 
   void _collect() {
+    onEvent?.call(GameEvent.collected, keeper.position);
     if (++embersHeld < embersPerGrowth) return;
     embersHeld = 0;
     growths++;
@@ -413,6 +480,7 @@ class Game {
     phase = Phase.over;
     keeper = Mover(keeper.position.x, keeper.position.y);
     move.setZero();
+    isNewBest = score > best;
     best = math.max(best, score);
     onEvent?.call(GameEvent.lightDied, keeper.position);
   }

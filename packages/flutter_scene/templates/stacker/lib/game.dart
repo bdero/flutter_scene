@@ -1,7 +1,5 @@
 import 'dart:math';
 
-import 'package:vector_math/vector_math.dart';
-
 /// Where the game is in its loop.
 enum Phase { title, playing, over }
 
@@ -24,31 +22,34 @@ class Slab {
   double get middle => bottom + height / 2;
 }
 
-/// A piece of stone that has left the cairn and is on its way down.
-class Shard {
-  Shard({
-    required this.shape,
+/// What a single press did, for a view to act out.
+class Drop {
+  const Drop({
+    required this.slab,
     required this.index,
-    required this.position,
-    required this.velocity,
-    required this.axis,
-    required this.spin,
+    required this.alongX,
+    required this.side,
+    required this.speed,
+    required this.isPerfect,
+    this.offcut,
   });
 
-  final Slab shape;
+  /// The slab as it was the moment it was let go.
+  final Slab slab;
 
-  /// The place in the cairn this stone was meant for, which decides its color.
+  /// Its place in the cairn, counting from the bottom.
   final int index;
-  final Vector3 position;
-  final Vector3 velocity;
-  final Vector3 axis;
-  final double spin;
+  final bool alongX;
 
-  double angle = 0;
-  double age = 0;
+  /// Which way it overhung, 1 or -1.
+  final double side;
 
-  /// Seconds since it met the water, or null while it is still in the air.
-  double? sunk;
+  /// How fast it was moving outward, negative when it was on its way back.
+  final double speed;
+  final bool isPerfect;
+
+  /// The part that fell, all of it on a miss, or null for a perfect drop.
+  final Slab? offcut;
 }
 
 /// The rules of the game, with no knowledge of how any of it is drawn.
@@ -77,8 +78,6 @@ class Game {
 
   /// Anything thinner would be a sliver nobody could land on.
   static const double _thinnest = 0.1;
-  static const int maxShards = 8;
-  static const double _gravity = 15;
 
   /// A beat before a tap restarts, so a late drop does not skip the ending.
   static const double _restartDelay = 0.45;
@@ -97,13 +96,12 @@ class Game {
   /// Perfect drops in a row.
   int streak = 0;
 
-  /// Whether the last slab to land was perfect.
-  bool lastPerfect = false;
+  /// The latest press that let go of a slab, or null before the first.
+  Drop? lastDrop;
 
   /// The cairn from the bottom up. The first three stones are there from the
   /// start and do not count toward the score.
   final List<Slab> slabs = [];
-  final List<Shard> shards = [];
 
   /// The slab waiting to be dropped, or null when there is no run.
   Slab? get sliding => phase == Phase.playing ? _sliding : null;
@@ -141,13 +139,6 @@ class Game {
   /// Signed speed of the sliding slab along its axis.
   double get velocity => speed * sin(_swing) * _side;
 
-  /// Slows the world for a moment when a run ends.
-  double get timeScale {
-    if (phase != Phase.over) return 1;
-    final t = (_phaseTime / 1.1).clamp(0.0, 1.0);
-    return 0.22 + 0.78 * t * t;
-  }
-
   /// The one thing a player can do. Drops the slab during a run, and begins a
   /// run from anywhere else.
   void press() {
@@ -159,6 +150,12 @@ class Game {
       case Phase.over:
         if (_phaseTime >= _restartDelay) start();
     }
+  }
+
+  /// Leaves a run, or the end of one, for the title.
+  void quit() {
+    _reset();
+    _enter(Phase.title);
   }
 
   void start() {
@@ -187,7 +184,9 @@ class Game {
   void advance(double seconds) {
     // A long pause, such as a hidden tab, should not play out all at once.
     _accumulator += min(seconds, 0.1);
-    while (_accumulator >= fixedStep) {
+    // The sliver keeps rounding from moving a step into the next frame, so any
+    // frame rate takes the same steps by the same moment.
+    while (_accumulator > fixedStep - 1e-9) {
       _accumulator -= fixedStep;
       step(fixedStep);
     }
@@ -201,7 +200,6 @@ class Game {
       _swing += speed / reach * dt;
       _sliding = _slabAt(_below + offset, _extent, top.top + hover);
     }
-    _stepShards(dt * timeScale);
   }
 
   void _reset() {
@@ -209,10 +207,9 @@ class Game {
     _random = Random(seed + _runs++);
     score = 0;
     streak = 0;
-    lastPerfect = false;
+    lastDrop = null;
     isNewBest = false;
     slidesAlongX = true;
-    shards.clear();
     slabs.clear();
     for (final (size, bottom, height) in const [
       (3.1, 0.32, 0.6),
@@ -262,7 +259,8 @@ class Game {
   void _landPerfect() {
     streak++;
     final extra = streak >= growthStreak ? growth : 0.0;
-    _place(_below, min(fullSize, _extent + extra), perfect: true);
+    lastDrop = _dropped();
+    _place(_below, min(fullSize, _extent + extra));
   }
 
   void _landSliced(double distance, double overlap) {
@@ -270,61 +268,33 @@ class Game {
     final side = distance.sign;
     final cut = distance.abs();
     // The offcut starts where the cairn below stops holding it up.
-    _shed(_below + side * (_extent + cut) / 2, cut, side);
-    _place(_below + distance / 2, overlap, perfect: false);
+    final center = _below + side * (_extent + cut) / 2;
+    lastDrop = _dropped(_slabAt(center, cut, _sliding.bottom));
+    _place(_below + distance / 2, overlap);
   }
 
   void _miss() {
-    _shed(_below + offset, _extent, offset.sign);
+    lastDrop = _dropped(_sliding);
     isNewBest = score > best;
     best = max(best, score);
     streak = 0;
     _enter(Phase.over);
   }
 
-  void _place(double center, double extent, {required bool perfect}) {
+  Drop _dropped([Slab? offcut]) => Drop(
+    slab: _sliding,
+    index: slabs.length,
+    alongX: slidesAlongX,
+    side: offset.sign,
+    speed: velocity * offset.sign,
+    isPerfect: offcut == null,
+    offcut: offcut,
+  );
+
+  void _place(double center, double extent) {
     slabs.add(_slabAt(center, extent, top.top));
-    lastPerfect = perfect;
     score++;
     slidesAlongX = !slidesAlongX;
     _nextSlab();
-  }
-
-  void _shed(double center, double extent, double side) {
-    if (shards.length == maxShards) shards.removeAt(0);
-    final shape = _slabAt(center, extent, _sliding.bottom);
-    // Keeps some of the slide, and always enough to clear the base stone.
-    final push = side * max(2.4, 1.7 + 0.45 * velocity * side);
-    shards.add(
-      Shard(
-        shape: shape,
-        index: slabs.length,
-        position: Vector3(shape.x, shape.middle, shape.z),
-        velocity: slidesAlongX ? Vector3(push, 0, 0) : Vector3(0, 0, push),
-        // Tips over the edge it was cut from.
-        axis: slidesAlongX ? Vector3(0, 0, -side) : Vector3(side, 0, 0),
-        spin: 1.5 + 0.9 * _random.nextDouble(),
-      ),
-    );
-  }
-
-  void _stepShards(double dt) {
-    for (final shard in shards) {
-      shard.age += dt;
-      final sunk = shard.sunk;
-      if (sunk != null) {
-        shard.sunk = sunk + dt;
-        shard.velocity.scale(exp(-7 * dt));
-      } else {
-        shard.velocity.y -= _gravity * dt;
-        if (shard.position.y <= 0) {
-          shard.sunk = 0;
-          shard.velocity.scale(0.25);
-        }
-      }
-      shard.position.addScaled(shard.velocity, dt);
-      shard.angle += shard.spin * dt * (sunk == null ? 1 : 0.3);
-    }
-    shards.removeWhere((shard) => shard.age > 4 || (shard.sunk ?? 0) > 0.7);
   }
 }

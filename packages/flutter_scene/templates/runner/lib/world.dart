@@ -1,251 +1,511 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
-import 'package:flutter/painting.dart' show Color;
+import 'package:flutter/painting.dart';
+import 'package:flutter_scene/canvas.dart';
 import 'package:flutter_scene/kit.dart';
 import 'package:flutter_scene/scene.dart';
-import 'package:vector_math/vector_math.dart';
+import 'package:vector_math/vector_math.dart' hide Colors;
 
 import 'game.dart';
 
-/// Every color in the game, kept together so the look stays one look.
+/// Every color that does not change with the hour.
 abstract final class Palette {
-  static const skyTop = Color(0xFF2B66B4);
-  static const horizon = Color(0xFFFFBC78);
-  static const bounce = Color(0xFFB9714E);
-  static const haze = Color(0xFFF3A87C);
-  static const sun = Color(0xFFFFCB80);
+  static const cream = Color(0xFFFFF3DC);
+  static const ink = Color(0xFF4A1F2E);
+  static const coral = Color(0xFFF0553A);
+  static const gold = Color(0xFFFFC93C);
+  static const teal = Color(0xFF19C2C4);
+  static const navy = Color(0xFF1C3A5E);
+  static const night = Color(0xFF241326);
+  static const white = Color(0xFFFFFFFF);
   static const sand = Color(0xFFE0C492);
   static const sandWorn = Color(0xFFF0DBAE);
   static const sandEdge = Color(0xFFDABA86);
   static const desert = Color(0xFFD08E5E);
   static const desertDark = Color(0xFFBC7348);
-  static const rockRed = Color(0xFFB5492E);
-  static const rockRust = Color(0xFFCB6237);
-  static const rockOchre = Color(0xFFDD8A4B);
   static const rockShade = Color(0xFF6B2A1E);
-  static const strata = [rockRust, rockRed, rockOchre, rockRed, rockRust];
+  static final strata = [
+    ...[0xFFC05A34, 0xFF9E3B2B, 0xFFE09A58, 0xFFAF452E].map(Color.new),
+    ...[0xFFCB6237, 0xFFEBB273, 0xFFA83F2C].map(Color.new),
+  ];
+  static const boulder = [Color(0xFFCB6237), Color(0xFFDD8A4B)];
   static const obstacle = [Color(0xFF643447), Color(0xFF86434A)];
   static const cactus = [Color(0xFF5F7A4C)];
   static const bush = [Color(0xFFA98A4C)];
-  static const boulder = [rockRust, rockOchre];
-  static const cloak = Color(0xFF19C2C4);
-  static const scarf = Color(0xFFE9FBF4);
-  static const legs = Color(0xFF1C3A5E);
-  static const shard = Color(0xFFFFCB3D);
 }
+
+/// What each quality tier means for this game, all in one place.
+///
+/// Nothing here changes play. The rocks, the shards, the marks on the road
+/// and the camera are the same on every tier. Low is a look of its own, a
+/// screen print. On the slowest devices lighting a pixel costs more than
+/// anything else, so nothing on Low is lit. Its shading is baked into colors
+/// and its shadows are drawn.
+class Fidelity {
+  Fidelity(this.tier);
+
+  final RenderQualityTier tier;
+
+  late final double pixelRatio = tier.pick(low: 1, medium: 1.5, high: 2.5);
+  late final AntiAliasingMode antiAliasing = tier.pick(
+    low: AntiAliasingMode.none,
+    medium: AntiAliasingMode.fxaa,
+    high: Scene.isAntiAliasingModeSupported(AntiAliasingMode.msaa)
+        ? AntiAliasingMode.msaa
+        : AntiAliasingMode.fxaa,
+  );
+
+  /// Whether to draw with baked shading in place of lights and shadow maps.
+  late final bool printed = tier == RenderQualityTier.low;
+
+  // Every cascade draws the casters again, so their number matters most. Low
+  // has no shadow map, and the lights only wait there for a better tier.
+  late final int cascades = tier.pick(low: 1, medium: 2, high: 3);
+  late final int shadowSize = tier.pick(low: 1024, medium: 1024, high: 1536);
+  late final double shadowReach = tier.pick(low: 34, medium: 48, high: 85);
+  late final double softness = tier.pick(low: 0.01, medium: 0.05, high: 0.12);
+  late final DirectionalShadowFilter shadowFilter = tier.pick(
+    low: DirectionalShadowFilter.fixedPcf,
+    medium: DirectionalShadowFilter.rotatedPoisson,
+    high: DirectionalShadowFilter.pcss,
+  );
+
+  // Strengths ease to a new value, so a change of tier never pops.
+  late final double occlusion = tier.pick(low: 0, medium: 0, high: 0.9);
+  late final double bloom = tier.pick(low: 0, medium: 0.12, high: 0.16);
+  late final double flare = tier.pick(low: 0, medium: 0, high: 0.3);
+  late final double shafts = tier.pick(low: 0, medium: 0, high: 0.22);
+  late final double haze = tier.pick(low: 0.0032, medium: 0.0055, high: 0.006);
+  late final double contrast = tier.pick(low: 1.1, medium: 1.04, high: 1.04);
+  late final double vignette = tier.pick(low: 0, medium: 0.22, high: 0.26);
+
+  /// Seconds between bakes of the sky's light.
+  late final int relight = tier.pick(low: 6, medium: 2, high: 1);
+  late final int motes = tier.pick(low: 0, medium: 20, high: 64);
+  late final int puffs = tier.pick(low: 1, medium: 2, high: 4);
+  late final int stars = tier.pick(low: 50, medium: 120, high: 220);
+  late final int streaks = tier.pick(low: 8, medium: 16, high: 28);
+}
+
+/// One moment of the evening. A run blends from each to the next.
+class Hour {
+  Hour(this.at, this.name, List<int> colors, this._levels)
+    : _colors = [for (final argb in colors) Color(argb).toLinearRgb()];
+
+  Hour._blend(Hour a, Hour b, double t)
+    : at = 0,
+      name = t < 0.5 ? a.name : b.name,
+      _colors = [
+        for (final (i, color) in a._colors.indexed)
+          color + (b._colors[i] - color) * t,
+      ],
+      _levels = [
+        for (final (i, level) in a._levels.indexed)
+          _mix(level, b._levels[i], t),
+      ];
+
+  /// Meters into the run.
+  final double at;
+  final String name;
+  final List<Vector3> _colors;
+  final List<double> _levels;
+
+  /// Overhead, at the horizon, in the distance, and of the sun or moon.
+  Vector3 get top => _colors[0];
+  Vector3 get horizon => _colors[1];
+  Vector3 get haze => _colors[2];
+  Vector3 get light => _colors[3];
+
+  /// The strength of the sun or moon, and of the light from the sky.
+  double get power => _levels[0];
+  double get fill => _levels[1];
+
+  /// How high the sun stands, in degrees, and how far the night has come.
+  double get sun => _levels[2];
+  double get night => _levels[3];
+
+  // The light is out at the last glow, where it passes from sun to moon.
+  static final List<Hour> _all = [
+    Hour(
+      0,
+      'golden hour',
+      const [
+        ...[0xFF2B66B4, 0xFFFFBC78, 0xFFF3A87C, 0xFFFFCB80],
+      ],
+      const [9.5, 1, 12, 0],
+    ),
+    Hour(
+      380,
+      'sunset',
+      const [
+        ...[0xFF3C55A8, 0xFFFF8A4C, 0xFFF08A5C, 0xFFFFA45C],
+      ],
+      const [9.5, 1.15, 8, 0],
+    ),
+    Hour(
+      760,
+      'dusk',
+      const [
+        ...[0xFF3A3A8C, 0xFFF0708A, 0xFFC0708E, 0xFFFF9C8C],
+      ],
+      const [4, 1.9, 2.5, 0.35],
+    ),
+    Hour(
+      1000,
+      'last light',
+      const [
+        ...[0xFF262B70, 0xFFAA5C98, 0xFF75508C, 0xFFFF9C8C],
+      ],
+      const [0, 2.4, -4, 0.7],
+    ),
+    Hour(
+      1300,
+      'moonlight',
+      const [
+        ...[0xFF0D1B44, 0xFF3A6098, 0xFF2D4878, 0xFFA8C8FF],
+      ],
+      const [5, 2.3, -9, 1],
+    ),
+  ];
+
+  /// The hour a run has reached at [distance].
+  static Hour of(double distance) {
+    final next = _all.indexWhere((hour) => hour.at > distance);
+    if (next < 1) return _all.last;
+    final from = _all[next - 1], to = _all[next];
+    return Hour._blend(from, to, remap(distance, from.at, to.at, 0, 1));
+  }
+}
+
+double _mix(double a, double b, double t) => a + (b - a) * t;
+
+Rgba _paint(Color color, [double alpha = 1, double glow = 1]) =>
+    Rgba(color.r * glow, color.g * glow, color.b * glow, alpha);
+
+Quaternion _turn(double x, double y, double z, double angle) =>
+    Quaternion.axisAngle(Vector3(x, y, z), angle);
+
+/// A surface in both of the game's looks, lit and printed.
+///
+/// The metallic factor defaults to 1, which would make rock look like dull
+/// metal.
+class _Surface {
+  _Surface([this.color = Palette.white]) {
+    lit
+      ..setBaseColor(color.toRgba())
+      ..metallicFactor = 0
+      ..roughnessFactor = 0.95;
+    all.add(this);
+  }
+
+  static final List<_Surface> all = [];
+
+  final Color color;
+  final PhysicallyBasedMaterial lit = PhysicallyBasedMaterial();
+  final UnlitMaterial flat = UnlitMaterial();
+
+  /// Colors the print for the hour with [tint].
+  void ink(Vector3 tint) {
+    final base = color.toLinearRgb()..multiply(tint);
+    flat.baseColorFactor = Vector4(base.x, base.y, base.z, 1);
+  }
+
+  static final Vector3 _sun = Vector3(0.36, 0.5, -0.78);
+
+  /// The light a printed face carries, warm toward the sun and cool away.
+  static Vector3 shade(double x, double y, double z) {
+    final facing = math.max(0, x * _sun.x + y * _sun.y + z * _sun.z);
+    return Vector3(1.05, 0.88, 0.62) * (facing * 1.35) +
+        Vector3(0.36, 0.33, 0.43) * (0.8 + 0.2 * y);
+  }
+
+  /// [geometry] with its shading multiplied into its colors.
+  static MeshGeometry bake(MeshGeometry geometry) {
+    final data = geometry.extractMeshData();
+    final normals = data.normals!;
+    final colors = data.colors ?? Float32List(data.vertexCount * 4)
+      ..fillRange(0, data.colors == null ? data.vertexCount * 4 : 0, 1);
+    for (var i = 0; i < data.vertexCount; i++) {
+      final n = i * 3;
+      final light = shade(normals[n], normals[n + 1], normals[n + 2]);
+      for (var channel = 0; channel < 3; channel++) {
+        colors[i * 4 + channel] *= light[channel];
+      }
+    }
+    return MeshGeometry.fromArrays(
+      positions: data.positions,
+      normals: normals,
+      colors: colors,
+      indices: data.indices,
+    );
+  }
+}
+
+/// A mesh that changes between its lit and its printed look in place, so
+/// every node that shows it follows.
+class _Dressed {
+  _Dressed(this.geometry, Color color) : surface = _Surface(color) {
+    mesh = Mesh(geometry, surface.lit);
+    all.add(this);
+  }
+
+  static final List<_Dressed> all = [];
+
+  final MeshGeometry geometry;
+  final _Surface surface;
+  late final MeshGeometry printed = _Surface.bake(geometry);
+  late final Mesh mesh;
+
+  void wear({required bool print}) => mesh.primitives.first
+    ..geometry = print ? printed : geometry
+    ..material = print ? surface.flat : surface.lit;
+}
+
+/// Beats of a run that the view and the player's hands should feel.
+enum Moment { pickup, land, milestone, best, crash }
 
 /// Draws a [SundownRun]. The runner heads down -Z and the camera follows, so
 /// a distance along the track is a negative z.
 class World {
   World(this.run);
 
+  static const double milestone = 500;
   static const double _pieceLength = 48;
   static const int _pieceCount = 8;
 
-  /// Toward the sun, which sits low and a little to the right of the track.
-  /// That throws the shadows of the right wall across the lanes.
-  static final Vector3 _toSun = Vector3(0.28, 0.21, -0.94).normalized();
+  /// How far to the right the sun and the moon stand for each step ahead. The
+  /// sun is a little to the side, which rakes its shadows across the lanes.
+  static const double _sunSide = 0.29, _moonSide = -0.42;
 
   final SundownRun run;
   final Scene scene = Scene();
   final PerspectiveCamera camera = PerspectiveCamera(fovFar: 1200);
 
-  /// Width over height of the view. A tall view moves the camera back.
-  double aspect = 1.6;
+  /// Told about each beat, for haptics and the score display.
+  void Function(Moment moment)? onMoment;
 
-  late final List<Node> _canyon;
+  /// Logical size of the view. A tall one moves the camera back.
+  Size viewSize = const Size(1280, 800);
+
+  /// Whether to leave out shake, kicks and sweeping camera moves.
+  bool calm = false;
+
+  /// Freezes the canyon under the pause menu.
+  bool paused = false;
+
+  /// The inputs a new player still has to learn, drawn over the road.
+  bool teachSides = false, teachJump = false;
+
+  /// The best distance before this run, marked by a line across the track.
+  double bestLine = 0;
+
+  Hour hour = Hour.of(0);
+  late Fidelity fidelity;
+  double time = 0;
+
+  /// 0 to 1 through the opening, the start of a run, and its end.
+  double crane = 0, sunrise = 0, letters = 0, rule = 0, follow = 0, ending = 0;
+
+  late final GradientSkySource _sky, _fill;
+  late final DirectionalLight _light;
+  late final List<Node> _canyon, _carved, _plain, _ornament;
   late final Map<ObstacleKind, _Pool> _obstacles;
-  late final _Pool _shards;
+  late final Map<ObstacleKind, List<Cast>> _shadows;
+  late final _Pool _shards, _motes;
+  late final Node _tumbleweed;
+  late final _Surface _glow;
+  late final List<List<Cast>> _casts;
   late final _RunnerFigure _runner;
+  late final CanvasArt _art;
+  Timeline _opening = Timeline();
   final CameraShake _shake = CameraShake(decayRate: 1.5, frequency: 16);
+  final Spring3 _eye = Spring3.withResponse(response: 0.32, dampingRatio: 0.8);
+  final Spring3 _aim = Spring3.withResponse(response: 0.4, dampingRatio: 0.9);
+  final Spring _fov = Spring.withResponse(response: 0.5, value: 50);
   final Matrix4 _scratch = Matrix4.identity();
-  double _time = 0;
-  double _follow = 0;
-  double _settle = 0;
+  double _crashAge = 0;
+  Phase _shown = Phase.title;
+  int _lastShards = 0, _lastMark = 0;
+  bool _wasGrounded = true;
 
   Future<void> load() async {
     await Scene.initializeStaticResources();
+    await Scene.preload(canvas: true);
+    _Surface.all.clear();
+    _Dressed.all.clear();
     _buildLook();
     _buildCanyon();
     _buildPools();
     _runner = _RunnerFigure();
-    scene.add(_runner.node);
+    scene.addAll([_runner.node, _runner.scarf.node]);
+    _art = CanvasArt(this, await Glyphs.paint());
+    scene.renderQuality
+      ..adaptive = true
+      ..changes.addListener(_applyTier);
+    _applyTier();
+    showTitle();
     update(0);
   }
 
-  // One sun, one sky, and a few post effects tuned together.
+  void dispose() => scene.renderQuality.changes.removeListener(_applyTier);
+
+  /// The title assembles while the camera cranes from the sun to the runner.
+  void showTitle() {
+    run.rest();
+    scene.skyEnvironment!.invalidate();
+    _shown = Phase.title;
+    follow = ending = 0;
+    crane = sunrise = letters = rule = calm ? 1 : 0;
+    _opening = Timeline();
+    if (calm) return;
+    _opening
+      ..tween(
+        start: 0,
+        duration: 3,
+        onUpdate: (t) {
+          double part(double from, double to) => (t * 3 - from) / (to - from);
+          sunrise = Ease.outCubic(part(0, 2.6));
+          crane = Ease.inOutCubic(part(0.5, 3));
+          letters = saturate(part(1.5, 3));
+          rule = Ease.inOutCubic(part(2, 2.9));
+        },
+      )
+      ..play();
+  }
+
+  /// Begins a run. The camera swings in behind while the letters fly off.
+  void start({int? seed, double from = 0}) {
+    final swing = _shown == Phase.title && !calm;
+    bestLine = run.bestDistance;
+    run.start(seed: seed, from: from);
+    // The hour just jumped back, so its light cannot wait for the next bake.
+    scene.skyEnvironment!.invalidate();
+    crane = sunrise = letters = rule = 1;
+    ending = _crashAge = 0;
+    _lastShards = 0;
+    _lastMark = from ~/ milestone;
+    _opening = Timeline()
+      ..tween(
+        duration: swing ? 1.1 : 0.01,
+        ease: Ease.inOutCubic,
+        onUpdate: (t) => follow = t,
+      )
+      ..play();
+  }
+
   void _buildLook() {
-    GradientSkySource sky(Vector3 top, Color horizon, Vector3 sun) =>
-        GradientSkySource(
-          zenithColor: top,
-          horizonColor: horizon.toLinearRgb(),
-          groundColor: Palette.bounce.toLinearRgb(),
-          sunDirection: _toSun,
-          sunColor: sun,
-          sunSharpness: 1100,
-        );
-    final top = Palette.skyTop.toLinearRgb();
-    scene.directionalLight = DirectionalLight(
-      direction: -_toSun,
-      color: Palette.sun.toLinearRgb(),
-      intensity: 9.5,
+    // The sky a player sees glows around the sun. The one that lights the
+    // canyon leaves the sun out, since the directional light brings it.
+    _sky = GradientSkySource(sunSharpness: 26);
+    _fill = GradientSkySource(sunColor: Vector3.zero());
+    _light = DirectionalLight(
       castsShadow: true,
-      // Low light stretches each shadow texel along the ground. The first
-      // cascade stops just past the runner, and wide edges hide what is left.
-      shadowMaxDistance: 80,
-      shadowCascadeCount: 3,
-      firstCascadeFarBound: 13,
       cascadeOverlap: 0.15,
-      shadowMapResolution: 1536,
-      shadowFilter: DirectionalShadowFilter.pcss,
-      shadowSoftness: 0.12,
       angularRadius: 0.03,
-      // A sun this low grazes every surface, which needs extra bias.
+      // A light this low grazes every surface, which needs extra bias.
       shadowNormalBias: 0.09,
     );
-    // The settings replace the whole look, sky included, so the sky is set
-    // here and not on the scene.
-    scene.environmentSettings = EnvironmentSettings(
-      skybox: Skybox(sky(top, Palette.horizon, Vector3(6.5, 3.6, 1.5))),
-      // The light baked from the sky leaves out the sun, which the directional
-      // light brings, and leans on the blue overhead to keep shade cool.
-      environment: EnvironmentMap.fromSky(
-        sky(
-          top * 1.3,
-          Color.lerp(Palette.horizon, Palette.skyTop, 0.28)!,
-          Vector3.zero(),
-        ),
-      ),
-      ambientOcclusionEnabled: true,
-      ambientOcclusionHalfResolution: true,
-      ambientOcclusionRadius: 0.6,
-      ambientOcclusionIntensity: 0.8,
-      bloomEnabled: true,
-      bloomThreshold: 1.1,
-      bloomIntensity: 0.16,
-      fogEnabled: true,
-      fogColor: Palette.haze.toLinearRgb(),
-      fogDensity: 0.006,
-      fogStart: 25,
-      colorGradingEnabled: true,
-      contrast: 1.04,
-      saturation: 1.02,
-      vignetteEnabled: true,
-      vignetteIntensity: 0.25,
-    );
+    final post = scene.postProcess;
+    scene
+      ..skybox = Skybox(_sky)
+      ..skyEnvironment = SkyEnvironment(
+        _fill,
+        refresh: SkyEnvironmentRefresh.interval,
+        faceResolution: 32,
+        equirectWidth: 128,
+      )
+      ..directionalLight = _light
+      ..fog.enabled = true
+      ..fog.start = 25
+      ..ambientOcclusion.radius = 0.6
+      ..ambientOcclusion.intensity = 0
+      ..godRays.intensity = 0
+      ..godRays.density = 0.35
+      ..godRays.maxDistance = 90;
+    post.colorGrading.enabled = true;
+    post.vignette.intensity = post.bloom.intensity = 0;
+    post.bloom.threshold = 1.05;
+    post.bloom.lensFlare
+      ..intensity = 0
+      ..haloIntensity = 0.3;
   }
+
+  // Geometry, shadows and resolution change at once. Everything that has a
+  // strength eases over in [_lightTheHour].
+  void _applyTier() {
+    final f = fidelity = Fidelity(scene.renderQuality.effectiveTier);
+    scene
+      ..antiAliasingMode = f.antiAliasing
+      ..renderQuality.maxPixelRatio = f.pixelRatio;
+    // Only lit surfaces read the sky's light, so a print stops baking it.
+    scene.skyEnvironment!
+      ..refresh = f.printed
+          ? SkyEnvironmentRefresh.manual
+          : SkyEnvironmentRefresh.interval
+      ..interval = Duration(seconds: f.relight)
+      ..invalidate();
+    _light
+      ..shadowStrength = f.printed ? 0 : 1
+      ..shadowCascadeCount = f.cascades
+      ..shadowMapResolution = f.shadowSize
+      ..shadowMaxDistance = f.shadowReach
+      ..firstCascadeFarBound = f.cascades > 1 ? 13 : null
+      ..shadowFilter = f.shadowFilter
+      ..shadowSoftness = f.softness;
+    for (final dressed in _Dressed.all) {
+      dressed.wear(print: f.printed);
+    }
+    _runner.scarf.wear(print: f.printed);
+    for (final pool in [..._obstacles.values, _shards]) {
+      pool.wear(scene, print: f.printed);
+    }
+    _tumbleweed.visible = !f.printed;
+    for (final (i, piece) in _canyon.indexed) {
+      piece
+        ..removeAll()
+        ..add(f.printed ? _plain[i] : _carved[i]);
+      if (!f.printed && i < _pieceCount) piece.add(_ornament[i]);
+    }
+  }
+
+  /// One node of each kind the current look leaves out, to warm up as well.
+  List<Node> get spares => [
+    fidelity.printed ? _carved.first : _plain.first,
+    _shards.spare,
+  ];
 
   // The canyon is a ring of merged meshes. A piece that falls behind the
   // camera moves to the front, so the track never ends and nothing is built
-  // during play.
+  // during play. Each piece comes carved, and plain for the print.
   void _buildCanyon() {
-    final rock = _matte();
-    _canyon = [
-      for (var i = 0; i < _pieceCount; i++)
-        Node(name: 'Canyon', mesh: Mesh(_canyonPiece(40 + i), rock)),
+    final rock = _Surface();
+    Node solid(_Sketch sketch) => Node(name: 'Rock')
+      ..mesh = sketch.fine
+          ? Mesh(sketch.build(), rock.lit)
+          : Mesh(_Surface.bake(sketch.build()), rock.flat)
+      // Rock holds still, so its shadows are kept between frames.
+      ..shadowStatic = true;
+    _canyon = [for (var i = 0; i <= _pieceCount; i++) Node(name: 'Canyon')];
+    _Sketch drawn(int i, bool fine) => i == _pieceCount
+        ? (_Sketch(12, fine: fine)..horizon())
+        : (_Sketch(40 + i, fine: fine)..canyon(i));
+    _carved = [for (var i = 0; i <= _pieceCount; i++) solid(drawn(i, true))];
+    final plain = [for (var i = 0; i <= _pieceCount; i++) drawn(i, false)];
+    _plain = plain.map(solid).toList();
+    _casts = [for (final sketch in plain.take(_pieceCount)) sketch.casts];
+    _ornament = [
+      for (var i = 0; i < _pieceCount; i++) solid(_Sketch(70 + i)..litter()),
     ];
+    for (final far in [_carved.last, _plain.last]) {
+      far.shadowCastingMode = ShadowCastingMode.off;
+    }
     scene.addAll(_canyon);
   }
 
-  static MeshGeometry _canyonPiece(int seed) {
-    final sketch = _Sketch(seed);
-    final between = sketch.between;
-    _addGround(sketch);
-    // Spreads [count] things along the piece, each in its own stretch of it.
-    void scatter(int count, void Function(double z) place) {
-      for (var i = 0; i < count; i++) {
-        place(-(i + between(0.1, 0.9)) * _pieceLength / count);
-      }
-    }
-
-    for (final side in const [-1.0, 1.0]) {
-      double x(double near, double far) => side * between(near, far);
-      // The wall toward the sun is lower and stands in separate towers. The
-      // sun clears its rim and shines through in bars.
-      final towers = side > 0 ? 1 : 2;
-      final rise = side > 0 ? 0.68 : 1.0;
-      void mesas(int count, double near, double radius, double height) =>
-          scatter(count, (z) {
-            final size = between(0.8, 1.25);
-            sketch.mesa(x(near, near * 1.3), z, radius * size, height * size);
-          });
-      mesas(towers, 13, 4.2, 10 * rise);
-      mesas(2, 27, 9, 21 * rise);
-      mesas(1, 56, 18, 34 * rise);
-      scatter(3 - towers, (z) => sketch.hoodoo(x(7, 9.5), z));
-      const boulder = Palette.boulder;
-      scatter(4, (z) => sketch.lump(x(6, 12), z, between(0.4, 1.5), boulder));
-      scatter(4, (z) => sketch.lump(x(5, 11), z, 0.4, Palette.bush));
-      scatter(2, (z) => sketch.cactus(x(5.8, 10.8), z, between(1.8, 3.2)));
-      // Small stones mark the edge of the track.
-      scatter(7, (z) => sketch.lump(x(4.2, 4.7), z, 0.2, boulder));
-    }
-    return sketch.build();
-  }
-
-  // The track is one flat strip whose lanes are only a change of tone, worn
-  // pale where feet go. The desert beside it is faceted and climbs away.
-  static void _addGround(_Sketch sketch) {
-    const edge = 4.1;
-    const half = SundownRun.laneWidth / 2;
-    const strips = [
-      (-edge, Palette.sandEdge),
-      (-3 * half, Palette.sandEdge),
-      (-2 * half, Palette.sandWorn),
-      (-half, Palette.sand),
-      (0.0, Palette.sandWorn),
-      (half, Palette.sand),
-      (2 * half, Palette.sandWorn),
-      (3 * half, Palette.sandEdge),
-      (edge, Palette.sandEdge),
-    ];
-    for (var i = 1; i < strips.length; i++) {
-      final (left, leftTone) = strips[i - 1];
-      final (right, rightTone) = strips[i];
-      sketch.quad(
-        [
-          Vector3(left, 0, 0),
-          Vector3(right, 0, 0),
-          Vector3(right, 0, -_pieceLength),
-          Vector3(left, 0, -_pieceLength),
-        ],
-        leftTone,
-        rightTone,
-      );
-    }
-
-    const rows = 8;
-    const columns = [edge, 6.5, 10.0, 16.0, 26.0, 45.0, 130.0];
-    for (final side in const [-1.0, 1.0]) {
-      // The rows shared with the next piece stay even, so any two pieces meet
-      // without a crack.
-      final points = [
-        for (final x in columns)
-          [
-            for (var r = 0; r <= rows; r++)
-              Vector3(
-                side * x,
-                math.pow(x - edge, 1.35) * 0.028 +
-                    (x == edge || r % rows == 0 ? 0 : sketch.between(0, 0.35)),
-                -r * _pieceLength / rows,
-              ),
-          ],
-      ];
-      for (var c = 0; c + 1 < columns.length; c++) {
-        final left = points[side > 0 ? c : c + 1];
-        final right = points[side > 0 ? c + 1 : c];
-        for (var r = 0; r < rows; r++) {
-          final shade = sketch.between(0, 0.5) + (c == 0 ? 0 : 0.3);
-          final tone = Color.lerp(Palette.desert, Palette.desertDark, shade)!;
-          sketch.quad([left[r], right[r], right[r + 1], left[r + 1]], tone);
-        }
-      }
-    }
-  }
-
   void _buildPools() {
-    final rock = _matte();
+    final rock = _Surface();
     // The profiles list a height and a width in turn, going up.
     const low = [0.0, 1.0, 0.42, 0.95, 0.68, 0.6];
     const pillar = [0.0, 1.1, 1.9, 0.72, 2.0, 0.95, 2.7, 1.0, 3.3, 0.72];
@@ -261,180 +521,402 @@ class World {
         ..stack(0, 0, 2.05, 0.62, slab, tones)
         ..stack(-0.7, 0, 1, 0.5, const [1.9, 1, 2.6, 0.85], tones),
     };
+    _shadows = {
+      for (final MapEntry(:key, :value) in sketches.entries) key: value.casts,
+    };
     _obstacles = {
       for (final MapEntry(:key, :value) in sketches.entries)
-        key: _Pool(scene, key.name, value.build(), rock, 26),
+        key: _Pool(scene, key.name, value.build(), rock),
     };
-    const white = [Color(0xFFFFFFFF)];
-    final shard = _Sketch(1)..stack(0, 0, 0.2, 0.2, gem, white, wobble: 0);
-    // Far past 1 in linear light, so the bloom catches it.
-    final glow = _matte(Palette.shard)
-      ..emissiveFactor = Palette.shard.toLinearRgba() * 4.5;
-    _shards = _Pool(scene, 'Shards', shard.build(), glow, 150)
-      ..node.shadowCastingMode = ShadowCastingMode.off;
+    _Sketch diamond(double size) => _Sketch(
+      1,
+    )..stack(0, 0, size, size, gem, const [Palette.white], wobble: 0, sides: 4);
+    _glow = _Surface(Palette.gold);
+    _shards = _Pool(scene, 'Shards', diamond(0.2).build(), _glow);
+    final dust = _Surface(Palette.cream);
+    _motes = _Pool(scene, 'Dust', diamond(1).build(), dust);
+    _shards.lit.shadowCastingMode = ShadowCastingMode.off;
+    // Specks of dust are never lit.
+    _motes.wear(scene, print: true);
+
+    final hoop = _Dressed(
+      TorusGeometry(
+        radius: 0.4,
+        tubeRadius: 0.025,
+        radialSegments: 14,
+        tubularSegments: 4,
+      ),
+      Palette.bush.first,
+    ).mesh;
+    _tumbleweed = Node(name: 'Tumbleweed');
+    for (var i = 0; i < 6; i++) {
+      _tumbleweed.add(
+        Node(mesh: hoop)
+          ..rotation = _turn(1, 0, i * 0.4, i * 0.55)
+          ..scale = Vector3.all(0.75 + 0.06 * i),
+      );
+    }
+    scene.add(_tumbleweed);
   }
 
-  /// Places everything for this frame. [deltaSeconds] is real time, which
-  /// the run may slow down.
+  /// Advances everything drawn. [deltaSeconds] is scene time, so slow motion
+  /// and the debug clock reach every piece of motion here.
   void update(double deltaSeconds) {
-    final dt = deltaSeconds * run.timeScale;
+    final dt = paused ? 0.0 : deltaSeconds;
+    time += dt;
+    _opening.update(dt);
+    _paceCrash(dt);
     final z = -run.viewDistance;
-    _time += dt;
+    _lightTheHour(dt);
+    _placeCanyon(z);
+    _placeRun(z);
+    _runner.pose(run, z, dt, onStep: () => _art.kickDust(fidelity.puffs));
+    _notice();
+    _placeCamera(dt, z);
+    _art.update(dt, z);
+  }
+
+  // A crash holds still for a beat, then plays out slowly and catches up.
+  void _paceCrash(double dt) {
+    if (run.phase != Phase.over) {
+      scene.timeScale = 1;
+      return;
+    }
+    _crashAge += dt / scene.timeScale;
+    ending = Ease.inOutCubic(remap(_crashAge, 0.7, 2, 0, 1));
+    if (calm) return;
+    final slow = Ease.inQuad(remap(_crashAge, 0.35, 1.2, 0, 1));
+    scene.timeScale = _crashAge < 0.1 ? 0.04 : _mix(0.28, 1, slow);
+  }
+
+  // Turns changes in the run into the beats everything else reacts to.
+  void _notice() {
+    final kick = calm ? 0.0 : 1.0;
+    void beat(Moment moment) => onMoment?.call(moment);
+    if (run.phase == Phase.playing) {
+      if (run.shards > _lastShards) {
+        _fov.impulse(-9 * kick);
+        beat(Moment.pickup);
+      }
+      if (run.grounded && !_wasGrounded) {
+        _eye.impulse(Vector3(0, -1.6 * kick, 0));
+        _art.kickDust(fidelity.puffs * 2, spread: 2);
+        beat(Moment.land);
+      }
+      if (run.distance ~/ milestone > _lastMark) beat(Moment.milestone);
+      if (bestLine > 0 && run.distance > bestLine) {
+        _art.celebrateBest();
+        bestLine = 0;
+        beat(Moment.best);
+      }
+    }
+    if (run.phase == Phase.over && _shown == Phase.playing) {
+      _shake.addTrauma(kick);
+      _art.kickDust(fidelity.puffs * 4, spread: 3);
+      beat(Moment.crash);
+    }
+    _lastShards = run.shards;
+    _lastMark = run.distance ~/ milestone;
+    _wasGrounded = run.grounded;
+    _shown = run.phase;
+  }
+
+  void _lightTheHour(double dt) {
+    final h = hour = Hour.of(run.distance);
+    final moonlit = h.sun < -4;
+    final side = moonlit ? _moonSide : _sunSide;
+    double slope(double degrees) => math.tan(degrees * degrees2Radians);
+    final height = moonlit ? 24.0 : math.max(7, h.sun) * _mix(0.4, 1, sunrise);
+    _light
+      ..direction = Vector3(-side, -slope(height), 1).normalized()
+      ..color = h.light
+      ..intensity = h.power;
+    _sky
+      ..zenithColor = h.top
+      ..horizonColor = h.horizon
+      ..groundColor = h.haze
+      ..sunDirection = Vector3(side, moonlit ? 0.4 : slope(h.sun), -1)
+      ..sunColor = h.light * (moonlit ? 0.12 : 0.05 * h.power);
+    // A little gray keeps rock in the shade from soaking up the sky's hue.
+    _fill
+      ..zenithColor = h.top * 1.3 + Vector3.all(0.02 * h.night)
+      ..horizonColor =
+          h.horizon * 0.42 + h.top * 0.28 + Vector3.all(h.horizon.g * 0.4)
+      ..groundColor = h.haze * _mix(0.7, 0.9, h.night);
+    _glow.lit.emissiveFactor =
+        Palette.gold.toLinearRgba() * _mix(4.5, 7.5, h.night);
+    _inkTheHour(h);
+
+    // Everything with a strength eases there, so neither the hour nor a new
+    // tier ever pops. An effect at rest is off and costs nothing.
+    final f = fidelity;
+    double ease(double from, double to) =>
+        time == 0 ? to : damp(from, to, 0.25, dt);
+    final post = scene.postProcess;
+    final bloom = post.bloom, flare = bloom.lensFlare, vignette = post.vignette;
+    final occlusion = scene.ambientOcclusion, rays = scene.godRays;
+    // The title keeps the glare off its letters.
+    final shafts = f.shafts * math.min(1, h.power / 6) * follow;
+    scene
+      ..environmentIntensity = h.fill
+      ..fog.color = h.haze
+      ..fog.density = ease(scene.fog.density, f.haze);
+    post.colorGrading
+      ..saturation = 1.04 - 0.55 * ending
+      ..contrast = ease(post.colorGrading.contrast, f.contrast);
+    bool shows(double strength) => strength > 0.01;
+    bloom.enabled = shows(bloom.intensity = ease(bloom.intensity, f.bloom));
+    flare.enabled = shows(
+      flare.intensity = ease(flare.intensity, f.flare * follow),
+    );
+    vignette.enabled = shows(
+      vignette.intensity = ease(vignette.intensity, f.vignette),
+    );
+    occlusion.enabled = shows(
+      occlusion.intensity = ease(occlusion.intensity, f.occlusion),
+    );
+    rays.enabled = shows(rays.intensity = ease(rays.intensity, shafts));
+    rays.color = h.light;
+  }
+
+  // The print has no lights, so its inks change with the hour instead. Shards
+  // keep their own glow.
+  void _inkTheHour(Hour h) {
+    final tint = _lightOf(h)..divide(_goldenLight);
+    for (final surface in _Surface.all) {
+      surface.ink(surface == _glow ? Vector3.all(3.4) : tint);
+    }
+  }
+
+  static Vector3 _lightOf(Hour h) =>
+      h.light * (0.075 * h.power) +
+      (h.horizon * 0.5 + h.top * 0.35 + Vector3.all(0.08)) * math.sqrt(h.fill);
+  static final Vector3 _goldenLight = _lightOf(Hour.of(0));
+
+  void _placeCanyon(double z) {
     final first = ((-z - 14) / _pieceLength).floor();
     for (var i = first; i < first + _pieceCount; i++) {
       final piece = _canyon[i % _pieceCount];
       final at = -i * _pieceLength;
       if (piece.position.z != at) piece.position = Vector3(0, 0, at);
     }
-    _placeObstacles(z);
-    _placeShards(z);
-    _runner.pose(run, z, dt);
-    _placeCamera(dt, z);
+    _canyon.last.position = Vector3(0, 0, z);
+
+    // A tumbleweed bounds along beside the track now and then.
+    final along = (time * 5 + 150) % 260;
+    final hop = 0.42 + math.sin(along * 1.1).abs() * 0.5;
+    _tumbleweed
+      ..position = Vector3(-5.6 - along * 0.03, hop, z - 60 + along)
+      ..rotation = _turn(1, 0, 0.2, along * 1.8);
+
+    // Dust hangs in a box of air that wraps around the camera.
+    for (var i = 0; i < fidelity.motes; i++) {
+      final sway = math.sin(time * 0.6 + i) * 0.4;
+      final x = (i * 8.034) % 15 - 7.5 + sway;
+      final y = 0.4 + (i * 17.92) % 4.5 + sway * 0.4;
+      final depth = (i * 7.3 + z * 0.94 - time * 0.4) % 26;
+      _motes.add(_place(x, y, z + 3 - depth, i * 1.0, 0.018));
+    }
+    _motes.finish();
   }
 
-  void _placeObstacles(double z) {
-    for (final obstacle in run.obstacles) {
-      // A passed rock sinks away before it can fill the view. Turning every
-      // other one around hides that each kind is one mesh.
-      final sunk = (-z - obstacle.at - 0.4).clamp(0.0, 1.0) * 3.5;
+  Matrix4 _place(double x, double y, double z, double turn, double size) =>
       _scratch
         ..setIdentity()
-        ..setTranslationRaw(obstacle.x, -sunk, -obstacle.at)
-        ..rotateY(obstacle.at.floor().isEven ? math.pi : 0);
-      _obstacles[obstacle.kind]!.add(_scratch);
+        ..setTranslationRaw(x, y, z)
+        ..rotateY(turn)
+        ..scaleByDouble(size, size, size, 1);
+
+  void _placeRun(double z) {
+    for (final rock in run.obstacles) {
+      // A passed rock sinks away before it can fill the view. Turning every
+      // other one around hides that each kind is one mesh.
+      final sunk = (-z - rock.at - 0.4).clamp(0.0, 1.0) * 3.5;
+      final turn = rock.at.floor().isEven ? math.pi : 0.0;
+      _obstacles[rock.kind]!.add(_place(rock.x, -sunk, -rock.at, turn, 1));
     }
     for (final pool in _obstacles.values) {
-      pool.finish(z);
+      pool.finish();
     }
-  }
-
-  void _placeShards(double z) {
-    void add(double x, double y, double z, double turn, double size) =>
-        _shards.add(
-          _scratch
-            ..setIdentity()
-            ..setTranslationRaw(x, y, z)
-            ..rotateY(turn)
-            ..scaleByDouble(size, size, size, 1),
-        );
-
     for (final shard in run.track) {
+      if (shard.taken) continue;
       final at = shard.position;
-      final wave = _time * 2.6 - at.z * 0.35;
-      if (!shard.taken) {
-        final size = (at.z + z + 2.5).clamp(0.0, 1.0);
-        add(at.x, at.y + math.sin(wave) * 0.07, -at.z, wave, size);
-        continue;
-      }
-      // A taken shard bursts into small ones, carried along with the runner
-      // or the pop would be left behind.
-      final t = (run.time - shard.takenAt) / 0.4;
-      if (t >= 1) continue;
-      final spread = 1.1 * t * (2 - t);
-      for (var i = 0; i < 7; i++) {
-        final angle = i / 7 * 2 * math.pi + at.z;
-        final x = at.x + math.cos(angle) * spread;
-        final y = at.y + math.sin(angle) * spread + 0.3 * t;
-        add(x, y, z - 0.2, wave, 0.55 * (1 - t * t));
-      }
+      final wave = time * 2.6 - at.z * 0.35;
+      final size = (at.z + z + 2.5).clamp(0.0, 1.0);
+      final y = at.y + math.sin(wave) * 0.07;
+      _shards.add(_place(at.x, y, -at.z, wave, size));
     }
-    _shards.finish(z);
+    _shards.finish();
   }
 
-  // The camera sits low beside the runner on the title and swings up behind
-  // when the run begins. Tall screens stand farther back and look down more,
-  // which keeps all three lanes in view.
-  void _placeCamera(double dt, double z) {
-    final over = run.phase == Phase.over;
-    if (over && _settle == 0) _shake.addTrauma(1);
-    final goal = run.phase == Phase.title ? 0.0 : 1.0;
-    _follow += (goal - _follow) * (1 - math.exp(-3.2 * dt));
-    _settle = over ? _settle + (1 - _settle) * (1 - math.exp(-1.6 * dt)) : 0;
+  static const _runnerOutline = [
+    ...[0.0, 0.12, 0.42, 0.14, 0.45, 0.33, 0.9, 0.25, 1.06, 0.13],
+    ...[1.18, 0.22, 1.34, 0.18, 1.55, 0.02],
+  ];
 
-    final t = _follow * _follow * (3 - 2 * _follow);
-    final tall = ((1.25 - aspect) / 0.75).clamp(0.0, 1.0);
-    // Blends from the title to play, each with a wide and a tall value.
-    double mix(double a, double tallA, double b, double tallB) =>
-        (a + (tallA - a) * tall) * (1 - t) + (b + (tallB - b) * tall) * t;
+  // The print's shadows, cast flat on the road along the way of the light.
+  void _drawShadows(DrawList2D list, double d) {
+    final light = _light.direction;
+    final reach = Vector2(light.x, light.z) / -light.y;
+    final strength = 0.42 * math.min(1, _light.intensity / 5);
+    final paint = _paint(const Color(0xFF33306E), strength);
+    void cast(Cast shape, double x, double y, {double lift = 0}) {
+      if (y > 14 || y < -75) return;
+      list.strip(shape.steps, (t, second) {
+        final at = shape.edge(t, second), high = at.y + lift;
+        return Vector2(x + at.x + reach.x * high, y + reach.y * high);
+      }, paint);
+    }
+
+    if (strength > 0.01) {
+      final first = ((d - 14) / _pieceLength).floor();
+      for (var i = first; i < first + 3; i++) {
+        for (final shape in _casts[i % _pieceCount]) {
+          cast(shape, shape.x, d - i * _pieceLength + shape.z);
+        }
+      }
+      for (final rock in run.obstacles) {
+        if (rock.at < d - 0.4) continue;
+        for (final shape in _shadows[rock.kind]!) {
+          cast(shape, rock.x + shape.x, d - rock.at);
+        }
+      }
+      cast(
+        (
+          x: 0,
+          z: 0,
+          steps: 7,
+          edge: (t, second) {
+            final at = (t * 7).round() * 2;
+            final half = _runnerOutline[at + 1];
+            return Vector2(second ? half : -half, _runnerOutline[at]);
+          },
+        ),
+        run.x,
+        0,
+        lift: run.height,
+      );
+    }
+    // A soft contact that shrinks as the runner leaves the ground.
+    for (final size in const [0.42, 0.3, 0.18]) {
+      final near = size / (1 + run.height);
+      final soft = _paint(const Color(0xFF33306E), 0.16);
+      list.box(
+        run.x - near,
+        -near * 0.7,
+        near * 2,
+        near * 1.4,
+        soft,
+        near * 0.7,
+      );
+    }
+  }
+
+  /// How tall the view is, from 0 for a wide one to 1 for a phone.
+  double get tall => remap(viewSize.aspectRatio, 1.25, 0.5, 0, 1, clamp: true);
+  double get baseView => _mix(50, 64, tall);
+  Vector3 get titleEye =>
+      Vector3(-1.5, _mix(1.5, 1.9, tall), _mix(4.8, 7.4, tall));
+  Vector3 get titleAim => Vector3(0.7, _mix(2.3, 2.9, tall), -6);
+
+  // The camera is on springs, so it leans into lane changes and settles.
+  void _placeCamera(double dt, double z) {
+    final x = run.x;
+    // It dips to pass under each banner.
+    final ahead = (_art.bannerAt + z - 1) / 5;
+    final dip = calm ? 0.0 : math.exp(-ahead * ahead) * follow;
+    // On a tall screen it turns a little, which keeps the sun in view.
+    final up = _mix(3.3, 4.7, tall) - 1.1 * dip;
+    _eye.target.setValues(x * 0.6 - 0.8 * tall, up, _mix(5.9, 7.9, tall));
+    final look = _mix(1.2, 1.4, tall) + 0.9 * dip;
+    _aim.target.setValues(x * 0.72 + 0.6 * tall, look, -7);
+    _fov.target = baseView + (calm ? 0 : 12 * run.difficulty);
+    if (follow < 1 && _shown != Phase.over) {
+      _eye.snap(_eye.target);
+      _aim.snap(_aim.target);
+    }
+    _eye.update(dt);
+    _aim.update(dt);
+    _fov.update(dt);
+
+    // The opening looks up at the sun and sinks to the runner. After a crash
+    // the camera rises to look down on the fallen runner.
+    final eye = titleEye + Vector3(0, 7, 5) * (1 - crane);
+    final aim = titleAim + Vector3(1.4, 7.2, -14) * (1 - crane);
+    Vector3.mix(eye, _eye.value, follow, eye);
+    Vector3.mix(aim, _aim.value, follow, aim);
+    Vector3.mix(eye, Vector3(x - 1.6, 6.5 + tall, 4.5 + tall), ending, eye);
+    Vector3.mix(aim, Vector3(x + 0.2, 0, -3.4), ending, aim);
 
     final shake = _shake.update(dt);
-    final turn = shake.rotationEuler;
-    // On a tall screen it turns a little, which keeps the sun in view.
-    final x = run.x;
-    final eye = Vector3(
-      mix(-1.5, -1.5, x * 0.6, x * 0.6 - 0.8),
-      mix(1.5, 1.9, 3.3, 4.7),
-      mix(4.8, 7.4, 5.9, 7.9),
-    );
-    final aim = Vector3(
-      mix(0.7, 0.7, x * 0.72, x * 0.72 + 0.6) + turn.y * 14,
-      mix(1.9, 2.4, 1.2, 1.4) + turn.x * 14,
-      -7,
-    );
-    // After a crash it rises to look down on the fallen runner, with little
-    // but sand behind the score.
-    Vector3.mix(eye, Vector3(x - 1.6, 6.5 + tall, 4.5 + tall), _settle, eye);
-    Vector3.mix(aim, Vector3(x + 0.2, 0, -2.3), _settle, aim);
-    eye.z += z;
-    aim.z += z;
-    final fov = mix(50, 64, 50, 64) + 11 * run.difficulty * t;
+    final offset = Vector3(0, 0, z) + shake.translation;
     camera
-      ..position = eye + shake.translation
-      ..target = aim + shake.translation
-      ..up = Vector3(turn.z - run.sideSpeed * 0.0025, 1, 0)
-      ..fovRadiansY = fov * degrees2Radians;
+      ..position = eye + offset
+      ..target = aim + offset
+      ..up = Vector3(shake.rotationEuler.z - run.sideSpeed * 0.003, 1, 0)
+      ..fovRadiansY = _mix(baseView, _fov.value, follow) * degrees2Radians;
   }
 }
 
-/// A matte surface, tinted by [color] and by the colors in the mesh. The
-/// metallic factor defaults to 1, which would make rock look like dull metal.
-PhysicallyBasedMaterial _matte([Color color = const Color(0xFFFFFFFF)]) =>
-    PhysicallyBasedMaterial()
-      ..setBaseColor(color.toRgba())
-      ..metallicFactor = 0
-      ..roughnessFactor = 0.95;
-
-Quaternion _turn(double x, double y, double z, double angle) =>
-    Quaternion.axisAngle(Vector3(x, y, z), angle);
-
-/// The figure on the track, a hooded cloak, two legs and a long scarf.
+/// The figure on the track, a hooded cloak over arms and legs that run.
 class _RunnerFigure {
   _RunnerFigure() {
     // Each profile lists a radius and a height in turn, going up.
-    Mesh lathe(List<double> profile) => Mesh(
+    Mesh lathe(List<double> profile, Color color) => _Dressed(
       LatheGeometry([
         for (var i = 0; i < profile.length; i += 2)
           Vector2(profile[i], profile[i + 1]),
-      ]),
-      _matte(Palette.cloak),
-    );
+      ], segments: 12),
+      color,
+    ).mesh;
     final cloak = lathe(const [
-      0, 0.42, 0.27, 0.4, 0.33, 0.44, 0.3, 0.68, //
-      0.23, 0.92, 0.12, 1.06, 0, 1.1,
-    ]);
+      0, -0.6, 0.25, -0.62, 0.31, -0.58, 0.28, -0.36, //
+      0.22, -0.14, 0.12, 0, 0, 0.04,
+    ], Palette.teal);
     final hood = lathe(const [
       0, -0.21, 0.12, -0.18, 0.2, -0.08, 0.22, 0.03, //
       0.19, 0.14, 0.1, 0.23, 0.04, 0.29, 0, 0.31,
-    ]);
-    final collar = TorusGeometry(radius: 0.13, tubeRadius: 0.065);
-    final leg = Mesh(
-      CapsuleGeometry(radius: 0.075, height: 0.3, radialSegments: 12),
-      _matte(Palette.legs),
-    );
-    for (final (i, hip) in _hips.indexed) {
-      hip
-        ..position = Vector3(i == 0 ? -0.12 : 0.12, 0.45, 0)
-        ..add(Node(mesh: leg)..position = Vector3(0, -0.2, 0));
+    ], Palette.teal);
+    const wrap = [0.1, -0.06, 0.18, -0.04, 0.2, 0.01, 0.17, 0.06, 0.1, 0.07];
+    const tube = [0.0, -0.13, 0.05, -0.1, 0.065, 0.0, 0.05, 0.1, 0.0, 0.13];
+    final trousers = lathe(tube, Palette.navy);
+    final sleeve = lathe(tube, Palette.teal);
+    Node segment(Mesh mesh) => Node(mesh: mesh)..position = Vector3(0, -0.1, 0);
+    for (var i = 0; i < 2; i++) {
+      final side = i == 0 ? -1.0 : 1.0;
+      _hips[i]
+        ..position = Vector3(side * 0.11, 0.48, 0)
+        ..addAll([
+          segment(trousers),
+          _knees[i]
+            ..position = Vector3(0, -0.21, 0)
+            ..addAll([
+              segment(trousers),
+              Node(mesh: trousers)
+                ..position = Vector3(0, -0.21, -0.05)
+                ..rotation = _turn(1, 0, 0, math.pi / 2),
+            ]),
+        ]);
+      _shoulders[i]
+        ..position = Vector3(side * 0.24, 0.92, 0)
+        ..addAll([
+          segment(sleeve),
+          Node(mesh: sleeve)
+            ..position = Vector3(0, -0.2, -0.09)
+            ..rotation = _turn(1, 0, 0, 1.2),
+        ]);
     }
     _body.addAll([
       ..._hips,
-      _scarf.node,
-      Node(name: 'Cloak', mesh: cloak),
+      ..._shoulders,
+      _cloak
+        ..mesh = cloak
+        ..position = Vector3(0, 1.06, 0),
       // The peak of the hood tips back.
-      Node(name: 'Hood', mesh: hood)
-        ..position = Vector3(0, 1.24, 0)
-        ..rotation = _turn(1, 0, 0, 0.28),
-      Node(name: 'Collar', mesh: Mesh(collar, _matte(Palette.scarf)))
+      _hood
+        ..mesh = hood
+        ..position = Vector3(0, 1.24, 0),
+      Node(name: 'Collar', mesh: lathe(wrap, Palette.cream))
         ..position = Vector3(0, 1.07, 0),
     ]);
     // The body turns about its middle, so a tumble stays above the ground.
@@ -445,139 +927,877 @@ class _RunnerFigure {
   static const double _middle = 0.65;
 
   final Node node = Node(name: 'Runner');
-  final Node _pivot = Node();
-  final Node _body = Node();
+  final _Scarf scarf = _Scarf();
+  final Node _pivot = Node(), _body = Node();
+  final Node _cloak = Node(name: 'Cloak'), _hood = Node(name: 'Hood');
   final List<Node> _hips = [Node(name: 'Leg'), Node(name: 'Leg')];
-  final _Scarf _scarf = _Scarf();
-  double _stride = 0;
-  double _tuck = 0;
-  double _tumble = 0;
+  final List<Node> _knees = [Node(), Node()];
+  final List<Node> _shoulders = [Node(name: 'Arm'), Node(name: 'Arm')];
 
-  void pose(SundownRun run, double z, double dt) {
+  // The body reacts on springs. The cloak and hood are slower than the lean
+  // that drives them, so they swing past it and settle.
+  final Spring _lean = Spring.withResponse(response: 0.22, dampingRatio: 0.55);
+  final Spring _sway = Spring.withResponse(response: 0.5, dampingRatio: 0.35);
+  final Spring _tuck = Spring.withResponse(response: 0.2, dampingRatio: 0.8);
+  final Spring _squash = Spring.withResponse(
+    response: 0.26,
+    dampingRatio: 0.42,
+    value: 1,
+  );
+  final Wiggle _breath = Wiggle(seed: 4, frequency: 0.7, amplitude: 0.04);
+  double _stride = 0, _tumble = 0;
+  bool _grounded = true;
+
+  void pose(
+    SundownRun run,
+    double z,
+    double dt, {
+    required void Function() onStep,
+  }) {
     final running = run.phase == Phase.playing;
-    final tuck = running && !run.grounded ? 1 : 0;
-    _tuck += (tuck - _tuck) * (1 - math.exp(-14 * dt));
-    _tumble = run.phase == Phase.over ? math.min(1, _tumble + dt * 1.9) : 0;
-    _stride += dt * (running ? 7 + run.speed * 0.42 : 2);
+    final fallen = run.phase == Phase.over;
+    if (run.grounded && !_grounded) _squash.impulse(-4.5);
+    _grounded = run.grounded;
+    if (run.windup > 0) _squash.impulse(-110 * dt);
+    _squash.target = 1 + (run.climb * 0.012).clamp(-0.05, 0.1);
+    _tuck.target = running && !run.grounded ? 1 : 0;
+    _lean.target = -run.sideSpeed * 0.026;
+    _sway.target = -run.sideSpeed * 0.02;
+    final squash = _squash.update(dt);
+    final tuck = _tuck.update(dt);
+    final lean = _lean.update(dt);
+    final sway = _sway.update(dt);
+    final breath = _breath.update(dt);
 
-    final bob = math.sin(_stride).abs() * (1 - _tuck) * (running ? 0.09 : 0.01);
+    final before = _stride;
+    if (running) _stride += dt * (7 + run.speed * 0.42) * (1 - 0.7 * tuck);
+    // A foot lands each time a leg swings through its furthest reach.
+    if (((before - 1.6) / math.pi).floor() !=
+            ((_stride - 1.6) / math.pi).floor() &&
+        run.grounded) {
+      onStep();
+    }
+    final beat = math.cos(_stride);
+    final gait = running ? 1 - tuck : 0.0;
+    final bob = beat.abs() * 0.1 * gait + (running ? 0 : breath * 0.4);
     node.position = Vector3(run.x, run.height + bob, z);
 
     // The crash sends it head over heels and leaves it lying on its side.
-    final fall = _tumble * (2 - _tumble);
-    final pitch = running ? -0.16 - 0.3 * _tuck : fall * 2 * math.pi;
-    final lean = -run.sideSpeed * 0.026 + fall * math.pi * 0.46;
+    _tumble = fallen ? math.min(1, _tumble + dt * 1.7) : 0;
+    final fall = Ease.outQuad(_tumble);
+    final pitch = running ? -0.2 - 0.3 * tuck : fall * 2 * math.pi;
     _pivot
       ..position = Vector3(0, _middle - 0.3 * _tumble, 0)
-      ..rotation = _turn(0, 0, 1, lean) * _turn(1, 0, 0, pitch);
-    // Landing squashes the body a little and rising stretches it.
-    final stretch = (run.climb * 0.012).clamp(-0.08, 0.1);
-    _body.scale = Vector3(1 - stretch, 1 + stretch, 1 - stretch);
+      ..rotation =
+          _turn(0, 0, 1, lean + fall * math.pi * 0.46) * _turn(1, 0, 0, pitch);
+    _body.scale = Vector3(2 - squash, squash, 2 - squash);
 
-    for (final (i, hip) in _hips.indexed) {
-      final swing = math.sin(_stride + i * math.pi) * 0.95;
-      final tucked = i == 0 ? 1.15 : -0.5;
-      final angle = swing + (tucked - swing) * _tuck;
-      hip.rotation = _turn(1, 0, 0, running ? angle : 0);
+    // The shoulders turn against the hips.
+    _cloak.rotation =
+        _turn(0, 1, 0, math.sin(_stride) * 0.22 * gait) *
+        _turn(0, 0, 1, sway - lean + beat * 0.07 * gait + breath);
+    _hood.rotation =
+        _turn(0, 0, 1, (sway - lean) * 0.8 - breath) *
+        _turn(1, 0, 0, 0.28 + 0.15 * tuck);
+    for (var i = 0; i < 2; i++) {
+      final phase = _stride + i * math.pi;
+      final swing = math.sin(phase);
+      // The knee folds while its leg comes forward.
+      final fold = 0.25 + 1.25 * math.max(0, math.cos(phase));
+      final hip = swing * 0.95 * gait + (i == 0 ? 1.35 : 0.5) * tuck;
+      final knee = fold * gait + (i == 0 ? 1.7 : 1.2) * tuck + 0.5 * fall;
+      _hips[i].rotation = _turn(1, 0, 0, hip);
+      _knees[i].rotation = _turn(1, 0, 0, -knee);
+      final reach = -swing * 1.05 * gait + 0.7 * tuck;
+      _shoulders[i].rotation =
+          _turn(0, 0, 1, (i == 0 ? -1 : 1) * (0.25 + 0.7 * tuck + fall)) *
+          _turn(1, 0, 0, reach);
     }
-    _scarf.stream(run, dt);
+    scarf.stream(run, node.position, z, dt);
   }
 }
 
-/// A strip of cloth that streams from the neck. Its points are rewritten in
-/// place each frame.
+/// A ribbon hung on a chain of springs. Each joint chases the one before it a
+/// little later, which is what makes it trail, curl and whip.
 class _Scarf {
   _Scarf() {
     _geometry = MeshGeometry.fromArrays(
       positions: _points,
       normals: _normals,
+      colors: _colors,
       indices: [
-        for (var i = 0; i < _joints; i++)
+        for (var i = 0; i < _count - 1; i++)
           for (final corner in const [0, 2, 1, 1, 2, 3]) i * 2 + corner,
       ],
       storage: GeometryStorage.updatable,
     );
     node
-      ..position = Vector3(0, 1.08, 0.19)
       ..frustumCulled = false
-      ..mesh = Mesh(_geometry, _matte(Palette.scarf)..doubleSided = true);
+      ..mesh = Mesh(_geometry, _cloth.lit);
+    // Only the print reads the shading written into the colors.
+    _cloth.lit
+      ..doubleSided = true
+      ..vertexColorWeight = 0;
+    _cloth.flat.doubleSided = true;
   }
 
-  static const int _joints = 11;
+  void wear({required bool print}) =>
+      node.mesh!.primitives.first.material = print ? _cloth.flat : _cloth.lit;
+
+  static const int _count = 18;
+  static const double _reach = 0.075;
 
   final Node node = Node(name: 'Scarf');
   late final MeshGeometry _geometry;
-  final Float32List _points = Float32List((_joints + 1) * 6);
-  final Float32List _normals = Float32List((_joints + 1) * 6);
+  final Float32List _points = Float32List(_count * 6);
+  final Float32List _normals = Float32List(_count * 6);
+  final Float32List _colors = Float32List(_count * 8);
+  final _Surface _cloth = _Surface(Palette.cream);
+  final List<Spring3> _joints = [
+    for (var i = 0; i < _count; i++)
+      Spring3.withResponse(response: 0.06 + 0.006 * i, dampingRatio: 0.5),
+  ];
   double _phase = 0;
 
-  void stream(SundownRun run, double dt) {
+  void stream(SundownRun run, Vector3 at, double z, double dt) {
     final running = run.phase == Phase.playing;
-    final wind = running ? 1.0 : 0.3;
-    _phase += dt * (running ? 13 : 3);
-    for (var i = 0; i <= _joints; i++) {
-      final t = i / _joints;
-      final drift =
-          math.sin(_phase * 0.6 - t * 4) * 0.1 - run.sideSpeed * t / 12;
-      final drop = 0.75 - 0.33 * wind + run.climb * 0.02;
-      final ripple = math.sin(_phase - t * 6.5) * 0.13;
-      final slope = math.cos(_phase - t * 6.5) * 0.7 * t;
-      final normal = Vector3(0, 1, slope)..normalize();
+    // Wind lifts it from hanging down to streaming level at full speed.
+    final wind = running ? 0.72 + 0.28 * run.difficulty : 0.12;
+    _phase += dt * (running ? 11 : 2);
+    node.position = Vector3(0, 0, z);
+    _joints.first.snap(Vector3(at.x + 0.1, at.y + 1.08, 0.15));
+    // It blows off to one side, so the runner's back stays in view.
+    final aside = _mix(0.008, 0.032, wind) + 0.01 * math.sin(_phase * 0.13);
+    for (var i = 1; i < _count; i++) {
+      final from = _joints[i - 1].value;
+      final wave = _phase - i * 0.55, loose = i / _count * (0.4 + 0.6 * wind);
+      final rest = Vector3(
+        aside + math.sin(wave * 0.8) * 0.045 * loose,
+        math.cos(wave) * 0.05 * loose - _mix(0.075, 0.012, wind),
+        _mix(0.018, 0.07, wind),
+      );
+      final joint = _joints[i]..target.setFrom(from + rest);
+      joint.update(dt);
+      // Cloth does not stretch, so a joint left behind is pulled along.
+      final trail = joint.value - from;
+      final length = trail.length;
+      if (length > _reach) {
+        joint.value.setFrom(from + trail * (_reach / length));
+      }
+      joint.value.y = math.max(0.04, joint.value.y);
+    }
+    for (var i = 0; i < _count; i++) {
+      final here = _joints[i].value;
+      final next = _joints[math.min(i + 1, _count - 1)].value;
+      final along = next - _joints[math.max(i - 1, 0)].value;
+      // It turns about its own length as it goes, which catches the light.
+      final twist = 0.7 * math.sin(_phase * 0.45 - i * 0.28);
+      final across = Vector3(math.cos(twist), math.sin(twist), 0);
+      final normal = along.cross(across)..normalize();
+      final half = _mix(0.085, 0.03, i / (_count - 1));
       for (var side = 0; side < 2; side++) {
-        final at = (i * 2 + side) * 3;
-        _points[at] = drift * t + (side - 0.5) * (0.3 - 0.08 * t);
-        _points[at + 1] = (ripple - drop) * t;
-        _points[at + 2] = (0.15 + 1.35 * wind) * t;
-        normal.copyIntoArray(_normals, at);
+        final index = (i * 2 + side) * 3;
+        final edge = here + across * (side == 0 ? -half : half);
+        edge.copyIntoArray(_points, index);
+        normal.copyIntoArray(_normals, index);
+        final up = normal.y < 0 ? -1.0 : 1.0;
+        final light = _Surface.shade(
+          normal.x * up,
+          normal.y * up,
+          normal.z * up,
+        );
+        _colors.setAll((i * 2 + side) * 4, [light.x, light.y, light.z, 1]);
       }
     }
     _geometry
       ..updatePositions(_points)
-      ..updateNormals(_normals);
+      ..updateNormals(_normals)
+      ..updateColors(_colors);
   }
 }
 
-/// A fixed number of copies of one mesh in a single draw. Each frame adds the
-/// copies in use and shrinks the rest away.
-class _Pool {
-  _Pool(
-    Scene scene,
-    String name,
-    Geometry geometry,
-    Material material,
-    this.capacity,
-  ) : node = Node(name: name),
-      _mesh = InstancedMesh(geometry: geometry, material: material) {
-    for (var i = 0; i < capacity; i++) {
-      _mesh.addInstance(_parked);
+/// The letters and numerals the canyon uses, painted once with the system
+/// font so no font has to ship.
+class Glyphs {
+  Glyphs._(this._texture, this._cells);
+
+  static const _size = 128.0;
+
+  final Texture2D _texture;
+  final Map<String, Rect2D> _cells;
+
+  static Future<Glyphs> paint() async {
+    const style = TextStyle(
+      color: Palette.white,
+      fontSize: _size,
+      height: 1,
+      fontWeight: FontWeight.w900,
+    );
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    final cells = <String, Rect2D>{};
+    var x = 0.0;
+    for (final character in '0123456789SUNDOWRBET'.split('')) {
+      final painter = TextPainter(
+        text: TextSpan(text: character, style: style),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      painter.paint(canvas, Offset(x + 6, 0));
+      cells[character] = Rect2D.fromLTWH(x, 0, painter.width + 12, _size);
+      x += painter.width + 12;
     }
-    scene.add(node..addComponent(InstancedMeshComponent(_mesh)));
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(x.ceil(), _size.toInt());
+    return Glyphs._(await Texture2D.fromImage(image), cells);
   }
 
-  final Node node;
-  final int capacity;
-  final InstancedMesh _mesh;
-  final Matrix4 _parked = Matrix4.zero()..setEntry(3, 3, 1);
-  int _used = 0;
+  /// Draws [text] centered on ([x], [y]), [height] tall. [lift] moves each
+  /// letter down by a distance that depends on where it is across.
+  void draw(
+    DrawList2D list,
+    String text,
+    double x,
+    double y,
+    double height,
+    Rgba color, {
+    double Function(double x)? lift,
+  }) {
+    double width(String c) => (_cells[c]!.width - 8) * height / _size;
+    final letters = text.split('');
+    var at = x - letters.fold(0.0, (sum, c) => sum + width(c)) / 2;
+    for (final c in letters) {
+      final w = width(c);
+      final top = y - height / 2 + (lift?.call(at + w / 2) ?? 0);
+      final cell = Rect2D.fromLTWH(at, top, w, height);
+      list.drawTextureRect(_texture.gpuTexture, _cells[c]!, cell, color: color);
+      at += w;
+    }
+  }
+}
+
+typedef _Draw = void Function(DrawList2D list);
+
+/// Shorthand for the shapes the canyon is drawn with.
+extension on DrawList2D {
+  void disc(double x, double y, double r, Rgba color, [double? stroke]) =>
+      drawCircle(Vector2(x, y), r, color, strokeWidth: stroke);
+
+  void line(double x, double y, double x2, double y2, Rgba color, double w) =>
+      drawLine(Vector2(x, y), Vector2(x2, y2), color, width: w);
+
+  void box(double x, double y, double w, double h, Rgba color, [double r = 0]) {
+    final rect = Rect2D.fromLTWH(x, y, w, h);
+    drawRRect(RRect2D.fromRectAndRadius(rect, r), color);
+  }
+
+  /// An arc of [sweep] turns from [start], also in turns, clockwise.
+  void arc(
+    double x,
+    double y,
+    double r,
+    double start,
+    double sweep,
+    Rgba color,
+    double stroke,
+  ) => drawCanvasPath(
+    CanvasPath()..addArc(
+      Rect2D.fromLTRB(x - r, y - r, x + r, y + r),
+      start * 2 * math.pi,
+      sweep.clamp(0, 1) * 2 * math.pi,
+    ),
+    color,
+    strokeWidth: stroke,
+  );
+
+  /// Fills between two edges, sampled at [steps] places along the way.
+  void strip(
+    int steps,
+    Vector2 Function(double t, bool second) edge,
+    Rgba color,
+  ) {
+    final path = CanvasPath();
+    for (var i = 0; i <= steps * 2 + 1; i++) {
+      final second = i > steps;
+      final at = edge((second ? steps * 2 + 1 - i : i) / steps, second);
+      i == 0 ? path.moveTo(at.x, at.y) : path.lineTo(at.x, at.y);
+    }
+    drawCanvasPath(path..close(), color);
+  }
+}
+
+class _Puff {
+  _Puff(this.x, this.vx, this.vy, this.size, this.life);
+  final double x, vx, vy, size, life;
+  double age = 0;
+}
+
+/// All the flat design in the canyon, drawn with the engine's own 2D. Each
+/// layer stands in the 3D world, so rock hides it and bloom takes it, except
+/// the last, which draws over the finished frame.
+class CanvasArt {
+  CanvasArt(this.world, this.glyphs) {
+    void layer(Node node, _Draw draw, {bool cutOut = false}) {
+      final layer = CanvasLayer(
+        space: CanvasSpace.world,
+        sceneReferred: true,
+        alphaMode: cutOut ? AlphaMode.mask : AlphaMode.blend,
+      );
+      // Curves are smoothed to the pixel of the list, so it draws in
+      // centimeters, under a scale that keeps the numbers in meters.
+      final art = DrawList2DComponent(
+        pixelsPerUnit: 100,
+        onDraw: (list) => draw(list..scale(100)),
+      );
+      node
+        ..addComponent(layer)
+        ..add(Node2D()..addComponent(art));
+      world.scene.add(node);
+    }
+
+    // The road lies flat, so down its page is back toward the camera.
+    layer(_skyNode, _drawSky);
+    layer(_roadNode..rotation = _turn(1, 0, 0, -math.pi / 2), _drawRoad);
+    layer(_bannerNode, _drawBanner, cutOut: true);
+    layer(_frontNode, _drawFront);
+    layer(_titleNode, _drawTitle);
+
+    final pole = _Dressed(
+      CylinderGeometry(
+        bottomRadius: 0.2,
+        topRadius: 0.12,
+        height: 8.6,
+        radialSegments: 6,
+      ),
+      Palette.rockShade,
+    ).mesh;
+    for (final x in const [-_bannerHalf, _bannerHalf]) {
+      _bannerNode.add(Node(mesh: pole)..position = Vector3(x, 4.3, 0));
+    }
+    final screen = DrawList2DComponent(onDraw: _drawScreen);
+    world.scene
+      ..add(Node2D(name: 'Screen camera')..addComponent(Camera2D()))
+      ..add(Node2D(name: 'Screen art')..addComponent(screen));
+  }
+
+  static const double _bannerHalf = 7.4;
+  static const double _skyDistance = 860;
+  static const double _titleDistance = 13;
+
+  final World world;
+  final Glyphs glyphs;
+  final Node _skyNode = Node(name: 'Sky art');
+  final Node _roadNode = Node(name: 'Road art');
+  final Node _bannerNode = Node(name: 'Banner');
+  final Node _frontNode = Node(name: 'Runner art');
+  final Node _titleNode = Node(name: 'Wordmark');
+  final List<_Puff> _puffs = [];
+  final math.Random _random = math.Random(9);
+  final Spring _streak = Spring.withResponse(response: 0.35, dampingRatio: 0.6);
+  final Spring _flap = Spring.withResponse(response: 1.4, dampingRatio: 0.18);
+  double _bestAge = 9, _bestAt = 0, _landAge = 9;
+
+  SundownRun get _run => world.run;
+  double get _time => world.time;
+  double get _night => world.hour.night;
+
+  // Flat paint in the scene has to follow the light around it.
+  double get _daylight => _mix(1, 0.62, _night);
+
+  /// Where along the track the next banner hangs.
+  double get bannerAt {
+    final passed = (_run.viewDistance - 4) ~/ World.milestone;
+    return (passed + 1) * World.milestone;
+  }
+
+  void celebrateBest() {
+    _bestAge = 0;
+    _bestAt = world.bestLine;
+  }
+
+  /// Puffs of dust at the runner's feet, as flat discs that swell and thin.
+  void kickDust(int count, {double spread = 1}) {
+    if (spread > 1) _landAge = 0;
+    double any() => _random.nextDouble() * spread;
+    for (var i = 0; i < count; i++) {
+      final x = (any() - spread / 2) * 0.35;
+      final drift = (any() - spread / 2) * 1.6;
+      final size = 0.06 + any() * 0.08, life = 0.35 + any() * 0.3;
+      _puffs.add(_Puff(_run.x + x, drift, 0.3 + any() * 0.5, size, life));
+    }
+  }
+
+  void update(double dt, double z) {
+    _bestAge += dt;
+    _landAge += dt;
+    for (final puff in _puffs) {
+      puff.age += dt;
+    }
+    _puffs.removeWhere((puff) => puff.age >= puff.life);
+    _streak
+      ..target = math.min(1, _run.streak / 12)
+      ..update(dt);
+    // The runner's wake catches the cloth on the way under.
+    final under = bannerAt - World.milestone - _run.distance;
+    if (under.abs() < 0.4) _flap.impulse(800 * dt);
+    _flap.update(dt);
+
+    _skyNode.position = Vector3(0, 0, z - _skyDistance);
+    _roadNode.position = Vector3(0, 0.025, z);
+    _frontNode.position = Vector3(0, 0, z + 0.32);
+    _bannerNode
+      ..position = Vector3(0, 0, -bannerAt)
+      ..visible = bannerAt + z < 170;
+    _titleNode.visible = world.follow < 0.98 && world.letters > 0;
+    if (_titleNode.visible) _placeTitle(z);
+  }
+
+  // --- The sky ---
+
+  static double _rise(double degrees) =>
+      _skyDistance * math.tan(degrees * degrees2Radians);
+
+  void _drawSky(DrawList2D list) {
+    if (_night > 0.3) _drawStars(list, (_night - 0.3) / 0.7);
+    final sun = _mix(-6, world.hour.sun, world.sunrise);
+    if (sun > -7) _drawSun(list, _skyDistance * World._sunSide, -_rise(sun));
+    if (_night > 0.7) {
+      final up = _mix(-6, 15, Ease.outCubic((_night - 0.7) / 0.3));
+      _drawMoon(list, _skyDistance * World._moonSide, -_rise(up));
+    }
+    // Long flat clouds slide past each other.
+    final cloud = _paint(Palette.cream, _mix(0.3, 0.06, _night));
+    for (var i = 0; i < 6; i++) {
+      final width = 90 + 55 * (i * 1.7 % 2);
+      final x = (i * 173 + _time * (1.5 + i * 0.5)) % 900 - 450;
+      list
+        ..box(x, -150.0 - i * 26, width, 4, cloud, 2)
+        ..box(x + width * 0.3, -157.0 - i * 26, width * 0.45, 3, cloud, 1.5);
+    }
+    _drawBirds(list, 1 - _night);
+  }
+
+  // A disc cut from flat bands. Slits widen toward its foot and slide down.
+  void _drawSun(DrawList2D list, double x, double y) {
+    const radius = 64.0;
+    const halo = Color(0xFFFFE2A8);
+    for (final (size, alpha) in const [
+      (2.3, 0.05),
+      (1.75, 0.08),
+      (1.3, 0.13),
+    ]) {
+      final breath = 1 + 0.012 * math.sin(_time * 0.8 + size * 2);
+      list.disc(x, y, radius * size * breath, _paint(halo, alpha));
+    }
+    void band(double from, double to) {
+      if (to <= from) return;
+      // Each band is one flat step from yellow down to coral.
+      final low = remap((from + to) / 2, -0.6, 1, 0, 1, clamp: true);
+      const top = Color(0xFFFFE07A), foot = Color(0xFFFF4A2E);
+      final color = Color.lerp(top, foot, low * _mix(0.8, 1, _night))!;
+      list.strip(14, (t, left) {
+        final v = _mix(from, to, t);
+        final u = math.sqrt(math.max(0, 1 - v * v)) * (left ? -1 : 1);
+        return Vector2(x + u * radius, y + v * radius);
+      }, _paint(color, 1, 1.2));
+    }
+
+    var top = -1.0;
+    for (var i = 0; i < 7; i++) {
+      final t = (i + _time * 0.06 % 1) / 7;
+      final center = _mix(-0.12, 1, t), gap = 0.006 + 0.038 * t;
+      band(top, math.min(1, center - gap));
+      top = center + gap;
+    }
+    band(top, 1);
+  }
+
+  void _drawMoon(DrawList2D list, double x, double y) {
+    const pale = Color(0xFFE6F0FF), sea = Color(0xFFC4D6F4);
+    list
+      ..disc(x, y, 110, _paint(pale, 0.04))
+      ..disc(x, y, 78, _paint(pale, 0.07))
+      ..disc(x, y, 46, _paint(pale, 1, 1.5))
+      ..disc(x - 13, y - 9, 9, _paint(sea))
+      ..disc(x + 15, y + 8, 13, _paint(sea))
+      ..disc(x - 6, y + 22, 6, _paint(sea));
+  }
+
+  void _drawStars(DrawList2D list, double shown) {
+    for (var i = 0; i < world.fidelity.stars; i++) {
+      final x = (i * 0.61803 % 1 - 0.5) * 1500;
+      final y = -60 - 520 * (i * 0.75487 % 1);
+      final twinkle = 0.65 + 0.35 * math.sin(_time * (1 + i % 3) + i);
+      final alpha = shown * twinkle * (0.4 + 0.6 * (i * 0.317 % 1));
+      final color = _paint(Palette.cream, alpha, 1.4);
+      final size = 0.9 + 1.1 * (i * 0.413 % 1), ray = 5 * twinkle;
+      list.box(x - size, y - size, size * 2, size * 2, color, size);
+      if (i % 17 != 0) continue;
+      list
+        ..line(x - ray, y, x + ray, y, color, 0.8)
+        ..line(x, y - ray, x, y + ray, color, 0.8);
+    }
+  }
+
+  void _drawBirds(DrawList2D list, double shown) {
+    if (shown <= 0) return;
+    final color = _paint(Palette.ink, 0.75 * shown);
+    for (var i = 0; i < 7; i++) {
+      final rank = (i + 1) ~/ 2 * (i.isEven ? 1 : -1);
+      final x = _time * 9 % 1100 - 550 - rank.abs() * 13;
+      final y = -235 + rank * 8 + math.sin(_time + i) * 3;
+      final wing = y - 2 - 3 * math.sin(_time * 5 + i * 1.3);
+      list
+        ..line(x, y, x + 6, wing, color, 1.3)
+        ..line(x, y, x - 6, wing, color, 1.3);
+    }
+  }
+
+  // --- The road ---
+
+  // Paint takes no shadow, so by day it is a thin dark ink that shade still
+  // reads through, and by night it glows a little.
+  Rgba _road(double alpha) => _paint(
+    Color.lerp(Palette.ink, Palette.cream, _night)!,
+    alpha * _mix(0.8, 1, _night),
+  );
+
+  void _drawRoad(DrawList2D list) {
+    final d = _run.viewDistance;
+    if (world.fidelity.printed) world._drawShadows(list, d);
+    // Dashes between the lanes, which draw out as the run speeds up.
+    final length = 0.7 + 1.3 * _run.difficulty;
+    for (var at = ((d - 6) / 4).ceil() * 4.0; at < d + 64; at += 4) {
+      final paint = _road(0.34 * (1 - (at - d) / 64));
+      for (final x in const [-0.5, 0.5]) {
+        final left = x * SundownRun.laneWidth - 0.045;
+        list.box(left, d - at - length, 0.09, length, paint, 0.045);
+      }
+    }
+    for (var at = (d - 8) ~/ 100 * 100 + 100; at < d + 90; at += 100) {
+      final near = remap(at - d, 90, 60, 0, 1, clamp: true);
+      glyphs.draw(list, '$at', 0, d - at, 3.4, _road(0.5 * near));
+    }
+    if (_run.phase != Phase.over) {
+      for (final rock in _run.obstacles) {
+        _drawWarning(list, rock, rock.at - d);
+      }
+    }
+    if (world.bestLine > 0 || _bestAge < 1.2) _drawBestLine(list, d);
+    if (_run.phase != Phase.playing) return;
+    _drawFeet(list);
+    // A small ring snaps shut on the ground where each shard was, and falls
+    // behind with it. Only the last two are alive, so they never pile up.
+    for (final shard in _run.track.where((shard) => shard.taken)) {
+      final age = _run.time - shard.takenAt;
+      if (age > 0.4 || shard.order <= _run.shards - 2) continue;
+      final snap = Ease.outBack(age / 0.16);
+      final paint = _paint(Palette.gold, 1 - age / 0.4, 1.7);
+      final x = shard.position.x, y = d - shard.position.z;
+      list.arc(x, y, _mix(0.45, 0.2, snap), -0.3 * snap, snap, paint, 0.05);
+    }
+  }
+
+  // Marks that march up to a rock. Arrows say jump and bars say go around.
+  void _drawWarning(DrawList2D list, Obstacle rock, double ahead) {
+    if (ahead < 0.8 || ahead > 40) return;
+    final shown = 0.85 * remap(ahead, 40, 26, 0, 1, clamp: true);
+    final low = rock.kind == ObstacleKind.low;
+    final half = rock.kind == ObstacleKind.slab ? 1.9 : 0.72;
+    final glow = _mix(1, 1.5, _night);
+    for (var i = 0; i < 4; i++) {
+      final t = (i + _time * 1.6 % 1) / 4;
+      final x = rock.x, y = 5.4 - ahead - 4 * t;
+      final alpha = math.sin(t * math.pi) * shown;
+      final paint = _paint(low ? Palette.gold : Palette.coral, alpha, glow);
+      if (!low) {
+        list.box(x - half, y, half * 2, 0.24, paint);
+        continue;
+      }
+      list
+        ..line(x - half, y + 0.55, x, y, paint, 0.17)
+        ..line(x, y, x + half, y + 0.55, paint, 0.17);
+    }
+  }
+
+  // A checkered line whose squares scatter as the runner breaks through.
+  void _drawBestLine(DrawList2D list, double d) {
+    final crossed = _bestAge < 1.2;
+    final y = d - (crossed ? _bestAt : world.bestLine);
+    if (y < -110 || y > 12) return;
+    final burst = crossed ? Ease.outExpo(_bestAge / 1.2) : 0.0;
+    final gold = _paint(Palette.gold, 1 - burst, crossed ? 3 : 1);
+    for (var i = 0; i < 24; i++) {
+      final column = i % 12, row = i ~/ 12;
+      if ((column + row).isOdd) continue;
+      final x = (column - 5.5) * 0.68 * (1 + burst * 0.8) - 0.34;
+      final back = burst * (i * 7 % 5) * 0.6 - row * 0.34;
+      list.box(x, y + back, 0.68, 0.34, gold);
+    }
+    glyphs.draw(list, 'BEST', 0, y - 1.5 - burst * 2, 1.9, gold);
+  }
+
+  // The arc of a streak closes around the runner's feet, and landings ring
+  // the ground.
+  void _drawFeet(DrawList2D list) {
+    final x = _run.x;
+    if (_landAge < 0.5) {
+      final t = Ease.outCubic(_landAge / 0.5);
+      final paint = _paint(Palette.cream, 0.5 * (1 - t));
+      list.disc(x, 0, 0.3 + 1.2 * t, paint, 0.13 - 0.12 * t);
+    }
+    if (_streak.value < 0.02) return;
+    final full = _run.streak >= 12;
+    final radius = 0.78 + (full ? 0.04 * math.sin(_time * 9) : 0);
+    final gold = _paint(Palette.gold, 0.95, full ? 2.6 : 1.7);
+    list
+      ..disc(x, 0, radius, _paint(Palette.cream, 0.22), 0.05)
+      ..arc(x, 0, radius, 0.25, _streak.value, gold, 0.11);
+  }
+
+  // --- Upright pieces ---
+
+  // A cloth ribbon strung between two poles, waving more once someone has
+  // run through.
+  void _drawBanner(DrawList2D list) {
+    double sag(double x) {
+      final reach = x / _bannerHalf;
+      final wave = (0.09 + 0.05 * _flap.value) * (1 - reach.abs() * 0.7);
+      final drop = 0.55 * (1 - reach * reach);
+      return drop - 6.7 + wave * math.sin(x * 1.1 - _time * 3.2);
+    }
+
+    void band(double top, double bottom, Color color, double half) =>
+        list.strip(24, (t, second) {
+          final x = _mix(-half, half, t);
+          return Vector2(x, sag(x) + (second ? bottom : top));
+        }, _paint(color, 1, _daylight));
+    band(-0.05, 0.02, Palette.ink, _bannerHalf);
+    band(0, 1.7, Palette.teal, 5.4);
+    band(0.14, 0.22, Palette.cream, 5.4);
+    band(1.48, 1.56, Palette.cream, 5.4);
+    final cream = _paint(Palette.cream, 1, _daylight * 1.15);
+    glyphs.draw(list, '${bannerAt.round()}', 0, 0.86, 1.35, cream, lift: sag);
+  }
+
+  // Stands in the runner's own plane, facing the camera.
+  void _drawFront(DrawList2D list) {
+    final playing = _run.phase == Phase.playing;
+    if (playing && (world.teachSides || world.teachJump)) _drawLesson(list);
+    for (final puff in _puffs) {
+      final t = puff.age / puff.life;
+      final x = puff.x + puff.vx * puff.age;
+      final y = -0.06 - puff.vy * puff.age;
+      final size = puff.size * (0.4 + 1.6 * Ease.outCubic(t));
+      final paint = _paint(Palette.sandWorn, 0.42 * (1 - t), _daylight);
+      list.box(x - size, y - size, size * 2, size * 2, paint, size);
+    }
+  }
+
+  // A ghost of the swipe the next rock asks for, traced over the runner's
+  // head.
+  void _drawLesson(DrawList2D list) {
+    final d = _run.distance;
+    final next = _run.obstacles.where((rock) => rock.at > d + 0.8).firstOrNull;
+    if (next == null || next.at - d > 17 || next.at - d < 2) return;
+    bool blocked(int lane, bool low) => _run.obstacles.any(
+      (rock) =>
+          rock.at == next.at &&
+          (rock.kind == ObstacleKind.low) == low &&
+          (lane * SundownRun.laneWidth - rock.x).abs() < rock.kind.halfWidth,
+    );
+    final lane = _run.lane;
+    final aside = world.teachSides && blocked(lane, false);
+    if (!aside && !(world.teachJump && blocked(lane, true))) return;
+    final open = [0, -1, 1].firstWhere((lane) => !blocked(lane, false));
+    final way = aside ? Vector2((open - lane).sign * 1.0, 0) : Vector2(0, -1);
+    final beat = _time * 0.95 % 1;
+    final trace = Ease.inOutCubic(beat / 0.55);
+    final alpha = 1 - Ease.inQuad((beat - 0.6) / 0.4);
+    final paint = _paint(Palette.cream, 0.95 * alpha, 1.5);
+    final from = Vector2(_run.x, -2.1) - (aside ? way : Vector2.zero());
+    final tip = from + way * ((aside ? 2 : 1.2) * trace);
+    list
+      ..disc(from.x, from.y, 0.2, _paint(Palette.cream, 0.6 * alpha))
+      ..drawLine(from, tip, paint, width: 0.12);
+    for (final side in const [-0.36, 0.36]) {
+      final wing = tip - way * 0.36 + Vector2(-way.y, way.x) * side;
+      list.drawLine(tip, wing, paint, width: 0.12);
+    }
+  }
+
+  // --- The wordmark ---
+
+  bool get _stacked => world.viewSize.aspectRatio < 1;
+
+  // The letters stand in the canyon where the title camera ends up looking,
+  // sized to fill the view from there. One card is one unit.
+  void _placeTitle(double z) {
+    final eye = world.titleEye;
+    final ahead = (world.titleAim - eye)..normalize();
+    final view = math.tan(world.baseView * degrees2Radians / 2);
+    final high = _titleDistance * view;
+    final wide = high * world.viewSize.aspectRatio;
+    final place = eye + ahead * _titleDistance + Vector3(0, 0, z);
+    place.y += high * (_stacked ? 0.62 : 0.55);
+    _titleNode
+      ..lookAtFrom(place, place - ahead, modelFront: true)
+      ..scale = Vector3.all(wide * (_stacked ? 0.249 : 0.118));
+  }
+
+  static final EaseCurve _slideIn = Ease.outBackBy(0.16);
+
+  void _drawTitle(DrawList2D list) {
+    final leaving = world.follow;
+    var index = 0;
+    for (final (row, word) in const ['SUNDOWN', 'RUN'].indexed) {
+      for (var i = 0; i < word.length; i++, index++) {
+        final from = index * 0.06;
+        final t = remap(world.letters, from, from + 0.4, 0, 1, clamp: true);
+        if (t <= 0) continue;
+        // The cards come up from the road and tip past level before settling,
+        // and fly off the same way they came.
+        final below = 1 - _slideIn(t);
+        final away = Ease.inBack(remap(leaving, from, from + 0.4, 0, 1));
+        final x = _stacked ? i - (word.length - 1) / 2 : index + row - 5.0;
+        final y = (_stacked ? row * 1.34 : 0) + 3.3 * below - 4.2 * away;
+        final sway = math.sin(_time * 1.3 + index * 0.9) * 0.018;
+        final tip = away * (index.isEven ? 0.7 : -0.7);
+        final shown = math.min(1.0, t * 5);
+        final card = row == 0 ? Palette.cream : Palette.coral;
+        final letter = row == 0 ? Palette.ink : Palette.cream;
+        list
+          ..save()
+          ..translate(x, y)
+          ..rotate(sway + 0.5 * below + tip)
+          ..box(-0.46, -0.62, 0.92, 1.24, _paint(card, shown), 0.07);
+        glyphs.draw(list, word[i], 0, 0, 1.04, _paint(letter, shown));
+        list.restore();
+      }
+    }
+    // The horizon rule draws out from its middle.
+    final reach = (_stacked ? 3.4 : 5.4) * world.rule * (1 - leaving);
+    final y = _stacked ? 2.36 : 0.98;
+    final paint = _paint(Palette.cream, 1 - leaving, 1.2);
+    list.line(-reach, y, reach, y, paint, 0.04);
+  }
+
+  // --- Over the finished frame ---
+
+  // Drawn in logical pixels from the middle of the view.
+  void _drawScreen(DrawList2D list) {
+    if (_run.phase != Phase.playing) return;
+    final half = Vector2(world.viewSize.width / 2, world.viewSize.height / 2);
+    final rush = world.calm ? 0.0 : smoothstep(0.35, 1, _run.difficulty);
+    for (var i = 0; rush > 0 && i < world.fidelity.streaks; i++) {
+      final angle = i * 0.618 % 1 * 2 * math.pi;
+      final travel = (_time * (0.9 + i % 4 * 0.25) + i * 0.37) % 1;
+      final way = Vector2(math.cos(angle), math.sin(angle));
+      // They start near the edge of an ellipse that fits the view.
+      final edge = 1 / Vector2(way.x / half.x, way.y / half.y).length;
+      final from = edge * (0.84 + 0.3 * travel);
+      final to = from + math.max(half.x, half.y) * 0.22 * rush * travel;
+      final alpha = 0.3 * rush * math.sin(travel * math.pi);
+      final paint = _paint(Palette.cream, alpha);
+      list.drawLine(way * from, way * to, paint, width: 1.6);
+    }
+
+    // Each shard sends a spark up to the counter.
+    final goal = Vector2(46, 46 - half.y);
+    for (final shard in _run.track) {
+      final t = (_run.time - shard.takenAt) / 0.5;
+      if (!shard.taken || t > 1) continue;
+      final at = shard.position;
+      final from = world.camera.worldToScreen(
+        Vector3(at.x, at.y, -_run.viewDistance),
+        Size2D(half.x * 2, half.y * 2),
+      );
+      if (from == null) continue;
+      final start = from - half;
+      for (var i = 0; i < 6; i++) {
+        final s = Ease.inOutQuad(t - i * 0.035);
+        final bow = math.sin(s * math.pi) * (at.x < 0 ? -90 : 90);
+        final spot = start + (goal - start) * s;
+        final paint = _paint(Palette.gold, (1 - i / 6) * (1 - t * t * t));
+        list.disc(spot.x + bow, spot.y, 4.5 - i * 0.6, paint);
+      }
+    }
+  }
+}
+
+/// Copies of one mesh in a single draw, only as many as a frame needs, in
+/// both of its looks.
+class _Pool {
+  _Pool(Scene scene, String name, MeshGeometry geometry, _Surface surface)
+    : _meshes = [
+        InstancedMesh(geometry: geometry, material: surface.lit),
+        InstancedMesh(
+          geometry: _Surface.bake(geometry),
+          material: surface.flat,
+        ),
+      ],
+      _nodes = [Node(name: name), Node(name: name)] {
+    for (final (i, mesh) in _meshes.indexed) {
+      _nodes[i].addComponent(InstancedMeshComponent(mesh));
+      // One copy is enough for the warm-up to compile what draws it.
+      mesh.addInstance(Matrix4.identity());
+    }
+    scene.add(lit);
+  }
+
+  final List<InstancedMesh> _meshes;
+  final List<Node> _nodes;
+  int _look = 0, _used = 0;
+
+  Node get lit => _nodes.first;
+
+  /// The node of the look that is not in use.
+  Node get spare => _nodes[1 - _look];
+
+  void wear(Scene scene, {required bool print}) {
+    final look = print ? 1 : 0;
+    if (look == _look) return;
+    scene.remove(_nodes[_look]);
+    scene.add(_nodes[_look = look]);
+  }
 
   void add(Matrix4 transform) {
-    if (_used < capacity) _mesh.setInstanceTransform(_used++, transform);
+    final mesh = _meshes[_look];
+    _used < mesh.instanceCount
+        ? mesh.setInstanceTransform(_used, transform)
+        : mesh.addInstance(transform);
+    _used++;
   }
 
-  /// Parks the unused copies near [z], so they do not stretch the bounds.
-  void finish(double z) {
-    _parked.setTranslationRaw(0, 0, z);
-    for (var i = _used; i < capacity; i++) {
-      _mesh.setInstanceTransform(i, _parked);
+  /// Drops the copies this frame did not use.
+  void finish() {
+    final mesh = _meshes[_look];
+    while (mesh.instanceCount > _used) {
+      mesh.removeInstanceAt(mesh.instanceCount - 1);
     }
     _used = 0;
   }
 }
 
+/// The outline a rock throws on the ground, for the print to draw. [edge]
+/// gives how far across and how high each side of it is along the way.
+typedef Cast = ({
+  double x,
+  double z,
+  int steps,
+  Vector2 Function(double t, bool second) edge,
+});
+
 /// Collects flat-shaded faces into one mesh with a color per corner. The seed
 /// decides the shape of every rock it draws.
 class _Sketch {
-  _Sketch(int seed) : _random = math.Random(seed);
+  _Sketch(int seed, {this.fine = true}) : _random = math.Random(seed);
+
+  /// Whether to carve thin bands. A plain sketch puts the same shapes in the
+  /// same places with a fraction of the faces.
+  final bool fine;
+
+  /// The shadows of what stands on the ground near enough to reach the track.
+  final List<Cast> casts = [];
 
   final math.Random _random;
   final List<double> _positions = [];
@@ -618,12 +1838,16 @@ class _Sketch {
     int sides = 7,
     double wobble = 0.24,
   }) {
-    final start = between(0, 2 * math.pi);
+    // A shape has its own dice, so its number of sides moves nothing else.
+    final dice = math.Random(_random.nextInt(1 << 20));
+    double chance(double most) => dice.nextDouble() * most;
+    if (!fine) sides = math.min(sides, radiusX < 0.5 ? 4 : 5);
+    final start = chance(2 * math.pi);
     final outline = [
       for (var i = 0; i < sides; i++)
         Vector2(
-          start + (i + between(0, wobble)) / sides * 2 * math.pi,
-          1 - between(0, wobble),
+          start + (i + chance(wobble)) / sides * 2 * math.pi,
+          1 - chance(wobble),
         ),
     ];
     Vector3 at(int ring, int side) {
@@ -637,13 +1861,25 @@ class _Sketch {
     }
 
     final last = rings.length ~/ 2 - 1;
+    if (x.abs() < 18 && rings.first <= 0) {
+      casts.add((
+        x: x,
+        z: z,
+        steps: last,
+        edge: (t, second) {
+          final ring = (t * last).round() * 2;
+          final half = rings[ring + 1] * radiusX * 0.88;
+          return Vector2(second ? half : -half, math.max(0, rings[ring]));
+        },
+      ));
+    }
     for (var r = 0; r < last; r++) {
       for (var s = 0; s < sides; s++) {
         // No two facets quite match, which reads as rough stone.
         final color = Color.lerp(
           colors[r % colors.length],
           Palette.rockShade,
-          between(0, wobble),
+          chance(wobble),
         )!;
         quad([at(r, s), at(r, s + 1), at(r + 1, s + 1), at(r + 1, s)], color);
       }
@@ -655,29 +1891,199 @@ class _Sketch {
     }
   }
 
-  /// A flat-topped rock that steps in as it rises, banded like a real canyon.
+  /// The rock of one piece of canyon, on both sides of the track.
+  void canyon(int index) {
+    _ground();
+    for (final side in const [-1.0, 1.0]) {
+      double x(double near, double far) => side * between(near, far);
+      // The wall toward the sun is lower and stands in separate towers. The
+      // sun clears its rim and shines through in bars.
+      final towers = side > 0 ? 1 : 2;
+      final rise = side > 0 ? 0.68 : 1.0;
+      void mesas(int count, double near, double radius, double height) =>
+          scatter(count, (z) {
+            final size = between(0.8, 1.25);
+            mesa(x(near, near * 1.3), z, radius * size, height * size);
+          });
+      mesas(towers, 13.5, 4.2, 10 * rise);
+      mesas(2, 27, 9, 21 * rise);
+      mesas(1, 56, 18, 34 * rise);
+      scatter(3 - towers, (z) => hoodoo(x(7.4, 9.5), z));
+      scatter(2, (z) => cactus(x(5.8, 10.8), z));
+    }
+    // One arch spans the track in every lap of the ring, and others lean in
+    // from the side.
+    if (index == 5) arch(0, -24, 8.2, 10.5);
+    if (index.isOdd && index != 5) arch(-11, -30, 4, 7);
+  }
+
+  /// The boulders, bushes and edge stones that a plain canyon goes without.
+  void litter() {
+    for (final side in const [-1.0, 1.0]) {
+      double x(double near, double far) => side * between(near, far);
+      scatter(5, (z) {
+        lump(x(6, 12), z, between(0.4, 1.4), Palette.boulder);
+        lump(x(5, 11), z, between(0.25, 0.5), Palette.bush);
+      });
+      scatter(9, (z) {
+        lump(x(4.2, 4.8), z, between(0.1, 0.26), Palette.boulder);
+      });
+    }
+  }
+
+  /// Three bands of mesas for the runner to never reach, each deeper in the
+  /// haze.
+  void horizon() {
+    const bands = [(-400.0, 46.0, 9), (-560.0, 74.0, 11), (-790.0, 120.0, 13)];
+    for (final (z, tallest, count) in bands) {
+      for (var i = 0; i < count; i++) {
+        final x = z * ((i + between(0.2, 0.8)) / count - 0.5) * 2.2;
+        // The gap in the middle is where the sun goes down.
+        if (x.abs() < -z * 0.06) continue;
+        final height = tallest * between(0.6, 1.1);
+        mesa(x, z, height * between(0.5, 1), height);
+      }
+    }
+  }
+
+  // The track is one flat strip whose lanes are only a change of tone, worn
+  // pale where feet go. The desert beside it is faceted and climbs away.
+  void _ground() {
+    const edge = 4.1;
+    final dice = math.Random(_random.nextInt(1 << 20));
+    const half = SundownRun.laneWidth / 2;
+    const worn = Palette.sandWorn, rim = Palette.sandEdge, sand = Palette.sand;
+    const tones = [rim, rim, worn, sand, worn, sand, worn, rim, rim];
+    double x(int i) =>
+        (i - 4).clamp(-3, 3) * half +
+        (i % 8 == 0 ? (i - 4) / 4 * (edge - 3 * half) : 0);
+    for (var i = 0; i < 8; i++) {
+      const far = -World._pieceLength;
+      final near = [Vector3(x(i), 0, 0), Vector3(x(i + 1), 0, 0)];
+      final away = [Vector3(x(i + 1), 0, far), Vector3(x(i), 0, far)];
+      quad(near + away, tones[i], tones[i + 1]);
+    }
+
+    // The print keeps the desert level near the track, where shadows are drawn.
+    final foot = fine ? edge : 11.0;
+    final rows = fine ? 8 : 3;
+    final columns = fine
+        ? const [edge, 6.5, 10.0, 16.0, 26.0, 45.0, 130.0]
+        : const [edge, 11.0, 26.0, 130.0];
+    for (final side in const [-1.0, 1.0]) {
+      // The rows shared with the next piece stay even, so any two pieces meet
+      // without a crack.
+      final points = [
+        for (final x in columns)
+          [
+            for (var r = 0; r <= rows; r++)
+              Vector3(
+                side * x,
+                math.pow(math.max(0, x - foot), 1.35) * 0.028 +
+                    (x <= foot || r % rows == 0 ? 0 : dice.nextDouble() * 0.35),
+                -r * World._pieceLength / rows,
+              ),
+          ],
+      ];
+      for (var c = 0; c + 1 < columns.length; c++) {
+        final left = points[side > 0 ? c : c + 1];
+        final right = points[side > 0 ? c + 1 : c];
+        for (var r = 0; r < rows; r++) {
+          final shade = dice.nextDouble() * 0.5 + (c == 0 ? 0 : 0.3);
+          final tone = Color.lerp(Palette.desert, Palette.desertDark, shade)!;
+          quad([left[r], right[r], right[r + 1], left[r + 1]], tone);
+        }
+      }
+    }
+  }
+
+  /// Spreads [count] things along a piece of canyon, each in its own stretch.
+  void scatter(int count, void Function(double z) place) {
+    for (var i = 0; i < count; i++) {
+      place(-(i + between(0.1, 0.9)) * World._pieceLength / count);
+    }
+  }
+
+  /// A flat-topped rock that steps in as it rises, in thin bands of color
+  /// like a real canyon.
   void mesa(double x, double z, double radius, double height) {
-    final rings = [-2.0, 1.5, height * 0.16, 1.08];
+    final dice = math.Random(_random.nextInt(1 << 20));
+    double any(double low, double high) => _mix(low, high, dice.nextDouble());
+    final rings = [-2.0, 1.5, height * 0.14, 1.08];
     var scale = 0.98;
-    var level = 0.16;
+    var level = 0.14;
     while (level < 1) {
-      rings.addAll([height * level + 0.01, scale]);
-      level = math.min(1, level + between(0.13, 0.33));
-      rings.addAll([height * level, scale - 0.03]);
-      scale -= between(0.05, 0.15);
+      final top = math.min(1.0, level + any(0.16, 0.34) * (fine ? 1 : 1.7));
+      // Each cliff holds three layers, a thick one between two thin ones.
+      final split = any(0.15, 0.4);
+      final layers = fine ? [0.0, split, split + 0.42, 1.0] : [0.0, 1.0];
+      for (final t in layers) {
+        rings.addAll([height * _mix(level, top, t), scale - 0.03 * t]);
+      }
+      level = top;
+      scale -= any(0.04, 0.13);
     }
     final wide = radius * between(0.85, 1.15);
     final long = radius * between(0.95, 1.55);
     stack(x, z, wide, long, rings, Palette.strata, sides: 8);
   }
 
-  /// A thin tower with a heavier cap.
+  /// A thin tower with a heavier cap, or a boulder balanced on its point.
   void hoodoo(double x, double z) {
+    final balanced = between(0, 1) < 0.4;
     final h = between(3.2, 6.2);
     final radius = between(0.7, 1.2);
-    final neck = [-0.5, 1.5, h * 0.2, 0.9, h * 0.55, 0.66, h * 0.74, 0.55];
-    final cap = [h * 0.76, 0.95, h * 0.92, 1.0, h, 0.6];
-    stack(x, z, radius, radius, neck + cap, Palette.strata);
+    final base = fine ? [h * 0.12, 1.1] : <double>[];
+    final foot = [-0.5, 1.5, ...base, h * 0.2, 0.9];
+    final neck = [h * 0.55, 0.62, h * 0.74, balanced ? 0.3 : 0.55];
+    final cap = balanced
+        ? [h * 0.76, 0.35, h * 0.86, 1.35, h * 1.05, 1.5, h * 1.22, 0.9]
+        : [h * 0.76, 0.95, h * 0.84, 1.04, h * 0.92, 1.0, h, 0.6];
+    stack(x, z, radius, radius, foot + neck + cap, Palette.strata);
+  }
+
+  /// A natural arch [radius] wide and [height] tall, open along the track.
+  void arch(double x, double z, double radius, double height) {
+    final parts = fine ? 9 : 6;
+    final dice = math.Random(_random.nextInt(1 << 20));
+    double between(double a, double b) => _mix(a, b, dice.nextDouble());
+    // Cross-sections around the arch, each four corners of rough stone.
+    List<Vector3> rib(int i) {
+      final angle = i / parts * math.pi;
+      final thick = between(1.5, 2.3) + math.sin(angle) * 0.4;
+      final deep = between(1.4, 2.2);
+      return [
+        for (final (out, depth) in [(0, 1), (1, 1), (1, -1), (0, -1)])
+          Vector3(
+            x + math.cos(angle) * (radius + out * thick),
+            math.sin(angle) * (height + out * thick) - 0.4,
+            z + depth * deep,
+          ),
+      ];
+    }
+
+    casts.add((
+      x: x,
+      z: z,
+      steps: parts,
+      edge: (t, second) {
+        final out = second ? 1.9 : 0;
+        final angle = t * math.pi;
+        final high = math.sin(angle) * (height + out);
+        return Vector2(math.cos(angle) * (radius + out), high);
+      },
+    ));
+    var last = rib(0);
+    for (var i = 1; i <= parts; i++) {
+      final color = Palette.strata[i % Palette.strata.length];
+      final here = rib(i);
+      for (var a = 0; a < 4; a++) {
+        final b = (a + 1) % 4;
+        final shade = Color.lerp(color, Palette.rockShade, between(0, 0.25))!;
+        quad([last[a], last[b], here[b], here[a]], shade);
+      }
+      last = here;
+    }
   }
 
   /// A boulder or a round bush.
@@ -686,16 +2092,13 @@ class _Sketch {
     stack(x, z, size, size * 0.85, rings, colors);
   }
 
-  void cactus(double x, double z, double height) {
-    void limb(double x, double wide, double from, double to) => stack(
-      x,
-      z,
-      wide,
-      0.15,
-      [from, 0.9, to - 0.1, 1, to, 0.5],
-      Palette.cactus,
-      wobble: 0.1,
-    );
+  void cactus(double x, double z) {
+    final height = between(1.8, 3.2);
+    void limb(double x, double wide, double from, double to) {
+      final rings = [from, 0.9, to - 0.1, 1.0, to, 0.5];
+      stack(x, z, wide, 0.15, rings, Palette.cactus, wobble: 0.1);
+    }
+
     limb(x, 0.22, -0.3, height);
     for (final side in const [-0.5, 0.5]) {
       final elbow = height * between(0.35, 0.55);

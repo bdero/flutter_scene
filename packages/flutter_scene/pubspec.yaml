@@ -72,6 +72,8 @@ dev_dependencies:
   image: ^4.5.0
   record_use: ^1.0.0
   scene_text: ^0.1.1
+  # The starter templates under templates/ save scores and settings with it.
+  shared_preferences: ^2.3.0
   test: ^1.25.15
   yaml: ^3.1.2
 

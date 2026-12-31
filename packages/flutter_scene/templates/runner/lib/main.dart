@@ -1,17 +1,32 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_scene/kit.dart';
 import 'package:flutter_scene/scene.dart';
 
 import 'game.dart';
+import 'shell.dart';
 import 'world.dart';
 
 void main() => runApp(
-  const Directionality(textDirection: TextDirection.ltr, child: GameView()),
+  WidgetsApp(
+    title: 'Sundown Run',
+    color: Palette.coral,
+    debugShowCheckedModeBanner: false,
+    pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
+      settings: settings,
+      pageBuilder: (context, _, _) => builder(context),
+    ),
+    home: const GameView(),
+  ),
 );
 
-/// Shows the game and feeds it input.
+enum Menu { none, pause, settings }
+
+/// Shows the game, feeds it input, and lays the screens over it.
 class GameView extends StatefulWidget {
   const GameView({super.key});
 
@@ -19,67 +34,198 @@ class GameView extends StatefulWidget {
   State<GameView> createState() => _GameViewState();
 }
 
-class _GameViewState extends State<GameView> {
-  // A new track each launch. The dev command `game.start` can ask for one by
-  // seed.
+class _GameViewState extends State<GameView> with WidgetsBindingObserver {
+  /// A track whose first rocks ask for a move right, a move left and a jump.
+  static const int _lessonSeed = 775;
+
+  final Settings settings = Settings(PreferencesStore());
   final SundownRun run = SundownRun(
     seed: DateTime.now().millisecondsSinceEpoch % 100000,
   );
-  late final World world = World(run);
-  bool _ready = false;
+  late final World world = World(run)..onMoment = _onMoment;
+  final FocusNode _focus = FocusNode();
 
-  // The overlays rebuild only when what they show changes, not every frame.
-  final ValueNotifier<({int meters, int shards})> _tally = ValueNotifier((
-    meters: 0,
-    shards: 0,
-  ));
+  /// Repaints the screens every frame. They read their timing from here, so
+  /// they keep to the scene's clock.
+  final ValueNotifier<int> _beat = ValueNotifier(0);
+
+  bool _ready = false;
+  RenderQualityTier? _quality;
+  double _warmth = 0, _sinceBoot = 0, _phaseTime = 0, _sheet = 0, _wipe = 1;
+  final Spring _pop = Spring.withResponse(
+    response: 0.3,
+    dampingRatio: 0.4,
+    value: 1,
+  );
+  final Spring _flag = Spring.withResponse(response: 0.5, dampingRatio: 0.6);
+  double _flagTime = 9;
+  String _flagText = '';
   Phase _phase = Phase.title;
+  Menu _menu = Menu.none, _sheetMenu = Menu.pause;
 
   /// Whether the player is using a touch screen, which decides the prompts.
   bool _touch =
       defaultTargetPlatform == TargetPlatform.android ||
       defaultTargetPlatform == TargetPlatform.iOS;
-
   Offset? _pressedAt;
   bool _swiped = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    settings.addListener(_applySettings);
+    settings.load();
     _registerDevCommands();
     world.load().then((_) {
-      if (mounted) setState(() => _ready = true);
+      if (!mounted) return;
+      _applySettings();
+      setState(() => _ready = true);
     });
   }
 
   @override
   void dispose() {
-    _tally.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    settings.removeListener(_applySettings);
+    settings.dispose();
+    if (_ready) world.dispose();
+    _focus.dispose();
+    _beat.dispose();
     super.dispose();
   }
 
-  void _tick(Duration elapsed, double deltaSeconds) {
-    run.advance(deltaSeconds);
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) return;
+    if (run.phase == Phase.playing && _menu == Menu.none) _open(Menu.pause);
+  }
+
+  void _applySettings() {
+    run
+      ..bestScore = settings.bestScore
+      ..bestDistance = settings.bestDistance;
     world
-      ..aspect = context.size!.aspectRatio
-      ..update(deltaSeconds);
-    _tally.value = (meters: run.distance.floor(), shards: run.shards);
-    if (_phase != run.phase) setState(() => _phase = run.phase);
+      ..teachSides = !settings.knowsSides
+      ..teachJump = !settings.knowsJump;
+    // The player's own choice switches the governor off.
+    if (settings.quality != _quality) {
+      _quality = settings.quality;
+      world.scene.renderQuality
+        ..tier = _quality
+        ..adaptive = _quality == null;
+    }
+    if (mounted) setState(() {});
   }
 
-  /// Runs [action] during play. On the title and the score card any input
-  /// starts the next run instead.
+  void _tick(Duration elapsed, double deltaSeconds) {
+    final dt = deltaSeconds;
+    world
+      ..paused = _menu != Menu.none
+      ..viewSize = context.size!;
+    if (!world.paused) {
+      run.advance(dt);
+      _phaseTime += dt / world.scene.timeScale;
+      _flagTime += dt;
+    }
+    world.update(dt);
+    _sinceBoot += dt;
+    _wipe = (_wipe + dt / 0.5).clamp(0, 1);
+    _sheet = (_sheet + dt / (_menu == Menu.none ? -0.2 : 0.5)).clamp(0, 1);
+    _pop.update(dt);
+    _flag
+      ..target = _flagTime < 1.8 ? 1 : 0
+      ..update(dt);
+    if (_phase != run.phase) {
+      if (run.phase == Phase.over) {
+        settings.update((settings) {
+          settings
+            ..bestScore = run.bestScore
+            ..bestDistance = run.bestDistance;
+        });
+      }
+      setState(() => _phase = run.phase);
+      _phaseTime = 0;
+    }
+    _beat.value++;
+  }
+
+  void _onMoment(Moment moment) {
+    if (moment == Moment.pickup) _pop.impulse(9);
+    if (moment == Moment.milestone || moment == Moment.best) {
+      _flagTime = 0;
+      _flagText = moment == Moment.best
+          ? 'NEW BEST DISTANCE'
+          : '${(run.distance / 100).round() * 100} METERS';
+    }
+    if (!settings.haptics) return;
+    final buzz = switch (moment) {
+      Moment.pickup => HapticFeedback.selectionClick,
+      Moment.land => HapticFeedback.lightImpact,
+      Moment.milestone || Moment.best => HapticFeedback.mediumImpact,
+      Moment.crash => HapticFeedback.heavyImpact,
+    };
+    buzz();
+  }
+
+  void _begin({int? seed, double from = 0}) {
+    if (run.phase == Phase.over) _wipe = 0;
+    final learning = !settings.knowsSides || !settings.knowsJump;
+    world.start(seed: seed ?? (learning ? _lessonSeed : null), from: from);
+  }
+
+  /// Runs [action] during play. On the title and the ticket any input starts
+  /// the next run instead.
   void _act(VoidCallback action) {
-    if (run.phase == Phase.playing) return action();
-    if (run.canRestart) run.start();
+    if (!_ready || _menu != Menu.none) return;
+    if (run.phase == Phase.playing) {
+      action();
+      _learn(jump: action == run.jump);
+      return;
+    }
+    // A short guard keeps a swipe that came too late from skipping the ticket.
+    final guard = run.phase == Phase.title ? 0.4 : 0.9;
+    if (_phaseTime > guard) _begin();
   }
 
-  void _useTouch(bool touch) {
-    if (_touch != touch) setState(() => _touch = touch);
+  // A lesson ends once its input has been used in play.
+  void _learn({required bool jump}) {
+    if (jump ? settings.knowsJump : settings.knowsSides) return;
+    settings.update((settings) {
+      jump ? settings.knowsJump = true : settings.knowsSides = true;
+    });
+  }
+
+  void _open(Menu menu) => setState(() {
+    _menu = menu;
+    if (menu != Menu.none) _sheetMenu = menu;
+    if (menu == Menu.none) _focus.requestFocus();
+  });
+
+  /// Escape, P and the system back gesture. It closes what is open, or
+  /// pauses the run.
+  void _back() {
+    final playing = run.phase == Phase.playing;
+    if (_menu == Menu.none && run.phase == Phase.over) return _quit();
+    final pause = playing && _menu != Menu.pause;
+    _open(pause ? Menu.pause : Menu.none);
+  }
+
+  void _quit() {
+    _open(Menu.none);
+    _phaseTime = 0;
+    _wipe = 0;
+    world.showTitle();
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    final action = switch (event.logicalKey) {
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.keyP) {
+      if (event is KeyDownEvent) _back();
+      return KeyEventResult.handled;
+    }
+    if (_menu != Menu.none) return KeyEventResult.ignored;
+    final action = switch (key) {
       LogicalKeyboardKey.arrowLeft || LogicalKeyboardKey.keyA => run.left,
       LogicalKeyboardKey.arrowRight || LogicalKeyboardKey.keyD => run.right,
       LogicalKeyboardKey.arrowUp ||
@@ -88,13 +234,13 @@ class _GameViewState extends State<GameView> {
       _ => null,
     };
     if (action == null) return KeyEventResult.ignored;
-    _useTouch(false);
+    _touch = false;
     if (event is KeyDownEvent) _act(action);
     return KeyEventResult.handled;
   }
 
   void _onPointerDown(PointerDownEvent event) {
-    _useTouch(event.kind == PointerDeviceKind.touch);
+    _touch = event.kind == PointerDeviceKind.touch;
     _pressedAt = event.localPosition;
     _swiped = false;
   }
@@ -124,31 +270,202 @@ class _GameViewState extends State<GameView> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_ready) return const ColoredBox(color: Palette.haze);
-    final overlay = switch (_phase) {
-      Phase.title => SafeArea(
-        child: _Title(best: run.bestScore, touch: _touch),
-      ),
-      Phase.playing => SafeArea(child: _Hud(tally: _tally)),
-      Phase.over => _ScoreCard(run: run, touch: _touch),
-    };
-    return Focus(
-      autofocus: true,
-      onKeyEvent: _onKey,
-      child: Listener(
-        behavior: HitTestBehavior.opaque,
-        onPointerDown: _onPointerDown,
-        onPointerMove: _onPointerMove,
-        onPointerUp: _onPointerUp,
+    final rate = settings.frameRate;
+    return PopScope(
+      canPop: _phase == Phase.title && _menu == Menu.none,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _back();
+      },
+      child: Focus(
+        focusNode: _focus,
+        autofocus: true,
+        onKeyEvent: _onKey,
         child: Stack(
           fit: StackFit.expand,
           children: [
-            SceneView(world.scene, camera: world.camera, onTick: _tick),
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 350),
-              child: overlay,
+            if (_ready)
+              Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: _onPointerDown,
+                onPointerMove: _onPointerMove,
+                onPointerUp: _onPointerUp,
+                child: SceneView(
+                  world.scene,
+                  camera: world.camera,
+                  onTick: _tick,
+                  maxFrameRate: rate?.toDouble(),
+                  // Compiles every tier's shaders, so a change of tier in the
+                  // middle of a run never stalls a frame.
+                  warmUp: true,
+                  warmUpAllShadingTiers: true,
+                  warmUpExtraNodes: world.spares,
+                  onWarmUpProgress: (progress) {
+                    _warmth = progress.fraction;
+                    _beat.value++;
+                  },
+                  loadingBuilder: (_, _) => const SizedBox.expand(),
+                  children: [
+                    Builder(
+                      builder: (context) {
+                        world.calm = SceneScope.reducedMotionOf(context);
+                        return const SizedBox.shrink();
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ValueListenableBuilder(
+              valueListenable: _beat,
+              builder: (context, _, _) =>
+                  Stack(fit: StackFit.expand, children: _screens()),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _screens() {
+    final booted = saturate(_sinceBoot / 0.7);
+    final warmth = _sinceBoot > 0 ? 1.0 : Ease.outCubic(_warmth);
+    return [
+      switch (_phase) {
+        Phase.title => _title(),
+        Phase.playing => _score(),
+        Phase.over => _ending(),
+      },
+      if (_wipe < 1)
+        IgnorePointer(child: CustomPaint(painter: WipePainter(_wipe))),
+      if (_sheet > 0)
+        MenuSheet(
+          shown: _sheet,
+          settings: settings,
+          showSettings: _sheetMenu == Menu.settings,
+          tier: world.scene.renderQuality.effectiveTier,
+          onClose: _back,
+          onSettings: () => _open(Menu.settings),
+          onQuit: _quit,
+        ),
+      if (booted < 1)
+        IgnorePointer(
+          child: Opacity(
+            opacity: 1 - Ease.inOutQuad(booted),
+            child: CustomPaint(painter: BootPainter(warmth)),
+          ),
+        ),
+    ];
+  }
+
+  String _prompt(String action) =>
+      _touch ? 'Tap to $action' : 'Press space or click to $action';
+
+  Widget _title() {
+    double shown(double from) =>
+        world.calm ? 1 : Ease.outCubic((_phaseTime - from) / 0.7);
+    final beat = 0.9 + 0.1 * Ease.inOutSine(pingPong(_phaseTime));
+    final best = 'Best ${run.bestScore}   ·   ${run.bestDistance.floor()} m';
+    return SafeArea(
+      // Beside the runner on a wide view, below it on a tall one.
+      child: Align(
+        alignment: Alignment(world.tall > 0 ? 0 : -1, 1),
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: world.tall > 0
+                ? CrossAxisAlignment.center
+                : CrossAxisAlignment.start,
+            spacing: 12,
+            children: [
+              IgnorePointer(
+                child: Opacity(
+                  opacity: shown(2.6) * beat,
+                  child: Label(_prompt('run'), 20),
+                ),
+              ),
+              if (run.bestScore > 0)
+                Opacity(opacity: shown(2.6), child: Label(best, 14)),
+              Opacity(
+                opacity: shown(2.9),
+                child: PosterButton('Settings', () => _open(Menu.settings)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _score() {
+    final arrive = Ease.outBack((_phaseTime - 0.2) / 0.7);
+    final flag = _flag.value;
+    final tally = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        RollingNumber(run.viewDistance, 46),
+        const SizedBox(width: 22),
+        Transform.rotate(
+          angle: 0.785 + (_pop.value - 1) * 1.2,
+          child: Transform.scale(
+            scale: _pop.value,
+            child: Container(width: 12, height: 12, color: Palette.gold),
+          ),
+        ),
+        const SizedBox(width: 10),
+        RollingNumber(run.shards, 24),
+      ],
+    );
+    return SafeArea(
+      minimum: const EdgeInsets.all(14),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          IgnorePointer(
+            child: Transform.translate(
+              offset: Offset(0, -90 * (1 - arrive)),
+              child: Column(
+                children: [
+                  tally,
+                  // A banner for milestones, which spreads as it arrives.
+                  if (flag > 0.01)
+                    Opacity(
+                      opacity: saturate(flag),
+                      child: Label(_flagText, 15, spacing: 8 * flag),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          Align(
+            alignment: Alignment.topRight,
+            child: PosterButton('II', () => _open(Menu.pause)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _ending() {
+    final dark = remap(_phaseTime, 0.7, 1.5, 0, 0.5, clamp: true);
+    final shown = saturate((_phaseTime - 2.4) / 0.5);
+    final beat = 0.75 + 0.25 * math.sin(_phaseTime * 3);
+    return IgnorePointer(
+      child: ColoredBox(
+        color: Palette.night.withValues(alpha: dark),
+        child: SafeArea(
+          child: Column(
+            children: [
+              // High enough that the fallen runner shows below it.
+              const Spacer(),
+              RunTicket(run, t: _phaseTime, hour: world.hour.name),
+              const Spacer(flex: 6),
+              Opacity(
+                opacity: shown * beat,
+                child: Label(_prompt('run again'), 16),
+              ),
+              const SizedBox(height: 40),
+            ],
+          ),
         ),
       ),
     );
@@ -159,211 +476,61 @@ class _GameViewState extends State<GameView> {
   void _registerDevCommands() {
     Map<String, Object?> state() => {
       'phase': run.phase.name,
+      'menu': _menu.name,
+      'hour': world.hour.name,
+      'tier': world.scene.renderQuality.effectiveTier.name,
       'score': run.score,
       'best': run.bestScore,
       'distance': run.distance.floor(),
       'speed': run.speed.toStringAsFixed(1),
       'shards': run.shards,
+      'streak': run.streak,
       'lane': run.lane,
+      'learned': [settings.knowsSides, settings.knowsJump],
       'ahead': [
         for (final rock in run.obstacles)
           if (rock.at > run.distance && rock.at < run.distance + 60)
             {'kind': rock.kind.name, 'x': rock.x, 'at': rock.at.round()},
       ],
     };
-    void add(
-      String name,
-      String summary,
-      List<SceneDevArgument> arguments,
-      void Function(Map<String, Object?> args) action,
-    ) => SceneDevCommands.register(
-      SceneDevCommand(
-        name,
-        summary: summary,
-        arguments: arguments,
-        handler: (args) {
-          action(args);
-          return state();
+    const seed = SceneDevArgument('seed', SceneDevArgumentType.integer);
+    const from = SceneDevArgument('from', SceneDevArgumentType.number);
+    const key = SceneDevArgument('action', SceneDevArgumentType.string);
+    final commands = <String, (List<SceneDevArgument>, _Command)>{
+      'game.state': ([], (_) {}),
+      'game.pause': ([], (_) => _back()),
+      'game.input': (
+        [key],
+        (args) => _act(switch (args['action']) {
+          'left' => run.left,
+          'right' => run.right,
+          _ => run.jump,
+        }),
+      ),
+      // Any track from any distance, so every hour is one call away.
+      'game.start': (
+        [seed, from],
+        (args) {
+          _open(Menu.none);
+          final meters = (args['from'] as num? ?? 0).toDouble();
+          _begin(seed: args['seed'] as int?, from: meters);
         },
       ),
-    );
-
-    const seed = SceneDevArgument('seed', SceneDevArgumentType.integer);
-    const key = SceneDevArgument('action', SceneDevArgumentType.string);
-    add('game.state', 'Reports the run and the rocks ahead.', [], (_) {});
-    add('game.start', 'Begins a run, on a chosen track when given a seed.', [
-      seed,
-    ], (args) => run.start(seed: args['seed'] as int?));
-    add('game.input', 'Presses left, right or jump.', [key], (args) {
-      _act(switch (args['action']) {
-        'left' => run.left,
-        'right' => run.right,
-        _ => run.jump,
-      });
-    });
+    };
+    for (final MapEntry(key: name, value: (arguments, run))
+        in commands.entries) {
+      SceneDevCommands.register(
+        SceneDevCommand(
+          name,
+          arguments: arguments,
+          handler: (args) {
+            run(args);
+            return state();
+          },
+        ),
+      );
+    }
   }
 }
 
-/// All text shares one ink and a soft shadow that lifts it off the sky.
-class _Label extends StatelessWidget {
-  const _Label(
-    this.text,
-    this.size, {
-    this.weight = FontWeight.w600,
-    this.spacing = 0,
-    this.color = const Color(0xFFFFF6E8),
-  });
-
-  final String text;
-  final double size;
-  final FontWeight weight;
-  final double spacing;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Text(
-    text,
-    style: TextStyle(
-      color: color,
-      fontSize: size,
-      height: 1.2,
-      fontWeight: weight,
-      letterSpacing: spacing,
-      fontFeatures: const [FontFeature.tabularFigures()],
-      shadows: const [Shadow(color: Color(0x66401A20), blurRadius: 18)],
-    ),
-  );
-}
-
-/// The name of the game over the live canyon.
-class _Title extends StatelessWidget {
-  const _Title({required this.best, required this.touch});
-
-  final int best;
-  final bool touch;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 40),
-    child: Column(
-      children: [
-        const Spacer(flex: 2),
-        const FittedBox(
-          fit: BoxFit.scaleDown,
-          // The padding balances the space after the last letter.
-          child: Padding(
-            padding: EdgeInsets.only(left: 20),
-            child: _Label(
-              'SUNDOWN RUN',
-              64,
-              weight: FontWeight.w300,
-              spacing: 20,
-            ),
-          ),
-        ),
-        const Spacer(flex: 11),
-        _Label(touch ? 'Tap to run' : 'Press space or click to run', 20),
-        const SizedBox(height: 10),
-        _Label(
-          touch
-              ? 'Swipe to change lanes, swipe up to jump'
-              : 'Arrow keys or clicks to change lanes and jump',
-          14,
-          weight: FontWeight.w400,
-        ),
-        if (best > 0) ...[const SizedBox(height: 22), _Label('Best $best', 16)],
-      ],
-    ),
-  );
-}
-
-/// Distance and shards, quiet enough to read without looking up.
-class _Hud extends StatelessWidget {
-  const _Hud({required this.tally});
-
-  final ValueListenable<({int meters, int shards})> tally;
-
-  @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: tally,
-    builder: (context, tally, mark) => Align(
-      alignment: Alignment.topCenter,
-      child: Padding(
-        padding: const EdgeInsets.only(top: 22),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            _Label('${tally.meters} m', 44, weight: FontWeight.w300),
-            mark!,
-            _Label('${tally.shards}', 22),
-          ],
-        ),
-      ),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.only(left: 20, right: 9),
-      child: Transform.rotate(
-        angle: 0.785,
-        child: const SizedBox.square(
-          dimension: 11,
-          child: ColoredBox(color: Palette.shard),
-        ),
-      ),
-    ),
-  );
-}
-
-/// What the run came to. It waits for the tumble to play before fading in.
-class _ScoreCard extends StatelessWidget {
-  const _ScoreCard({required this.run, required this.touch});
-
-  final SundownRun run;
-  final bool touch;
-
-  @override
-  Widget build(BuildContext context) => TweenAnimationBuilder(
-    tween: Tween<double>(begin: 0, end: 1),
-    duration: const Duration(milliseconds: 1100),
-    curve: const Interval(0.45, 1, curve: Curves.easeOutCubic),
-    builder: (context, shown, child) => Opacity(opacity: shown, child: child),
-    child: Container(
-      width: double.infinity,
-      // Darkest behind the type, with no edge anywhere.
-      decoration: const BoxDecoration(
-        gradient: RadialGradient(
-          center: Alignment(0, -0.35),
-          radius: 0.8,
-          colors: [Color(0xE0241326), Color(0x66241326)],
-        ),
-      ),
-      child: SafeArea(
-        child: Column(
-          children: [
-            const Spacer(flex: 5),
-            _Label(
-              run.newBest ? 'NEW BEST' : 'SCORE',
-              13,
-              spacing: 6,
-              color: run.newBest ? Palette.shard : const Color(0xFFFFF6E8),
-            ),
-            _Label('${run.score}', 104, weight: FontWeight.w200),
-            const SizedBox(height: 6),
-            _Label(
-              '${run.distance.floor()} m   ·   ${run.shards} shards   ·   '
-              'best ${run.bestScore}',
-              16,
-              weight: FontWeight.w400,
-            ),
-            const Spacer(flex: 10),
-            _Label(
-              touch ? 'Tap to run again' : 'Press space or click to run again',
-              16,
-              weight: FontWeight.w400,
-            ),
-            const SizedBox(height: 44),
-          ],
-        ),
-      ),
-    ),
-  );
-}
+typedef _Command = void Function(Map<String, Object?> args);
