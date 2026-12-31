@@ -19,7 +19,7 @@ Future<Uint8List> fetchModelBytes(
   final init = web.RequestInit();
   if (headers != null) {
     final requestHeaders = web.Headers();
-    headers.forEach(requestHeaders.set);
+    headers.forEach((name, value) => requestHeaders.set(name, value));
     init.headers = requestHeaders;
   }
   final response = await web.window.fetch(url.toJS, init).toDart;
