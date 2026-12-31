@@ -1,4 +1,5 @@
 dependencies:
+  scene_text: ^0.1.0
   shared_preferences: ^2.3.0
 assets:
   - assets/fonts/
