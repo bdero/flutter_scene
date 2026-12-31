@@ -85,6 +85,7 @@ import 'material/physical_material_variant.dart'
         physicalShaderChunksLoad;
 import 'material/on_demand_shader_bundle.dart';
 import 'material/parallax_shaders.dart' show initializeParallaxShaderLibrary;
+import 'material/triplanar_shaders.dart' show triplanarShaderBundle;
 import 'material/shader_interface.dart'
     show stageInterfacesLoad, stageInterfacesPending;
 import 'memory_pressure.dart';
@@ -501,10 +502,11 @@ base class Scene implements SceneGraph {
   /// extensions (clearcoat, sheen, transmission, and the rest) and
   /// [ShadowCatcherMaterial]. [parallaxOcclusion] loads the shaders behind
   /// [PhysicallyBasedMaterial.parallaxScale], which load only when asked for
-  /// since few scenes use them. [canvas] loads the shaders text and 2D
-  /// drawing use, likewise loaded only when asked for. [points] loads the
-  /// shaders of `PointsComponent`, `EyeDomeLighting` and splat picking, which
-  /// load the same way. [terrain] loads the
+  /// since few scenes use them. [triplanar] does the same for the shaders
+  /// behind [PhysicallyBasedMaterial.triplanarScale]. [canvas] loads the
+  /// shaders text and 2D drawing use, likewise loaded only when asked for.
+  /// [points] loads the shaders of `PointsComponent`, `EyeDomeLighting` and
+  /// splat picking, which load the same way. [terrain] loads the
   /// shaders of `TerrainComponent`. [smaa] loads the tables
   /// [AntiAliasingMode.smaa] needs. [compute] loads the compute shaders
   /// behind [IrradianceFeed.rayTraced] and compute skinning, where the device
@@ -539,6 +541,7 @@ base class Scene implements SceneGraph {
   static Future<void> preload({
     bool physicalMaterials = true,
     bool parallaxOcclusion = false,
+    bool triplanar = false,
     bool canvas = false,
     bool points = false,
     bool terrain = false,
@@ -557,6 +560,7 @@ base class Scene implements SceneGraph {
       initializeStaticResources(),
       if (physicalMaterials) initializePhysicalMaterialResources(),
       if (parallaxOcclusion) initializeParallaxShaderLibrary(),
+      if (triplanar) triplanarShaderBundle.initialize(),
       if (canvas) initializeCanvasShaderLibrary(),
       if (points) initializePointsShaderLibrary(),
       if (terrain) TerrainMaterial.preload(),

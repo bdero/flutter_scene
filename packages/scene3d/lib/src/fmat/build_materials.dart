@@ -313,6 +313,13 @@ Future<void> buildBundledPhysicalMaterials({
       compiledOutMaterialFeatures.contains(MaterialFeature.parallaxOcclusion)
       ? const {}
       : const {'PhysicalOpaque'},
+  // Triplanar mapping goes on opaque surfaces too.
+  // TODO(triplanar-transmission): generate the axis for PhysicalTransmission
+  // if a refractive surface with no UVs comes up.
+  triplanarVariantMaterials:
+      compiledOutMaterialFeatures.contains(MaterialFeature.triplanar)
+      ? const {}
+      : const {'PhysicalOpaque'},
   // Text twins are drawn only with the canvas bundle's glyph shaders.
   textVariants: !compiledOutMaterialFeatures.contains(MaterialFeature.canvas),
   sourceRoot: sourceRoot,
@@ -365,6 +372,7 @@ Future<void> _buildMaterials({
   bool generateShadowVariants = false,
   Set<String> lightmapVariantMaterials = const {},
   Set<String> parallaxVariantMaterials = const {},
+  Set<String> triplanarVariantMaterials = const {},
   bool textVariants = true,
   Uri? sourceRoot,
   String? owner,
@@ -531,6 +539,7 @@ Future<void> _buildMaterials({
       '${describeCompiledOutLightingFeatures(compiledOutLightingFeatures)} '
       'lightmaps=${(lightmapVariantMaterials.toList()..sort()).join(',')} '
       'parallax=${(parallaxVariantMaterials.toList()..sort()).join(',')} '
+      'triplanar=${(triplanarVariantMaterials.toList()..sort()).join(',')} '
       'text=$textVariants index=defines${chunked ? ' chunks=2' : ''}',
     ),
   );
@@ -654,6 +663,9 @@ Future<void> _buildMaterials({
             compiled.material.shadingModel != FmatShadingModel.unlit,
         generateParallaxVariant:
             parallaxVariantMaterials.contains(entryName) &&
+            compiled.material.shadingModel != FmatShadingModel.unlit,
+        generateTriplanarVariant:
+            triplanarVariantMaterials.contains(entryName) &&
             compiled.material.shadingModel != FmatShadingModel.unlit,
         generateTextVariant: textVariants,
         debugViews: debugViews,
@@ -1015,6 +1027,7 @@ Map<String, String> emitFragmentShaderVariants(
   required bool generateShadowVariant,
   bool generateLightmapVariant = false,
   bool generateParallaxVariant = false,
+  bool generateTriplanarVariant = false,
   bool generateTextVariant = true,
   bool debugViews = false,
   Set<LightingFeature> compiledOutLightingFeatures = const {},
@@ -1060,6 +1073,7 @@ Map<String, String> emitFragmentShaderVariants(
     shadowTwins: generateShadowVariant,
     lightmapTwin: generateLightmapVariant && material.environmentLighting,
     parallaxTwin: generateParallaxVariant,
+    triplanarTwin: generateTriplanarVariant,
     textTwin: material.text && generateTextVariant,
   );
   return <String, String>{

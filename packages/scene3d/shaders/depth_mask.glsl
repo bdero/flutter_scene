@@ -69,6 +69,7 @@ bool ParallaxSilhouetteKeeps() {
 // Samples mask_texture, discards below the alpha cutoff, and returns the raw
 // sRGB texel so callers can reuse it without a second fetch.
 vec4 SampleDepthAlphaMask() {
+  SLOT_MAPPING_BEGIN
 #ifdef FLUTTER_SCENE_PARALLAX_SILHOUETTE
   // Decided before any discard, since the march takes derivatives.
   bool keep = ParallaxSilhouetteKeeps();

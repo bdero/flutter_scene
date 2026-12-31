@@ -107,6 +107,21 @@ final _parallaxClearcoatDefinition = FmatMaterial.define(
     PhysicallyBasedFeature.clearcoat,
   },
 );
+final _triplanarDefinition = FmatMaterial.define(
+  PhysicallyBasedMaterial.source,
+  features: const {
+    PhysicallyBasedFeature.normalMap,
+    PhysicallyBasedFeature.triplanar,
+  },
+);
+final _triplanarClearcoatDefinition = FmatMaterial.define(
+  PhysicallyBasedMaterial.source,
+  features: const {
+    PhysicallyBasedFeature.normalMap,
+    PhysicallyBasedFeature.triplanar,
+    PhysicallyBasedFeature.clearcoat,
+  },
+);
 
 /// A deterministic smoke scene: a builder that produces a [Scene] and the
 /// camera to view it from. No animation, no wall-clock input.
@@ -648,6 +663,24 @@ MeshGeometry _lightmapQuad() => MeshGeometry.fromArrays(
       content: TextureContent.normal,
     ),
   );
+}
+
+/// An opaque blue and a clear cell in turn, four cells a side, for an alpha
+/// mask whose holes show where a slot was read.
+Texture2D _holeCheckerTexture() {
+  const size = 64, cells = 4;
+  final pixels = Uint8List(size * size * 4);
+  for (var y = 0; y < size; y++) {
+    for (var x = 0; x < size; x++) {
+      final solid = ((x * cells ~/ size) + (y * cells ~/ size)).isEven;
+      final i = (y * size + x) * 4;
+      pixels[i] = 40;
+      pixels[i + 1] = 90;
+      pixels[i + 2] = 220;
+      pixels[i + 3] = solid ? 255 : 0;
+    }
+  }
+  return Texture2D.fromPixels(pixels, size, size);
 }
 
 /// Lightmaps sample raw linear radiance, so no mip chain (which would average
@@ -4363,6 +4396,88 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
     );
     return (scene: scene, camera: _shadowCamera());
   }, preload: () => Scene.preload(parallaxOcclusion: true)),
+  // Triplanar mapping on posts three times as tall as they are wide, over a
+  // ground that catches their shadows. Far left, bricks by the mesh's UVs,
+  // stretched up the tall faces. Next, the same textures by triplanar
+  // projection, square on every face. Then a sphere on the physical shader
+  // (a clearcoat puts it there), and last a post cut by an alpha mask read
+  // the same way, whose holes show in its shadow too.
+  SmokeScene('triplanar', () {
+    final scene = Scene();
+    scene.add(
+      _directionalLightNode(
+        vm.Vector3(-0.7, -1.0, 0.45),
+        // Sharp enough that the holes in the cut post show in its shadow.
+        DirectionalLight(
+          intensity: 3.0,
+          castsShadow: true,
+          shadowMaxDistance: 20.0,
+          shadowSoftness: 0.01,
+        ),
+      ),
+    );
+    scene.add(
+      Node(
+        mesh: Mesh(
+          PlaneGeometry(width: 3.0, depth: 3.0),
+          PhysicallyBasedMaterial()
+            ..baseColorFactor = vm.Vector4(0.75, 0.75, 0.75, 1.0)
+            ..metallicFactor = 0.0
+            ..roughnessFactor = 0.9
+            ..vertexColorWeight = 0.0,
+        ),
+      ),
+    );
+    final bricks = _brickTextures();
+    PhysicallyBasedMaterial brick(
+      double triplanarScale, {
+      bool clearcoat = false,
+    }) =>
+        PhysicallyBasedMaterial(
+            definition: clearcoat
+                ? _triplanarClearcoatDefinition
+                : _triplanarDefinition,
+            baseColorTexture: bricks.color,
+            normalTexture: bricks.normalHeight,
+          )
+          ..metallicFactor = 0.0
+          ..roughnessFactor = 0.75
+          ..vertexColorWeight = 0.0
+          ..triplanarScale = triplanarScale;
+    void post(double x, PhysicallyBasedMaterial material) {
+      scene.add(
+        Node(mesh: Mesh(CuboidGeometry(vm.Vector3(0.4, 1.2, 0.4)), material))
+          ..localTransform =
+              vm.Matrix4.translation(vm.Vector3(x, 0.6, 0)) *
+              vm.Matrix4.rotationY(0.5),
+      );
+    }
+
+    post(-1.05, brick(0.0));
+    post(-0.4, brick(1.0));
+    scene.add(
+      Node(
+        mesh: Mesh(
+          SphereGeometry(radius: 0.35),
+          brick(1.0, clearcoat: true)..clearcoat = 0.6,
+        ),
+      )..localTransform = vm.Matrix4.translation(vm.Vector3(0.35, 0.35, 0.3)),
+    );
+    post(
+      1.05,
+      PhysicallyBasedMaterial(
+          definition: _triplanarDefinition,
+          baseColorTexture: _holeCheckerTexture(),
+        )
+        ..metallicFactor = 0.0
+        ..roughnessFactor = 0.6
+        ..vertexColorWeight = 0.0
+        ..alphaMode = AlphaMode.mask
+        ..doubleSided = true
+        ..triplanarScale = 1.0,
+    );
+    return (scene: scene, camera: _shadowCamera());
+  }, preload: () => Scene.preload(triplanar: true)),
   // Text drawn in the scene from glyph outlines: a metallic line standing on
   // a floor that catches its glyph-shaped shadow, an unlit two-color line
   // above it with an underline, a strikethrough and an overline, a label

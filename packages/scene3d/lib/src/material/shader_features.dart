@@ -207,6 +207,15 @@ enum ShaderFeature3D implements ShaderFeature {
     ShaderFeatureKind.optional,
     define: 'FLUTTER_SCENE_NO_PHYSICAL_ANISOTROPY',
     defineWhenOff: true,
+  ),
+
+  /// Reads every texture slot by triplanar projection in place of the
+  /// mesh's UVs. Last, so the bits of the features above stay where they
+  /// were.
+  triplanar(
+    ShaderFeatureGroup.material,
+    ShaderFeatureKind.layout,
+    define: 'FLUTTER_SCENE_TRIPLANAR',
   );
 
   const ShaderFeature3D(
@@ -241,10 +250,11 @@ enum ShaderFeature3D implements ShaderFeature {
   @override
   List<ShaderFeature> get implies => const [];
 
-  // Glyph quads carry no lightmap coordinates and march no parallax.
+  // Glyph quads carry no lightmap coordinates, march no parallax and are
+  // read by their own UVs.
   @override
   List<ShaderFeature> get excludes => switch (this) {
-    text => const [lightmap, parallaxOcclusion],
+    text => const [lightmap, parallaxOcclusion, triplanar],
     _ => const [],
   };
 

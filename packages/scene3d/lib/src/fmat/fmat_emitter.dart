@@ -250,6 +250,14 @@ const String kParallaxOcclusionDefine = 'FLUTTER_SCENE_PARALLAX_OCCLUSION';
 /// The bundle entry name of [entryName]'s parallax occlusion twin.
 String parallaxEntryName(String entryName) => '${entryName}Parallax';
 
+/// Compiles triplanar mapping into a material's shaded entries (see
+/// `shaders/material_slots.glsl`), declaring the engine's `TriplanarInfo`
+/// block. Only a material that reads its slots through that file has one.
+const String kTriplanarDefine = 'FLUTTER_SCENE_TRIPLANAR';
+
+/// The bundle entry name of [entryName]'s triplanar twin.
+String triplanarEntryName(String entryName) => '${entryName}Triplanar';
+
 /// Compiles a material's text variant (see `FmatDocument.text`), which
 /// shades glyph quads: `text.glsl` is included, `Surface()` can test for it,
 /// and the output is multiplied by glyph coverage.

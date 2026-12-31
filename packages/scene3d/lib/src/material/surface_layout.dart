@@ -18,7 +18,10 @@ enum SurfaceLayout {
   lightmap('Lightmap', ShaderFeature3D.lightmap),
 
   /// Parallax occlusion.
-  parallax('Parallax', ShaderFeature3D.parallaxOcclusion);
+  parallax('Parallax', ShaderFeature3D.parallaxOcclusion),
+
+  /// Every slot read by triplanar projection.
+  triplanar('Triplanar', ShaderFeature3D.triplanar);
 
   const SurfaceLayout(this.suffix, this.feature);
 

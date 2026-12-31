@@ -23,6 +23,7 @@ import 'physical_material.dart';
 import 'physically_based_material.dart' show AlphaMode, TextureTransform;
 import 'fmat_material.dart';
 import 'surface_layout.dart';
+import 'triplanar_shaders.dart' show bindTriplanarInfo;
 import 'shader_features.dart'
     show ShaderFeature3D, physicalExtensionFeatureBits;
 import 'package:scene3d/src/material/shader_interface.dart'
@@ -460,6 +461,8 @@ class PhysicalMaterialVariant extends FmatMaterial {
     _parallaxMaxSteps = descriptor.parallaxMaxSteps;
     _parallaxShadowStrength = descriptor.parallaxShadowStrength;
     _parallaxSilhouette = descriptor.parallaxSilhouette;
+    _triplanarScale = descriptor.triplanarScale;
+    _triplanarSharpness = descriptor.triplanarSharpness;
     _reflectionRoughnessTexture = descriptor.metallicRoughnessTexture;
     _reflectionRoughnessFactor = descriptor.roughness;
     _reflectionMetallicFactor = descriptor.metallic;
@@ -488,6 +491,8 @@ class PhysicalMaterialVariant extends FmatMaterial {
   int _parallaxMaxSteps = 32;
   double _parallaxShadowStrength = 0.0;
   ParallaxSilhouette? _parallaxSilhouette;
+  double _triplanarScale = 0.0;
+  double _triplanarSharpness = 4.0;
   PhysicalTexture _reflectionRoughnessTexture = PhysicalTexture();
   double _reflectionRoughnessFactor = 1.0;
   double _reflectionMetallicFactor = 0.0;
@@ -537,6 +542,15 @@ class PhysicalMaterialVariant extends FmatMaterial {
     Lighting lighting,
   ) {
     super.bind(pass, transientsBuffer, lighting);
+    if (layout == SurfaceLayout.triplanar) {
+      bindTriplanarInfo(
+        pass,
+        fragmentShaderForLighting(lighting),
+        transientsBuffer,
+        scale: _triplanarScale,
+        sharpness: _triplanarSharpness,
+      );
+    }
     if (!parallax) return;
     bindParallaxInfo(
       pass,

@@ -481,6 +481,10 @@ ShaderPlan3D planShaders3D(
     if (standard) ('Standard', 0),
     if (lightmap) ('StandardLightmap', ShaderFeature3D.lightmap.bit),
     if (parallax) ('StandardParallax', ShaderFeature3D.parallaxOcclusion.bit),
+    // TODO(shader-variants-triplanar): plan the triplanar families too, the
+    // standard one here and PhysicalOpaque's twins below, from a material
+    // with triplanarScale set (scene_file_content reads it already). Until
+    // then a triplanar draw uses the generic triplanar entries.
   ]) {
     for (final set in lightingSets) {
       for (final shadows in set.shadowOptions) {

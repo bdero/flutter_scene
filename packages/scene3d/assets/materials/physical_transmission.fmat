@@ -61,9 +61,9 @@ material {
 }
 
 fragment {
-// This material runs no parallax march, so its slots stay where the UVs put
+// This material has no mapped twins, so its slots stay where the UVs put
 // them under every define.
-#define FLUTTER_SCENE_SLOTS_UNDISPLACED
+#define FLUTTER_SCENE_SLOTS_FROM_MESH_UVS
 #include <material_slots.glsl>
 
   vec3 VolumeTransmissionRay(vec3 normal, float thickness, float ior) {

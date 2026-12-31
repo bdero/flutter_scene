@@ -45,6 +45,9 @@ enum SurfacePass {
 /// The define that cuts a parallax silhouette into the surface passes.
 const String parallaxSilhouetteDefine = 'FLUTTER_SCENE_PARALLAX_SILHOUETTE';
 
+/// The define that reads the surface passes' slots by triplanar projection.
+const String triplanarDefine = 'FLUTTER_SCENE_TRIPLANAR';
+
 /// The surface pass entries of the feature family named [family], by entry
 /// name, each the pass's source under [defines].
 Map<String, Object?> surfacePassManifestEntries(
@@ -60,10 +63,14 @@ Map<String, Object?> surfacePassManifestEntries(
 };
 
 /// The surface pass entries of the engine bundle [bundle], by entry name. The
-/// parallax bundle holds the silhouette's. Empty for any other bundle.
+/// parallax bundle holds the silhouette's and the triplanar bundle its own.
+/// Empty for any other bundle.
 Map<String, Object?> surfaceManifestEntries(String bundle) => switch (bundle) {
   'parallax' => surfacePassManifestEntries('Parallax', const [
     parallaxSilhouetteDefine,
+  ]),
+  'triplanar' => surfacePassManifestEntries('Triplanar', const [
+    triplanarDefine,
   ]),
   _ => const {},
 };
@@ -76,12 +83,12 @@ Map<String, Object?> generatedManifestEntries(String bundle) => {
 };
 
 /// The standard lit entries of the engine bundle [bundle] (`base`,
-/// `parallax` or `canvas`), by entry name, each the standard source under
-/// the defines of its shader key. Empty for any other bundle.
+/// `parallax`, `triplanar` or `canvas`), by entry name, each the standard
+/// source under the defines of its shader key. Empty for any other bundle.
 ///
 /// The base bundle holds the plain and lightmapped families, the parallax
-/// bundle the parallax occlusion one, and the canvas bundle the entries
-/// that shade glyph quads, which every family shares.
+/// and triplanar bundles their own, and the canvas bundle the entries that
+/// shade glyph quads, which every family shares.
 Map<String, Object?> standardManifestEntries(String bundle) {
   bool text(String name) => name.startsWith('StandardText');
   final variants = switch (bundle) {
@@ -95,6 +102,10 @@ Map<String, Object?> standardManifestEntries(String bundle) {
     'parallax' => standardFragmentVariants(
       'StandardParallax',
       ShaderFeature3D.parallaxOcclusion.bit,
+    ).where((variant) => !text(variant.name)),
+    'triplanar' => standardFragmentVariants(
+      'StandardTriplanar',
+      ShaderFeature3D.triplanar.bit,
     ).where((variant) => !text(variant.name)),
     'canvas' => standardFragmentVariants(
       'Standard',

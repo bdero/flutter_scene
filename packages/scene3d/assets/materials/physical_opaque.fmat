@@ -115,6 +115,7 @@ fragment {
   }
 
   void Surface(inout MaterialInputs material) {
+    SLOT_MAPPING_BEGIN
 #ifdef FLUTTER_SCENE_PARALLAX_OCCLUSION
     // One parallax march in the normal slot's UVs, carried back to raw
     // channel space so every slot applies its own transform on top. Only the
@@ -232,18 +233,18 @@ fragment {
     // TODO(parallax-clearcoat-normal): sample the clearcoat normal at the
     // parallax hit too, which needs a displaced PerturbNormal per slot.
     if (material_params.feature_a == 7) {
-      material.clearcoat_normal = PerturbNormal(
-          feature_texture_a, GetWorldNormal(), v_viewvector, feature_a_uv,
+      material.clearcoat_normal = SLOT_NORMAL_UNDISPLACED(
+          feature_texture_a, GetWorldNormal(), feature_a_uv,
           material_params.clearcoat_normal_scale);
     }
     if (material_params.feature_b == 7) {
-      material.clearcoat_normal = PerturbNormal(
-          feature_texture_b, GetWorldNormal(), v_viewvector, feature_b_uv,
+      material.clearcoat_normal = SLOT_NORMAL_UNDISPLACED(
+          feature_texture_b, GetWorldNormal(), feature_b_uv,
           material_params.clearcoat_normal_scale);
     }
     if (material_params.feature_c == 7) {
-      material.clearcoat_normal = PerturbNormal(
-          feature_texture_c, GetWorldNormal(), v_viewvector, feature_c_uv,
+      material.clearcoat_normal = SLOT_NORMAL_UNDISPLACED(
+          feature_texture_c, GetWorldNormal(), feature_c_uv,
           material_params.clearcoat_normal_scale);
     }
     PrepareMaterial(material);

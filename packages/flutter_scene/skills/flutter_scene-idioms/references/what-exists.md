@@ -335,6 +335,14 @@ one with `buildTextures(parallaxHeights:)`). `parallaxMaxSteps` (32, 4 to 64), `
 `.tiles(size)` cut the outline and shadows). Its shaders load on first use, so a one-shot render awaits
 `Scene.preload(parallaxOcclusion: true)`.
 
+Triplanar mapping: `triplanarScale` (0.0, off; repeats per world unit) projects every texture slot along
+the three world axes, for a mesh with no UVs or stretched ones (terrain, rocks, level blocks). Needs
+`PhysicallyBasedFeature.triplanar` in the definition. `triplanarSharpness` (4.0, 1 to 64) narrows the
+blend. World space only, so the texture slides across a mesh that moves, and slot UV transforms are not
+applied. A lightmap or transmission draws by UVs, and `parallaxScale` is ignored with it. Its shaders
+load on first use, so a one-shot render awaits `Scene.preload(triplanar: true)`. In a custom `.fmat`,
+`#include <triplanar.glsl>` gives `SampleTriplanar` and `SampleTriplanarNormal`.
+
 `isOpaque()` is false when `transmission > 0`, `alphaMode == blend`, or `baseColorFactor.a < 1.0`.
 
 `AlphaMode` = `opaque` | `mask` | `blend`. `TextureTransform({offset, scale, rotation})` (glTF

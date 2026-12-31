@@ -81,6 +81,8 @@ class PhysicalMaterialDescriptor {
     this.parallaxMaxSteps = 32,
     this.parallaxShadowStrength = 0.0,
     this.parallaxSilhouette,
+    this.triplanarScale = 0.0,
+    this.triplanarSharpness = 4.0,
     this.alphaMode = AlphaMode.opaque,
     this.alphaCutoff = 0.5,
     this.doubleSided = false,
@@ -275,6 +277,12 @@ class PhysicalMaterialDescriptor {
 
   /// Where the parallax relief's outline is cut, or null for none.
   final ParallaxSilhouette? parallaxSilhouette;
+
+  /// Texture repeats per world unit under triplanar mapping, 0 for mesh UVs.
+  final double triplanarScale;
+
+  /// How tightly the three triplanar projections blend.
+  final double triplanarSharpness;
 
   /// Alpha interpretation.
   final AlphaMode alphaMode;

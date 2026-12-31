@@ -138,11 +138,11 @@ void main() async {
   // The standard lit entries and the surface passes, which the build writes
   // from the feature registry in place of a source file each.
   final standard = {
-    for (final bundle in ['base', 'parallax', 'canvas'])
+    for (final bundle in ['base', 'parallax', 'triplanar', 'canvas'])
       ...generatedManifestEntries(bundle),
   };
   test('the build writes entries from the registry to check', () {
-    expect(standard, hasLength(32));
+    expect(standard, hasLength(44));
   });
   for (final debugViews in [false, true]) {
     final suffix = debugViews ? ' with debug views' : '';
