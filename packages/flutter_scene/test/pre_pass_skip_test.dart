@@ -1094,6 +1094,44 @@ void main() {
       expect(script(), isTrue, reason: 'the skipping walk writes it too');
     });
 
+    test('a scene skips settled nodes and shows a material once loaded', () {
+      final Scene scene;
+      try {
+        scene = Scene();
+      } catch (error) {
+        markTestSkipped('a Scene needs a GPU');
+        return;
+      }
+      final material = pendingFmat();
+      final loading = _meshNode('loading', _FakeGeometry(), material);
+      final still = _meshNode('still', _FakeGeometry(), _FakeMaterial());
+      scene.root
+        ..add(loading)
+        ..add(Node(name: 'group')..add(still));
+      int tick() {
+        final before = Node.debugPrePassVisits;
+        scene.update(_frame);
+        return Node.debugPrePassVisits - before;
+      }
+
+      tick();
+      tick();
+      expect(tick(), 2, reason: 'the root and the loading node');
+      expect(_itemOf(scene.renderScene, loading).visible, isFalse);
+      material.adoptLoaded(
+        fragmentShader: _FakeShader(),
+        metadata: _decalMetadata,
+      );
+      tick();
+      expect(_itemOf(scene.renderScene, loading).visible, isTrue);
+      tick();
+      expect(tick(), 0, reason: 'everything settled');
+      still.renderOrder = 3;
+      expect(tick(), 3, reason: 'the root, the group and the node');
+      expect(_itemOf(scene.renderScene, still).renderOrder, 3);
+      scene.dispose();
+    });
+
     test('a node subclass has its pre-pass run every frame', () {
       final custom = _PerFrameNode(name: 'custom');
       final still = _meshNode('still', _FakeGeometry(), _FakeMaterial());
