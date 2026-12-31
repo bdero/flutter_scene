@@ -4,10 +4,11 @@
 /// build (textures, its own shader bundles) calls [buildWebAssets] from a
 /// script of its own.
 ///
-/// VM only. It uses `dart:io`.
+/// VM only. It uses `dart:io`, and on the web every function here throws.
 library;
 
 export 'src/standalone/web_build.dart'
+    if (dart.library.js_interop) 'src/standalone/web_build_unsupported.dart'
     show
         WebAssetBuild,
         buildDefaultWebAssets,
