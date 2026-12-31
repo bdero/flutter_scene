@@ -115,6 +115,10 @@
     "type": "fragment",
     "file": "shaders/flutter_scene_god_rays.frag"
   },
+  "GodRaysCompositeFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_god_rays_composite.frag"
+  },
   "ScreenDistortionFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_screen_distortion.frag"

@@ -23,6 +23,19 @@ Future<({int centre, int side})> _beam(
   SpotLight spot, {
   bool occluder = false,
 }) async {
+  final row = await _beamRow(spot, occluder: occluder);
+  return (centre: row[_size ~/ 2], side: row[1]);
+}
+
+// The red channel along a row below the middle of the same view.
+// [foregroundEdge] puts a black box near the camera, covering everything to
+// the left of that world x.
+Future<List<int>> _beamRow(
+  SpotLight spot, {
+  bool occluder = false,
+  double? foregroundEdge,
+  double resolutionScale = 0.5,
+}) async {
   final scene = Scene()
     ..environment = EnvironmentMap.empty()
     ..add(
@@ -50,8 +63,20 @@ Future<({int centre, int side})> _beam(
       ),
     );
   }
+  if (foregroundEdge != null) {
+    scene.add(
+      Node(
+        localTransform: Matrix4.translationValues(foregroundEdge - 2, 1, 3),
+        mesh: Mesh(
+          CuboidGeometry(Vector3(4, 4, 0.1)),
+          UnlitMaterial()..baseColorFactor = Vector4(0, 0, 0, 1),
+        ),
+      )..shadowCastingMode = ShadowCastingMode.off,
+    );
+  }
   scene.godRays
     ..enabled = true
+    ..resolutionScale = resolutionScale
     ..anisotropy = 0.0
     ..density = 1.0
     ..intensity = 1.0
@@ -73,10 +98,12 @@ Future<({int centre, int side})> _beam(
     image.dispose();
   }
   scene.dispose();
-  int at(int column, int row) => bytes.getUint8((row * _size + column) * 4);
   // Below the occluder's rows.
   const row = _size * 5 ~/ 8;
-  return (centre: at(_size ~/ 2, row), side: at(1, row));
+  return [
+    for (var column = 0; column < _size; column++)
+      bytes.getUint8((row * _size + column) * 4),
+  ];
 }
 
 SpotLight _spot({
@@ -135,6 +162,29 @@ void main() {
     final blocked = await _beam(_spot(castsShadow: true), occluder: true);
     expect(open.centre, greaterThan(40));
     expect(blocked.centre, lessThan(open.centre ~/ 4));
+  }, skip: noGpu);
+
+  test('a half-size march does not spill onto nearer geometry', () async {
+    // The box's edge crosses the beam, at three offsets about a pixel apart
+    // so it cannot always fall between two marched texels.
+    for (final edge in [-0.1, -0.04, 0.02]) {
+      final full = await _beamRow(
+        _spot(),
+        foregroundEdge: edge,
+        resolutionScale: 1.0,
+      );
+      final half = await _beamRow(_spot(), foregroundEdge: edge);
+      expect(full.reduce((a, b) => a > b ? a : b), greaterThan(40));
+      for (var column = 0; column < _size; column++) {
+        if (full[column] < 8) {
+          expect(
+            half[column],
+            lessThan(16),
+            reason: 'edge $edge, column $column',
+          );
+        }
+      }
+    }
   }, skip: noGpu);
 
   test("the beam carries the spot's cookie", () async {

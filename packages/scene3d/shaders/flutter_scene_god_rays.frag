@@ -1,17 +1,17 @@
-// Directional volumetric god rays (crepuscular rays) as a full-screen
-// post-process. Marches the view ray from the camera to the depth-buffer
-// surface, sampling the directional light's cascaded shadow map per step to
-// decide where sunlight reaches and what colored casters tint it, and
-// accumulates single-scattering with a Henyey-Greenstein phase and
-// Beer-Lambert extinction. The in-scattered light is added to the linear-HDR
-// scene color before tone mapping.
+// Volumetric god rays (crepuscular rays), marched at a fraction of the view's
+// size. Marches the view ray from the camera to the depth-buffer surface,
+// sampling the directional light's cascaded shadow map per step to decide
+// where sunlight reaches and what colored casters tint it, and accumulates
+// single-scattering with a Henyey-Greenstein phase. Spots that ask add their
+// cones the same way. flutter_scene_god_rays_composite.frag adds the result
+// to the scene color.
 //
-// Runs through the custom-pass API: `input_color` is the scene color,
-// `input_depth` the engine's linear (view-space) depth, `input_shadow` the
-// cascaded shadow atlas, with PostCameraInfo/PostShadowInfo describing how to
-// reconstruct world positions and sample the cascades.
+// Runs through the custom-pass API: `input_depth` is the engine's linear
+// (view-space) depth and `input_shadow` the shadow atlas, with
+// PostCameraInfo/PostShadowInfo describing how to reconstruct world positions
+// and sample the cascades. Writes the in-scattered light in rgb and the depth
+// it marched to in a.
 
-uniform sampler2D input_color;
 uniform sampler2D input_depth;
 uniform sampler2D input_shadow;
 // The scene's light table, twelve texels a row (see punctual_lights.dart).
@@ -82,11 +82,14 @@ const float kShadowBias = 0.0015;
 #include <spot_cookie.glsl>
 #include <view_projection.glsl>
 
-// Reconstructs the view-space position at [uv] from the linear depth (the eye
+// What a half float holds, which is what the marched depth is stored in.
+const float kMaxStoredDepth = 60000.0;
+
+// Reconstructs the view-space position at [uv] from its linear depth (the eye
 // at the origin looking down +forward; see PostCameraInfo).
-vec3 ViewPositionAt(vec2 uv) {
+vec3 ViewPositionAt(vec2 uv, float linear_depth) {
   return ViewPositionFromUv(
-      uv, texture(input_depth, uv).r, cam.projection.xy,
+      uv, linear_depth, cam.projection.xy,
       vec3(cam.camera_right.w, cam.camera_up.w, cam.camera_forward.w));
 }
 
@@ -294,7 +297,7 @@ float DitherNoise(vec2 frag) {
 }
 
 void main() {
-  vec4 scene = texture(input_color, v_uv);
+  float linear_depth = texture(input_depth, v_uv).r;
 
   float density = god.params0.y;
   int steps = int(god.params0.w + 0.5);
@@ -303,7 +306,7 @@ void main() {
   // The ray from the camera to the reconstructed surface (clamped to the fog
   // range). Where no geometry drew (depth at the far plane) the ray still
   // marches the full range, so shafts cross the open sky.
-  vec3 view_pos = ViewPositionAt(v_uv);
+  vec3 view_pos = ViewPositionAt(v_uv, linear_depth);
   vec3 world_end = cam.camera_position.xyz +
                    cam.camera_right.xyz * view_pos.x +
                    cam.camera_up.xyz * view_pos.y +
@@ -370,8 +373,6 @@ void main() {
   // The shaft color is the god-rays color directly (default white), not the
   // light's direct radiance: a shadow-only sun (intensityScale 0, all lighting
   // from the IBL) has zero direct color, but its shafts should still show.
-  // Additive single-scattering: adds light along the view path; coverage
-  // (alpha) is unchanged. Premultiplied HDR, before tone mapping.
   // Shafts fade with the light's shadow strength, reaching none at 0, where
   // the cascades stop rendering and this pass is skipped.
   vec3 in_scatter = god.color.rgb * avg_lit * phase * density * god.params0.x *
@@ -393,5 +394,5 @@ void main() {
         strength * SpotInScatter(row, ray_origin, ray_dir, ray_len, g, noise);
   }
   in_scatter += spot_scatter * density * god.params0.x;
-  frag_color = vec4(scene.rgb + in_scatter, scene.a);
+  frag_color = vec4(in_scatter, min(linear_depth, kMaxStoredDepth));
 }

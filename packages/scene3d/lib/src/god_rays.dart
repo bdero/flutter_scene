@@ -50,6 +50,12 @@ class GodRaysSettings {
   /// keeps far pixels from marching the whole depth range.
   double maxDistance = 200.0;
 
+  /// The size the rays are marched at, as a fraction of the view's width and
+  /// height, clamped to `0.25..1`. They are then fitted to the full-size
+  /// depth, so geometry in front of a beam keeps its edges. Half size (the
+  /// default) costs a quarter of the full-size march.
+  double resolutionScale = 0.5;
+
   /// Dither applied to the ray start (in steps) to trade banding for fine
   /// noise. `0` disables it.
   double jitter = 1.0;
@@ -62,8 +68,8 @@ class GodRaysSettings {
 
 /// The engine-inserted [CustomRenderPass] that renders [GodRaysSettings]. It
 /// declares the depth and shadow inputs it needs and, when they are available,
-/// marches the god-rays shader over the HDR scene color. Not user-facing;
-/// `Scene` adds it when `scene.godRays.enabled`.
+/// marches the god-rays shader into a scaled target and adds that to the HDR
+/// scene color. Not user-facing; `Scene` adds it when `scene.godRays.enabled`.
 class GodRaysPass extends CustomRenderPass {
   GodRaysPass(this.settings);
 
@@ -81,6 +87,10 @@ class GodRaysPass extends CustomRenderPass {
   gpu.Shader? _shaderCache;
   gpu.Shader get _shader =>
       _shaderCache ??= baseShaderLibrary['GodRaysFragment']!;
+
+  gpu.Shader? _compositeCache;
+  gpu.Shader get _composite =>
+      _compositeCache ??= baseShaderLibrary['GodRaysCompositeFragment']!;
 
   @override
   String get name => 'god_rays';
@@ -114,8 +124,13 @@ class GodRaysPass extends CustomRenderPass {
     if (shadowInfo == null && spots.isEmpty) return;
     final white = Material.getWhitePlaceholderTexture();
 
+    final scatter = context.createTransientTarget(
+      'god_rays_scatter',
+      scale: settings.resolutionScale.clamp(0.25, 1.0),
+    );
     context.applyShader(
       _shader,
+      target: scatter,
       textures: {
         'input_depth': depth,
         // Without an atlas nothing is shadowed.
@@ -134,6 +149,22 @@ class GodRaysPass extends CustomRenderPass {
         'GodRaysSpotInfo': packSpots(spots, settings.stepCount),
       },
       frameInfo: true,
+    );
+
+    final size = Float32List(4)
+      ..[0] = scatter.width.toDouble()
+      ..[1] = scatter.height.toDouble()
+      ..[2] = 1.0 / scatter.width
+      ..[3] = 1.0 / scatter.height;
+    context.applyShader(
+      _composite,
+      textures: {'input_depth': depth, 'input_scatter': scatter},
+      samplers: {
+        'input_depth': depthAndShadowSampler,
+        // The composite does its own filtering.
+        'input_scatter': depthAndShadowSampler,
+      },
+      uniforms: {'GodRaysCompositeInfo': ByteData.sublistView(size)},
     );
   }
 
