@@ -1442,6 +1442,7 @@ class ScalarKey {
     this.interp = AnimationKeyInterp.autoClamped,
     this.inTangent,
     this.outTangent,
+    this.unknown = const {},
   });
 
   /// The key's frame on the clip's grid.
@@ -1459,6 +1460,26 @@ class ScalarKey {
 
   /// The outgoing bezier handle, for [AnimationKeyInterp.bezier].
   final KeyTangent? outTangent;
+
+  /// Keys this build of the engine does not recognize, kept verbatim so a
+  /// document written by a newer engine or an extension survives a load and
+  /// save unchanged.
+  final Map<String, Object?> unknown;
+
+  /// A copy with the given fields replaced.
+  ScalarKey copyWith({
+    int? frame,
+    double? v,
+    KeyTangent? inTangent,
+    KeyTangent? outTangent,
+  }) => ScalarKey(
+    frame ?? this.frame,
+    v ?? this.v,
+    interp: interp,
+    inTangent: inTangent ?? this.inTangent,
+    outTangent: outTangent ?? this.outTangent,
+    unknown: unknown,
+  );
 }
 
 /// One authored key on a rotation lane: a whole quaternion, reached by
@@ -1473,6 +1494,7 @@ class RotationKey {
     this.interp = AnimationKeyInterp.autoClamped,
     this.inTangent,
     this.outTangent,
+    this.unknown = const {},
   });
 
   /// The key's frame on the clip's grid.
@@ -1489,6 +1511,25 @@ class RotationKey {
 
   /// Outgoing ease handle on the slerp parameter.
   final KeyTangent? outTangent;
+
+  /// Keys this build of the engine does not recognize, kept verbatim so a
+  /// document written by a newer engine or an extension survives a load and
+  /// save unchanged.
+  final Map<String, Object?> unknown;
+
+  /// A copy with the given fields replaced.
+  RotationKey copyWith({
+    int? frame,
+    KeyTangent? inTangent,
+    KeyTangent? outTangent,
+  }) => RotationKey(
+    frame ?? this.frame,
+    q,
+    interp: interp,
+    inTangent: inTangent ?? this.inTangent,
+    outTangent: outTangent ?? this.outTangent,
+    unknown: unknown,
+  );
 }
 
 /// One authored key on a discrete lane: a stepped, typed value (booleans,
@@ -1496,13 +1537,22 @@ class RotationKey {
 /// {@category Documents}
 class DiscreteKey {
   /// Creates a discrete key at [frame].
-  DiscreteKey(this.frame, this.value);
+  DiscreteKey(this.frame, this.value, {this.unknown = const {}});
 
   /// The key's frame on the clip's grid.
   final int frame;
 
   /// The value that takes effect at [frame].
   final PropertyValue value;
+
+  /// Keys this build of the engine does not recognize, kept verbatim so a
+  /// document written by a newer engine or an extension survives a load and
+  /// save unchanged.
+  final Map<String, Object?> unknown;
+
+  /// A copy with the given fields replaced.
+  DiscreteKey copyWith({int? frame, PropertyValue? value}) =>
+      DiscreteKey(frame ?? this.frame, value ?? this.value, unknown: unknown);
 }
 
 /// One curve lane of a keyframed track. Scalar-kinded properties own one
@@ -1511,47 +1561,72 @@ class DiscreteKey {
 /// single stepped lane.
 /// {@category Documents}
 sealed class AnimationCurveLane {
-  const AnimationCurveLane();
+  const AnimationCurveLane({this.unknown = const {}});
+
+  /// Keys this build of the engine does not recognize, kept verbatim so a
+  /// document written by a newer engine or an extension survives a load and
+  /// save unchanged.
+  final Map<String, Object?> unknown;
 }
 
 /// A scalar curve lane (`x`, `y`, `z`, `w`, `r`, `g`, `b`, `a`, or `''`).
 /// {@category Documents}
 class ScalarCurveLane extends AnimationCurveLane {
   /// Creates a scalar lane.
-  ScalarCurveLane(this.lane, {List<ScalarKey>? keys}) : keys = keys ?? [];
+  ScalarCurveLane(this.lane, {List<ScalarKey>? keys, super.unknown})
+    : keys = keys ?? [];
 
   /// Which component of the property this lane drives.
   final String lane;
 
   /// The keys, sorted by time.
   final List<ScalarKey> keys;
+
+  /// This lane holding [keys] instead.
+  ScalarCurveLane withKeys(List<ScalarKey> keys) =>
+      ScalarCurveLane(lane, keys: keys, unknown: unknown);
 }
 
 /// The quaternion lane of a keyframed rotation track.
 /// {@category Documents}
 class RotationCurveLane extends AnimationCurveLane {
   /// Creates a rotation lane.
-  RotationCurveLane({List<RotationKey>? keys}) : keys = keys ?? [];
+  RotationCurveLane({List<RotationKey>? keys, super.unknown})
+    : keys = keys ?? [];
 
   /// The keys, sorted by time.
   final List<RotationKey> keys;
+
+  /// This lane holding [keys] instead.
+  RotationCurveLane withKeys(List<RotationKey> keys) =>
+      RotationCurveLane(keys: keys, unknown: unknown);
 }
 
 /// The stepped lane of a keyframed discrete track.
 /// {@category Documents}
 class DiscreteCurveLane extends AnimationCurveLane {
   /// Creates a discrete lane.
-  DiscreteCurveLane({List<DiscreteKey>? keys}) : keys = keys ?? [];
+  DiscreteCurveLane({List<DiscreteKey>? keys, super.unknown})
+    : keys = keys ?? [];
 
   /// The keys, sorted by time.
   final List<DiscreteKey> keys;
+
+  /// This lane holding [keys] instead.
+  DiscreteCurveLane withKeys(List<DiscreteKey> keys) =>
+      DiscreteCurveLane(keys: keys, unknown: unknown);
 }
 
 /// A track's key data, stored either as dense payload-backed samples
 /// (imported content) or authored curve lanes.
 /// {@category Documents}
 sealed class AnimationTrackData {
-  const AnimationTrackData();
+  const AnimationTrackData({this.unknown = const {}});
+
+  /// Keys this build of the engine does not recognize, kept verbatim so a
+  /// document written by a newer engine or an extension survives a load and
+  /// save unchanged.
+  final Map<String, Object?> unknown;
 }
 
 /// Dense samples in payload chunks: parallel keyframe times and values.
@@ -1565,6 +1640,7 @@ class SampledTrackData extends AnimationTrackData {
     this.inTangents,
     this.outTangents,
     this.legacyLeftHanded = false,
+    super.unknown,
   });
 
   /// The binary chunk of keyframe times (seconds).
@@ -1595,10 +1671,15 @@ class SampledTrackData extends AnimationTrackData {
 /// {@category Documents}
 class KeyframedTrackData extends AnimationTrackData {
   /// Creates keyframed track data.
-  KeyframedTrackData({List<AnimationCurveLane>? lanes}) : lanes = lanes ?? [];
+  KeyframedTrackData({List<AnimationCurveLane>? lanes, super.unknown})
+    : lanes = lanes ?? [];
 
   /// The curve lanes.
   final List<AnimationCurveLane> lanes;
+
+  /// This data holding [lanes] instead.
+  KeyframedTrackData withLanes(List<AnimationCurveLane> lanes) =>
+      KeyframedTrackData(lanes: lanes, unknown: unknown);
 }
 
 /// One track of an animation clip: key data driving one property of one
@@ -1618,6 +1699,7 @@ class AnimationTrackSpec {
     required this.data,
     this.muted = false,
     this.locked = false,
+    this.unknown = const {},
   });
 
   /// The node this track animates (primary, id-based binding), when the
@@ -1639,6 +1721,11 @@ class AnimationTrackSpec {
   /// Whether the editor refuses key edits on this track (authoring flag).
   final bool locked;
 
+  /// Keys this build of the engine does not recognize, kept verbatim so a
+  /// document written by a newer engine or an extension survives a load and
+  /// save unchanged.
+  final Map<String, Object?> unknown;
+
   /// A copy with the given fields replaced. [clearTarget] drops the id
   /// binding, leaving the name path.
   AnimationTrackSpec copyWith({
@@ -1656,6 +1743,7 @@ class AnimationTrackSpec {
     data: data ?? this.data,
     muted: muted ?? this.muted,
     locked: locked ?? this.locked,
+    unknown: unknown,
   );
 }
 
@@ -1664,7 +1752,12 @@ class AnimationTrackSpec {
 /// {@category Documents}
 class AnimationEventKey {
   /// Creates an event marker at [frame].
-  AnimationEventKey(this.frame, this.name, {this.payload});
+  AnimationEventKey(
+    this.frame,
+    this.name, {
+    this.payload,
+    this.unknown = const {},
+  });
 
   /// The event's frame on the clip's grid.
   final int frame;
@@ -1674,6 +1767,15 @@ class AnimationEventKey {
 
   /// An optional payload string.
   final String? payload;
+
+  /// Keys this build of the engine does not recognize, kept verbatim so a
+  /// document written by a newer engine or an extension survives a load and
+  /// save unchanged.
+  final Map<String, Object?> unknown;
+
+  /// This event moved to [frame].
+  AnimationEventKey withFrame(int frame) =>
+      AnimationEventKey(frame, name, payload: payload, unknown: unknown);
 }
 
 /// How a clip loops by default. A player may override per playback.
@@ -1704,6 +1806,7 @@ class AnimationClipResource extends ResourceSpec {
     this.loop = AnimationLoopMode.loop,
     List<AnimationTrackSpec>? tracks,
     List<AnimationEventKey>? events,
+    super.unknown,
   }) : tracks = tracks ?? [],
        events = events ?? [];
 
@@ -1749,6 +1852,7 @@ class AnimationClipResource extends ResourceSpec {
     loop: loop ?? this.loop,
     tracks: tracks ?? List.of(this.tracks),
     events: events ?? List.of(this.events),
+    unknown: unknown,
   );
 }
 
@@ -1756,7 +1860,12 @@ class AnimationClipResource extends ResourceSpec {
 /// {@category Documents}
 class MachineParameter {
   /// Creates a parameter.
-  MachineParameter(this.name, this.kind, {this.defaultValue});
+  MachineParameter(
+    this.name,
+    this.kind, {
+    this.defaultValue,
+    this.unknown = const {},
+  });
 
   /// The parameter name.
   final String name;
@@ -1767,13 +1876,24 @@ class MachineParameter {
   /// The starting value ([BoolValue] or [DoubleValue]); triggers start
   /// unfired.
   final PropertyValue? defaultValue;
+
+  /// Keys this build of the engine does not recognize, kept verbatim so a
+  /// document written by a newer engine or an extension survives a load and
+  /// save unchanged.
+  final Map<String, Object?> unknown;
 }
 
 /// One state of an animation state machine: a named clip playback.
 /// {@category Documents}
 class MachineState {
   /// Creates a state.
-  MachineState(this.name, {this.clip, this.speed = 1.0, this.parent});
+  MachineState(
+    this.name, {
+    this.clip,
+    this.speed = 1.0,
+    this.parent,
+    this.unknown = const {},
+  });
 
   /// The state name.
   final String name;
@@ -1789,6 +1909,11 @@ class MachineState {
 
   /// Playback speed multiplier within this state.
   final double speed;
+
+  /// Keys this build of the engine does not recognize, kept verbatim so a
+  /// document written by a newer engine or an extension survives a load and
+  /// save unchanged.
+  final Map<String, Object?> unknown;
 }
 
 /// One condition of a transition: a comparison against a parameter. Every
@@ -1798,7 +1923,7 @@ class MachineState {
 /// {@category Documents}
 class MachineCondition {
   /// Creates a condition.
-  MachineCondition(this.param, this.op, this.value);
+  MachineCondition(this.param, this.op, this.value, {this.unknown = const {}});
 
   /// The parameter name.
   final String param;
@@ -1808,6 +1933,11 @@ class MachineCondition {
 
   /// The right-hand value ([BoolValue] or [DoubleValue]).
   final PropertyValue value;
+
+  /// Keys this build of the engine does not recognize, kept verbatim so a
+  /// document written by a newer engine or an extension survives a load and
+  /// save unchanged.
+  final Map<String, Object?> unknown;
 }
 
 /// One transition of an animation state machine.
@@ -1822,6 +1952,7 @@ class MachineTransition {
     this.switchMode = 'immediate',
     this.exitTime,
     this.priority = 0,
+    this.unknown = const {},
   }) : conditions = conditions ?? [];
 
   /// The source state name, or `*` for an any-state transition.
@@ -1847,6 +1978,11 @@ class MachineTransition {
 
   /// Evaluation order among a state's transitions (lower first).
   final int priority;
+
+  /// Keys this build of the engine does not recognize, kept verbatim so a
+  /// document written by a newer engine or an extension survives a load and
+  /// save unchanged.
+  final Map<String, Object?> unknown;
 }
 
 /// An animation state machine: typed parameters, clip states, and
@@ -1867,6 +2003,7 @@ class AnimationStateMachineResource extends ResourceSpec {
     List<MachineState>? states,
     List<MachineTransition>? transitions,
     this.defaultState = '',
+    super.unknown,
   }) : parameters = parameters ?? [],
        states = states ?? [],
        transitions = transitions ?? [];
@@ -1895,14 +2032,27 @@ class AnimationStateMachineResource extends ResourceSpec {
 /// {@category Documents}
 class BoneMapResource extends ResourceSpec {
   /// Creates a bone map resource.
-  BoneMapResource(super.id, {this.name = '', Map<String, String>? entries})
-    : entries = entries ?? {};
+  BoneMapResource(
+    super.id, {
+    this.name = '',
+    Map<String, String>? entries,
+    super.unknown,
+  }) : entries = entries ?? {};
 
   /// The map's display name.
   final String name;
 
   /// Source name to target name.
   final Map<String, String> entries;
+
+  /// A copy under [id], with [entries] replaced when given.
+  BoneMapResource copyWith({LocalId? id, Map<String, String>? entries}) =>
+      BoneMapResource(
+        id ?? this.id,
+        name: name,
+        entries: entries ?? Map.of(this.entries),
+        unknown: unknown,
+      );
 }
 
 /// Deep-copies [machine] with every [LocalId] it holds (its own id and its
@@ -1923,10 +2073,12 @@ AnimationStateMachineResource remapStateMachine(
         clip: state.clip == null ? null : remap(state.clip!),
         speed: state.speed,
         parent: state.parent,
+        unknown: state.unknown,
       ),
   ],
   transitions: List.of(machine.transitions),
   defaultState: machine.defaultState,
+  unknown: machine.unknown,
 );
 
 /// Deep-copies [clip] with every [LocalId] it holds (its own id, track
@@ -1955,10 +2107,8 @@ AnimationClipResource remapAnimationClip(
     frameRate: clip.frameRate,
     duration: clip.duration,
     loop: clip.loop,
-    events: [
-      for (final e in clip.events)
-        AnimationEventKey(e.frame, e.name, payload: e.payload),
-    ],
+    unknown: clip.unknown,
+    events: List.of(clip.events),
     tracks: [
       for (final t in clip.tracks)
         AnimationTrackSpec(
@@ -1967,6 +2117,7 @@ AnimationClipResource remapAnimationClip(
           property: t.property,
           muted: t.muted,
           locked: t.locked,
+          unknown: t.unknown,
           data: switch (t.data) {
             SampledTrackData(
               :final timeline,
@@ -1983,25 +2134,19 @@ AnimationClipResource remapAnimationClip(
                 inTangents: inTangents == null ? null : remap(inTangents),
                 outTangents: outTangents == null ? null : remap(outTangents),
                 legacyLeftHanded: legacyLeftHanded,
+                unknown: t.data.unknown,
               ),
-            KeyframedTrackData(:final lanes) => KeyframedTrackData(
-              lanes: [
-                for (final lane in lanes)
-                  switch (lane) {
-                    ScalarCurveLane(:final lane, :final keys) =>
-                      ScalarCurveLane(lane, keys: List.of(keys)),
-                    RotationCurveLane(:final keys) => RotationCurveLane(
-                      keys: List.of(keys),
-                    ),
-                    DiscreteCurveLane(:final keys) => DiscreteCurveLane(
-                      keys: [
-                        for (final k in keys)
-                          DiscreteKey(k.frame, remapValue(k.value)),
-                      ],
-                    ),
-                  },
-              ],
-            ),
+            final KeyframedTrackData data => data.withLanes([
+              for (final lane in data.lanes)
+                switch (lane) {
+                  ScalarCurveLane() => lane.withKeys(List.of(lane.keys)),
+                  RotationCurveLane() => lane.withKeys(List.of(lane.keys)),
+                  DiscreteCurveLane() => lane.withKeys([
+                    for (final k in lane.keys)
+                      k.copyWith(value: remapValue(k.value)),
+                  ]),
+                },
+            ]),
           },
         ),
     ],

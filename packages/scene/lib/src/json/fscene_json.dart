@@ -1491,6 +1491,7 @@ Object _encodeResource(ResourceSpec r, String Function(LocalId) idKey) {
         'kind': 'boneMap',
         if (name.isNotEmpty) 'name': name,
         'entries': {for (final e in entries.entries) e.key: e.value},
+        ...r.unknown,
       };
     case AnimationStateMachineResource():
       return _encodeStateMachine(r, idKey);
@@ -1644,8 +1645,10 @@ Map<String, dynamic> _encodeAnimationClip(
           'f': e.frame,
           'name': e.name,
           if (e.payload != null) 'payload': e.payload,
+          ...e.unknown,
         },
     ],
+  ...clip.unknown,
 };
 
 Map<String, dynamic> _encodeTrack(
@@ -1675,12 +1678,15 @@ Map<String, dynamic> _encodeTrack(
         if (inTangents != null) 'inTangents': idKey(inTangents),
         if (outTangents != null) 'outTangents': idKey(outTangents),
         if (legacyLeftHanded) 'legacyLeftHanded': true,
+        ...t.data.unknown,
       },
     KeyframedTrackData(:final lanes) => {
       'kind': 'keyframed',
       'lanes': [for (final lane in lanes) _encodeLane(lane, idKey)],
+      ...t.data.unknown,
     },
   },
+  ...t.unknown,
 };
 
 String _encodeInterp(AnimationKeyInterp i) => switch (i) {
@@ -1694,8 +1700,8 @@ Map<String, dynamic> _encodeLane(
   AnimationCurveLane lane,
   String Function(LocalId) idKey,
 ) => switch (lane) {
-  ScalarCurveLane(:final lane, :final keys) => {
-    if (lane.isNotEmpty) 'lane': lane,
+  ScalarCurveLane(lane: final name, :final keys) => {
+    if (name.isNotEmpty) 'lane': name,
     'keys': [
       for (final k in keys)
         {
@@ -1706,8 +1712,10 @@ Map<String, dynamic> _encodeLane(
           if (k.inTangent != null) 'tin': [k.inTangent!.df, k.inTangent!.dv],
           if (k.outTangent != null)
             'tout': [k.outTangent!.df, k.outTangent!.dv],
+          ...k.unknown,
         },
     ],
+    ...lane.unknown,
   },
   RotationCurveLane(:final keys) => {
     'kind': 'rotation',
@@ -1721,15 +1729,18 @@ Map<String, dynamic> _encodeLane(
           if (k.inTangent != null) 'tin': [k.inTangent!.df, k.inTangent!.dv],
           if (k.outTangent != null)
             'tout': [k.outTangent!.df, k.outTangent!.dv],
+          ...k.unknown,
         },
     ],
+    ...lane.unknown,
   },
   DiscreteCurveLane(:final keys) => {
     'kind': 'discrete',
     'keys': [
       for (final k in keys)
-        {'f': k.frame, 'v': encodePropertyValue(k.value, idKey)},
+        {'f': k.frame, 'v': encodePropertyValue(k.value, idKey), ...k.unknown},
     ],
+    ...lane.unknown,
   },
 };
 
@@ -1761,6 +1772,7 @@ Map<String, dynamic> _encodeStateMachine(
           'kind': p.kind,
           if (p.defaultValue != null)
             'default': _rawConditionValue(p.defaultValue!),
+          ...p.unknown,
         },
     ],
   'states': [
@@ -1770,6 +1782,7 @@ Map<String, dynamic> _encodeStateMachine(
         if (s.clip != null) 'clip': idKey(s.clip!),
         if (s.speed != 1.0) 'speed': s.speed,
         if (s.parent != null) 'parent': s.parent,
+        ...s.unknown,
       },
   ],
   if (m.transitions.isNotEmpty)
@@ -1785,15 +1798,18 @@ Map<String, dynamic> _encodeStateMachine(
                   'param': c.param,
                   'op': c.op,
                   'value': _rawConditionValue(c.value),
+                  ...c.unknown,
                 },
             ],
           if (t.duration != 0.25) 'duration': t.duration,
           if (t.switchMode != 'immediate') 'switch': t.switchMode,
           if (t.exitTime != null) 'exitTime': t.exitTime,
           if (t.priority != 0) 'priority': t.priority,
+          ...t.unknown,
         },
     ],
   if (m.defaultState.isNotEmpty) 'default': m.defaultState,
+  ...m.unknown,
 };
 
 AnimationStateMachineResource _decodeStateMachine(
@@ -1825,6 +1841,7 @@ AnimationStateMachineResource _decodeStateMachineData(
         defaultValue: p.containsKey('default')
             ? _conditionValue(p['default'])
             : null,
+        unknown: _restOf(p, const {'name', 'kind', 'default'}),
       ),
   ],
   states: [
@@ -1834,6 +1851,7 @@ AnimationStateMachineResource _decodeStateMachineData(
         clip: s['clip'] != null ? LocalId.parse(s['clip'] as String) : null,
         speed: _d(s['speed'] ?? 1.0),
         parent: s['parent'] as String?,
+        unknown: _restOf(s, const {'name', 'clip', 'speed', 'parent'}),
       ),
   ],
   transitions: [
@@ -1847,15 +1865,34 @@ AnimationStateMachineResource _decodeStateMachineData(
               (c as Map)['param'] as String,
               c['op'] as String? ?? 'eq',
               _conditionValue(c['value']),
+              unknown: _restOf(c, const {'param', 'op', 'value'}),
             ),
         ],
         duration: _d(t['duration'] ?? 0.25),
         switchMode: t['switch'] as String? ?? 'immediate',
         exitTime: t['exitTime'] != null ? _d(t['exitTime']) : null,
         priority: t['priority'] as int? ?? 0,
+        unknown: _restOf(t, const {
+          'from',
+          'to',
+          'conditions',
+          'duration',
+          'switch',
+          'exitTime',
+          'priority',
+        }),
       ),
   ],
   defaultState: json['default'] as String? ?? '',
+  unknown: _rest(json, const {
+    'kind',
+    'version',
+    'name',
+    'parameters',
+    'states',
+    'transitions',
+    'default',
+  }),
 );
 
 Map<String, dynamic> _encodePayload(PayloadSpec p) => {
@@ -1883,6 +1920,16 @@ Map<String, dynamic> _encodePayload(PayloadSpec p) => {
 /// extension survives a load and save. Preserved keys are re-emitted after
 /// the known ones, which keeps a rewrite stable but does not reproduce a
 /// foreign writer's key order.
+// [_rest] for a nested object, whose reader hands back an untyped map.
+Map<String, Object?> _restOf(Map<dynamic, dynamic> json, Set<String> known) {
+  Map<String, Object?>? rest;
+  for (final entry in json.entries) {
+    if (known.contains(entry.key)) continue;
+    (rest ??= {})['${entry.key}'] = entry.value;
+  }
+  return rest ?? const {};
+}
+
 Map<String, Object?> _rest(Map<String, dynamic> json, Set<String> known) {
   final rest = <String, Object?>{};
   for (final entry in json.entries) {
@@ -2624,6 +2671,7 @@ ResourceSpec _decodeResource(LocalId id, Map<String, dynamic> json) {
           for (final e in ((json['entries'] as Map?) ?? const {}).entries)
             e.key as String: e.value as String,
         },
+        unknown: _rest(json, const {'kind', 'name', 'entries'}),
       );
     case 'environment':
       return EnvironmentResource(
@@ -2833,8 +2881,18 @@ AnimationClipResource _decodeAnimationClip(
         _frame((e as Map)['f']),
         e['name'] as String,
         payload: e['payload'] as String?,
+        unknown: _restOf(e, const {'f', 'name', 'payload'}),
       ),
   ],
+  unknown: _rest(json, const {
+    'kind',
+    'name',
+    'frameRate',
+    'duration',
+    'loop',
+    'tracks',
+    'events',
+  }),
 );
 
 AnimationTrackSpec _decodeTrack(Map<String, dynamic> json) {
@@ -2847,6 +2905,14 @@ AnimationTrackSpec _decodeTrack(Map<String, dynamic> json) {
     property: json['property'] as String,
     muted: json['muted'] == true,
     locked: json['locked'] == true,
+    unknown: _rest(json, const {
+      'target',
+      'path',
+      'property',
+      'muted',
+      'locked',
+      'data',
+    }),
     data: switch (data['kind'] as String) {
       'sampled' => SampledTrackData(
         timeline: LocalId.parse(data['timeline'] as String),
@@ -2855,12 +2921,22 @@ AnimationTrackSpec _decodeTrack(Map<String, dynamic> json) {
         inTangents: _decodeOptionalId(data['inTangents']),
         outTangents: _decodeOptionalId(data['outTangents']),
         legacyLeftHanded: data['legacyLeftHanded'] == true,
+        unknown: _rest(data, const {
+          'kind',
+          'timeline',
+          'keyframes',
+          'interpolation',
+          'inTangents',
+          'outTangents',
+          'legacyLeftHanded',
+        }),
       ),
       'keyframed' => KeyframedTrackData(
         lanes: [
           for (final lane in (data['lanes'] as List? ?? const []))
             _decodeLane(Map<String, dynamic>.from(lane as Map)),
         ],
+        unknown: _rest(data, const {'kind', 'lanes'}),
       ),
       final kind => throw FsceneFormatException(
         'Unknown animation track data kind: $kind',
@@ -2883,8 +2959,11 @@ KeyTangent? _decodeTangent(Object? json) {
   return KeyTangent(_d(pair[0]), _d(pair[1]));
 }
 
+const _curveKeyKeys = {'f', 'v', 'q', 'i', 'tin', 'tout'};
+
 AnimationCurveLane _decodeLane(Map<String, dynamic> json) {
   final keys = json['keys'] as List? ?? const [];
+  final unknown = _rest(json, const {'kind', 'lane', 'keys'});
   switch (json['kind'] as String? ?? 'scalar') {
     case 'scalar':
       return ScalarCurveLane(
@@ -2897,8 +2976,10 @@ AnimationCurveLane _decodeLane(Map<String, dynamic> json) {
               interp: _decodeInterp(k['i']),
               inTangent: _decodeTangent(k['tin']),
               outTangent: _decodeTangent(k['tout']),
+              unknown: _restOf(k, _curveKeyKeys),
             ),
         ],
+        unknown: unknown,
       );
     case 'rotation':
       return RotationCurveLane(
@@ -2910,15 +2991,22 @@ AnimationCurveLane _decodeLane(Map<String, dynamic> json) {
               interp: _decodeInterp(k['i']),
               inTangent: _decodeTangent(k['tin']),
               outTangent: _decodeTangent(k['tout']),
+              unknown: _restOf(k, _curveKeyKeys),
             ),
         ],
+        unknown: unknown,
       );
     case 'discrete':
       return DiscreteCurveLane(
         keys: [
           for (final k in keys)
-            DiscreteKey(_frame((k as Map)['f']), decodePropertyValue(k['v'])),
+            DiscreteKey(
+              _frame((k as Map)['f']),
+              decodePropertyValue(k['v']),
+              unknown: _restOf(k, _curveKeyKeys),
+            ),
         ],
+        unknown: unknown,
       );
     case final kind:
       throw FsceneFormatException('Unknown curve lane kind: $kind');

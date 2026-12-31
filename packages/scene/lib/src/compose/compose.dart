@@ -865,11 +865,7 @@ ResourceSpec _remapResource(ResourceSpec r, LocalId Function(LocalId) remap) =>
         overridesEffects: r.overridesEffects,
       ),
       AnimationClipResource() => remapAnimationClip(r, remap),
-      BoneMapResource() => BoneMapResource(
-        remap(r.id),
-        name: r.name,
-        entries: Map.of(r.entries),
-      ),
+      BoneMapResource() => r.copyWith(id: remap(r.id)),
       AnimationStateMachineResource() => remapStateMachine(r, remap),
     };
 
