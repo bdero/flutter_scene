@@ -550,6 +550,16 @@ void main() {
               SequenceBlock(id: 'a', start: const SequenceTime(0), duration: 1),
             ],
           ),
+          for (var i = 0; i < 2; i++)
+            SequenceCurveTrack(
+              role: 'hero',
+              spec: AnimationTrackSpec(
+                targetPath: 'arm',
+                property: AnimationTrackProperties.rotation,
+                data: KeyframedTrackData(),
+              ),
+            ),
+          SequenceBlockTrack(role: '', kind: SequenceBlockKinds.clip),
         ],
         markers: [
           SequenceMarker('m', const SequenceTime(0)),
@@ -596,6 +606,8 @@ void main() {
         'Track 1 has the kind "hologram"',
         'Block "k" names no component type',
         'Block "a" names no file',
+        'Track 5 is a second track driving transform.trs.r',
+        'Track 6 names the role ""',
         'Two markers are named "m"',
         'Marker "m" sits before frame 0',
         'Marker "b" branches to "gone"',
@@ -608,6 +620,41 @@ void main() {
       ]) {
         expect(problems, contains(expected));
       }
+    });
+
+    test('a track that places sequences or media needs no role', () {
+      final placed = doc.newId();
+      doc.addResource(SequenceResource(placed, name: 'inner'));
+      final sequence = SequenceResource(
+        doc.newId(),
+        tracks: [
+          SequenceBlockTrack(
+            role: '',
+            kind: SequenceBlockKinds.sequence,
+            blocks: [
+              SequenceBlock(
+                id: 'n',
+                start: const SequenceTime(0),
+                duration: 10,
+                resource: placed,
+              ),
+            ],
+          ),
+          SequenceBlockTrack(
+            role: '',
+            kind: SequenceBlockKinds.audio,
+            blocks: [
+              SequenceBlock(
+                id: 'a',
+                start: const SequenceTime(0),
+                duration: 10,
+                asset: 'audio/voice.wav',
+              ),
+            ],
+          ),
+        ],
+      );
+      expect(validateSequence(sequence, document: doc), isEmpty);
     });
 
     test('a sequence that places itself is caught at any depth', () {

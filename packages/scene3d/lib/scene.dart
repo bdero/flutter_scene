@@ -20,6 +20,13 @@ export 'src/components/animation_state_machine_component.dart'
         MachineStateRuntime,
         MachineSwitchMode,
         MachineTransitionRuntime;
+export 'src/animation/sequence.dart' show Sequence, SequenceTimeDriven;
+export 'src/components/sequence_director_component.dart'
+    show
+        SequenceDirectorComponent,
+        SequenceEndBehavior,
+        SequenceEvent,
+        SequenceEventKind;
 export 'src/geometry/billboard_geometry.dart'
     show BillboardFacing, BillboardGeometry;
 export 'src/geometry/geometry.dart'
