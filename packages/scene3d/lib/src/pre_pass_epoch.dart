@@ -10,7 +10,9 @@ import 'package:scene_core/src/base/foundation.dart';
 /// render item live on objects shared between nodes, a `MeshPrimitive`'s
 /// geometry, material and flags, or a watched geometry's bounds, so they
 /// cannot mark one node. Changing one of them bumps [value] instead, and the
-/// next walk (and the rest of the current one) visits every node.
+/// next walk (and the rest of the current one) visits every node. The
+/// `visible` flag of a primitive that exactly one settled node reads is the
+/// exception: it marks that node, like a node setter.
 @internal
 abstract final class PrePassEpoch {
   /// Incremented by every change that must reach all settled subtrees.
