@@ -85,6 +85,7 @@ void main() {
         'anisotropy',
         'lightmap',
         'parallax_occlusion',
+        'triplanar',
       ],
     );
   });

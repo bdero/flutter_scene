@@ -420,6 +420,68 @@ cutout material's `Surface()` in the depth prepass and shadow maps too, and
 drawing, so the outline cuts the same way in the shadow. Spot and point light
 shadows still march toward the scene camera.
 
+**Triplanar mapping.** For a mesh with no UVs, or one whose UVs stretch
+(terrain, rocks, level blocks), project the textures along the three world
+axes and blend by the surface normal.
+
+On the built-in material, list `PhysicallyBasedFeature.triplanar` in the
+definition and set `triplanarScale`, the repeats per world unit. Every texture
+slot is then projected, the normal map included, and the alpha mask in the
+depth prepass and shadow maps follows.
+
+```dart
+final rock = FmatMaterial.define(
+  PhysicallyBasedMaterial.source,
+  features: const {
+    PhysicallyBasedFeature.normalMap,
+    PhysicallyBasedFeature.triplanar,
+  },
+);
+
+final material = PhysicallyBasedMaterial(
+  definition: rock,
+  baseColorTexture: albedo,
+  normalTexture: normal,
+)..triplanarScale = 0.5;
+```
+
+- The shaders load the first time a material turns it on, and
+  `Scene.preload(triplanar: true)` loads them up front. A material without it
+  compiles none of it.
+- `triplanarSharpness` (default 4) narrows the blend between the three
+  projections.
+- The projection is fixed in the world, so the texture slides across a mesh
+  that moves. Slot UV transforms are not applied.
+- A material with a lightmap or transmission draws by its UVs, and one with
+  `parallaxScale` draws without parallax.
+- `material_features: triplanar: false` under flutter_scene's hook
+  user-defines leaves the shaders out of the build.
+
+In a `.fmat` of your own, `#include <triplanar.glsl>` gives the same
+projection.
+
+```glsl
+fragment {
+#include <triplanar.glsl>
+
+  void Surface(inout MaterialInputs material) {
+    highp vec3 position = GetWorldPosition();
+    vec3 normal = GetWorldNormal();
+    float repeats = material_params.repeats;
+    vec4 albedo = SampleTriplanar(albedo_texture, position, normal, repeats, 4.0);
+    material.base_color = vec4(SRGBToLinear(albedo.rgb), 1.0);
+    material.normal = SampleTriplanarNormal(normal_texture, position, normal,
+                                            repeats, 4.0, 1.0);
+    PrepareMaterial(material);
+  }
+}
+```
+
+`SampleTriplanar(tex, position, normal, repeats, sharpness)` returns the
+blended texel. `SampleTriplanarNormal` takes a strength last and returns a
+world-space normal, blended so the corners show no seam. Pass an object-space
+position and normal instead to pin the texture to a mesh that moves.
+
 For a `lit` material, fill `base_color` / `metallic` / `roughness` / `normal` /
 `occlusion` / `emissive` and the engine produces the lit color (image-based
 lighting plus the scene's directional light, with shadows). For an `unlit`

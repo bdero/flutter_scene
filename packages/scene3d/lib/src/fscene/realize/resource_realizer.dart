@@ -1224,6 +1224,8 @@ class ResourceRealizer {
         ..._pbrFeatures(p),
         if (readDouble(p, 'parallaxScale', 0.0) > 0.0)
           PhysicallyBasedFeature.parallaxOcclusion,
+        if (readDouble(p, 'triplanarScale', 0.0) > 0.0)
+          PhysicallyBasedFeature.triplanar,
       ]);
     final base = readColor(p, 'baseColor');
     if (base != null) m.baseColorFactor = base;
@@ -1289,6 +1291,12 @@ class ResourceRealizer {
       m.parallaxShadowStrength,
     );
     m.parallaxSilhouette = _parallaxSilhouette(p);
+    m.triplanarScale = readDouble(p, 'triplanarScale', m.triplanarScale);
+    m.triplanarSharpness = readDouble(
+      p,
+      'triplanarSharpness',
+      m.triplanarSharpness,
+    );
     m.doubleSided = readBool(p, 'doubleSided', m.doubleSided);
     m.alphaMode = _alphaMode(readString(p, 'alphaMode', 'opaque'));
     m.alphaCutoff = readDouble(p, 'alphaCutoff', m.alphaCutoff);
@@ -1382,6 +1390,8 @@ class ResourceRealizer {
       parallaxMaxSteps: readInt(p, 'parallaxMaxSteps', 32),
       parallaxShadowStrength: readDouble(p, 'parallaxShadowStrength', 0.0),
       parallaxSilhouette: _parallaxSilhouette(p),
+      triplanarScale: readDouble(p, 'triplanarScale', 0.0),
+      triplanarSharpness: readDouble(p, 'triplanarSharpness', 4.0),
       alphaMode: _alphaMode(readString(p, 'alphaMode', 'opaque')),
       alphaCutoff: readDouble(p, 'alphaCutoff', 0.5),
       doubleSided: readBool(p, 'doubleSided', false),

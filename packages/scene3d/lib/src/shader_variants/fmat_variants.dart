@@ -65,7 +65,8 @@ int fmatExtensionFeatureBits(FmatDocument material) =>
 ///
 /// A lit material with [shadowTwins] has a no-shadow entry and a `Shadow`
 /// one, and without them one entry that samples the shadow atlas.
-/// [lightmapTwin], [parallaxTwin] and [textTwin] each add a family of
+/// [lightmapTwin], [parallaxTwin], [triplanarTwin] and [textTwin] each add a
+/// family of
 /// entries, and a material that samples the environment has a `Cube` twin of
 /// every entry.
 List<ShaderVariant> fmatFragmentVariants(
@@ -73,6 +74,7 @@ List<ShaderVariant> fmatFragmentVariants(
   bool shadowTwins = false,
   bool lightmapTwin = false,
   bool parallaxTwin = false,
+  bool triplanarTwin = false,
   bool textTwin = false,
 }) {
   final lit = material.shadingModel != FmatShadingModel.unlit;
@@ -108,6 +110,8 @@ List<ShaderVariant> fmatFragmentVariants(
         parallaxEntryName(name),
         lighting | ShaderFeature3D.parallaxOcclusion.bit,
       ),
+    if (lit && triplanarTwin)
+      (triplanarEntryName(name), lighting | ShaderFeature3D.triplanar.bit),
     if (textTwin)
       (
         textEntryName(name),
@@ -136,6 +140,7 @@ List<String> fmatVariantDefines(FmatDocument material, ShaderKey key) {
   var relevant =
       ShaderFeature3D.lightmap.bit |
       ShaderFeature3D.parallaxOcclusion.bit |
+      ShaderFeature3D.triplanar.bit |
       ShaderFeature3D.radianceCube.bit;
   if (lit) {
     relevant |=

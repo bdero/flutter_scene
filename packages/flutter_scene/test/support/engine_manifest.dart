@@ -9,12 +9,16 @@ import 'package:scene3d/src/generated_assets/standard_entries.dart';
 
 /// The entries of the engine bundle [bundle]: its `.shaderbundle.json` and
 /// the entries the build writes from the feature registry.
-Map<String, dynamic> engineManifest(String bundle) => withGeneratedEntries(
-  (jsonDecode(File('shaders/$bundle.shaderbundle.json').readAsStringSync())
-          as Map)
-      .cast<String, Object?>(),
-  bundle,
-);
+Map<String, dynamic> engineManifest(String bundle) {
+  // A bundle with no manifest file holds only the registry's entries.
+  final file = File('shaders/$bundle.shaderbundle.json');
+  return withGeneratedEntries(
+    file.existsSync()
+        ? (jsonDecode(file.readAsStringSync()) as Map).cast<String, Object?>()
+        : const {},
+    bundle,
+  );
+}
 
 /// The GLSL the build compiles for [entry] of a manifest: its file's text,
 /// or for an entry with defines of its own, those ahead of an include of
@@ -30,7 +34,7 @@ String engineEntrySource(Map<dynamic, dynamic> entry) {
 /// The GLSL of the standard lit entry named [name], from whichever bundle
 /// holds it.
 String standardEntrySource(String name) {
-  for (final bundle in const ['base', 'parallax', 'canvas']) {
+  for (final bundle in const ['base', 'parallax', 'triplanar', 'canvas']) {
     final entry = standardManifestEntries(bundle)[name];
     if (entry != null) return engineEntrySource(entry as Map);
   }

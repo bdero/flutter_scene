@@ -1,0 +1,28 @@
+// The triplanar recipe in doc/materials.md (issue 209), color and normals
+// projected from the three world planes on a mesh with no UVs. Kept here so
+// the documented material builds on every backend.
+material {
+  name: "CorpusTriplanarRecipe",
+  shading_model: lit,
+  parameters: [
+    { name: "albedo_texture", type: sampler2d, hint: default_white },
+    { name: "normal_texture", type: sampler2d, hint: default_normal },
+    { name: "repeats", type: float, default: 0.5 },
+  ],
+}
+
+fragment {
+#include <triplanar.glsl>
+
+  void Surface(inout MaterialInputs material) {
+    highp vec3 position = GetWorldPosition();
+    vec3 normal = GetWorldNormal();
+    float repeats = material_params.repeats;
+    vec4 albedo = SampleTriplanar(albedo_texture, position, normal, repeats, 4.0);
+    material.base_color = vec4(SRGBToLinear(albedo.rgb), 1.0);
+    material.normal = SampleTriplanarNormal(normal_texture, position, normal,
+                                            repeats, 4.0, 1.0);
+    material.roughness = 0.8;
+    PrepareMaterial(material);
+  }
+}

@@ -54,7 +54,16 @@ List<String> _linesOutsideParallaxDefines(String source) {
       stack.add((parallax, true));
       continue;
     }
-    if (directive.startsWith('#else') || directive.startsWith('#elif')) {
+    if (directive.startsWith('#elif')) {
+      // An `#elif` on a parallax define opens the parallax side of a block
+      // that began on another define.
+      final (parallax, _) = stack.removeLast();
+      final own = directive.contains('defined(FLUTTER_SCENE_PARALLAX_');
+      stack.add((parallax || own, own));
+      if (!inParallax()) outside.add(line);
+      continue;
+    }
+    if (directive.startsWith('#else')) {
       final (parallax, _) = stack.removeLast();
       stack.add((parallax, false));
       if (!inParallax()) outside.add(line);

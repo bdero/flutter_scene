@@ -133,6 +133,7 @@ SceneFileContent? _document(SceneDocument document) {
           iridescence: number('iridescence'),
           anisotropy: number('anisotropy'),
           parallaxScale: number('parallaxScale'),
+          triplanarScale: number('triplanarScale'),
         ),
         if (listed is StringValue)
           for (final name in listed.value.split(','))

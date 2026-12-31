@@ -1,0 +1,313 @@
+// Triplanar mapping on the built-in material: its feature and controls, the
+// shaders a material draws with, the bundle that holds them, and the rule
+// that a material without it compiles none of it.
+@TestOn('vm')
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_scene/scene.dart';
+import 'package:flutter_test/flutter_test.dart';
+// ignore: implementation_imports
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+// ignore: implementation_imports
+import 'package:scene3d/src/fmat/build_materials.dart'
+    show emitFragmentShaderVariants;
+// ignore: implementation_imports
+import 'package:scene3d/src/fmat/fmat.dart';
+// ignore: implementation_imports
+import 'package:scene3d/src/generated_assets/material_features.dart';
+// ignore: implementation_imports
+import 'package:scene3d/src/generated_assets/standard_entries.dart';
+// ignore: implementation_imports
+import 'package:scene3d/src/material/parallax_shaders.dart';
+// ignore: implementation_imports
+import 'package:scene3d/src/material/shader_features.dart';
+// ignore: implementation_imports
+import 'package:scene3d/src/material/triplanar_shaders.dart';
+
+import 'support/engine_manifest.dart';
+import 'support/engine_root_io.dart';
+
+class _FakeTextureSource implements TextureSource {
+  @override
+  gpu.SamplerOptions get sampledSampler => gpu.SamplerOptions();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+// A material whose definition is the standard one plus [features].
+PhysicallyBasedMaterial _material(
+  Set<PhysicallyBasedFeature> features, {
+  TextureSource? normalTexture,
+}) => PhysicallyBasedMaterial(
+  definition: FmatMaterial.define(
+    PhysicallyBasedMaterial.source,
+    features: {PhysicallyBasedFeature.normalMap, ...features},
+  ),
+  normalTexture: normalTexture,
+);
+
+final RegExp _triplanarIdentifier = RegExp(
+  r'Triplanar(Info|Mapping|Slot|Weights|Normal)|SampleTriplanar|'
+  r'triplanar_(info|mapping)',
+);
+
+// The lines of [source] outside every `#if` block on a triplanar define,
+// keeping the other side of such a block.
+List<String> _linesOutsideTriplanarDefines(String source) {
+  final outside = <String>[];
+  // Per open conditional: whether it is a triplanar one, and whether its
+  // current branch is the triplanar side.
+  final stack = <(bool, bool)>[];
+  bool inTriplanar() => stack.any((frame) => frame.$1 && frame.$2);
+  for (final line in const LineSplitter().convert(source)) {
+    final directive = line.trim();
+    if (directive.startsWith('#if')) {
+      stack.add((directive.contains('FLUTTER_SCENE_TRIPLANAR'), true));
+      continue;
+    }
+    if (directive.startsWith('#elif')) {
+      final (triplanar, _) = stack.removeLast();
+      // An `#elif` on another define is the other side of a triplanar block.
+      stack.add((
+        triplanar || directive.contains('FLUTTER_SCENE_TRIPLANAR'),
+        directive.contains('FLUTTER_SCENE_TRIPLANAR'),
+      ));
+      continue;
+    }
+    if (directive.startsWith('#else')) {
+      final (triplanar, _) = stack.removeLast();
+      stack.add((triplanar, false));
+      continue;
+    }
+    if (directive.startsWith('#endif')) {
+      stack.removeLast();
+      continue;
+    }
+    if (!inTriplanar()) outside.add(line);
+  }
+  return outside;
+}
+
+void main() {
+  tearDown(() {
+    triplanarShaderBundle.resetForTesting();
+    resetParallaxShaderLibraryForTesting();
+  });
+
+  test('triplanar mapping is off by default and clamps its controls', () {
+    final material = _material({PhysicallyBasedFeature.triplanar});
+    expect(material.triplanarScale, 0.0);
+    expect(material.triplanarSharpness, 4.0);
+    material
+      ..triplanarScale = -2.0
+      ..triplanarSharpness = 0.0;
+    expect(material.triplanarScale, 0.0);
+    expect(material.triplanarSharpness, 1.0);
+    material.triplanarSharpness = 500.0;
+    expect(material.triplanarSharpness, 64.0);
+  });
+
+  test('triplanarScale needs the feature in the definition', () {
+    final material = PhysicallyBasedMaterial();
+    expect(
+      () => material.triplanarScale = 1.0,
+      throwsA(
+        isA<StateError>().having(
+          (error) => error.message,
+          'message',
+          contains('PhysicallyBasedFeature.triplanar'),
+        ),
+      ),
+    );
+    // Leaving it unused needs nothing.
+    material.triplanarScale = 0.0;
+    expect(material.variantKey, 0);
+  });
+
+  test('only the 0 and nonzero edge of triplanarScale switches variants', () {
+    final material = _material({PhysicallyBasedFeature.triplanar});
+    final bit = PhysicallyBasedMaterial.triplanarVariantBit;
+    expect(material.variantKey & bit, 0);
+    material.triplanarScale = 1.0;
+    expect(material.variantKey & bit, bit);
+    material.triplanarScale = 2.5;
+    expect(material.variantKey & bit, bit);
+    material.triplanarScale = 0.0;
+    expect(material.variantKey & bit, 0);
+
+    // Triplanar picks its own entries without the physical path.
+    material.triplanarScale = 1.0;
+    expect(material.hasPhysicalConfiguration, isFalse);
+    expect(material.isOpaque(), isTrue);
+  });
+
+  test('a material draws with the triplanar entries once they load', () {
+    final material = _material({PhysicallyBasedFeature.triplanar})
+      ..triplanarScale = 1.0;
+    // Still loading: it waits and draws with the plain entries.
+    triplanarShaderBundle.debugReadyOverride = false;
+    expect(material.awaitsDeferredResources, isTrue);
+    material.roughnessFactor = 0.4;
+    expect(material.materialShaderFeatureBits, 0);
+    // Loaded: the next change of variant picks the triplanar family.
+    triplanarShaderBundle.debugReadyOverride = true;
+    expect(material.awaitsDeferredResources, isFalse);
+    material
+      ..triplanarScale = 0.0
+      ..triplanarScale = 1.0;
+    expect(material.materialShaderFeatureBits, ShaderFeature3D.triplanar.bit);
+    material.triplanarScale = 0.0;
+    expect(material.materialShaderFeatureBits, 0);
+  });
+
+  test('a lightmap wins over triplanar mapping, which wins over parallax', () {
+    triplanarShaderBundle.debugReadyOverride = true;
+    debugParallaxShaderLibraryReadyOverride = true;
+    final texture = _FakeTextureSource();
+
+    final baked = _material({
+      PhysicallyBasedFeature.triplanar,
+      PhysicallyBasedFeature.lightmap,
+    })..triplanarScale = 1.0;
+    expect(baked.materialShaderFeatureBits, ShaderFeature3D.triplanar.bit);
+    baked.lightmapTexture = texture;
+    expect(baked.materialShaderFeatureBits, ShaderFeature3D.lightmap.bit);
+
+    final relief = _material({
+      PhysicallyBasedFeature.triplanar,
+      PhysicallyBasedFeature.parallaxOcclusion,
+    }, normalTexture: texture)..parallaxScale = 0.05;
+    expect(
+      relief.materialShaderFeatureBits,
+      ShaderFeature3D.parallaxOcclusion.bit,
+    );
+    relief.triplanarScale = 1.0;
+    expect(relief.materialShaderFeatureBits, ShaderFeature3D.triplanar.bit);
+  });
+
+  test('a triplanar cutout hands its mask to its own depth shaders', () {
+    final material = _material({PhysicallyBasedFeature.triplanar})
+      ..alphaMode = AlphaMode.mask;
+    expect(material.depthAlphaMasked, isTrue);
+    material.triplanarScale = 1.0;
+    // Still loading: it keeps the plain mask.
+    triplanarShaderBundle.debugReadyOverride = false;
+    expect(material.depthAlphaMasked, isTrue);
+    // Loaded: its own depth and coverage entries apply the mask.
+    triplanarShaderBundle.debugReadyOverride = true;
+    expect(material.depthAlphaMasked, isFalse);
+  });
+
+  test('the triplanar bundle twins the standard entries and the surface '
+      'passes', () {
+    enterEngineRoot();
+    final manifest = engineManifest('triplanar').cast<String, Object?>();
+    final base = engineManifest('base').cast<String, Object?>();
+    final passes = {
+      for (final pass in SurfacePass.values) pass.entryName('Triplanar'),
+    };
+    final lit = manifest.keys.where((name) => !passes.contains(name));
+    expect(lit, hasLength(8));
+    expect(manifest.keys.toSet().containsAll(passes), isTrue);
+    for (final name in lit) {
+      final twin = name.replaceFirst('Triplanar', '');
+      expect(base.keys, contains(twin), reason: name);
+      final entry = manifest[name]! as Map;
+      final twinEntry = base[twin]! as Map;
+      expect(entry['file'], twinEntry['file'], reason: name);
+      expect((entry['defines'] as List).toSet(), {
+        'FLUTTER_SCENE_TRIPLANAR',
+        ...twinEntry['defines'] as List,
+      }, reason: name);
+      expect(triplanarShaderBundle.holds(name), isTrue, reason: name);
+    }
+    for (final pass in SurfacePass.values) {
+      final entry = manifest[pass.entryName('Triplanar')]! as Map;
+      expect(entry['file'], pass.sourceFile, reason: pass.name);
+      expect(entry['defines'], ['FLUTTER_SCENE_TRIPLANAR']);
+      expect(triplanarShaderBundle.holds(pass.entryName('Triplanar')), isTrue);
+    }
+    expect(manifest.keys, contains(triplanarBundleProbeName));
+    // The base and parallax entries are not this bundle's.
+    expect(triplanarShaderBundle.holds('StandardFragment'), isFalse);
+    expect(triplanarShaderBundle.holds('StandardParallaxFragment'), isFalse);
+  });
+
+  test('the physical bundle twins only the opaque material', () {
+    enterEngineRoot();
+    Map<String, String> entries(String file, {required bool triplanar}) =>
+        emitFragmentShaderVariants(
+          compileFmat(File(file).readAsStringSync(), fileName: file),
+          generateShadowVariant: true,
+          generateTriplanarVariant: triplanar,
+        );
+    final opaque = entries(
+      'assets/materials/physical_opaque.fmat',
+      triplanar: true,
+    );
+    final twins = opaque.keys.where((name) => name.contains('Triplanar'));
+    expect(twins, {
+      'PhysicalOpaqueTriplanar',
+      'PhysicalOpaqueTriplanarCube',
+      'PhysicalOpaqueTriplanarShadow',
+      'PhysicalOpaqueTriplanarShadowCube',
+    });
+    for (final name in opaque.keys) {
+      expect(
+        opaque[name]!.contains('#define FLUTTER_SCENE_TRIPLANAR\n'),
+        name.contains('Triplanar'),
+        reason: name,
+      );
+    }
+    expect(
+      entries(
+        'assets/materials/physical_opaque.fmat',
+        triplanar: false,
+      ).keys.where((name) => name.contains('Triplanar')),
+      isEmpty,
+    );
+  });
+
+  test('triplanar code in shared shaders sits behind its define', () {
+    // What keeps every entry without the feature compiling to what it did
+    // before the feature existed.
+    enterEngineRoot();
+    for (final path in [
+      'shaders/flutter_scene_standard.frag',
+      'shaders/depth_mask.glsl',
+      'shaders/flutter_scene_linear_depth_normal_masked.frag',
+      'shaders/material_slots.glsl',
+      'assets/materials/physical_opaque.fmat',
+      'assets/materials/physical_transmission.fmat',
+    ]) {
+      for (final line in _linesOutsideTriplanarDefines(
+        File(path).readAsStringSync(),
+      )) {
+        expect(
+          line.split('//').first,
+          isNot(contains(_triplanarIdentifier)),
+          reason: '$path: $line',
+        );
+      }
+    }
+    // Nothing at all where no slot is read.
+    expect(
+      File('shaders/material_slots.glsl').readAsStringSync(),
+      contains('#else\n#define SLOT_MAPPING_BEGIN\n#endif'),
+    );
+  });
+
+  test('material_features can leave triplanar mapping out', () {
+    expect(parseCompiledOutMaterialFeatures({'triplanar': false}), {
+      MaterialFeature.triplanar,
+    });
+    expect(
+      MaterialFeature.triplanar.markerEntryName,
+      'MaterialFeatureOffTriplanar',
+    );
+  });
+}

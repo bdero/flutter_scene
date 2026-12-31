@@ -80,6 +80,7 @@ float PackSsrMaterial(float roughness, float metallic, vec3 base_color) {
 }
 
 void main() {
+  SLOT_MAPPING_BEGIN
   vec4 mask_sample = SampleDepthAlphaMask();
 
   float view_depth = -dot(v_viewvector, info.camera_forward.xyz);

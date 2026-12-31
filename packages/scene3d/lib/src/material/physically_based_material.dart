@@ -20,6 +20,7 @@ import 'package:scene3d/src/generated_assets/material_features.dart';
 import 'package:scene3d/src/generated_assets/standard_entries.dart'
     show SurfacePass;
 import 'package:scene3d/src/material/surface_layout.dart';
+import 'package:scene3d/src/material/triplanar_shaders.dart';
 import 'package:scene3d/src/material/parallax_shaders.dart';
 import 'package:scene3d/src/material/parallax_silhouette.dart';
 import 'package:scene3d/src/shader_variants/engine_sources.dart';
@@ -142,6 +143,11 @@ extension type const PhysicallyBasedFeature._(String name)
     PhysicallyBasedFeatureName.parallaxOcclusion,
   );
 
+  /// [PhysicallyBasedMaterial.triplanarScale].
+  static const triplanar = PhysicallyBasedFeature._(
+    PhysicallyBasedFeatureName.triplanar,
+  );
+
   /// Every feature.
   static const List<PhysicallyBasedFeature> values = [
     normalMap,
@@ -154,6 +160,7 @@ extension type const PhysicallyBasedFeature._(String name)
     anisotropy,
     lightmap,
     parallaxOcclusion,
+    triplanar,
   ];
 
   /// The features [names] lists, separated by commas. Unknown names are
@@ -305,6 +312,7 @@ class PhysicallyBasedMaterial extends Material {
         iridescence: descriptor.iridescence,
         anisotropy: descriptor.anisotropy,
         parallaxScale: descriptor.parallaxScale,
+        triplanarScale: descriptor.triplanarScale,
       ).join(','),
     ),
   ]);
@@ -336,6 +344,7 @@ class PhysicallyBasedMaterial extends Material {
     'anisotropy': _anisotropyFeature,
     'lightmap': _lightmapFeature,
     'parallax_occlusion': _parallaxFeature,
+    'triplanar': _triplanarFeature,
     'normal_map': _normalMapFeature,
   };
 
@@ -350,6 +359,7 @@ class PhysicallyBasedMaterial extends Material {
     _anisotropyFeature: ('anisotropy', 'anisotropy'),
     _lightmapFeature: ('lightmap', 'lightmapTexture'),
     _parallaxFeature: ('parallaxOcclusion', 'parallaxScale'),
+    _triplanarFeature: ('triplanar', 'triplanarScale'),
     _normalMapFeature: ('normalMap', 'normalTexture'),
   };
 
@@ -412,6 +422,7 @@ class PhysicallyBasedMaterial extends Material {
     if (anisotropy != 0.0) bits |= _anisotropyFeature;
     if (lightmapTexture != null) bits |= _lightmapFeature;
     if (parallaxScale > 0.0) bits |= _parallaxFeature;
+    if (triplanarScale > 0.0) bits |= _triplanarFeature;
     return bits;
   }
 
@@ -658,6 +669,51 @@ class PhysicallyBasedMaterial extends Material {
   set parallaxSilhouette(ParallaxSilhouette? value) {
     if (value == _parallaxSilhouette) return;
     _parallaxSilhouette = value;
+    _markMaterialDataDirty();
+  }
+
+  /// How many times the textures repeat per world unit when every slot is
+  /// read by triplanar projection, `0` (the default) to read them by the
+  /// mesh's UVs.
+  ///
+  /// Triplanar mapping projects each texture along the three world axes and
+  /// blends the three by the surface normal, so a mesh needs no UVs and a
+  /// texture never stretches. It suits terrain, rocks and level geometry.
+  /// Every slot is projected, the normal map included, three reads for each
+  /// one. The slots' UV transforms are not applied. The projection is fixed
+  /// in the world, so a texture slides across a mesh that moves.
+  ///
+  /// The effect lives in its own shaders, which load the first time a
+  /// material turns it on (a scene holds its previous frame meanwhile, and
+  /// `Scene.preload` loads them up front), so materials without it pay
+  /// nothing. Changing the value between nonzero ones never switches
+  /// shaders. A build that sets `triplanar: false` under the
+  /// `material_features` hook user-define leaves the shaders out, and this
+  /// then does nothing.
+  ///
+  /// A transmissive material and one with a lightmap have no triplanar
+  /// shaders and draw by their UVs. Parallax occlusion needs UVs, so a
+  /// material with both draws without parallax.
+  ///
+  /// Needs [PhysicallyBasedFeature.triplanar] in the [definition].
+  double get triplanarScale => _triplanarScale;
+  double _triplanarScale = 0.0;
+  set triplanarScale(double value) {
+    final clamped = math.max(value, 0.0);
+    if (clamped == _triplanarScale) return;
+    if (clamped > 0.0) _requireFeature(_triplanarFeature);
+    final variant = (clamped > 0.0) != (_triplanarScale > 0.0);
+    _triplanarScale = clamped;
+    _markMaterialDataDirty(variant: variant);
+  }
+
+  /// How tightly the three triplanar projections blend where the surface
+  /// turns from one axis to the next, `1` to `64`. Defaults to `4`, and a
+  /// higher value narrows the blend. Unused while [triplanarScale] is `0`.
+  double get triplanarSharpness => _triplanarSharpness;
+  double _triplanarSharpness = 4.0;
+  set triplanarSharpness(double value) {
+    _triplanarSharpness = value.clamp(1.0, 64.0);
     _markMaterialDataDirty();
   }
 
@@ -1410,6 +1466,9 @@ class PhysicallyBasedMaterial extends Material {
   // Also outside the mask: parallax picks its own standard entries, and its
   // own twins of the physical ones.
   static const int _parallaxFeature = 1 << 8;
+  // Outside the mask too: triplanar mapping picks its own entries the same
+  // way.
+  static const int _triplanarFeature = 1 << 10;
   // Not part of [_variantKey]: every shader samples the normal map.
   // TODO(shader-variants-normal-map): build variants without it.
   static const int _normalMapFeature = 1 << 9;
@@ -1433,6 +1492,7 @@ class PhysicallyBasedMaterial extends Material {
     final previousTransmission = _usesTransmissionVariant;
     _variantKey = _computeVariantKey();
     _requestParallaxShadersIfNeeded();
+    _requestTriplanarShadersIfNeeded();
     _updateStandardShaderNames();
     _requestPhysicalAssetsIfNeeded();
     if (previousTransmission != _usesTransmissionVariant) {
@@ -1484,6 +1544,7 @@ class PhysicallyBasedMaterial extends Material {
     if (transmission > 0.0) key |= _transmissionFeature;
     if (lightmapTexture != null) key |= _lightmapFeature;
     if (parallaxScale > 0.0 && normalTexture != null) key |= _parallaxFeature;
+    if (triplanarScale > 0.0) key |= _triplanarFeature;
 
     final textures = <TextureSource?>[
       specularTexture,
@@ -1530,7 +1591,8 @@ class PhysicallyBasedMaterial extends Material {
             transmissive: _usesTransmissionVariant,
             layout: _surfaceLayout,
           )) ||
-      (_wantsParallax && !parallaxShaderLibraryReady);
+      (_wantsParallax && !parallaxShaderLibraryReady) ||
+      (_wantsTriplanar && !triplanarShaderBundle.ready);
 
   /// The bit [variantKey] sets when parallax occlusion is on.
   @internal
@@ -1555,7 +1617,49 @@ class PhysicallyBasedMaterial extends Material {
       _wantsParallax &&
       parallaxShaderLibraryReady &&
       !_usesTransmissionVariant &&
+      !_usesLightmapVariant &&
+      !_wantsTriplanar;
+
+  /// The bit [variantKey] sets when triplanar mapping is on.
+  @internal
+  @visibleForTesting
+  static int get triplanarVariantBit => _triplanarFeature;
+
+  // Whether the material asks for triplanar mapping and the build has it.
+  // The shaders may still be loading; [_usesTriplanarVariant] says whether
+  // they draw.
+  bool get _wantsTriplanar {
+    if ((_variantKey & _triplanarFeature) == 0) return false;
+    if (materialFeatureCompiledOut(MaterialFeature.triplanar)) {
+      warnMaterialFeatureCompiledOut(MaterialFeature.triplanar);
+      return false;
+    }
+    return true;
+  }
+
+  // Whether this material draws with the triplanar entries now. Transmission
+  // and a lightmap have no triplanar twins.
+  // TODO(triplanar-transmission): give PhysicalTransmission triplanar twins.
+  // TODO(triplanar-lightmap): add lightmap twins to the triplanar entries,
+  // for baked ground with no UVs of its own.
+  bool get _usesTriplanarVariant =>
+      _wantsTriplanar &&
+      triplanarShaderBundle.ready &&
+      !_usesTransmissionVariant &&
       !_usesLightmapVariant;
+
+  // Starts the triplanar bundle loading once a material wants it, and picks
+  // the triplanar entries when it lands.
+  void _requestTriplanarShadersIfNeeded() {
+    if (!_wantsTriplanar || triplanarShaderBundle.ready) return;
+    triplanarShaderBundle.request();
+    final load = triplanarShaderBundle.load;
+    if (load == null || identical(load, _triplanarLoadListened)) return;
+    _triplanarLoadListened = load;
+    load.then((_) => _markMaterialDataDirty(variant: true));
+  }
+
+  Future<void>? _triplanarLoadListened;
 
   // Whether the silhouette cuts this material's draws.
   bool get _usesParallaxSilhouette {
@@ -1614,7 +1718,9 @@ class PhysicallyBasedMaterial extends Material {
 
   // The family of entries this material draws with now. A feature whose
   // shaders have not arrived, or that another one overrides, is not in it.
-  SurfaceLayout get _surfaceLayout => _usesParallaxVariant
+  SurfaceLayout get _surfaceLayout => _usesTriplanarVariant
+      ? SurfaceLayout.triplanar
+      : _usesParallaxVariant
       ? SurfaceLayout.parallax
       : _usesLightmapVariant
       ? SurfaceLayout.lightmap
@@ -1627,6 +1733,10 @@ class PhysicallyBasedMaterial extends Material {
 
   void _updateStandardShaderNames() {
     if (_usesLightmapVariant && _wantsParallax) _warnParallaxLightmap();
+    if (_wantsTriplanar &&
+        (_usesLightmapVariant || _usesTransmissionVariant || _wantsParallax)) {
+      _warnTriplanarWithAnotherLayout();
+    }
     final layout = _surfaceLayout;
     if (layout == _standardLayout) return;
     _standardLayout = layout;
@@ -1643,6 +1753,21 @@ class PhysicallyBasedMaterial extends Material {
     debugPrint(
       'PhysicallyBasedMaterial "$name" has a lightmap and parallaxScale, and '
       'parallax has no lightmap shaders yet, so it draws without parallax.',
+    );
+  }
+
+  // A lightmap and transmission win over triplanar mapping, which has no
+  // entries for either, and triplanar mapping wins over parallax, which
+  // marches in UVs a triplanar surface does not use.
+  bool _warnedTriplanarLayout = false;
+  void _warnTriplanarWithAnotherLayout() {
+    if (_warnedTriplanarLayout) return;
+    _warnedTriplanarLayout = true;
+    debugPrint(
+      'PhysicallyBasedMaterial "$name" has triplanarScale and a lightmap, '
+      'transmission or parallaxScale. A lightmapped or transmissive material '
+      'draws without triplanar mapping, and a triplanar one without '
+      'parallax.',
     );
   }
 
@@ -1860,6 +1985,8 @@ class PhysicallyBasedMaterial extends Material {
     parallaxMaxSteps: parallaxMaxSteps,
     parallaxShadowStrength: parallaxShadowStrength,
     parallaxSilhouette: parallaxSilhouette,
+    triplanarScale: triplanarScale,
+    triplanarSharpness: triplanarSharpness,
     alphaMode: alphaMode,
     alphaCutoff: alphaCutoff,
     doubleSided: doubleSided,
@@ -1910,6 +2037,7 @@ class PhysicallyBasedMaterial extends Material {
     doubleSided = descriptor.doubleSided;
     _variantKey = _computeVariantKey();
     _requestParallaxShadersIfNeeded();
+    _requestTriplanarShadersIfNeeded();
     _updateStandardShaderNames();
     _requestPhysicalAssetsIfNeeded();
     _materialDataDirty = true;
@@ -2025,6 +2153,8 @@ class PhysicallyBasedMaterial extends Material {
     _parallaxMaxSteps = d.parallaxMaxSteps.clamp(4, 64);
     _parallaxShadowStrength = d.parallaxShadowStrength.clamp(0.0, 1.0);
     _parallaxSilhouette = d.parallaxSilhouette;
+    _triplanarScale = math.max(d.triplanarScale, 0.0);
+    _triplanarSharpness = d.triplanarSharpness.clamp(1.0, 64.0);
   }
 
   void _applyTexture(
@@ -2297,7 +2427,22 @@ class PhysicallyBasedMaterial extends Material {
     if (_standardLayout == SurfaceLayout.parallax) {
       _bindParallaxInfo(pass, shader, transientsBuffer);
     }
+    if (_standardLayout == SurfaceLayout.triplanar) {
+      _bindTriplanarInfo(pass, shader, transientsBuffer);
+    }
   }
+
+  void _bindTriplanarInfo(
+    gpu.RenderPass pass,
+    gpu.Shader shader,
+    TransientWriter transientsBuffer,
+  ) => bindTriplanarInfo(
+    pass,
+    shader,
+    transientsBuffer,
+    scale: triplanarScale,
+    sharpness: triplanarSharpness,
+  );
 
   void _bindParallaxInfo(
     gpu.RenderPass pass,
@@ -2313,16 +2458,39 @@ class PhysicallyBasedMaterial extends Material {
     silhouette: _usesParallaxSilhouette ? parallaxSilhouette : null,
   );
 
-  // The silhouette entries in the parallax bundle, by pass.
-  static gpu.Shader? _silhouetteShader(SurfacePass pass) =>
-      loadedParallaxShaderLibrary?[pass.entryName(
-        SurfaceLayout.parallax.suffix,
-      )];
+  // The family whose surface passes draw this material's depth and
+  // coverage, or null when the engine's own do. A silhouette cuts them and
+  // triplanar mapping reads their slots its own way.
+  SurfaceLayout? get _surfacePassLayout => _usesTriplanarVariant
+      ? SurfaceLayout.triplanar
+      : _usesParallaxSilhouette
+      ? SurfaceLayout.parallax
+      : null;
+
+  // That family's entry of [pass], from its bundle.
+  gpu.Shader? _surfacePassShader(SurfacePass pass) {
+    final layout = _surfacePassLayout;
+    final library = switch (layout) {
+      SurfaceLayout.parallax => loadedParallaxShaderLibrary,
+      SurfaceLayout.triplanar => triplanarShaderBundle.library,
+      _ => null,
+    };
+    return library?[pass.entryName(layout!.suffix)];
+  }
+
+  bool get _cutsCoverage =>
+      alphaMode == AlphaMode.mask || alphaMode == AlphaMode.hash;
 
   @internal
   @override
-  gpu.Shader? get coverageSurfaceShader =>
-      _usesParallaxSilhouette ? _silhouetteShader(SurfacePass.coverage) : null;
+  gpu.Shader? get coverageSurfaceShader => switch (_surfacePassLayout) {
+    SurfaceLayout.parallax => _surfacePassShader(SurfacePass.coverage),
+    // An opaque triplanar surface has nothing to cut.
+    SurfaceLayout.triplanar when _cutsCoverage => _surfacePassShader(
+      SurfacePass.coverage,
+    ),
+    _ => null,
+  };
 
   @internal
   @override
@@ -2346,8 +2514,16 @@ class PhysicallyBasedMaterial extends Material {
   @internal
   @override
   gpu.Shader? depthSurfaceShader(DepthSurfaceKind kind) {
-    if (!_usesParallaxSilhouette) return null;
-    return _silhouetteShader(switch (kind) {
+    final layout = _surfacePassLayout;
+    if (layout == null) return null;
+    // An opaque triplanar surface writes plain depth. Only the pass that also
+    // writes its roughness and base color reads its slots.
+    if (layout == SurfaceLayout.triplanar &&
+        !_cutsCoverage &&
+        kind != DepthSurfaceKind.linearDepthNormal) {
+      return null;
+    }
+    return _surfacePassShader(switch (kind) {
       DepthSurfaceKind.linearDepth => SurfacePass.linearDepth,
       DepthSurfaceKind.linearDepthNormal => SurfacePass.linearDepthNormal,
       DepthSurfaceKind.shadow => SurfacePass.depthOnly,
@@ -2374,7 +2550,7 @@ class PhysicallyBasedMaterial extends Material {
       orthographic: orthographic,
     );
     // The depth-and-normal pass leaves the roughness map to a surface shader.
-    if (identical(shader, _silhouetteShader(SurfacePass.linearDepthNormal))) {
+    if (identical(shader, _surfacePassShader(SurfacePass.linearDepthNormal))) {
       final roughness = resolveTextureSource(metallicRoughnessTexture);
       pass.bindTexture(
         shader.cachedUniformSlot('metallic_roughness_texture'),
@@ -2409,7 +2585,7 @@ class PhysicallyBasedMaterial extends Material {
       final sampleBaseColorForSsr =
           receiveScreenSpaceReflections &&
           metallicFactor > 0.001 &&
-          identical(shader, _silhouetteShader(SurfacePass.linearDepthNormal));
+          identical(shader, _surfacePassShader(SurfacePass.linearDepthNormal));
       final resolvedBaseColor = sampleBaseColorForSsr
           ? resolveTextureSource(baseColorTexture)
           : null;
@@ -2442,6 +2618,10 @@ class PhysicallyBasedMaterial extends Material {
           textureSourceSampler(baseColorTexture) ?? _repeatSampler,
         ),
       );
+    }
+    if (_surfacePassLayout == SurfaceLayout.triplanar) {
+      _bindTriplanarInfo(pass, shader, transientsBuffer);
+      return;
     }
     _bindParallaxInfo(pass, shader, transientsBuffer);
     final surface = _silhouetteScratch
@@ -2545,10 +2725,9 @@ class PhysicallyBasedMaterial extends Material {
       textureSourceSampler(baseColorTexture);
 
   @override
-  // A silhouette's own depth and coverage shaders apply the mask too.
-  bool get depthAlphaMasked =>
-      (alphaMode == AlphaMode.mask || alphaMode == AlphaMode.hash) &&
-      !_usesParallaxSilhouette;
+  // A surface pass family's own depth and coverage shaders apply the mask
+  // too.
+  bool get depthAlphaMasked => _cutsCoverage && _surfacePassLayout == null;
 
   @override
   bool get lodCrossFades => true;

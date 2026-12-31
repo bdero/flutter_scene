@@ -85,9 +85,6 @@ const String _engineOwner = engineAssetPackage;
 /// The manifest of the engine's shader bundle, relative to flutter_scene's root.
 const String _baseBundleManifest = 'shaders/base.shaderbundle.json';
 
-/// The manifest of the parallax occlusion bundle, which loads on first use.
-const String _parallaxBundleManifest = 'shaders/parallax.shaderbundle.json';
-
 /// The parallax bundle's silhouette entries, left out with
 /// [MaterialFeature.parallaxSilhouette].
 bool isParallaxSilhouetteEntry(String name) => name.startsWith('Parallax');
@@ -170,6 +167,9 @@ Future<void> _build({
   if (materialOff.contains(MaterialFeature.parallaxOcclusion)) {
     _dropEngineShaderBundle(buildInput, 'parallax');
   }
+  if (materialOff.contains(MaterialFeature.triplanar)) {
+    _dropEngineShaderBundle(buildInput, 'triplanar');
+  }
   if (materialOff.contains(MaterialFeature.canvas)) {
     _dropEngineShaderBundle(buildInput, 'canvas');
   }
@@ -198,13 +198,22 @@ Future<void> _build({
         buildOutput: buildOutput,
         sourceRoot: root,
         id: 'parallax',
-        manifestPath: _parallaxBundleManifest,
         debugViews: debugViews,
         lightingOff: lightingOff,
         materialOff: materialOff,
         keepEntry: materialOff.contains(MaterialFeature.parallaxSilhouette)
             ? (name) => !isParallaxSilhouetteEntry(name)
             : null,
+      ),
+    if (!materialOff.contains(MaterialFeature.triplanar))
+      _buildEngineShaderBundle(
+        buildInput: buildInput,
+        buildOutput: buildOutput,
+        sourceRoot: root,
+        id: 'triplanar',
+        debugViews: debugViews,
+        lightingOff: lightingOff,
+        materialOff: materialOff,
       ),
     if (!materialOff.contains(MaterialFeature.canvas))
       _buildEngineShaderBundle(
@@ -305,7 +314,9 @@ void _dropEngineMaterialBundle(BuildInput buildInput, String id) {
   tree.save();
 }
 
-/// Builds the engine shader bundle [id] from the manifest at [manifestPath].
+/// Builds the engine shader bundle [id] from the manifest at [manifestPath]
+/// and the entries the feature registry writes for it. A bundle with no
+/// [manifestPath] holds only the registry's.
 ///
 /// The base bundle carries a marker entry per left-out material feature;
 /// [keepEntry], when given, drops the manifest entries it rejects.
@@ -315,7 +326,7 @@ Future<void> _buildEngineShaderBundle({
   required BuildOutputBuilder buildOutput,
   required Uri sourceRoot,
   required String id,
-  required String manifestPath,
+  String? manifestPath,
   required bool debugViews,
   required Set<LightingFeature> lightingOff,
   required Set<MaterialFeature> materialOff,
@@ -326,8 +337,10 @@ Future<void> _buildEngineShaderBundle({
   final isBase = id == 'base';
   final markers = isBase ? materialOff : const <MaterialFeature>{};
   final shaders = sourceRoot.resolve('shaders/');
-  final manifestFile = File.fromUri(sourceRoot.resolve(manifestPath));
-  if (!manifestFile.existsSync()) {
+  final manifestFile = manifestPath == null
+      ? null
+      : File.fromUri(sourceRoot.resolve(manifestPath));
+  if (manifestFile != null && !manifestFile.existsSync()) {
     throw Exception(
       'flutter_scene: the engine shader manifest is missing at '
       '${manifestFile.path}.',
@@ -447,8 +460,10 @@ Future<void> _buildEngineShaderBundle({
   // directory, which it only reads: flutter_scene's own root, or the directory
   // of the debug-view wrappers.
   var manifest = withGeneratedEntries(
-    (jsonDecode(manifestFile.readAsStringSync()) as Map)
-        .cast<String, Object?>(),
+    manifestFile == null
+        ? const {}
+        : (jsonDecode(manifestFile.readAsStringSync()) as Map)
+              .cast<String, Object?>(),
     id,
   );
   if (keepEntry != null) {
@@ -479,7 +494,7 @@ Future<void> _buildEngineShaderBundle({
       genericVariantsMarker: genericVariantsMarker,
     );
   }
-  buildOutput.dependencies.add(manifestFile.uri);
+  if (manifestFile != null) buildOutput.dependencies.add(manifestFile.uri);
 
   stdout.writeln(
     isBase

@@ -47,6 +47,7 @@ texture_transforms;
 // material from the FragInfo parameters and the material textures. The shared
 // lighting framework (material_lighting.glsl) consumes it.
 void Surface(inout MaterialInputs material) {
+  SLOT_MAPPING_BEGIN
   vec4 vertex_color = mix(vec4(1), v_color, frag_info.vertex_color_weight);
   // base_color_rotation.w (padding in each record) carries a single flag set
   // when any of the five records transforms its UVs or selects UV set 1.

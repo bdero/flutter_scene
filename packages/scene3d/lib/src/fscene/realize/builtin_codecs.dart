@@ -865,6 +865,11 @@ class MeshCodec extends ComponentCodec {
           'parallaxSilhouetteMax': Vec2Value(silhouette.max),
         },
       },
+      if (m.triplanarScale != 0) ...{
+        'triplanarScale': DoubleValue(m.triplanarScale),
+        if (m.triplanarSharpness != 4.0)
+          'triplanarSharpness': DoubleValue(m.triplanarSharpness),
+      },
       'doubleSided': BoolValue(m.doubleSided),
       'alphaMode': StringValue(m.alphaMode.name),
       'alphaCutoff': DoubleValue(m.alphaCutoff),

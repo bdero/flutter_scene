@@ -17,6 +17,7 @@ abstract final class PhysicallyBasedFeatureName {
   static const anisotropy = 'anisotropy';
   static const lightmap = 'lightmap';
   static const parallaxOcclusion = 'parallax_occlusion';
+  static const triplanar = 'triplanar';
 
   /// The features one opaque physical shader carries together.
   static const Set<String> extensions = {
@@ -42,6 +43,7 @@ List<String> importedPhysicallyBasedFeatures({
   double iridescence = 0.0,
   double anisotropy = 0.0,
   double parallaxScale = 0.0,
+  double triplanarScale = 0.0,
 }) => [
   PhysicallyBasedFeatureName.normalMap,
   if (specularTextures) PhysicallyBasedFeatureName.specularMap,
@@ -52,4 +54,5 @@ List<String> importedPhysicallyBasedFeatures({
   if (iridescence > 0.0) PhysicallyBasedFeatureName.iridescence,
   if (anisotropy != 0.0) PhysicallyBasedFeatureName.anisotropy,
   if (parallaxScale > 0.0) PhysicallyBasedFeatureName.parallaxOcclusion,
+  if (triplanarScale > 0.0) PhysicallyBasedFeatureName.triplanar,
 ];
