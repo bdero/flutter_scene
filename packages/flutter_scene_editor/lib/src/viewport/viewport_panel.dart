@@ -8,7 +8,6 @@ import 'package:flutter/services.dart';
 // engine's; hide the engine one here to keep using the local widget.
 import 'package:flutter_scene/scene.dart' hide OrbitCameraController;
 import 'package:scene/scene.dart' show LocalId, TrsTransform;
-import 'package:native_mouse_cursor/native_mouse_cursor.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
 import '../controller/editor_controller.dart';
@@ -18,6 +17,7 @@ import '../shell/editor_theme.dart';
 import 'component_gizmos.dart';
 import 'debug_visualize.dart';
 import '../shell/editor_ui_handle.dart';
+import '../shell/pointer_lock_drag.dart';
 import '../terrain/terrain_tool.dart';
 import 'free_look_camera.dart';
 import 'orbit_camera.dart';
@@ -81,10 +81,7 @@ class _ViewportPanelState extends State<ViewportPanel> {
 
   final _camera = OrbitCamera(radius: 10.0, elevation: 0.3);
   final _freeLook = FreeLookCamera();
-  final _freeLookPointer = InfiniteDragController(
-    axis: InfiniteDragAxis.both,
-    edgeMargin: 24,
-  );
+  final _freeLookDrag = PointerLockDrag();
   final _gizmo = GizmoController();
   final _componentGizmoHits = ComponentGizmoHitCache();
   final _componentGizmoCache = ComponentGizmoRenderCache();
@@ -190,7 +187,7 @@ class _ViewportPanelState extends State<ViewportPanel> {
     _shadowOverflow.dispose();
     _compileNotice.dispose();
     _focusNode.dispose();
-    _freeLookPointer.dispose();
+    _freeLookDrag.dispose();
     super.dispose();
   }
 
@@ -380,15 +377,7 @@ class _ViewportPanelState extends State<ViewportPanel> {
 
   void _onPointerMove(PointerMoveEvent event) {
     if (_freeLookActive) {
-      unawaited(
-        _freeLookPointer
-            .updateOffset(
-              globalPosition: event.position,
-              delta: event.delta,
-              viewportSize: MediaQuery.sizeOf(context),
-            )
-            .then(_applyFreeLookDelta),
-      );
+      _freeLookDrag.move(event.delta);
       return;
     }
     final stroke = _terrainStroke;
@@ -497,13 +486,7 @@ class _ViewportPanelState extends State<ViewportPanel> {
     _camera.orthographic = false;
     _cameraMoved();
     setState(() => _freeLookActive = true);
-    unawaited(
-      _freeLookPointer.start(
-        event.position,
-        viewportSize: MediaQuery.sizeOf(context),
-        onLockedDelta: _applyFreeLookDelta,
-      ),
-    );
+    _freeLookDrag.start(_applyFreeLookDelta);
     _bumpView();
   }
 
@@ -525,7 +508,7 @@ class _ViewportPanelState extends State<ViewportPanel> {
     if (!_freeLookActive) return;
     _freeLook.releaseKeys();
     _syncOrbitToFreeLook();
-    unawaited(_freeLookPointer.end());
+    _freeLookDrag.end();
     if (mounted) setState(() => _freeLookActive = false);
     _bumpView();
   }
