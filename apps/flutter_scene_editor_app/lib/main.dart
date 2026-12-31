@@ -14,7 +14,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/src/foundation/_features.dart' show isWindowingEnabled;
 import 'package:flutter/src/widgets/_window.dart';
-import 'package:flutter_scene/scene.dart' show AnimationStateMachineComponent;
+import 'package:flutter_scene/scene.dart'
+    show
+        AnimationPlayerComponent,
+        AnimationStateMachineComponent,
+        Camera,
+        CameraComponent;
 import 'package:flutter_scene_editor/flutter_scene_editor.dart';
 import 'package:flutter_scene_editor_core/flutter_scene_editor_core.dart'
     show CommandException, EditorHost, EventBus, ViewHost;
@@ -1331,6 +1336,329 @@ class _EditorHomeState extends State<_EditorHome> {
       ? UiDriver()
       : null;
 
+  // Tools that need the live scene and the viewport, which the tool surface
+  // in the MCP package cannot reach.
+  List<HostTool> _hostTools() => [
+    HostTool(
+      definition: const ToolDefinition(
+        name: 'capture_frames',
+        description:
+            'Render a run of frames of the scene to PNG files, stepped at a '
+            'fixed rate so frame k is the same picture every time. Frames '
+            'before "start" are stepped through, not drawn. With "play" a '
+            'player\'s clip plays from its start during the capture and the '
+            'scene is put back at rest after. Returns the files and a hash '
+            'of each frame\'s pixels. With "strip" it also writes strip.png, '
+            'frames spread over the run side by side, the quickest way to '
+            'read a move without opening every frame.',
+        inputSchema: {
+          'type': 'object',
+          'properties': {
+            'dir': {
+              'type': 'string',
+              'description': 'The directory to write frame_NNNNNN.png into.',
+            },
+            'frames': {
+              'type': 'integer',
+              'description': 'How many frames to write.',
+            },
+            'start': {
+              'type': 'integer',
+              'description': 'The first frame to write (default 0).',
+            },
+            'fps': {
+              'type': 'number',
+              'description': 'Frames per second of scene time (default 60).',
+            },
+            'width': {'type': 'integer', 'description': 'Default 1280.'},
+            'height': {'type': 'integer', 'description': 'Default 720.'},
+            'subframes': {
+              'type': 'integer',
+              'description':
+                  'Renders averaged into each frame for motion blur '
+                  '(default 1, none).',
+            },
+            'shutter': {
+              'type': 'number',
+              'description':
+                  'The fraction of a frame the subframes span (default 0.5).',
+            },
+            'camera': {
+              'type': 'string',
+              'description':
+                  'A node with a camera component (slash path or id token). '
+                  'Default is the viewport camera.',
+            },
+            'strip': {
+              'type': 'integer',
+              'description':
+                  'Write strip.png with at most this many frames, spread '
+                  'evenly over the run (default 0, no strip).',
+            },
+            'play': {
+              'type': 'object',
+              'description': 'A clip to play during the capture.',
+              'properties': {
+                'ref': {
+                  'type': 'string',
+                  'description': 'The player node (slash path or id token).',
+                },
+                'clip': {'type': 'string', 'description': 'The clip name.'},
+              },
+              'required': ['ref', 'clip'],
+            },
+          },
+          'required': ['dir', 'frames'],
+        },
+      ),
+      handler: _captureFrames,
+    ),
+    HostTool(
+      definition: const ToolDefinition(
+        name: 'compare_frames',
+        description:
+            'Compare two PNG frames, or two directories of captured frames '
+            'pairing files by name. Reports whether they are identical, how '
+            'many pixels differ, the largest and mean difference out of 255 '
+            'and the box that holds the differences (left, top, width, '
+            'height as fractions of the frame). With "out" it writes a '
+            'picture of each difference, black where the frames agree. Use '
+            'it for a before and after, or to prove a change left the '
+            'other frames alone.',
+        inputSchema: {
+          'type': 'object',
+          'properties': {
+            'a': {
+              'type': 'string',
+              'description': 'A PNG file or a directory of frames.',
+            },
+            'b': {
+              'type': 'string',
+              'description': 'What to compare it with, the same kind.',
+            },
+            'out': {
+              'type': 'string',
+              'description':
+                  'Where to write difference pictures, a file for two '
+                  'files or a directory for two directories.',
+            },
+          },
+          'required': ['a', 'b'],
+        },
+      ),
+      handler: (args) async {
+        final a = args['a'];
+        final b = args['b'];
+        final out = args['out'];
+        if (a is! String || b is! String || a.isEmpty || b.isEmpty) {
+          throw const ToolError('compare_frames needs "a" and "b"');
+        }
+        if (out != null && out is! String) {
+          throw const ToolError('out must be a path');
+        }
+        try {
+          return await compareFramePaths(a, b, out: out as String?);
+        } on ArgumentError catch (e) {
+          throw ToolError('${e.message}');
+        } on FormatException catch (e) {
+          throw ToolError(e.message);
+        } on FileSystemException catch (e) {
+          throw ToolError('${e.message}: ${e.path}');
+        }
+      },
+    ),
+    HostTool(
+      definition: const ToolDefinition(
+        name: 'summarize_motion',
+        description:
+            'What an animation clip\'s curves do, as numbers, without '
+            'rendering. For each lane, its range, extremes, distance '
+            'travelled, peak speed, the speed it starts and ends at, where '
+            'it turns, and findings (motion.velocityJump for a corner, '
+            'motion.hold for a still run, motion.overshoot for a swing past '
+            'its keys, motion.loopSeam.value and motion.loopSeam.velocity '
+            'where a looping clip does not meet itself). Speeds are in '
+            'units a second, frames on the clip\'s grid. Run it after '
+            'editing keys to check the motion reads as meant.',
+        inputSchema: {
+          'type': 'object',
+          'properties': {
+            'clip': {
+              'type': 'string',
+              'description': 'The clip, by id token or by name.',
+            },
+            'track': {
+              'type': 'integer',
+              'description': 'Only this track, by index.',
+            },
+            'lane': {
+              'type': 'string',
+              'description': 'Only this lane (x, y, z, rotation).',
+            },
+          },
+          'required': ['clip'],
+        },
+      ),
+      handler: (args) async {
+        final clip = args['clip'];
+        final track = args['track'];
+        final lane = args['lane'];
+        if (clip is! String || clip.isEmpty) {
+          throw const ToolError('summarize_motion needs "clip"');
+        }
+        if (track != null && track is! int) {
+          throw const ToolError('track must be a whole number');
+        }
+        if (lane != null && lane is! String) {
+          throw const ToolError('lane must be a string');
+        }
+        try {
+          return clipMotionSummary(
+            _requireController.session.document,
+            clip: clip,
+            track: track as int?,
+            lane: lane as String?,
+          );
+        } on ArgumentError catch (e) {
+          throw ToolError('${e.message}');
+        }
+      },
+    ),
+    ..._uiDriverTools(),
+  ];
+
+  NodeSpec _nodeForRef(EditorController controller, String ref) {
+    NodeSpec? spec = controller.session.query.nodeByNamePath(ref.split('/'));
+    if (spec == null) {
+      try {
+        spec = controller.session.document.node(LocalId.parse(ref));
+      } on FormatException {
+        spec = null;
+      }
+    }
+    if (spec == null) throw ToolError('No node matches: $ref');
+    return spec;
+  }
+
+  Future<Map<String, Object?>> _captureFrames(Map<String, Object?> args) async {
+    final controller = _requireController;
+    int intArg(String name, int fallback) {
+      final value = args[name];
+      if (value == null) return fallback;
+      if (value is! int) throw ToolError('$name must be a whole number');
+      return value;
+    }
+
+    double numArg(String name, double fallback) {
+      final value = args[name];
+      if (value == null) return fallback;
+      if (value is! num) throw ToolError('$name must be a number');
+      return value.toDouble();
+    }
+
+    final dir = args['dir'];
+    final frames = args['frames'];
+    if (dir is! String || dir.isEmpty || frames is! int || frames < 1) {
+      throw const ToolError(
+        'capture_frames needs "dir" (a path) and "frames" (1 or more)',
+      );
+    }
+    final start = intArg('start', 0);
+    final fps = numArg('fps', 60);
+    final width = intArg('width', 1280);
+    final height = intArg('height', 720);
+    final subframes = intArg('subframes', 1);
+    final shutter = numArg('shutter', 0.5);
+    final strip = intArg('strip', 0);
+    if (start < 0 || fps <= 0 || width < 1 || height < 1 || subframes < 1) {
+      throw const ToolError(
+        'start, fps, width, height and subframes must be positive',
+      );
+    }
+    if (shutter <= 0 || shutter > 1) {
+      throw const ToolError('shutter is a fraction above 0, up to 1');
+    }
+
+    Camera? camera;
+    final cameraRef = args['camera'];
+    if (cameraRef is String && cameraRef.isNotEmpty) {
+      final node = controller.liveNode(_nodeForRef(controller, cameraRef).id);
+      final component = node?.getComponent<CameraComponent>();
+      if (component == null) {
+        throw ToolError('"$cameraRef" has no camera component');
+      }
+      camera = component.toCamera();
+    } else {
+      camera = _cameraHandle.camera;
+    }
+    if (camera == null) throw const ToolError('No viewport camera yet');
+
+    // The editor keeps players still so the scene shows its rest pose. For
+    // the capture the named player plays, and is put back afterwards.
+    LocalId? playerNode;
+    AnimationPlayerComponent? player;
+    String? playClip;
+    var wasEnabled = false;
+    final play = args['play'];
+    if (play is Map) {
+      final ref = play['ref'];
+      final clip = play['clip'];
+      if (ref is! String || clip is! String) {
+        throw const ToolError('play needs "ref" and "clip"');
+      }
+      playerNode = _nodeForRef(controller, ref).id;
+      player = controller.livePlayerComponent(playerNode);
+      if (player == null || player.clip(clip) == null) {
+        throw ToolError('No clip named "$clip" on a player at "$ref"');
+      }
+      controller.endAnimationPreview(playerNode);
+      wasEnabled = player.enabled;
+      playClip = clip;
+    }
+
+    try {
+      final result = await captureFramesToDirectory(
+        controller.scene,
+        camera: camera,
+        directory: dir,
+        frames: frames,
+        firstFrame: start,
+        width: width,
+        height: height,
+        framesPerSecond: fps,
+        subframes: subframes,
+        shutter: shutter,
+        stripTiles: strip,
+        onStart: () {
+          if (player == null || playClip == null) return;
+          player
+            ..enabled = true
+            ..play(playClip);
+        },
+      );
+      return {
+        'dir': result.directory,
+        'files': result.files,
+        'hashes': result.hashes,
+        'width': result.width,
+        'height': result.height,
+        'fps': result.framesPerSecond,
+        'start': result.firstFrame,
+        if (result.strip != null) 'strip': result.strip,
+        if (result.strip != null) 'stripFrames': result.stripFrames,
+      };
+    } on FileSystemException catch (e) {
+      throw ToolError('Could not write frames: $e');
+    } on StateError catch (e) {
+      throw ToolError(e.message);
+    } finally {
+      if (player != null && playerNode != null) {
+        player.enabled = wasEnabled;
+        controller.endAnimationPreview(playerNode);
+      }
+    }
+  }
+
   List<HostTool> _uiDriverTools() {
     final driver = _uiDriver;
     if (driver == null) return const [];
@@ -1630,7 +1958,7 @@ class _EditorHomeState extends State<_EditorHome> {
           saveRenderCapture: _renderGraphMcp.saveCapture,
           listDebugModes: _renderGraphMcp.listModes,
           setDebugMode: _renderGraphMcp.setMode,
-          hostTools: _uiDriverTools(),
+          hostTools: _hostTools(),
         ),
       );
       debugPrint('Editor MCP server listening on 127.0.0.1:$port');
