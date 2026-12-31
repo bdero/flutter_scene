@@ -206,6 +206,7 @@ export 'src/components/gpu_particle_emitter_component.dart'
 export 'src/components/mesh_particle_emitter_component.dart'
     show MeshParticleEmitterComponent, MeshParticleFacing;
 export 'src/components/trail_component.dart' show TrailComponent;
+export 'src/components/beam_component.dart' show BeamComponent, BeamSegment;
 export 'src/particles/gpu_particle_system.dart'
     show GpuParticleConfig, GpuParticleSystem;
 export 'src/particles/particle_system.dart' show ParticleSystem;

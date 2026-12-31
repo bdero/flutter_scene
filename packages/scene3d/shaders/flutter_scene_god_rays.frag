@@ -71,7 +71,6 @@ spots;
 in vec2 v_uv;
 out vec4 frag_color;
 
-const float kPi = 3.14159265359;
 const int kMaxSteps = 64;
 const int kMaxSpots = 4;
 const int kMaxSpotSteps = 32;
@@ -79,6 +78,7 @@ const int kMaxSpotSteps = 32;
 // against the surface that cast into the same texel.
 const float kShadowBias = 0.0015;
 
+#include <scattering.glsl>
 #include <spot_cookie.glsl>
 #include <view_projection.glsl>
 
@@ -155,13 +155,6 @@ vec3 SunlightAtStep(
     }
   }
   return result;
-}
-
-// Henyey-Greenstein phase for scattering through an angle of cosine
-// [cos_theta] with asymmetry [g].
-float Phase(float cos_theta, float g) {
-  float denom = 1.0 + g * g - 2.0 * g * cos_theta;
-  return (1.0 - g * g) / (4.0 * kPi * pow(max(denom, 1e-4), 1.5));
 }
 
 vec4 LightTexel(float row, int col) {

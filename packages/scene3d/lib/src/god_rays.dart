@@ -4,6 +4,7 @@ import 'package:scene_core/src/base/foundation.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene3d/src/components/beam_component.dart';
 import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/render/custom_render_pass.dart';
 import 'package:scene3d/src/render/punctual_lights.dart';
@@ -19,7 +20,8 @@ import 'package:scene3d/src/shaders.dart';
 /// with the light's `DirectionalLight.shadowStrength`, and are gone at `0`.
 ///
 /// A [SpotLight] with a `volumetricScattering` shows its cone as a beam,
-/// cut by its shadow and patterned by its cookie.
+/// cut by its shadow and patterned by its cookie. A [BeamComponent] shows
+/// as a thin line of light with a glow, drawn exactly with no march.
 ///
 /// The march is per-pixel and samples the shadow map at every step, so it is a
 /// desktop-leaning effect on mobile/web: keep [stepCount] low and [maxDistance]
@@ -67,6 +69,12 @@ class GodRaysSettings {
   Vector3 color = Vector3(1.0, 1.0, 1.0);
 }
 
+/// How many straight stretches of beam the god rays draw in one frame, over
+/// every [BeamComponent] in the scene.
+// TODO(beam-tiles): bin the stretches by screen tile, or draw each as its
+// own quad, so a pixel only pays for the beams near it.
+const int kMaxBeamSegments = 64;
+
 /// The engine-inserted [CustomRenderPass] that renders [GodRaysSettings]. It
 /// declares the depth and shadow inputs it needs and, when they are available,
 /// marches the god-rays shader into a scaled target and adds that to the HDR
@@ -108,6 +116,15 @@ class GodRaysPass extends CustomRenderPass {
   /// The frame's light table, set by the scene before the pass runs.
   PunctualLighting punctualLighting = const PunctualLighting.empty();
 
+  /// The scene's beams, set by the scene before the pass runs.
+  List<BeamComponent> beams = const [];
+
+  // One texture for each frame that may still be in flight, so a frame the
+  // GPU has not drawn yet never has its stretches overwritten.
+  final List<gpu.Texture?> _segmentRing = List.filled(3, null);
+  int _segmentCursor = 0;
+  final Float32List _segmentData = Float32List(kMaxBeamSegments * 12);
+
   // A sun that casts nothing, so its shafts add nothing.
   static final ByteData _noSun = ByteData(320);
 
@@ -122,8 +139,11 @@ class GodRaysPass extends CustomRenderPass {
     final spots = lights == null
         ? const <VolumetricSpot>[]
         : punctualLighting.volumetricSpots;
-    if (shadowInfo == null && spots.isEmpty) return;
+    final segmentCount = packBeamSegments(beams, _segmentData);
+    if (shadowInfo == null && spots.isEmpty && segmentCount == 0) return;
     final white = Material.getWhitePlaceholderTexture();
+    // Beams alone need nothing marched, so the march takes a single step.
+    final marched = shadowInfo != null || spots.isNotEmpty;
 
     final scatter = context.createTransientTarget(
       'god_rays_scatter',
@@ -146,27 +166,84 @@ class GodRaysPass extends CustomRenderPass {
       uniforms: {
         'PostCameraInfo': context.cameraInfo,
         'PostShadowInfo': shadowInfo ?? _noSun,
-        'GodRaysInfo': _packSettings(),
+        'GodRaysInfo': _packSettings(stepCount: marched ? null : 1),
         'GodRaysSpotInfo': packSpots(spots, settings.stepCount),
       },
       frameInfo: true,
     );
 
-    final size = Float32List(4)
+    final info = Float32List(8)
       ..[0] = scatter.width.toDouble()
       ..[1] = scatter.height.toDouble()
       ..[2] = 1.0 / scatter.width
-      ..[3] = 1.0 / scatter.height;
+      ..[3] = 1.0 / scatter.height
+      ..[4] = segmentCount.toDouble()
+      ..[5] = settings.density
+      ..[6] = settings.anisotropy.clamp(-0.95, 0.95)
+      ..[7] = settings.intensity;
     context.applyShader(
       _composite,
-      textures: {'input_depth': depth, 'input_scatter': scatter},
+      textures: {
+        'input_depth': depth,
+        'input_scatter': scatter,
+        'beam_segments': segmentCount == 0 ? white : _uploadSegments(),
+      },
       samplers: {
         'input_depth': depthAndShadowSampler,
         // The composite does its own filtering.
         'input_scatter': depthAndShadowSampler,
+        'beam_segments': depthAndShadowSampler,
       },
-      uniforms: {'GodRaysCompositeInfo': ByteData.sublistView(size)},
+      uniforms: {
+        'PostCameraInfo': context.cameraInfo,
+        'GodRaysCompositeInfo': ByteData.sublistView(info),
+      },
+      frameInfo: true,
     );
+  }
+
+  gpu.Texture _uploadSegments() {
+    _segmentCursor = (_segmentCursor + 1) % _segmentRing.length;
+    final texture = _segmentRing[_segmentCursor] ??= gpu.gpuContext
+        .createTexture(
+          gpu.StorageMode.hostVisible,
+          3,
+          kMaxBeamSegments,
+          format: gpu.PixelFormat.r32g32b32a32Float,
+        );
+    texture.overwrite(ByteData.sublistView(_segmentData));
+    return texture;
+  }
+
+  /// Packs the stretches of every enabled beam in [beams] into [into], three
+  /// texels a row: the start with the core radius, the end with the glow
+  /// radius, and the power with the glow strength. Returns how many it
+  /// packed, at most [kMaxBeamSegments].
+  @visibleForTesting
+  static int packBeamSegments(List<BeamComponent> beams, Float32List into) {
+    var count = 0;
+    for (final beam in beams) {
+      if (!beam.enabled || beam.intensity <= 0.0) continue;
+      for (final segment in beam.segments) {
+        if (count == kMaxBeamSegments) return count;
+        final at = count * 12;
+        into
+          ..[at] = segment.start.x
+          ..[at + 1] = segment.start.y
+          ..[at + 2] = segment.start.z
+          ..[at + 3] = beam.radius > 1e-5 ? beam.radius : 1e-5
+          ..[at + 4] = segment.end.x
+          ..[at + 5] = segment.end.y
+          ..[at + 6] = segment.end.z
+          ..[at + 7] = beam.glow > 0.0 ? beam.glowRadius : 0.0
+          ..[at + 8] = segment.power.x
+          ..[at + 9] = segment.power.y
+          ..[at + 10] = segment.power.z
+          ..[at + 11] = beam.glow;
+        count++;
+      }
+    }
+    return count;
   }
 
   /// Packs the `GodRaysSpotInfo` block: each spot's light table row, its
@@ -186,8 +263,8 @@ class GodRaysPass extends CustomRenderPass {
     return ByteData.sublistView(f);
   }
 
-  ByteData _packSettings() {
-    final steps = settings.stepCount.clamp(1, 64).toDouble();
+  ByteData _packSettings({int? stepCount}) {
+    final steps = (stepCount ?? settings.stepCount).clamp(1, 64).toDouble();
     final g = settings.anisotropy.clamp(-0.95, 0.95);
     final f = Float32List(12)
       ..[0] = settings.intensity

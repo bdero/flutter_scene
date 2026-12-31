@@ -5106,11 +5106,13 @@ base class Scene implements SceneGraph {
         : const <ShadowCascade>[];
 
     // God rays march the camera depth against the sun's cascades and the
-    // spots that ask, so they need one or the other.
+    // spots that ask, and draw the beams, so they need one of the three.
     final wantGodRays =
         godRays.enabled &&
         projectionValid &&
-        (cascades.isNotEmpty || punctualLighting.volumetricSpots.isNotEmpty) &&
+        (cascades.isNotEmpty ||
+            punctualLighting.volumetricSpots.isNotEmpty ||
+            renderScene.beams.isNotEmpty) &&
         !debugActive;
 
     // A pure display-referred image warp; no depth, shadow, or camera
@@ -6213,7 +6215,9 @@ base class Scene implements SceneGraph {
     // custom-pass API: it reads the depth + shadow inputs it declared.
     if (wantGodRays) {
       // The light table is the frame's, the same for every view.
-      _godRaysPass.punctualLighting = punctualLighting;
+      _godRaysPass
+        ..punctualLighting = punctualLighting
+        ..beams = renderScene.beams;
       graph.addPass(
         UserRenderGraphPass(
           pass: _godRaysPass,
