@@ -13,6 +13,8 @@ use rapier3d::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::os::raw::c_int;
 
+mod snapshot_codec;
+
 /// The persistent simulation state captured by [`fsr_world_snapshot`], by
 /// reference so serialization does not clone. The stateless pipelines and the
 /// transient per-step result buffers are excluded; they rebuild on the next
@@ -695,7 +697,8 @@ pub unsafe extern "C" fn fsr_world_destroy(world: *mut World) {
 /// allocated byte buffer, writing its length to `out_len` and returning the
 /// pointer (null on failure). Release the buffer with
 /// [`fsr_world_snapshot_free`]. The stateless pipelines and transient result
-/// buffers are not captured; they rebuild on the next step.
+/// buffers are not captured; they rebuild on the next step. The bytes restore
+/// only in the release of this library that wrote them.
 ///
 /// # Safety
 /// `world` must be live; `out_len` must be a valid pointer.
@@ -714,7 +717,7 @@ pub unsafe extern "C" fn fsr_world_snapshot(world: *mut World, out_len: *mut usi
         integration_parameters: &w.integration_parameters,
         gravity: &w.gravity,
     };
-    match bincode::serialize(&snapshot) {
+    match snapshot_codec::to_vec(&snapshot) {
         Ok(bytes) => {
             *out_len = bytes.len();
             let mut boxed = bytes.into_boxed_slice();
@@ -755,7 +758,7 @@ pub unsafe extern "C" fn fsr_world_restore(world: *mut World, ptr: *const u8, le
         return 0;
     }
     let bytes = std::slice::from_raw_parts(ptr, len);
-    match bincode::deserialize::<WorldSnapshotOwned>(bytes) {
+    match snapshot_codec::from_slice::<WorldSnapshotOwned>(bytes) {
         Ok(s) => {
             let w = &mut *world;
             w.rigid_body_set = s.rigid_body_set;
@@ -2835,6 +2838,328 @@ mod tests {
             let mut t = [0.0f32; 3];
             fsr_body_translation(world, body, t.as_mut_ptr());
             assert!((t[1] - 2.0).abs() < 1e-5, "fixed body should not move");
+            fsr_world_destroy(world);
+        }
+    }
+
+    const IDENTITY_POSE: [Real; 7] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+
+    unsafe fn body(world: *mut World, kind: u8, x: Real, y: Real, z: Real) -> u64 {
+        fsr_body_create(world, kind, x, y, z, 0.0, 0.0, 0.0, 1.0, 0.0)
+    }
+
+    /// A stepped world holding every collider shape and three kinds of joint,
+    /// with a height field and a triangle mesh large enough to outgrow any
+    /// up-front reservation. Returns the world and its dynamic bodies.
+    unsafe fn snapshot_test_world() -> (*mut World, Vec<u64>) {
+        let [px, py, pz, qx, qy, qz, qw] = IDENTITY_POSE;
+        let world = fsr_world_new();
+        fsr_world_set_gravity(world, 0.0, -9.81, 0.0);
+
+        let floor = body(world, BODY_KIND_FIXED, 0.0, -0.5, 0.0);
+        fsr_collider_box(
+            world, floor, 50.0, 0.5, 50.0, 0.5, 0.0, 1.0, 0, px, py, pz, qx, qy, qz, qw,
+        );
+
+        // 80 by 80 samples of gentle hills beside the floor.
+        let side = 80u32;
+        let heights: Vec<Real> = (0..side * side)
+            .map(|i| ((i % side) as Real * 0.3).sin() * ((i / side) as Real * 0.2).cos() * 0.5)
+            .collect();
+        let hills = body(world, BODY_KIND_FIXED, 100.0, 0.0, 0.0);
+        let hills_collider = fsr_collider_heightfield(
+            world,
+            hills,
+            side,
+            side,
+            heights.as_ptr(),
+            40.0,
+            1.0,
+            40.0,
+            0.5,
+            0.0,
+            1.0,
+            0,
+            px,
+            py,
+            pz,
+            qx,
+            qy,
+            qz,
+            qw,
+        );
+        assert_ne!(hills_collider, u64::MAX);
+
+        // A 70 by 70 vertex sheet, wound to face up.
+        let grid = 70u32;
+        let mut vertices: Vec<Real> = Vec::new();
+        for z in 0..grid {
+            for x in 0..grid {
+                vertices.extend([
+                    x as Real * 0.5,
+                    ((x + z) % 3) as Real * 0.05,
+                    z as Real * 0.5,
+                ]);
+            }
+        }
+        let mut indices: Vec<u32> = Vec::new();
+        for z in 0..grid - 1 {
+            for x in 0..grid - 1 {
+                let i = z * grid + x;
+                indices.extend([i, i + grid, i + 1, i + 1, i + grid, i + grid + 1]);
+            }
+        }
+        let sheet = body(world, BODY_KIND_FIXED, -100.0, 0.0, 0.0);
+        let sheet_collider = fsr_collider_trimesh(
+            world,
+            sheet,
+            vertices.as_ptr(),
+            vertices.len() / 3,
+            indices.as_ptr(),
+            indices.len() / 3,
+            0.5,
+            0.0,
+            1.0,
+            0,
+            px,
+            py,
+            pz,
+            qx,
+            qy,
+            qz,
+            qw,
+        );
+        assert_ne!(sheet_collider, u64::MAX);
+
+        let mut dynamic = Vec::new();
+
+        let ball = body(world, BODY_KIND_DYNAMIC, 0.0, 3.0, 0.0);
+        fsr_collider_sphere(
+            world, ball, 0.5, 0.5, 0.2, 1.0, 0, px, py, pz, qx, qy, qz, qw,
+        );
+        dynamic.push(ball);
+
+        let crate_body = body(world, BODY_KIND_DYNAMIC, 0.2, 5.0, 0.1);
+        fsr_collider_box(
+            world, crate_body, 0.4, 0.4, 0.4, 0.5, 0.0, 1.0, 0, px, py, pz, qx, qy, qz, qw,
+        );
+        dynamic.push(crate_body);
+
+        let capsule = body(world, BODY_KIND_DYNAMIC, 3.0, 2.0, 0.0);
+        fsr_collider_capsule(
+            world, capsule, 0.5, 0.25, 0.5, 0.0, 1.0, 0, px, py, pz, qx, qy, qz, qw,
+        );
+        dynamic.push(capsule);
+
+        let cylinder = body(world, BODY_KIND_DYNAMIC, -3.0, 2.0, 0.0);
+        fsr_collider_cylinder(
+            world, cylinder, 0.5, 0.25, 0.5, 0.0, 1.0, 0, px, py, pz, qx, qy, qz, qw,
+        );
+        dynamic.push(cylinder);
+
+        let hull_points: [Real; 15] = [
+            -0.5, 0.0, -0.5, 0.5, 0.0, -0.5, 0.5, 0.0, 0.5, -0.5, 0.0, 0.5, 0.0, 0.8, 0.0,
+        ];
+        let hull = body(world, BODY_KIND_DYNAMIC, 0.0, 2.0, 4.0);
+        let hull_collider = fsr_collider_convex_hull(
+            world,
+            hull,
+            hull_points.as_ptr(),
+            hull_points.len() / 3,
+            0.5,
+            0.0,
+            1.0,
+            0,
+            px,
+            py,
+            pz,
+            qx,
+            qy,
+            qz,
+            qw,
+        );
+        assert_ne!(hull_collider, u64::MAX);
+        dynamic.push(hull);
+
+        // Bodies resting on the hills and the sheet.
+        let on_hills = body(world, BODY_KIND_DYNAMIC, 100.0, 2.0, 0.0);
+        fsr_collider_sphere(
+            world, on_hills, 0.5, 0.5, 0.0, 1.0, 0, px, py, pz, qx, qy, qz, qw,
+        );
+        dynamic.push(on_hills);
+        let on_sheet = body(world, BODY_KIND_DYNAMIC, -90.0, 2.0, 10.0);
+        fsr_collider_box(
+            world, on_sheet, 0.5, 0.5, 0.5, 0.5, 0.0, 1.0, 0, px, py, pz, qx, qy, qz, qw,
+        );
+        dynamic.push(on_sheet);
+
+        // A sensor volume over the floor.
+        let trigger = body(world, BODY_KIND_FIXED, 0.0, 1.0, 0.0);
+        fsr_collider_box(
+            world, trigger, 2.0, 1.0, 2.0, 0.5, 0.0, 1.0, 1, px, py, pz, qx, qy, qz, qw,
+        );
+
+        // A pendulum chain off a fixed anchor, one joint of each simple kind.
+        let anchor = body(world, BODY_KIND_FIXED, 10.0, 6.0, 0.0);
+        let mut previous = anchor;
+        for link in 0..3u8 {
+            let next = body(world, BODY_KIND_DYNAMIC, 11.0 + link as Real, 6.0, 0.0);
+            fsr_collider_sphere(
+                world, next, 0.2, 0.5, 0.0, 1.0, 0, px, py, pz, qx, qy, qz, qw,
+            );
+            let joint = match link {
+                0 => fsr_joint_spherical(world, previous, next, 0.5, 0.0, 0.0, -0.5, 0.0, 0.0, 0),
+                1 => fsr_joint_revolute(
+                    world, previous, next, 0.0, 0.0, 1.0, 0.5, 0.0, 0.0, -0.5, 0.0, 0.0, 1, -1.0,
+                    1.0, 1, 0.5, 10.0, 0,
+                ),
+                _ => fsr_joint_fixed(world, previous, next, 0.5, 0.0, 0.0, -0.5, 0.0, 0.0, 0),
+            };
+            assert_ne!(joint, u64::MAX);
+            dynamic.push(next);
+            previous = next;
+        }
+
+        for _ in 0..45 {
+            fsr_world_step(world, 1.0 / 60.0);
+        }
+        (world, dynamic)
+    }
+
+    unsafe fn snapshot_bytes(world: *mut World) -> Vec<u8> {
+        let mut len = 0usize;
+        let ptr = fsr_world_snapshot(world, &mut len);
+        assert!(!ptr.is_null(), "the world failed to encode");
+        let bytes = std::slice::from_raw_parts(ptr, len).to_vec();
+        fsr_world_snapshot_free(ptr, len);
+        bytes
+    }
+
+    unsafe fn poses(world: *mut World, bodies: &[u64]) -> Vec<[Real; 7]> {
+        bodies
+            .iter()
+            .map(|&handle| {
+                let mut pose = [0.0; 7];
+                fsr_body_translation(world, handle, pose.as_mut_ptr());
+                fsr_body_rotation(world, handle, pose.as_mut_ptr().add(3));
+                pose
+            })
+            .collect()
+    }
+
+    #[test]
+    fn snapshot_round_trips_a_populated_world() {
+        unsafe {
+            let (world, bodies) = snapshot_test_world();
+            let snapshot = snapshot_bytes(world);
+            let at_snapshot = poses(world, &bodies);
+
+            for _ in 0..30 {
+                fsr_world_step(world, 1.0 / 60.0);
+            }
+            let stepped = poses(world, &bodies);
+            assert_ne!(stepped, at_snapshot);
+
+            // A fresh world takes on the snapshot, handles included, and
+            // steps to the same poses.
+            let copy = fsr_world_new();
+            assert_eq!(
+                fsr_world_restore(copy, snapshot.as_ptr(), snapshot.len()),
+                1
+            );
+            assert_eq!(poses(copy, &bodies), at_snapshot);
+            for _ in 0..30 {
+                fsr_world_step(copy, 1.0 / 60.0);
+            }
+            assert_eq!(poses(copy, &bodies), stepped);
+            fsr_world_destroy(copy);
+
+            // Restoring rewinds every body, and the same steps replay to the
+            // same poses.
+            assert_eq!(
+                fsr_world_restore(world, snapshot.as_ptr(), snapshot.len()),
+                1
+            );
+            assert_eq!(poses(world, &bodies), at_snapshot);
+            for _ in 0..30 {
+                fsr_world_step(world, 1.0 / 60.0);
+            }
+            assert_eq!(poses(world, &bodies), stepped);
+            fsr_world_destroy(world);
+        }
+    }
+
+    #[test]
+    fn snapshot_layout_matches_the_format_version() {
+        unsafe {
+            let [px, py, pz, qx, qy, qz, qw] = IDENTITY_POSE;
+            let world = fsr_world_new();
+            let floor = body(world, BODY_KIND_FIXED, 0.0, 0.0, 0.0);
+            fsr_collider_box(
+                world, floor, 5.0, 0.5, 5.0, 0.5, 0.0, 1.0, 0, px, py, pz, qx, qy, qz, qw,
+            );
+            let ball = body(world, BODY_KIND_DYNAMIC, 0.0, 2.0, 0.0);
+            fsr_collider_sphere(
+                world, ball, 0.5, 0.5, 0.0, 1.0, 0, px, py, pz, qx, qy, qz, qw,
+            );
+            fsr_joint_spherical(world, floor, ball, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0);
+
+            let snapshot = snapshot_bytes(world);
+            assert_eq!(&snapshot[..4], b"FSRW");
+            assert_eq!(snapshot[4..8], snapshot_codec::VERSION.to_le_bytes());
+            assert_eq!(
+                snapshot.len(),
+                2194,
+                "the snapshot layout changed, so bump snapshot_codec::VERSION and \
+                 update this length"
+            );
+            fsr_world_destroy(world);
+        }
+    }
+
+    #[test]
+    fn restore_rejects_damaged_snapshots_and_keeps_the_world() {
+        unsafe {
+            let (world, bodies) = snapshot_test_world();
+            let snapshot = snapshot_bytes(world);
+            let before = poses(world, &bodies);
+
+            assert_eq!(fsr_world_restore(world, std::ptr::null(), 0), 0);
+            assert_eq!(fsr_world_restore(world, snapshot.as_ptr(), 0), 0);
+
+            // Every short prefix, then prefixes spread over the rest.
+            let spread = (64..snapshot.len()).step_by(snapshot.len() / 257 + 1);
+            for len in (0..64).chain(spread) {
+                assert_eq!(
+                    fsr_world_restore(world, snapshot.as_ptr(), len),
+                    0,
+                    "a {len} byte prefix restored"
+                );
+            }
+
+            let mut longer = snapshot.clone();
+            longer.push(0);
+            assert_eq!(fsr_world_restore(world, longer.as_ptr(), longer.len()), 0);
+
+            let mut foreign = snapshot.clone();
+            foreign[0] = b'X';
+            assert_eq!(fsr_world_restore(world, foreign.as_ptr(), foreign.len()), 0);
+
+            let mut newer = snapshot.clone();
+            newer[4] += 1;
+            assert_eq!(fsr_world_restore(world, newer.as_ptr(), newer.len()), 0);
+
+            // The headerless payload, as an earlier layout would arrive.
+            assert_eq!(
+                fsr_world_restore(world, snapshot[8..].as_ptr(), snapshot.len() - 8),
+                0
+            );
+
+            assert_eq!(poses(world, &bodies), before);
+            assert!(
+                snapshot_bytes(world) == snapshot,
+                "a failed restore changed the world"
+            );
             fsr_world_destroy(world);
         }
     }

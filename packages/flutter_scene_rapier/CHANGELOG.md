@@ -1,6 +1,7 @@
 ## Unreleased
 
 * A source build resolves its crates from the package's `Cargo.lock`.
+* BREAKING: world snapshots are encoded by the package's own code, and the native library no longer depends on an unmaintained crate. A snapshot saved by an earlier release no longer loads.
 
 ## 0.5.3
 

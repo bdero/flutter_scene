@@ -95,6 +95,7 @@ Future<Uri> _resolveLibrary(
     input.packageRoot.resolve('native/Cargo.toml'),
     input.packageRoot.resolve('native/Cargo.lock'),
     input.packageRoot.resolve('native/src/lib.rs'),
+    input.packageRoot.resolve('native/src/snapshot_codec.rs'),
   ]);
   return _buildFromSource(input, code, triple);
 }
