@@ -6,18 +6,24 @@ import 'package:scene/scene.dart' show LocalId;
 import 'package:scene3d/src/animation.dart';
 import 'package:scene3d/src/components/component.dart';
 
-/// A timeline event fired by an [AnimationPlayerComponent], pairing the
-/// crossed marker with the clip that carried it.
+/// A timeline event fired by an [AnimationPlayerComponent] or an
+/// `AnimationStateMachineComponent`, pairing the crossed marker with the
+/// clip that carried it.
 /// {@category Animation}
 class AnimationPlayerEvent {
   /// Creates a player event.
-  const AnimationPlayerEvent(this.clipName, this.marker);
+  const AnimationPlayerEvent(this.clipName, this.marker, {this.weight = 1});
 
   /// The name of the clip whose marker fired.
   final String clipName;
 
   /// The crossed marker.
   final AnimationEventMarker marker;
+
+  /// The clip's blend weight when the marker fired. Events are never dropped
+  /// for a clip that is fading out, so a listener that wants only the
+  /// dominant clip's events checks this.
+  final double weight;
 }
 
 /// Plays animation clips on the owning node's subtree.
@@ -82,7 +88,13 @@ class AnimationPlayerComponent extends Component {
   final StreamController<AnimationPlayerEvent> _events =
       StreamController.broadcast();
 
-  /// Timeline events from the playing clips.
+  /// Timeline events from the playing clips, under the rules of
+  /// [AnimationClip.addEventListener].
+  ///
+  /// The stream delivers after the update that crossed the marker and before
+  /// the next one, so a listener may start or stop clips freely. Every
+  /// playing clip reports, a fading one included, with its
+  /// [AnimationPlayerEvent.weight].
   Stream<AnimationPlayerEvent> get events => _events.stream;
 
   /// The realized animations, by name.
@@ -211,7 +223,9 @@ class AnimationPlayerComponent extends Component {
       clip.loopBehavior =
           _loopBehaviors[animation] ?? AnimationLoopBehavior.loop;
       clip.addEventListener(
-        (marker) => _events.add(AnimationPlayerEvent(animation.name, marker)),
+        (marker) => _events.add(
+          AnimationPlayerEvent(animation.name, marker, weight: clip.weight),
+        ),
       );
       if (clip.unresolvedTracks.isNotEmpty) {
         bindingDiagnostics[animation.name] = List.of(clip.unresolvedTracks);

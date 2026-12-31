@@ -4,6 +4,8 @@ import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene/scene.dart' show LocalId;
 
 import 'package:scene3d/src/animation.dart';
+import 'package:scene3d/src/components/animation_player_component.dart'
+    show AnimationPlayerEvent;
 import 'package:scene3d/src/components/component.dart';
 
 /// A state entered by an [AnimationStateMachineComponent], reported on
@@ -163,6 +165,17 @@ class AnimationStateMachineComponent extends Component {
   /// State entries, including the initial one.
   Stream<AnimationStateChange> get stateChanges => _changes.stream;
 
+  final StreamController<AnimationPlayerEvent> _events =
+      StreamController.broadcast();
+
+  /// Timeline events from the states' clips, under the rules of
+  /// [AnimationClip.addEventListener].
+  ///
+  /// The stream delivers after the update that crossed the marker. A state
+  /// that is fading out keeps reporting until its weight reaches zero, each
+  /// event carrying its [AnimationPlayerEvent.weight].
+  Stream<AnimationPlayerEvent> get events => _events.stream;
+
   /// The current state name, or null before the machine starts.
   String? get state => _current;
 
@@ -262,6 +275,11 @@ class AnimationStateMachineComponent extends Component {
       final clip = player.createAnimationClip(animation, node);
       clip.loop = true;
       clip.weight = 0;
+      clip.addEventListener(
+        (marker) => _events.add(
+          AnimationPlayerEvent(animation.name, marker, weight: clip.weight),
+        ),
+      );
       _clips[state.name] = clip;
       _animationsByState[state.name] = animation;
     }
@@ -441,5 +459,6 @@ class AnimationStateMachineComponent extends Component {
   @override
   void onDetach() {
     _changes.close();
+    _events.close();
   }
 }

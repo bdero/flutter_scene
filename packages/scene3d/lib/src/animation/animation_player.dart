@@ -251,6 +251,17 @@ class AnimationPlayer {
   /// each distinct path. If its total weight exceeds `1`, contributions are
   /// scaled by `1 / total`. Otherwise, the remaining weight belongs to the
   /// bind pose. Unrelated channels do not affect the blend.
+  ///
+  /// Property tracks follow the same floor. A numeric property is its rest
+  /// value plus each clip's weighted offset from it, so at a total weight of
+  /// zero it sits at rest, and a rotation blends from its rest the same way.
+  /// A stepped property has nothing to blend and takes the value of the
+  /// heaviest clip driving it.
+  ///
+  /// Zero weight is not the same as a muted track. A clip at zero weight
+  /// still owns the properties it is bound to and holds them at rest. A
+  /// muted track is left out when its clip is built, so its property is not
+  /// driven at all and keeps whatever value it has.
   void update(double deltaSeconds) {
     // Reset the animated pose state.
     for (final transforms in _targetTransforms.values) {

@@ -284,6 +284,87 @@ void main() {
       clip.weight = 0.5;
       player.update(0.25); // now at t = 0.75, keyed 17.5, half weight from 10.
       expect(value, closeTo(10 + (17.5 - 10) * 0.5, 1e-6));
+
+      // With no weight left the property is back at rest, not stuck on the
+      // last blended value.
+      clip.weight = 0;
+      player.update(0);
+      expect(value, closeTo(10, 1e-6));
+    });
+
+    test('clips over a total weight of one share a property', () {
+      final root = Node(name: 'rig');
+      double value = 0;
+      Animation hold(String name, double level) => Animation(
+        name: name,
+        propertyTracks: [
+          engine.PropertyTrack(
+            targetPath: '',
+            property: 'components.test.value',
+            kind: engine.TrackValueKind.scalar,
+            evaluator: engine.LanesEvaluator([
+              engine.ScalarCurve.fromKeys(
+                times: [0, 1],
+                values: [level, level],
+                modes: const [
+                  engine.CurveKeyMode.linear,
+                  engine.CurveKeyMode.linear,
+                ],
+                autoModes: const [false, false],
+              ),
+            ]),
+          ),
+        ],
+      );
+      final player = engine.AnimationPlayer();
+      player.propertyBinder = (node, property, kind) =>
+          engine.AnimationPropertyHandle.numeric(
+            readRest: (out) => out[0] = value,
+            write: (v) => value = v[0],
+          );
+      final low = player.createAnimationClip(hold('low', 10), root)..play();
+      final high = player.createAnimationClip(hold('high', 30), root)..play();
+
+      // Two full-weight clips split the property evenly, with no share left
+      // for the rest value of 0.
+      player.update(0.1);
+      expect(value, closeTo(20, 1e-6));
+
+      // Under a total of one, the rest value fills what is left.
+      low.weight = 0.25;
+      high.weight = 0.25;
+      player.update(0.1);
+      expect(value, closeTo(10 * 0.25 + 30 * 0.25, 1e-6));
+    });
+
+    test('a mask keeps a clip off the properties of nodes it excludes', () {
+      final root = Node(name: 'rig');
+      final lamp = Node(name: 'lamp');
+      final sign = Node(name: 'sign');
+      root
+        ..add(lamp)
+        ..add(sign);
+      engine.PropertyTrack hide(String target) => engine.PropertyTrack(
+        targetPath: target,
+        property: 'visible',
+        kind: engine.TrackValueKind.discrete,
+        evaluator: engine.DiscreteEvaluator(engine.DiscreteCurve([0], [false])),
+      );
+      final player = engine.AnimationPlayer();
+      player
+          .createAnimationClip(
+            Animation(
+              name: 'dark',
+              propertyTracks: [hide('lamp'), hide('sign')],
+              duration: 1,
+            ),
+            root,
+            mask: AnimationMask(exclude: {'sign'}),
+          )
+          .play();
+      player.update(0.5);
+      expect(lamp.visible, isFalse);
+      expect(sign.visible, isTrue);
     });
   });
 
@@ -449,6 +530,202 @@ void main() {
       expect(component.state, 's$cap');
       component.update(0.016);
       expect(component.state, names.last);
+    });
+  });
+
+  group('timeline events', () {
+    Animation move(String name, List<AnimationEventMarker> events) => Animation(
+      name: name,
+      events: events,
+      channels: [
+        engine.AnimationChannel(
+          bindTarget: engine.BindKey(
+            nodeName: 'bone',
+            property: engine.AnimationProperty.translation,
+          ),
+          resolver: engine.PropertyResolver.makeTranslationTimeline(
+            [0, 1],
+            [Vector3.zero(), Vector3(1, 0, 0)],
+          ),
+        ),
+      ],
+    );
+
+    (AnimationClip, List<String>) playing(
+      List<AnimationEventMarker> events, {
+      AnimationLoopBehavior loop = AnimationLoopBehavior.loop,
+    }) {
+      final root = Node(name: 'rig')..add(Node(name: 'bone'));
+      final clip = root.createAnimationClip(move('move', events));
+      final fired = <String>[];
+      clip.addEventListener((marker) => fired.add(marker.name));
+      clip.loopBehavior = loop;
+      clip.play();
+      return (clip, fired);
+    }
+
+    const start = AnimationEventMarker(0, 'start');
+    const mid = AnimationEventMarker(0.5, 'mid');
+    const late = AnimationEventMarker(0.75, 'late');
+    const end = AnimationEventMarker(1, 'end');
+
+    test('a marker at the start fires on play and on every loop', () {
+      final (clip, fired) = playing(const [start, mid]);
+      clip.advance(0.25);
+      expect(fired, ['start']);
+      clip.advance(0.5);
+      expect(fired, ['start', 'mid']);
+      // 0.75 wraps to 0.25, past the start again.
+      clip.advance(0.5);
+      expect(fired, ['start', 'mid', 'start']);
+    });
+
+    test('a marker the head stops on fires then, and only then', () {
+      final (clip, fired) = playing(const [mid]);
+      clip.advance(0.5);
+      expect(fired, ['mid']);
+      clip.advance(0.25);
+      expect(fired, ['mid']);
+    });
+
+    test('a seek fires nothing, and a marker it lands on fires next', () {
+      final (clip, fired) = playing(const [start, mid, late]);
+      clip.advance(0.25);
+      fired.clear();
+
+      // Jumping over the middle marker crosses nothing.
+      clip.seek(0.75);
+      expect(fired, isEmpty);
+      clip.advance(0.125);
+      expect(fired, ['late']);
+      clip.advance(0.0625);
+      expect(fired, ['late']);
+    });
+
+    test('a paused or scrubbed clip fires nothing', () {
+      final root = Node(name: 'rig')..add(Node(name: 'bone'));
+      final player = AnimationPlayer();
+      final clip = player.createAnimationClip(
+        move('move', const [start, mid, end]),
+        root,
+      );
+      final fired = <String>[];
+      clip.addEventListener((marker) => fired.add(marker.name));
+
+      // An editor scrub poses with seek and a zero step.
+      for (final t in [0.0, 0.5, 1.0, 0.25]) {
+        clip.seek(t);
+        player.update(0);
+      }
+      clip.pause();
+      player.update(1);
+      expect(fired, isEmpty);
+    });
+
+    test('a step longer than the clip fires once for each pass', () {
+      final (clip, fired) = playing(const [mid]);
+      clip.advance(0.25);
+      expect(fired, isEmpty);
+      // 0.25 to 2.75, over the marker at 0.5, 1.5 and 2.5.
+      clip.advance(2.5);
+      expect(fired, ['mid', 'mid', 'mid']);
+      expect(clip.playbackTime, closeTo(0.75, 1e-9));
+
+      // A stalled frame is capped at the passes it reports.
+      fired.clear();
+      clip.advance(1000);
+      expect(
+        fired.length,
+        lessThanOrEqualTo(AnimationClip.maxEventPassesPerAdvance + 2),
+      );
+    });
+
+    test('markers fire in the order the head meets them, backward too', () {
+      final (clip, fired) = playing(const [start, mid, late]);
+      clip.advance(0.875);
+      expect(fired, ['start', 'mid', 'late']);
+
+      fired.clear();
+      clip.playbackTimeScale = -1;
+      clip.advance(0.5);
+      expect(fired, ['late', 'mid']);
+    });
+
+    test('a ping-pong fires again on the way back, the turn once', () {
+      final (clip, fired) = playing(const [
+        mid,
+        end,
+      ], loop: AnimationLoopBehavior.pingPong);
+      clip.advance(0.75);
+      expect(fired, ['mid']);
+      // Up to the end and back down to 0.25.
+      clip.advance(1);
+      expect(fired, ['mid', 'end', 'mid']);
+    });
+
+    test('a clip that plays once fires its last marker as it stops', () {
+      final (clip, fired) = playing(const [
+        end,
+      ], loop: AnimationLoopBehavior.once);
+      clip.advance(2);
+      expect(fired, ['end']);
+      expect(clip.playing, isFalse);
+      clip.advance(1);
+      expect(fired, ['end']);
+    });
+
+    test('a fading clip keeps reporting, with its weight', () async {
+      final root = Node(name: 'rig')..add(Node(name: 'bone'));
+      final component = AnimationPlayerComponent(
+        animations: [
+          move('walk', const [AnimationEventMarker(0.5, 'step')]),
+          move('run', const [AnimationEventMarker(0.25, 'stride')]),
+        ],
+      );
+      root.addComponent(component);
+      // ignore: invalid_use_of_internal_member
+      component.mount();
+      final seen = <(String, String, double)>[];
+      component.events.listen(
+        (e) => seen.add((e.clipName, e.marker.name, e.weight)),
+      );
+
+      component.play('walk');
+      component.update(0.375);
+      // Cross to run over a second, so walk is still playing as it fades.
+      component.play('run', fadeDuration: 1);
+      component.update(0.25);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(seen.map((e) => (e.$1, e.$2)), [
+        ('walk', 'step'),
+        ('run', 'stride'),
+      ]);
+      expect(seen[0].$3, closeTo(0.75, 1e-9));
+      expect(seen[1].$3, closeTo(0.25, 1e-9));
+    });
+
+    test('a state machine reports its states\' markers', () async {
+      final component = AnimationStateMachineComponent(
+        states: [
+          MachineStateRuntime(
+            'idle',
+            animation: move('idle', const [AnimationEventMarker(0.5, 'blink')]),
+          ),
+        ],
+      );
+      final root = Node(name: 'rig')..add(Node(name: 'bone'));
+      root.addComponent(component);
+      // ignore: invalid_use_of_internal_member
+      component.mount();
+      final seen = <String>[];
+      component.events.listen(
+        (e) => seen.add('${e.clipName}.${e.marker.name}'),
+      );
+
+      component.update(0.75);
+      await Future<void>.delayed(Duration.zero);
+      expect(seen, ['idle.blink']);
     });
   });
 }
