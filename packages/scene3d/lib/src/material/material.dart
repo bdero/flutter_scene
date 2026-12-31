@@ -383,14 +383,13 @@ abstract class Material {
       final data = await defaultAssetSource.load(
         'packages/$engineAssetPackage/assets/dfg.bin',
       );
-      if (data.lengthInBytes == kDfgLutTileBytes) {
-        return data.buffer.asUint16List(
-          data.offsetInBytes,
-          data.lengthInBytes ~/ 2,
+      if (data.lengthInBytes == kDfgLutPackedBytes) {
+        return unpackDfgHalfData(
+          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
         );
       }
       fallbackReason =
-          'it is ${data.lengthInBytes} bytes, expected $kDfgLutTileBytes';
+          'it is ${data.lengthInBytes} bytes, expected $kDfgLutPackedBytes';
     } catch (error) {
       fallbackReason = 'it could not be read ($error)';
     }

@@ -23,11 +23,8 @@ void main() {
       reason: 'run `dart run tool/generate_dfg_lut.dart`',
     );
     final bytes = file.readAsBytesSync();
-    expect(bytes.length, kDfgLutTileBytes);
-    asset = bytes.buffer.asUint16List(
-      bytes.offsetInBytes,
-      bytes.lengthInBytes ~/ 2,
-    );
+    expect(bytes.length, kDfgLutPackedBytes);
+    asset = unpackDfgHalfData(bytes);
   });
 
   test('assets/dfg.bin is bit-identical to the CPU integration', () {
@@ -50,6 +47,13 @@ void main() {
           '$differing of ${computed.length} half floats differ, '
           'max abs error $maxAbsError',
     );
+  });
+
+  test('packing the table round trips', () {
+    final computed = buildDfgLutHalfData(size: 16, sampleCount: 64);
+    final packed = packDfgHalfData(computed, size: 16);
+    expect(packed.length, 16 * 16 * 4);
+    expect(unpackDfgHalfData(packed, size: 16), computed);
   });
 
   test('the table holds plausible split-sum terms', () {

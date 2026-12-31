@@ -12,15 +12,67 @@ const int kDfgLutSize = 64;
 /// Monte-Carlo samples per texel the shipped table was integrated with.
 const int kDfgLutSampleCount = 1024;
 
-/// The half-float bytes one [kDfgLutSize] tile occupies (RGBA16F).
-const int kDfgLutTileBytes = kDfgLutSize * kDfgLutSize * 4 * 2;
+/// The bytes `assets/dfg.bin` holds, the packed scale and bias of one tile.
+const int kDfgLutPackedBytes = kDfgLutSize * kDfgLutSize * 2 * 2;
+
+/// Packs the scale and bias of a DFG tile for shipping, losslessly.
+///
+/// Each half float is stored as its difference from a prediction off its
+/// left, upper and upper left neighbors, the low bytes of every value first
+/// and the high bytes after. The table is smooth, so this compresses to well
+/// under half of what the plain texels do.
+Uint8List packDfgHalfData(Uint16List halfData, {int size = kDfgLutSize}) {
+  final count = size * size;
+  final packed = Uint8List(count * 4);
+  for (var c = 0; c < 2; c++) {
+    for (var y = 0; y < size; y++) {
+      for (var x = 0; x < size; x++) {
+        final value = halfData[(y * size + x) * 4 + c];
+        final residual =
+            (value - _predictDfg(halfData, size, x, y, c)) & 0xffff;
+        final i = c * count + y * size + x;
+        packed[i] = residual & 0xff;
+        packed[count * 2 + i] = residual >> 8;
+      }
+    }
+  }
+  return packed;
+}
+
+/// The RGBA half-float tile [packDfgHalfData] packed.
+Uint16List unpackDfgHalfData(Uint8List packed, {int size = kDfgLutSize}) {
+  final count = size * size;
+  final halfData = Uint16List(count * 4);
+  for (var c = 0; c < 2; c++) {
+    for (var y = 0; y < size; y++) {
+      for (var x = 0; x < size; x++) {
+        final i = c * count + y * size + x;
+        final residual = packed[i] | (packed[count * 2 + i] << 8);
+        halfData[(y * size + x) * 4 + c] =
+            (residual + _predictDfg(halfData, size, x, y, c)) & 0xffff;
+      }
+    }
+  }
+  for (var o = 0; o < halfData.length; o += 4) {
+    halfData[o + 3] = 0x3C00; // half 1.0
+  }
+  return halfData;
+}
+
+int _predictDfg(Uint16List halfData, int size, int x, int y, int c) {
+  int at(int px, int py) => halfData[(py * size + px) * 4 + c];
+  if (x == 0 && y == 0) return 0;
+  if (y == 0) return at(x - 1, 0);
+  if (x == 0) return at(0, y - 1);
+  return at(x - 1, y) + at(x, y - 1) - at(x - 1, y - 1);
+}
 
 /// Integrates the DFG tile: `size * size` RGBA half-float texels, laid out
 /// row-major, holding `(scale, bias, 0, 1)` per `(n·v, roughness)`.
 ///
 /// Row `y` is roughness `(y + 0.5) / size`, column `x` is `n·v =
 /// (x + 0.5) / size`, both sampled at texel centers. This is the data
-/// `assets/dfg.bin` stores verbatim.
+/// `assets/dfg.bin` stores, packed by [packDfgHalfData].
 Uint16List buildDfgLutHalfData({
   int size = kDfgLutSize,
   int sampleCount = kDfgLutSampleCount,
