@@ -20,7 +20,9 @@ import 'package:scene3d/src/scene.dart';
 import 'package:scene3d/src/tone_mapping.dart';
 import 'package:vector_math/vector_math.dart' show Aabb3;
 
-import 'package:flutter_scene/src/camera_controllers/orbit_camera_controller.dart';
+import 'package:scene3d/src/camera_controllers/orbit_camera_controller.dart';
+import 'package:scene3d/src/declarative/scene_model_binding.dart';
+import 'package:scene3d/src/view/scene_view_modes.dart';
 import 'package:flutter_scene/src/widgets/camera_controls.dart';
 import 'package:flutter_scene/src/widgets/declarative.dart';
 import 'package:flutter_scene/src/widgets/model_viewer/ground_shadow.dart';

@@ -1,15 +1,13 @@
 import 'dart:math' as math;
-import 'dart:ui' show Offset;
 
 import 'package:clock/clock.dart';
-import 'package:flutter/foundation.dart' show ChangeNotifier, Listenable;
-import 'package:flutter/services.dart'
-    show KeyDownEvent, KeyEvent, KeyRepeatEvent, LogicalKeyboardKey;
+import 'package:scene_core/src/base/listenable.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene3d/src/camera.dart';
-import 'package:flutter_scene/src/camera_controllers/camera_controller.dart';
+import 'package:scene3d/src/camera_controllers/camera_controller.dart';
 import 'package:scene3d/src/components/camera_component.dart';
+import 'package:scene3d/src/input/key_usage.dart';
 import 'package:scene3d/src/node.dart';
 
 /// Orbits the camera around a fixed [target] point: drag rotates, scroll or
@@ -29,7 +27,7 @@ import 'package:scene3d/src/node.dart';
 /// authored.
 ///
 /// Attach it to a node that also carries a [CameraComponent]. Drive it with a
-/// [CameraControls] widget, or call [orbitBy] / [dollyBy] / [panBy] directly.
+/// view's input, or call [orbitBy] / [dollyBy] / [panBy] directly.
 ///
 /// The eased pose is readable ([azimuth], [polar], [distance], [target]) and
 /// so is where it is heading ([azimuthGoal] and the rest). [moveTo] eases to
@@ -181,7 +179,7 @@ class OrbitCameraController extends CameraController {
   /// Notifies when the pose or where it is heading changes, from input, from
   /// the methods here, and from each frame that eases the camera. An
   /// on-demand view listens to request a frame.
-  Listenable get changes => _changes;
+  SceneListenable get changes => _changes;
 
   /// The point the camera orbits (its eased, current value). Assigning it
   /// moves there at once.
@@ -339,13 +337,13 @@ class OrbitCameraController extends CameraController {
 
   /// Pans the target across the view by [fraction] of the viewport (its
   /// components in `[-1, 1]`), scaled by distance so the world tracks the drag.
-  void panBy(Offset fraction) {
+  void panBy(Vector2 fraction) {
     final forward = (_targetGoal - _eyeFor(_targetGoal, _distance))
         .normalized();
     final right = forward.cross(Vector3(0.0, 1.0, 0.0))..normalize();
     final up = right.cross(forward)..normalize();
     final shift =
-        (right * -fraction.dx + up * fraction.dy) * (_distance * panSpeed);
+        (right * -fraction.x + up * fraction.y) * (_distance * panSpeed);
     _targetGoal += shift;
     _changes.notify();
   }
@@ -436,34 +434,34 @@ class OrbitCameraController extends CameraController {
   }
 
   @override
-  void handleDragUpdate(Offset delta) {
+  void handleDragUpdate(Vector2 delta) {
     if (!orbitEnabled) return;
     _noteInput();
     final k = rotateSpeed / viewportSize.height;
-    orbitBy(-delta.dx * k, -delta.dy * k);
+    orbitBy(-delta.x * k, -delta.y * k);
   }
 
   @override
-  void handleSecondaryDragUpdate(Offset delta) {
+  void handleSecondaryDragUpdate(Vector2 delta) {
     if (!panEnabled) return;
     _noteInput();
     panBy(
-      Offset(delta.dx / viewportSize.height, delta.dy / viewportSize.height),
+      Vector2(delta.x / viewportSize.height, delta.y / viewportSize.height),
     );
   }
 
   @override
-  void handleScaleUpdate(double scaleFactor, Offset focalDelta) {
+  void handleScaleUpdate(double scaleFactor, Vector2 focalDelta) {
     if (zoomEnabled && scaleFactor != 1.0) {
       _noteInput();
       dollyBy(scaleFactor - 1.0);
     }
-    if (panEnabled && focalDelta != Offset.zero) {
+    if (panEnabled && (focalDelta.x != 0 || focalDelta.y != 0)) {
       _noteInput();
       panBy(
-        Offset(
-          focalDelta.dx / viewportSize.height,
-          focalDelta.dy / viewportSize.height,
+        Vector2(
+          focalDelta.x / viewportSize.height,
+          focalDelta.y / viewportSize.height,
         ),
       );
     }
@@ -477,28 +475,25 @@ class OrbitCameraController extends CameraController {
   }
 
   @override
-  bool handleKeyEvent(KeyEvent event) {
+  bool handleKeyEvent(int usage, {required bool isDown}) {
     if (!keyboardEnabled) return false;
-    final key = event.logicalKey;
-    final orbit = switch (key) {
-      LogicalKeyboardKey.arrowLeft => (-keyOrbitStep, 0.0),
-      LogicalKeyboardKey.arrowRight => (keyOrbitStep, 0.0),
-      LogicalKeyboardKey.arrowUp => (0.0, keyOrbitStep),
-      LogicalKeyboardKey.arrowDown => (0.0, -keyOrbitStep),
+    final orbit = switch (usage) {
+      KeyUsage.arrowLeft => (-keyOrbitStep, 0.0),
+      KeyUsage.arrowRight => (keyOrbitStep, 0.0),
+      KeyUsage.arrowUp => (0.0, keyOrbitStep),
+      KeyUsage.arrowDown => (0.0, -keyOrbitStep),
       _ => null,
     };
-    final dolly = switch (key) {
-      LogicalKeyboardKey.add ||
-      LogicalKeyboardKey.equal ||
-      LogicalKeyboardKey.numpadAdd => 1.0,
-      LogicalKeyboardKey.minus || LogicalKeyboardKey.numpadSubtract => -1.0,
+    final dolly = switch (usage) {
+      KeyUsage.equal || KeyUsage.numpadAdd => 1.0,
+      KeyUsage.minus || KeyUsage.numpadSubtract => -1.0,
       _ => null,
     };
     if (orbit == null && dolly == null) return false;
     if (orbit != null && !orbitEnabled) return false;
     if (dolly != null && !zoomEnabled) return false;
     // Consumes the key up too, so nothing else acts on half a press.
-    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return true;
+    if (!isDown) return true;
     _noteInput();
     if (orbit != null) orbitBy(orbit.$1, orbit.$2);
     if (dolly != null) dollyBy(dolly);
@@ -641,6 +636,6 @@ class OrbitCameraController extends CameraController {
   }
 }
 
-class _OrbitChanges extends ChangeNotifier {
+class _OrbitChanges extends SceneNotifier {
   void notify() => notifyListeners();
 }

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vector_math/vector_math.dart' show Vector2;
 
 class _RecordingController extends CameraController {
   Offset dragTotal = Offset.zero;
@@ -14,16 +15,16 @@ class _RecordingController extends CameraController {
   double scaleProduct = 1.0;
   int starts = 0;
   int ends = 0;
-  final List<LogicalKeyboardKey> keys = [];
+  final List<int> keys = [];
 
   @override
-  void handleDragUpdate(Offset delta) => dragTotal += delta;
+  void handleDragUpdate(Vector2 delta) => dragTotal += delta.toOffset();
 
   @override
   void handleScroll(double scrollDelta) => scrollTotal += scrollDelta;
 
   @override
-  void handleScaleUpdate(double scaleFactor, Offset focalDelta) =>
+  void handleScaleUpdate(double scaleFactor, Vector2 focalDelta) =>
       scaleProduct *= scaleFactor;
 
   @override
@@ -33,8 +34,8 @@ class _RecordingController extends CameraController {
   void handleInteractionEnd() => ends++;
 
   @override
-  bool handleKeyEvent(KeyEvent event) {
-    if (event is KeyDownEvent) keys.add(event.logicalKey);
+  bool handleKeyEvent(int usage, {required bool isDown}) {
+    if (isDown) keys.add(usage);
     return true;
   }
 }
@@ -441,6 +442,6 @@ void main() {
     focus.requestFocus();
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-    expect(controller.keys, [LogicalKeyboardKey.arrowLeft]);
+    expect(controller.keys, [KeyUsage.arrowLeft]);
   });
 }

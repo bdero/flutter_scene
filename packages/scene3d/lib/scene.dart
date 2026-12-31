@@ -207,6 +207,13 @@ export 'src/camera.dart'
         PerspectiveCamera,
         PerspectiveProjection,
         ProjectionFit;
+export 'src/camera_controllers/camera_controller.dart' show CameraController;
+export 'src/camera_controllers/fly_camera_controller.dart'
+    show FlyCameraController;
+export 'src/camera_controllers/follow_camera_controller.dart'
+    show FollowCameraController;
+export 'src/camera_controllers/orbit_camera_controller.dart'
+    show OrbitCameraController;
 export 'src/components/camera_component.dart' show CameraComponent, NodeCamera;
 export 'src/components/component.dart' show Component;
 export 'src/components/directional_light_component.dart'
@@ -472,6 +479,17 @@ export 'src/runtime_importer/gltf_resources.dart'
 export 'src/scene_path.dart'
     show BezierPath, CatmullRomPath, PolylinePath, ScenePath, ScenePathFrame;
 export 'src/clipping.dart' show SectionBox, kMaxClipPlanes;
+export 'src/declarative/scene_model_binding.dart'
+    show
+        AssetModelSource,
+        MemoryModelSource,
+        SceneAnimationSpec,
+        SceneModelSource;
+export 'src/declarative/scene_node_binding.dart' show SceneNodeController;
+export 'src/input/key_usage.dart' show KeyUsage;
+export 'src/view/scene_view_modes.dart'
+    show ReducedMotionPolicy, SceneRenderMode;
+export 'src/view/scene_view_options.dart' show ScenePointerEvent;
 export 'src/raycast.dart' show SceneRaycastHit, raycastNode, raycastNodeAll;
 export 'src/render/scene_pick.dart' show ScenePickHit;
 export 'src/resource_group.dart' show ResourceGroup;

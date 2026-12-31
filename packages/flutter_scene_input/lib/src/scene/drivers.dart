@@ -1,5 +1,3 @@
-import 'dart:ui' show Offset;
-
 import 'package:flutter_scene/kit.dart' show ThirdPersonControllerComponent;
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart';
@@ -52,7 +50,7 @@ extension FlyCameraControllerInput on FlyCameraController {
     final delta = input.delta(look);
     if (delta.x != 0 || delta.y != 0) {
       // look takes a screen-space drag, whose Y grows downward.
-      this.look(Offset(delta.x, -delta.y));
+      this.look(Vector2(delta.x, -delta.y));
     }
   }
 }
@@ -86,7 +84,7 @@ extension OrbitCameraControllerInput on OrbitCameraController {
     if (pan != null) {
       final delta = input.delta(pan);
       if (delta.x != 0 || delta.y != 0) {
-        panBy(Offset(delta.x / viewportHeight, -delta.y / viewportHeight));
+        panBy(Vector2(delta.x / viewportHeight, -delta.y / viewportHeight));
       }
     }
   }

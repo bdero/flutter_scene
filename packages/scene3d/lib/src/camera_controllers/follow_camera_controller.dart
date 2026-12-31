@@ -1,9 +1,8 @@
 import 'dart:math' as math;
-import 'dart:ui' show Offset;
 
 import 'package:vector_math/vector_math.dart';
 
-import 'package:flutter_scene/src/camera_controllers/camera_controller.dart';
+import 'package:scene3d/src/camera_controllers/camera_controller.dart';
 import 'package:scene3d/src/node.dart';
 
 /// A third-person camera that eases toward following [followTarget], orbiting
@@ -17,7 +16,7 @@ import 'package:scene3d/src/node.dart';
 /// camera whichever way it faces).
 ///
 /// Attach it to a node that also carries a [CameraComponent]. Drive it with a
-/// [CameraControls] widget, or call [orbitBy] / [dollyBy] directly.
+/// view's input, or call [orbitBy] / [dollyBy] directly.
 /// {@category Scene graph}
 class FollowCameraController extends CameraController {
   /// Creates a follow controller trailing [followTarget].
@@ -102,9 +101,9 @@ class FollowCameraController extends CameraController {
   }
 
   @override
-  void handleDragUpdate(Offset delta) {
+  void handleDragUpdate(Vector2 delta) {
     final k = rotateSpeed / viewportSize.height;
-    orbitBy(-delta.dx * k, -delta.dy * k);
+    orbitBy(-delta.x * k, -delta.y * k);
   }
 
   @override
@@ -126,8 +125,17 @@ class FollowCameraController extends CameraController {
       _position.addScaled(desired - _position, r);
       _target.addScaled(lookAt - _target, r);
     }
+    _settling =
+        (desired - _position).length2 > 1e-8 ||
+        (lookAt - _target).length2 > 1e-8;
     node.lookAtFrom(_position, _target);
   }
+
+  // Whether the last update left the camera short of where it is headed.
+  bool _settling = true;
+
+  @override
+  bool get requiresContinuousTick => _settling;
 
   Vector3 _desiredPosition(Vector3 lookAt) {
     final horizontal = math.cos(_pitch) * distance;
