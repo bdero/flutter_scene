@@ -1081,6 +1081,14 @@ base class SceneEncoder {
     _record(item, item.geometry, item.material, 1.0);
   }
 
+  // What the last recorded draw resolved, for the next draw of the same mesh.
+  Geometry? _lastGeometry;
+  Material? _lastMaterial;
+  bool _lastReceivesShadows = false;
+  bool _lastFallback = false;
+  gpu.Shader? _lastMaterialVertex;
+  gpu.RenderPipeline? _lastPipeline;
+
   // Queues a single draw for [item] using the already-LOD-resolved [geometry]
   // and [material] at cross-fade coverage [fade].
   void _record(
@@ -1097,35 +1105,56 @@ base class SceneEncoder {
     // A material that cannot show the active debug view draws through the
     // engine's fallback debug fragment shader instead of its own.
     final fallback = _usesDebugFallback(item, material, geometry);
-    // A shader still to arrive leaves the draw out, and the scene does not
-    // show the frame.
-    if (ChunkedShaderLibrary.hasUnloadedChunks &&
-        !fallback &&
-        material.fragmentShaderAwaited(_lighting)) {
-      shaderChunkMissed = true;
-      return;
+    final gpu.Shader? materialVertex;
+    final gpu.RenderPipeline? pipeline;
+    // A run of draws of one mesh picks the same shaders, layout and pipeline
+    // every time, so the draw after the first reuses what it found.
+    if (identical(geometry, _lastGeometry) &&
+        identical(material, _lastMaterial) &&
+        item.receivesShadows == _lastReceivesShadows &&
+        fallback == _lastFallback) {
+      materialVertex = _lastMaterialVertex;
+      pipeline = _lastPipeline;
+    } else {
+      // A shader still to arrive leaves the draw out, and the scene does not
+      // show the frame.
+      if (ChunkedShaderLibrary.hasUnloadedChunks &&
+          !fallback &&
+          material.fragmentShaderAwaited(_lighting)) {
+        shaderChunkMissed = true;
+        return;
+      }
+      materialVertex = material.vertexShaderForGeometry(geometry);
+      final vertexShader = materialVertex ?? geometry.vertexShader;
+      final fragmentShader = fallback
+          ? _debugFallbackShader
+          : material.fragmentShaderForLighting(_lighting);
+      // A material declaring `instance_attributes` widens the instance-rate
+      // slot, and its custom vertex `attributes` pick the geometry streams,
+      // so the pipeline depends on the material as well as the geometry.
+      final vertexLayout = geometry.instancedVertexLayoutFor(
+        material.instanceAttributes,
+        material.vertexAttributesFor(materialVertex),
+      );
+      pipeline =
+          cachedRenderPipeline(vertexShader, fragmentShader, vertexLayout) ??
+          _resolveRecordPipeline(
+            vertexShader,
+            fragmentShader,
+            vertexLayout,
+            material,
+            geometry,
+          );
+      // A pipeline that was put off or refused is asked for again.
+      if (pipeline != null) {
+        _lastGeometry = geometry;
+        _lastMaterial = material;
+        _lastReceivesShadows = item.receivesShadows;
+        _lastFallback = fallback;
+        _lastMaterialVertex = materialVertex;
+        _lastPipeline = pipeline;
+      }
     }
-    final materialVertex = material.vertexShaderForGeometry(geometry);
-    final vertexShader = materialVertex ?? geometry.vertexShader;
-    final fragmentShader = fallback
-        ? _debugFallbackShader
-        : material.fragmentShaderForLighting(_lighting);
-    // A material declaring `instance_attributes` widens the instance-rate
-    // slot, and its custom vertex `attributes` pick the geometry streams, so
-    // the pipeline depends on the material as well as the geometry.
-    final vertexLayout = geometry.instancedVertexLayoutFor(
-      material.instanceAttributes,
-      material.vertexAttributesFor(materialVertex),
-    );
-    final pipeline =
-        cachedRenderPipeline(vertexShader, fragmentShader, vertexLayout) ??
-        _resolveRecordPipeline(
-          vertexShader,
-          fragmentShader,
-          vertexLayout,
-          material,
-          geometry,
-        );
     if (pipeline == null) {
       activeRenderCounters.pipelineRejected++;
       activeDrawRecorder?.onSkip(item, DrawSkipReason.pipelineRejected);
