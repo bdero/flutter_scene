@@ -9,6 +9,7 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:scene3d/src/generated_assets/shader_text.dart';
 import 'package:scene3d/src/generated_assets/wgsl_sidecar.dart';
 import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
 import 'package:flutter_test/flutter_test.dart';
@@ -103,7 +104,8 @@ void main() {
     expect(sidecar['translator'], 'fake 1, $kSpirvPreprocessing');
     final lit = (sidecar['shaders'] as Map)['Lit'] as Map;
     expect(lit['stage'], 'fragment');
-    expect(lit['wgsl'], _goodWgsl);
+    // Shipped without its blank lines and indentation.
+    expect(lit['wgsl'], stripShaderText(_goodWgsl));
     expect(lit['entryPoint'], 'main');
     expect(lit['uniforms'], [
       {

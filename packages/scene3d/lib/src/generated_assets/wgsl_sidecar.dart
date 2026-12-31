@@ -19,6 +19,7 @@ import 'package:hooks/hooks.dart';
 
 import 'package:scene_core/src/gpu/shared/wgsl_bindings.dart';
 import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'shader_text.dart';
 import 'spirv_constant_arrays.dart';
 import 'spirv_storage_access.dart';
 import 'tint_binary.dart';
@@ -182,7 +183,8 @@ Future<String> buildWgslSidecar(
     shaders[job.name] = _sidecarEntry(
       stage: stage,
       entryPoint: entryPoint,
-      wgsl: source,
+      // Only the web reads a sidecar, and fetches it.
+      wgsl: stripShaderText(source),
       map: map,
       reflection: reflections[job.name]!,
     );
@@ -190,7 +192,7 @@ Future<String> buildWgslSidecar(
   if (failures.isNotEmpty) {
     throw WgslSidecarException(failures.join('\n'));
   }
-  return const JsonEncoder.withIndent(' ').convert({
+  return jsonEncode({
     'format': kWgslSidecarFormat,
     'translator': '${translator.revision}, $kSpirvPreprocessing',
     'bundle': shippedBundleHash,

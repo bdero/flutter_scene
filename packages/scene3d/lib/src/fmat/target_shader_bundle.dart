@@ -12,6 +12,7 @@ import '../generated_assets/engine_identity.dart';
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
 import '../generated_assets/generated_file_names.dart';
 import '../generated_assets/generated_tree.dart';
+import '../generated_assets/shader_text.dart';
 import '../generated_assets/tint_binary.dart' show kTintReleaseTag;
 import '../generated_assets/wgsl_sidecar.dart';
 import 'package:scene_core/src/gpu/shared/sidecar_hash.dart';
@@ -193,7 +194,11 @@ Future<void> buildTargetShaderBundle({
   );
   final untrimmed = File.fromUri(compiled).readAsBytesSync();
   final backends = shaderBundleBackendsForBuild(buildInput);
-  final bytes = trimShaderBundle(untrimmed, backends);
+  final bytes = trimShaderBundle(
+    untrimmed,
+    backends,
+    stripSource: shaderChunksForBuild(buildInput),
+  );
   output.writeAsBytesSync(bytes);
   // Translated before trimming, since a web build keeps no Vulkan SPIR-V.
   final wgsl = File(wgslSidecarPathFor(output.path));
@@ -500,7 +505,8 @@ String? _targetOSName(HookInput buildInput) {
 Future<String> shaderBundleStamp(HookInput buildInput, String what) async =>
     'rev=$buildCacheRevision $what target=${shaderBundleTargetKey(buildInput)} '
     '${await engineIdentity()}'
-    '${wgslSidecarsForBuild(buildInput) ? ' wgsl=$kTintReleaseTag' : ''}';
+    '${wgslSidecarsForBuild(buildInput) ? ' wgsl=$kTintReleaseTag' : ''}'
+    '${shaderChunksForBuild(buildInput) ? ' stripped=1' : ''}';
 
 /// Stable build-cache key for the selected shader backends. Recorded on every
 /// output that is only valid for them, and matched against
@@ -523,7 +529,14 @@ Uint8List mergeShaderBundles(List<Uint8List> bundles) {
 }
 
 /// Rebuilds [bytes] with only [backends].
-Uint8List trimShaderBundle(Uint8List bytes, Set<ShaderBundleBackend> backends) {
+///
+/// [stripSource] also shrinks the OpenGL ES source text ([stripShaderText]),
+/// for a target that fetches its shaders.
+Uint8List trimShaderBundle(
+  Uint8List bytes,
+  Set<ShaderBundleBackend> backends, {
+  bool stripSource = false,
+}) {
   final bundle = fb.ShaderBundle(bytes);
   final shaders = bundle.shaders;
   if (shaders == null) {
@@ -531,7 +544,10 @@ Uint8List trimShaderBundle(Uint8List bytes, Set<ShaderBundleBackend> backends) {
   }
   return fb.ShaderBundleObjectBuilder(
     formatVersion: bundle.formatVersion,
-    shaders: [for (final shader in shaders) _copyShader(shader, backends)],
+    shaders: [
+      for (final shader in shaders)
+        _copyShader(shader, backends, stripSource: stripSource),
+    ],
   ).toBytes('IPSB');
 }
 
@@ -586,7 +602,7 @@ SplitShaderBundle splitShaderBundle(
   final translated = (sidecar?['shaders'] as Map?)?.cast<String, Object?>();
   String? sidecarOf(List<fb.Shader> part, Uint8List partBytes) {
     if (sidecar == null) return null;
-    return const JsonEncoder.withIndent(' ').convert({
+    return jsonEncode({
       ...sidecar,
       'bundle': sidecarBundleHash(partBytes),
       'shaders': {
@@ -613,8 +629,9 @@ SplitShaderBundle splitShaderBundle(
 
 fb.ShaderObjectBuilder _copyShader(
   fb.Shader shader,
-  Set<ShaderBundleBackend> backends,
-) => fb.ShaderObjectBuilder(
+  Set<ShaderBundleBackend> backends, {
+  bool stripSource = false,
+}) => fb.ShaderObjectBuilder(
   name: shader.name,
   metalIos: backends.contains(ShaderBundleBackend.metalIos)
       ? _copyBackend(shader.metalIos)
@@ -623,22 +640,28 @@ fb.ShaderObjectBuilder _copyShader(
       ? _copyBackend(shader.metalDesktop)
       : null,
   openglEs: backends.contains(ShaderBundleBackend.openglEs)
-      ? _copyBackend(shader.openglEs)
+      ? _copyBackend(shader.openglEs, stripSource: stripSource)
       : null,
   vulkan: backends.contains(ShaderBundleBackend.vulkan)
       ? _copyBackend(shader.vulkan)
       : null,
 );
 
-fb.BackendShaderObjectBuilder? _copyBackend(fb.BackendShader? shader) {
+fb.BackendShaderObjectBuilder? _copyBackend(
+  fb.BackendShader? shader, {
+  bool stripSource = false,
+}) {
   if (shader == null) return null;
+  final source = shader.shader;
   return fb.BackendShaderObjectBuilder(
     stage: shader.stage,
     entrypoint: shader.entrypoint,
     inputs: shader.inputs?.map(_copyInput).toList(),
     uniformStructs: shader.uniformStructs?.map(_copyUniformStruct).toList(),
     uniformTextures: shader.uniformTextures?.map(_copyUniformTexture).toList(),
-    shader: shader.shader,
+    shader: stripSource && source != null
+        ? utf8.encode(stripShaderText(utf8.decode(source)))
+        : source,
     // Format 3 compute reflection. Absent from older bundles, so copied only
     // when present.
     storageBuffers: shader.storageBuffers?.map(_copyStorageBuffer).toList(),
