@@ -246,6 +246,11 @@ class AnimationStateMachineComponent extends Component {
   /// The current value of a bool or number parameter (null when unknown).
   Object? parameter(String name) => _bools[name] ?? _numbers[name];
 
+  // A running machine tests its transitions every tick, so a view that
+  // draws only when something changes keeps drawing under one.
+  @override
+  bool get requiresContinuousTick => enabled && _current != null;
+
   /// Jumps directly to [name] with an optional crossfade, ignoring
   /// transitions.
   void requestState(String name, {double duration = 0}) {
