@@ -60,6 +60,11 @@ class RapierWorld extends PhysicsSimulation {
   @override
   bool get supportsSnapshot => true;
 
+  /// Captures the world state for a later [restore].
+  ///
+  /// The encoding follows the native library's internal layout, so a
+  /// snapshot is only guaranteed to restore in the release of this package
+  /// that took it.
   @override
   Uint8List snapshot() =>
       _WorldSnapshot.encode(_bindings.snapshot(), _bodies.keys);
