@@ -177,11 +177,33 @@ float SmithG1(float n_dot_x, float alpha) {
   return (2.0 * n_dot_x) / max(n_dot_x + sqrt(a2 + (1.0 - a2) * nd2), 1e-4);
 }
 
-// The depth buffer holds the front face only. Give each sample a slab
-// behind it, thinner near the camera and capped in view-space units.
-bool StepOverlapsSurface(float z0, float z1, float surface_z) {
-  float thickness = min(ssr.march.y, ssr.extra.y * surface_z);
-  return max(z0, z1) >= surface_z && min(z0, z1) <= surface_z + thickness;
+// TODO(ssr-slab-slope): a surface seen nearly edge on covers more depth per
+// pixel than this slab once it is far enough away, so a refined hit on it
+// lands past the slab on some rows and leaves thin gaps. Scale the pixel term
+// by the tangent of the angle between the view ray and the sample's normal,
+// which the refine and the validation already decode.
+
+// The depth buffer holds front faces only, so each sample gets a slab behind
+// it that counts as its surface, a fraction of its view depth, at least two
+// pixels wide and capped by the thickness setting.
+float SlabThickness(float surface_z) {
+  float pixel = 2.0 * ssr.proj.x *
+                ViewProjectionDepthFactor(surface_z, ssr.proj_offset.xyz) *
+                ssr.viewport.z;
+  return min(ssr.march.y, max(ssr.extra.y * surface_z, 2.0 * pixel));
+}
+
+// Whether a ray reached a surface over one step. The ray moved from depth
+// [prev_z] to [ray_z], over depth samples [prev_surface_z] and [surface_z].
+// It must end behind the sample by no more than the slab plus what the step
+// can add, the ray moving away and the surface coming nearer, so the test
+// holds whichever way either moves in depth.
+bool StepHitsSurface(float prev_z, float ray_z, float prev_surface_z,
+                     float surface_z) {
+  float delta = ray_z - surface_z;
+  float span =
+      max(ray_z - prev_z, 0.0) + max(prev_surface_z - surface_z, 0.0);
+  return delta >= 0.0 && delta <= SlabThickness(surface_z) + span;
 }
 
 void main() {
@@ -303,6 +325,9 @@ void main() {
           float inv_z_end = ScreenLinearDepth(ray_end.z);
 
           vec2 res = ssr.viewport.xy;
+          // TODO(ssr-march): the two modes still step differently. Clip every
+          // ray to the viewport, step max(stride, clipped length / max steps)
+          // pixels in both, and delete use_clipped_exp with its distance fade.
           bool use_clipped_exp = stochastic || replace_env;
           if (use_clipped_exp) {
             // Clip the projected ray to [0, 1]^2 so every step lands on screen.
@@ -331,6 +356,7 @@ void main() {
             // Parameter of the previous sample, the near end of the refine bracket.
             float prev_t = 0.0;
             float prev_ray_z = ray_start.z;
+            float prev_scene_z = origin.z;
 
             for (int i = 1; i <= MAX_SSR_STEPS; i++) {
               if (i > max_steps) {
@@ -363,13 +389,16 @@ void main() {
               prev_ray_z = ray_z;
 
               vec4 scene_sample = texture(linear_depth, DepthTextureUv(uv));
+              float last_scene_z = prev_scene_z;
+              prev_scene_z = scene_sample.r;
               if (scene_sample.r < far &&
-                  StepOverlapsSurface(last_z, ray_z, scene_sample.r)) {
-                // Refine the first overlapping part of this step against the
-                // depth it actually crosses, including depth discontinuities.
+                  StepHitsSurface(last_z, ray_z, last_scene_z, scene_sample.r)) {
+                // Bisect toward the first point of this step that passes the
+                // same test over the bracket that remains.
                 float lo = last_t;
                 float hi = t;
                 float lo_z = last_z;
+                float lo_scene_z = last_scene_z;
                 float hi_z = ray_z;
                 for (int j = 0; j < MAX_SSR_REFINE_STEPS; j++) {
                   float mid = 0.5 * (lo + hi);
@@ -378,20 +407,22 @@ void main() {
                       DepthFromScreenLinear(mix(inv_z_start, inv_z_end, mid));
                   vec4 mid_sample = texture(linear_depth, DepthTextureUv(mid_uv));
                   if (mid_sample.r < far &&
-                      StepOverlapsSurface(lo_z, mid_z, mid_sample.r) &&
+                      StepHitsSurface(lo_z, mid_z, lo_scene_z, mid_sample.r) &&
                       -dot(reflection, OctDecode(mid_sample.gb)) > 0.0) {
                     hi = mid;
                     hi_z = mid_z;
                   } else {
                     lo = mid;
                     lo_z = mid_z;
+                    lo_scene_z = mid_sample.r;
                   }
                 }
                 vec2 candidate_uv = mix(uv_start, uv_end, hi);
                 vec4 cand_sample =
                     texture(linear_depth, DepthTextureUv(candidate_uv));
+                // The refined point has to lie in the slab itself.
                 if (cand_sample.r >= far ||
-                    !StepOverlapsSurface(lo_z, hi_z, cand_sample.r)) {
+                    !StepHitsSurface(lo_z, hi_z, cand_sample.r, cand_sample.r)) {
                   continue;
                 }
 
@@ -405,6 +436,12 @@ void main() {
                   vec2 edge = clamp(min(hit_uv, 1.0 - hit_uv) / kEdgeFade, 0.0, 1.0);
                   float edge_fade = smoothstep(0.0, 1.0, edge.x) *
                                     smoothstep(0.0, 1.0, edge.y);
+                  // TODO(ssr-slab-fade): fade confidence toward the back of the
+                  // slab so its edge is soft. A plain
+                  // 1 - smoothstep(0, SlabThickness, hi_z - cand_sample.r) also
+                  // halves the reflection of an object thinner than the slab
+                  // seen from its far side, so the ramp has to start past the
+                  // depth such hits land at.
                   if (use_clipped_exp) {
                     float dist_fade = 1.0 - smoothstep(0.85, 1.0, hit_t);
                     confidence = edge_fade * dist_fade;
