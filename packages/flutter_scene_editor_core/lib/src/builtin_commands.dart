@@ -774,6 +774,7 @@ final pasteNodes = CommandEntry(
       required: false,
     ),
   ],
+  hostParams: const ['subtrees'],
   execute: (ctx, params) {
     final doc = ctx.document;
     final parent = optionalNodeId(params, 'parentId');
@@ -1261,11 +1262,18 @@ final createMaterial = CommandEntry(
       label: 'Asset (.fmat)',
       required: false,
     ),
+    ParamSpec(
+      name: 'name',
+      type: ParamType.string,
+      label: 'Name',
+      required: false,
+    ),
   ],
   execute: (ctx, params) {
     final assetKey = optionalString(params, 'asset');
     final resource = MaterialResource(
       ctx.document.newId(),
+      name: optionalString(params, 'name') ?? '',
       type: requireString(params, 'type'),
       properties: optionalPropertyMap(params, 'properties'),
       asset: assetKey == null ? null : AssetRef(assetKey),
@@ -1295,6 +1303,7 @@ final createTextureResource = CommandEntry(
     ParamSpec(name: 'width', type: ParamType.integer, label: 'Width'),
     ParamSpec(name: 'height', type: ParamType.integer, label: 'Height'),
   ],
+  hostParams: const ['bytes'],
   execute: (ctx, params) {
     final width = requireInt(params, 'width');
     final height = requireInt(params, 'height');

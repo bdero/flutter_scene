@@ -150,6 +150,7 @@ class BatchComposer {
     if (!entry.applicable(context, params)) {
       throw CommandException('${call.name} cannot run right now');
     }
+    rejectUnknownParams(entry, params);
     final transaction = entry.execute(context, params);
     // Applied now, not at the end, so the next call reads what this one did.
     transaction.apply(_mutator);

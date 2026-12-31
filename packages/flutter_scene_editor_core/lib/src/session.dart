@@ -202,6 +202,7 @@ class EditorSession {
   Transaction run(String name, [Map<String, Object?> params = const {}]) {
     final entry = registry.lookup(name);
     if (entry == null) throw ArgumentError('Unknown command: $name');
+    rejectUnknownParams(entry, params);
     final context = _context();
     if (!entry.applicable(context, params)) {
       throw CommandException('$name cannot run right now');
@@ -297,6 +298,7 @@ class EditorSession {
     final entry = registry.lookup(name);
     if (entry == null) throw ArgumentError('Unknown command: $name');
     if (entry.kind != CommandKind.application) return run(name, params);
+    rejectUnknownParams(entry, params);
     final context = _context();
     if (!entry.applicable(context, params)) {
       throw CommandException('$name cannot run right now');
