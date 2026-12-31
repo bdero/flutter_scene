@@ -960,7 +960,7 @@ class _ModelViewerState extends State<ModelViewer> {
     _controller._notify();
   }
 
-  // TODO(model-viewer): Clear the playing name when a clip played once
+  // TODO(viewer): Clear the playing name when a clip played once
   // ends. AnimationClip has no completion signal, so the name stays until
   // another clip plays or stopAnimation is called.
   void _play(String name, bool loop) {
@@ -1189,7 +1189,7 @@ class _ModelViewerState extends State<ModelViewer> {
     hotspot.onTap?.call();
   }
 
-  // TODO(model-viewer): Offer ScenePresentation.domCanvas on the web. The
+  // TODO(viewer): Offer ScenePresentation.domCanvas on the web. The
   // layer tree cannot read a DOM canvas back, so capture would then have to
   // render the scene into a picture of its own with Scene.render, or throw
   // an UnsupportedError for that presentation.
@@ -1264,7 +1264,7 @@ class _ModelViewerState extends State<ModelViewer> {
         RepaintBoundary(key: _boundaryKey, child: surface),
         // Mounted once the engine's shaders are in, which a model's
         // materials and geometry need to exist.
-        // TODO(model-viewer): Download while the shaders load. The wait
+        // TODO(viewer): Download while the shaders load. The wait
         // holds back the whole load, since SceneModelSource imports in the
         // same call that fetches. Split the two, then gate only the import.
         if (scene != null &&
@@ -1333,7 +1333,7 @@ class _ModelViewerState extends State<ModelViewer> {
 }
 
 /// Reports a model's load failure to the viewer once it has been built.
-// TODO(model-viewer): Replace with an onError callback on SceneModel, which
+// TODO(viewer): Replace with an onError callback on SceneModel, which
 // reports a failed load only by building its error widget.
 class _ModelLoadFailure extends StatefulWidget {
   const _ModelLoadFailure({required this.error, required this.onFailure});

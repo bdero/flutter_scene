@@ -63,12 +63,12 @@ class NetworkModelSource extends SceneModelSource implements ModelLoadProgress {
   @override
   ValueListenable<double?>? get loadProgress => _downloads[url]?.progress;
 
-  // TODO(model-viewer): Keep downloaded models across an unmount. The shared
+  // TODO(viewer): Keep downloaded models across an unmount. The shared
   // template is dropped with its last viewer, so a viewer scrolled out of a
   // lazy list and back downloads again unless the HTTP cache answers. Add a
   // bounded keep-alive to the template cache (TODO(model-cache-keepalive) in
   // declarative.dart) and this follows.
-  // TODO(model-viewer): Cancel a download nobody is waiting for. A viewer
+  // TODO(viewer): Cancel a download nobody is waiting for. A viewer
   // removed mid-load leaves its request running to the end. It needs
   // SceneModelSource to learn that its last user left, then an abort of the
   // HttpClientRequest, or an AbortController on the web.
