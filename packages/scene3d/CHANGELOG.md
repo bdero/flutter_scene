@@ -20,6 +20,9 @@
 * `package:flutter_scene/export.dart` writes scenes as binary glTF. `exportGlb` takes a `SceneDocument` and `exportNodeToGlb` a live `Node` graph, with meshes, skins, morph targets, animations, materials, textures and every extension the importer reads. Importing the result gives the same scene back.
 * `flattenSceneMeshes` lists a document's primitives with their world transforms, mesh data and plain materials, for writers of other formats.
 * `serializeScene` takes `includeRoot` to write a subtree with its own root, and writes geometry and morph targets a runtime glTF import uploaded.
+* `dart run flutter_scene:convert model.fbx` converts an FBX or USD file to a `.glb` beside it with Blender 5.0 or newer, stamped with the source's hash, to commit with the source. `--check` fails when one is missing or stale.
+* `buildScenes` builds FBX and USD sources from that `.glb`. It converts a missing or stale one itself where it finds Blender, and otherwise fails naming the file and both fixes. `loadScene('assets/model.fbx')` loads the result.
+* `importGlbToSceneDocument` and `importGltfToSceneDocument` are exported from `export.dart`, for converting a file with no renderer.
 * Fix the offline glTF import normalizing the rotation of nodes under a skin, which drifted by a bit on every import.
 
 ## 0.25.2

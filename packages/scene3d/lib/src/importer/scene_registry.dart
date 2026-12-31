@@ -608,6 +608,16 @@ String _joinScenePath(String dir, String rel) {
   return out.join('/');
 }
 
+// Kept in step with `convertibleSourceExtensions`, which lives in a library
+// that needs `dart:io`.
+const List<String> _convertedSourceSuffixes = [
+  '.fbx',
+  '.usd',
+  '.usda',
+  '.usdc',
+  '.usdz',
+];
+
 String _sceneId(String sourcePath) {
   if (sourcePath.endsWith('.glb')) {
     return sourcePath.substring(0, sourcePath.length - '.glb'.length);
@@ -623,6 +633,14 @@ String _sceneId(String sourcePath) {
       0,
       sourcePath.length - _sceneAssetSuffix.length,
     );
+  }
+  // An FBX or USD source builds through its `.glb` conversion, under the
+  // same name.
+  final lower = sourcePath.toLowerCase();
+  for (final extension in _convertedSourceSuffixes) {
+    if (lower.endsWith(extension)) {
+      return sourcePath.substring(0, sourcePath.length - extension.length);
+    }
   }
   return sourcePath;
 }

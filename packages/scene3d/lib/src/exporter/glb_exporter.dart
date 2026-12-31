@@ -14,6 +14,7 @@ import 'package:vector_math/vector_math.dart';
 
 import '../importer/src/gltf/animation_pointer.dart'
     show gltfMaterialPointerSuffix;
+import '../importer/src/gltf/glb.dart' show writeGlb;
 import 'document_geometry.dart';
 import 'document_texture.dart';
 
@@ -62,10 +63,6 @@ Uint8List exportGlb(
   GlbExportOptions options = const GlbExportOptions(),
   SceneExportWarningCallback? onWarning,
 }) => _GlbExport(document, options, onWarning ?? sceneLog).build();
-
-const int _kGlbMagic = 0x46546C67;
-const int _kChunkJson = 0x4E4F534A;
-const int _kChunkBin = 0x004E4942;
 
 const int _kArrayBuffer = 34962;
 const int _kElementArrayBuffer = 34963;
@@ -242,7 +239,7 @@ class _GlbExport {
           {'byteLength': binary.length},
         ],
     };
-    return _container(utf8.encode(jsonEncode(json)), binary);
+    return writeGlb(utf8.encode(jsonEncode(json)), binary);
   }
 
   // ---------------------------------------------------------------- binary
@@ -364,31 +361,6 @@ class _GlbExport {
 
   // JSON has no form for a value that is not finite.
   num _number(double value) => value.isFinite ? value : 0;
-
-  static Uint8List _container(List<int> json, Uint8List binary) {
-    final jsonLength = (json.length + 3) & ~3;
-    final binaryLength = (binary.length + 3) & ~3;
-    final total = 12 + 8 + jsonLength + (binary.isEmpty ? 0 : 8 + binaryLength);
-    final out = Uint8List(total);
-    final data = ByteData.sublistView(out);
-    data
-      ..setUint32(0, _kGlbMagic, Endian.little)
-      ..setUint32(4, 2, Endian.little)
-      ..setUint32(8, total, Endian.little)
-      ..setUint32(12, jsonLength, Endian.little)
-      ..setUint32(16, _kChunkJson, Endian.little);
-    out.setAll(20, json);
-    // JSON pads with spaces, the binary chunk with zeros.
-    out.fillRange(20 + json.length, 20 + jsonLength, 0x20);
-    if (binary.isNotEmpty) {
-      final start = 20 + jsonLength;
-      data
-        ..setUint32(start, binaryLength, Endian.little)
-        ..setUint32(start + 4, _kChunkBin, Endian.little);
-      out.setAll(start + 8, binary);
-    }
-    return out;
-  }
 
   // -------------------------------------------------------------- textures
 
