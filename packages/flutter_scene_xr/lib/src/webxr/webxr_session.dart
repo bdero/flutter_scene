@@ -142,7 +142,7 @@ final class WebXrSession implements XrSession {
   final List<ExternalRenderTarget?> _viewTargets = [];
   final List<Object?> _viewHandles = [];
 
-  final List<_SourceEntry> _sources = [];
+  final List<_SourceState> _sources = [];
   final List<XrInputSourceState> _sourceStates = [];
   bool _sourcesDirty = true;
   int _nextSourceId = 1;
@@ -490,69 +490,28 @@ final class WebXrSession implements XrSession {
     if (_sourcesDirty) {
       _sourcesDirty = false;
       final current = _backend.inputSources;
-      _sources.removeWhere((entry) => !current.contains(entry.backend));
+      _sources.removeWhere((state) => !current.contains(state._source));
       for (final source in current) {
-        _entryFor(source);
+        _stateFor(source);
       }
       _sourceStates
         ..clear()
-        ..addAll(_sources.map((entry) => entry.state));
+        ..addAll(_sources);
       _frame.inputSources = _sourceStates;
       _inputSourcesChanged.add(null);
     }
-    for (final entry in _sources) {
-      final state = entry.state;
-      final backend = entry.backend;
-      state.targetRayPose =
-          frame.readPose(
-            backend.targetRaySpace,
-            _referenceSpace,
-            state.targetRayStorage,
-          )
-          ? state.targetRayStorage
-          : null;
-      final grip = backend.gripSpace;
-      state.gripPose =
-          grip != null &&
-              frame.readPose(grip, _referenceSpace, state.gripStorage)
-          ? state.gripStorage
-          : null;
-      final pad = entry.gamepad;
-      state.gamepad = backend.readGamepad(pad) ? pad : null;
-      final joints = backend.handJointSpaces;
-      if (joints == null) {
-        state.hand = null;
-      } else {
-        final hand = entry.hand ??= XrHand();
-        for (var j = 0; j < joints.length && j < hand.jointPoses.length; j++) {
-          final radius = frame.readJointPose(
-            joints[j],
-            _referenceSpace,
-            hand.jointPoses[j],
-          );
-          hand.jointTracked[j] = radius != null;
-          if (radius != null) hand.jointRadii[j] = radius;
-        }
-        state.hand = hand;
-      }
+    for (final state in _sources) {
+      state._readAhead(frame, _frameNumber);
     }
   }
 
-  _SourceEntry _entryFor(WebXrBackendInputSource source) {
-    for (final entry in _sources) {
-      if (entry.backend == source) return entry;
+  _SourceState _stateFor(WebXrBackendInputSource source) {
+    for (final state in _sources) {
+      if (state._source == source) return state;
     }
-    final entry = _SourceEntry(
-      source,
-      XrInputSourceState(
-        id: _nextSourceId++,
-        handedness: source.handedness,
-        targetRayMode: source.targetRayMode,
-        profiles: source.profiles,
-      ),
-    );
-    _sources.add(entry);
-    return entry;
+    final state = _SourceState(this, source, id: _nextSourceId++);
+    _sources.add(state);
+    return state;
   }
 
   void _handleInputSourcesChange() {
@@ -566,7 +525,7 @@ final class WebXrSession implements XrSession {
     WebXrSelectKind kind,
     WebXrSelectPhase phase,
   ) {
-    final state = _entryFor(source).state;
+    final state = _stateFor(source);
     final pressed = phase == WebXrSelectPhase.start;
     switch (kind) {
       case WebXrSelectKind.select:
@@ -625,10 +584,8 @@ final class WebXrSession implements XrSession {
           XrReferenceSpaceType.viewer,
         );
       case XrHitTestInputSourceOrigin(:final source):
-        for (final entry in _sources) {
-          if (identical(entry.state, source)) {
-            return entry.backend.targetRaySpace;
-          }
+        for (final state in _sources) {
+          if (identical(state, source)) return state._source.targetRaySpace;
         }
         return null;
     }
@@ -916,13 +873,157 @@ final class _WebXrCylinderLayer extends _WebXrLayer implements XrCylinderLayer {
   }
 }
 
-final class _SourceEntry {
-  _SourceEntry(this.backend, this.state);
+// Says when input that only a frame can answer is worth reading.
+//
+// A read inside the frame callback is answered there, once a frame. A read
+// after the callback gets what the last frame read, and a frame reads ahead
+// of being asked only while such reads keep coming, plus every
+// [_probeFrames]th frame so the first of them finds something recent.
+final class _FrameReads {
+  _FrameReads(this._askedAfter);
 
-  final WebXrBackendInputSource backend;
-  final XrInputSourceState state;
-  final XrGamepadState gamepad = XrGamepadState();
-  XrHand? hand;
+  static const int _recentFrames = 8;
+  static const int _probeFrames = 16;
+
+  // The frame a read last came after.
+  int _askedAfter;
+  // The frame last read from the runtime.
+  int _readAt = -1;
+
+  // Whether [frame] has yet to read, marking it read.
+  bool claim(int frame) {
+    if (_readAt == frame) return false;
+    _readAt = frame;
+    return true;
+  }
+
+  void askedAfter(int frame) => _askedAfter = frame;
+
+  // Whether [frame] reads before anything asks.
+  bool wantsAhead(int frame) =>
+      frame - _askedAfter <= _recentFrames || frame % _probeFrames == 0;
+}
+
+// An input source that asks the browser for its poses, buttons and joints
+// when they are read, not every frame.
+final class _SourceState extends XrInputSourceState {
+  // A new source counts as just read, so its first frames are there for a
+  // reader that comes after the callback.
+  _SourceState(
+    this._session,
+    WebXrBackendInputSource source, {
+    required super.id,
+  }) : _source = source,
+       _ray = _FrameReads(_session._frameNumber),
+       _grip = _FrameReads(_session._frameNumber),
+       _joints = _FrameReads(_session._frameNumber),
+       super(
+         handedness: source.handedness,
+         targetRayMode: source.targetRayMode,
+         profiles: source.profiles,
+       );
+
+  final WebXrSession _session;
+  final WebXrBackendInputSource _source;
+  final _FrameReads _ray;
+  final _FrameReads _grip;
+  final _FrameReads _joints;
+  final XrGamepadState _pad = XrGamepadState();
+  XrHand? _hand;
+  int _padFrame = -1;
+
+  @override
+  XrPose? get targetRayPose {
+    final frame = _frameFor(_ray);
+    if (frame != null) _readRay(frame);
+    return super.targetRayPose;
+  }
+
+  @override
+  XrPose? get gripPose {
+    final frame = _frameFor(_grip);
+    if (frame != null) _readGrip(frame);
+    return super.gripPose;
+  }
+
+  @override
+  XrHand? get hand {
+    final frame = _frameFor(_joints);
+    if (frame != null) _readJoints(frame);
+    return super.hand;
+  }
+
+  // The browser keeps a gamepad current between frames, so a read at any
+  // time copies it, once a frame.
+  @override
+  XrGamepadState? get gamepad {
+    final number = _session._frameNumber;
+    if (_padFrame != number) {
+      _padFrame = number;
+      gamepad = _source.readGamepad(_pad) ? _pad : null;
+    }
+    return super.gamepad;
+  }
+
+  // The frame a read gated by [reads] is answered from, or null when the
+  // stored value stands.
+  WebXrBackendFrame? _frameFor(_FrameReads reads) {
+    final number = _session._frameNumber;
+    final frame = _session._currentFrame;
+    if (frame == null) {
+      reads.askedAfter(number);
+      return null;
+    }
+    return reads.claim(number) ? frame : null;
+  }
+
+  // Reads what a reader after the callback would miss.
+  void _readAhead(WebXrBackendFrame frame, int number) {
+    if (_ray.wantsAhead(number) && _ray.claim(number)) _readRay(frame);
+    if (_grip.wantsAhead(number) && _grip.claim(number)) _readGrip(frame);
+    if (_joints.wantsAhead(number) && _joints.claim(number)) {
+      _readJoints(frame);
+    }
+  }
+
+  void _readRay(WebXrBackendFrame frame) {
+    targetRayPose =
+        frame.readPose(
+          _source.targetRaySpace,
+          _session._referenceSpace,
+          targetRayStorage,
+        )
+        ? targetRayStorage
+        : null;
+  }
+
+  void _readGrip(WebXrBackendFrame frame) {
+    final space = _source.gripSpace;
+    gripPose =
+        space != null &&
+            frame.readPose(space, _session._referenceSpace, gripStorage)
+        ? gripStorage
+        : null;
+  }
+
+  void _readJoints(WebXrBackendFrame frame) {
+    final spaces = _source.handJointSpaces;
+    if (spaces == null) {
+      hand = null;
+      return;
+    }
+    final joints = _hand ??= XrHand();
+    for (var j = 0; j < spaces.length && j < joints.jointPoses.length; j++) {
+      final radius = frame.readJointPose(
+        spaces[j],
+        _session._referenceSpace,
+        joints.jointPoses[j],
+      );
+      joints.jointTracked[j] = radius != null;
+      if (radius != null) joints.jointRadii[j] = radius;
+    }
+    hand = joints;
+  }
 }
 
 final class _WebXrHitTesting implements XrHitTesting {

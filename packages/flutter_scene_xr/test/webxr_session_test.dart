@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter_scene/gpu.dart' as gpu show ExternalTargetHandleKind;
-import 'package:flutter_scene/scene.dart' show FrameCompletion;
+import 'package:flutter_scene/scene.dart' show FrameCompletion, Node;
 import 'package:flutter_scene_xr/flutter_scene_xr.dart';
 import 'package:flutter_scene_xr/src/webxr/webxr_backend.dart';
 import 'package:flutter_scene_xr/src/webxr/webxr_session.dart';
@@ -354,13 +354,27 @@ final class _FakeViewerPose implements WebXrBackendViewerPose {
 }
 
 final class _FakeInputSource implements WebXrBackendInputSource {
-  _FakeInputSource(this.handedness, {this.withGamepad = true});
+  _FakeInputSource(
+    this.handedness, {
+    this.withGamepad = true,
+    bool withGrip = false,
+    bool withHand = false,
+  }) : gripSpace = withGrip ? _FakeSpace('grip') : null,
+       handJointSpaces = withHand
+           ? [for (final joint in XrHandJoint.values) _FakeSpace(joint.webName)]
+           : null;
 
   @override
   final XrHandedness handedness;
   final bool withGamepad;
   final XrPose rayPose = XrPose(position: Vector3(0.2, 1.0, -0.3));
   double trigger = 0.0;
+
+  /// How often the session asked the browser for each kind of input.
+  int rayReads = 0;
+  int gripReads = 0;
+  int gamepadReads = 0;
+  int jointReads = 0;
 
   @override
   XrTargetRayMode get targetRayMode => XrTargetRayMode.trackedPointer;
@@ -372,11 +386,12 @@ final class _FakeInputSource implements WebXrBackendInputSource {
   final WebXrBackendSpace targetRaySpace = _FakeSpace('ray');
 
   @override
-  WebXrBackendSpace? get gripSpace => null;
+  final WebXrBackendSpace? gripSpace;
 
   @override
   bool readGamepad(XrGamepadState out) {
     if (!withGamepad) return false;
+    gamepadReads++;
     out.resize(buttonCount: 1, axisCount: 0);
     out.buttonValues[0] = trigger;
     out.buttonPressed[0] = trigger > 0.5;
@@ -384,7 +399,7 @@ final class _FakeInputSource implements WebXrBackendInputSource {
   }
 
   @override
-  List<WebXrBackendSpace>? get handJointSpaces => null;
+  final List<WebXrBackendSpace>? handJointSpaces;
 }
 
 final class _FakeFrame implements WebXrBackendFrame {
@@ -410,9 +425,14 @@ final class _FakeFrame implements WebXrBackendFrame {
   ) {
     for (final source in sources) {
       if (identical(source.targetRaySpace, space)) {
-        out.setFrom(source.rayPose);
-        return true;
+        source.rayReads++;
+      } else if (identical(source.gripSpace, space)) {
+        source.gripReads++;
+      } else {
+        continue;
       }
+      out.setFrom(source.rayPose);
+      return true;
     }
     return false;
   }
@@ -422,7 +442,15 @@ final class _FakeFrame implements WebXrBackendFrame {
     WebXrBackendSpace jointSpace,
     WebXrBackendSpace baseSpace,
     XrPose out,
-  ) => null;
+  ) {
+    for (final source in sources) {
+      if (!(source.handJointSpaces?.contains(jointSpace) ?? false)) continue;
+      source.jointReads++;
+      out.setFrom(source.rayPose);
+      return 0.01;
+    }
+    return null;
+  }
 
   @override
   List<WebXrBackendHitTestResult> hitTestResults(
@@ -667,6 +695,144 @@ void main() {
       expect(changes, 2);
       expect(received!.inputSources, hasLength(1));
       expect(received!.inputSources.single.handedness, XrHandedness.right);
+    });
+
+    group('input reads', () {
+      late _FakeInputSource source;
+      late XrInputSourceState state;
+      var time = 0.0;
+
+      // Runs [count] frames, the source moving a millimeter along x in each.
+      void run(int count) {
+        for (var i = 0; i < count; i++) {
+          source.rayPose.position.x += 0.001;
+          backend.session!.tick(time += 16, _stereo(sources: [source]));
+        }
+      }
+
+      setUp(() {
+        time = 0;
+        source = _FakeInputSource(
+          XrHandedness.left,
+          withGrip: true,
+          withHand: true,
+        );
+        backend.session!.changeSources([source]);
+        // Past the frames a new source is read on regardless.
+        run(15);
+        state = session.inputSources.single;
+        expect(source.rayReads, 9);
+        source
+          ..rayReads = 0
+          ..gripReads = 0
+          ..jointReads = 0;
+      });
+
+      test('a source nothing reads is only probed', () {
+        // Frames 16 to 79, with probes on 16, 32, 48 and 64.
+        run(64);
+        expect(source.rayReads, 4);
+        expect(source.gripReads, 4);
+        expect(source.jointReads, 4 * XrHandJoint.values.length);
+        expect(source.gamepadReads, 0);
+      });
+
+      test('a read inside the frame is answered then, once', () {
+        final seen = <double>[];
+        final subscription = session.frames.listen((frame) {
+          final read = frame.inputSources.single;
+          seen.add(read.targetRayPose!.position.x);
+          // Asking twice in a frame reads once.
+          for (var i = 0; i < 2; i++) {
+            expect(read.targetRayPose, isNotNull);
+            expect(read.gripPose, isNotNull);
+            expect(read.gamepad, isNotNull);
+            expect(read.hand!.isTracked, isTrue);
+          }
+        });
+        run(40);
+        expect(source.rayReads, 40);
+        expect(source.gripReads, 40);
+        expect(source.gamepadReads, 40);
+        expect(source.jointReads, 40 * XrHandJoint.values.length);
+        expect(seen.last, source.rayPose.position.x);
+        expect({...seen}, hasLength(40));
+
+        // Once the reader is gone only the probes are left, frames 64 and 80.
+        subscription.cancel();
+        run(30);
+        expect(source.rayReads, 42);
+        expect(source.gamepadReads, 40);
+        expect(source.jointReads, 42 * XrHandJoint.values.length);
+      });
+
+      test('reads after the callback keep frames reading ahead', () {
+        // The first finds what the last probe read, on frame 16.
+        run(10);
+        final first = state.targetRayPose!.position.x;
+        expect(first, closeTo(source.rayPose.position.x - 0.009, 1e-6));
+        expect(source.rayReads, 1);
+        // From then on each frame reads for the reader that follows it.
+        for (var i = 0; i < 20; i++) {
+          run(1);
+          expect(state.targetRayPose!.position.x, source.rayPose.position.x);
+        }
+        expect(source.rayReads, 21);
+        expect(source.gripReads, 2);
+        expect(source.jointReads, 2 * XrHandJoint.values.length);
+        // And for eight frames after the last such read, 46 to 53. Frame 48
+        // is a probe as well, and 64 is the only read after that.
+        run(30);
+        expect(source.rayReads, 21 + 8 + 1);
+      });
+
+      test('a press that began unread is held when reads resume', () {
+        expect(state.gamepad!.buttonPressed, [false]);
+        expect(source.gamepadReads, 1);
+        run(5);
+        source.trigger = 1.0;
+        run(30);
+        // Nothing copied the buttons meanwhile, and the first read is the
+        // held button, not the release it last saw.
+        expect(source.gamepadReads, 1);
+        expect(state.gamepad!.buttonPressed, [true]);
+        expect(source.gamepadReads, 2);
+
+        // A press that came and went unread never shows.
+        source.trigger = 0.0;
+        run(5);
+        source.trigger = 1.0;
+        run(5);
+        source.trigger = 0.0;
+        run(5);
+        expect(state.gamepad!.buttonPressed, [false]);
+        expect(source.gamepadReads, 3);
+      });
+
+      test('a rig reads a hand only once its nodes are asked for', () {
+        final rig = XrRig();
+        session.frames.listen(rig.applyFrame);
+        run(17);
+        expect(source.rayReads, 17);
+        // Frames 16 and 32 probed.
+        expect(source.jointReads, 2 * XrHandJoint.values.length);
+
+        source.jointReads = 0;
+        late Node wrist;
+        final asked = session.frames.listen((_) {
+          wrist = rig.handJoints(XrHandedness.left)[XrHandJoint.wrist.index];
+        });
+        run(1);
+        // Placed in the frame that asked.
+        expect(wrist.visible, isTrue);
+        expect(
+          wrist.localTransform.getTranslation().x,
+          closeTo(source.rayPose.position.x, 1e-6),
+        );
+        asked.cancel();
+        run(9);
+        expect(source.jointReads, 10 * XrHandJoint.values.length);
+      });
     });
 
     test('features the browser did not grant are null', () {
