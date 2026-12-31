@@ -394,12 +394,9 @@ class SignPainter {
       stroke(lit, glow, width * size);
     }
 
-    // TODO(neon-halo): a world layer blends only the first of two translucent
-    // strokes drawn in a row, so the cold glass goes between the halos.
-    // Once each stroke blends by itself, draw the halos together.
-    halo(5.5, 0.22);
     final cold = paint(blend(Enamel.plum, Enamel.clay, 0.65));
     stroke(tube, cold, width * 0.7);
+    halo(5.5, 0.22);
     halo(2.8, 0.36);
     if (reach <= 0) return;
     Rgba burning(Color hot) {
