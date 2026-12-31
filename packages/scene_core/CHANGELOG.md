@@ -1,3 +1,7 @@
+## Unreleased
+
+* The WebGL2 and WebGPU backends check GPU calls with one set of rules, so a bad texture, buffer, render target, binding or draw fails alike on both with a message naming the call.
+
 ## 0.25.3
 
 * `--dart-define=flutter_scene.web_backend=auto` builds a web app with both backends, which picks WebGPU when the browser hands out an adapter and WebGL2 otherwise. Each backend is a deferred library, so a page fetches only the one it runs. `gpuBackendName` says which. `flutter_scene.webgpu=true` stays the smallest build.

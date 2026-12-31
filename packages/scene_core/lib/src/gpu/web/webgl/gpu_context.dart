@@ -487,11 +487,10 @@ final class WebGlContext extends GpuContext {
 
   @override
   DeviceBuffer createDeviceBuffer(StorageMode storageMode, int sizeInBytes) {
-    if (storageMode == StorageMode.deviceTransient) {
-      throw Exception(
-        'DeviceBuffers cannot be set to StorageMode.deviceTransient',
-      );
-    }
+    GpuValidation.createDeviceBuffer(
+      sizeInBytes: sizeInBytes,
+      transient: storageMode == StorageMode.deviceTransient,
+    );
     return WebGlDeviceBuffer._initialize(this, storageMode, sizeInBytes);
   }
 
@@ -512,6 +511,10 @@ final class WebGlContext extends GpuContext {
   // usage flag through createGeometryBuffers; measure on ANGLE's D3D11
   // backend, where the hint affects how buffers are stored.
   DeviceBuffer createTypedDeviceBuffer(int sizeInBytes, {required bool index}) {
+    GpuValidation.createDeviceBuffer(
+      sizeInBytes: sizeInBytes,
+      transient: false,
+    );
     return WebGlDeviceBuffer._initializeTyped(
       this,
       sizeInBytes,
@@ -601,6 +604,10 @@ final class WebGlContext extends GpuContext {
   }) {
     final vertex = vertexShader.webGl;
     final fragment = fragmentShader.webGl;
+    GpuValidation.createRenderPipeline(
+      vertexShaderStage: vertex.stage.name,
+      fragmentShaderStage: fragment.stage.name,
+    );
     if (vertexLayout != null) {
       // Custom layouts are rare (inline smoke pipelines); don't cache.
       return WebGlRenderPipeline._(
@@ -825,27 +832,17 @@ Future<Uint8List> _readBufferAsync(
   int offsetInBytes = 0,
   required int lengthInBytes,
 }) async {
-  if (offsetInBytes < 0) {
-    throw ArgumentError.value(
-      offsetInBytes,
-      'offsetInBytes',
-      'must be non-negative',
-    );
-  }
-  if (lengthInBytes <= 0) {
-    throw ArgumentError.value(
-      lengthInBytes,
-      'lengthInBytes',
-      'must be positive',
-    );
-  }
   final glBuf = buffer.webGl;
-  if (offsetInBytes + lengthInBytes > glBuf.sizeInBytes) {
-    throw RangeError(
-      'Read [$offsetInBytes, ${offsetInBytes + lengthInBytes}) exceeds buffer '
-      'size ${glBuf.sizeInBytes}.',
-    );
-  }
+  GpuValidation.readBuffer(
+    offsetInBytes: offsetInBytes,
+    lengthInBytes: lengthInBytes,
+    bufferSizeInBytes: glBuf.sizeInBytes,
+  );
+  // WebGL2 reads from any offset, so only a debug build holds it to WebGPU's.
+  assert(() {
+    GpuValidation.readBufferOffset(offsetInBytes);
+    return true;
+  }());
   final gl = webGlContext._gl;
   if (gl.isContextLost()) {
     throw StateError('WebGL2 context was lost before buffer readback.');
@@ -918,6 +915,14 @@ Future<Uint8List> _readTextureAsync(
   int slice = 0,
 }) async {
   final glTex = texture.webGl;
+  GpuValidation.readTexture(
+    mipLevel: mipLevel,
+    mipLevelCount: glTex.mipLevelCount,
+    slice: slice,
+    sliceCount: glTex.sliceCount,
+    sampleCount: glTex.sampleCount,
+    depth: glTex.isDepthOrStencil,
+  );
   final format = glTex.format;
   if (format.isCompressed ||
       format == PixelFormat.s8UInt ||

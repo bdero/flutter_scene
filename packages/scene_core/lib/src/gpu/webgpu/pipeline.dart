@@ -521,16 +521,10 @@ final class _WebGpuRenderPipeline extends RenderPipeline {
     this.fragmentShader,
     this.vertexLayout,
   ) : vertexSlotCount = vertexLayout?.buffers.length ?? 1 {
-    if (vertexShader.isCompute ||
-        fragmentShader.isCompute ||
-        vertexShader.stage != ShaderStage.vertex ||
-        fragmentShader.stage != ShaderStage.fragment) {
-      throw Exception(
-        'A render pipeline needs a vertex shader then a fragment shader, not '
-        '"${vertexShader.name}" (${_stageName(vertexShader)}) and '
-        '"${fragmentShader.name}" (${_stageName(fragmentShader)}).',
-      );
-    }
+    GpuValidation.createRenderPipeline(
+      vertexShaderStage: _stageName(vertexShader),
+      fragmentShaderStage: _stageName(fragmentShader),
+    );
     _refresh();
   }
 
@@ -569,6 +563,17 @@ final class _WebGpuRenderPipeline extends RenderPipeline {
   /// Why the fragment shader cannot meet the vertex shader, or null.
   String? _interfaceMismatch;
   late List<Map<String, Object?>> _vertexBuffers;
+
+  // Each vertex buffer slot's stride, the bytes one element reads, and whether
+  // it steps per instance. Read by the debug check on a draw's ranges.
+  late Int32List _slotStrides;
+  late Int32List _slotElementSizes;
+  late List<bool> _slotStepsPerInstance;
+
+  int slotStride(int slot) => _slotStrides[slot];
+  int slotElementSize(int slot) => _slotElementSizes[slot];
+  bool slotStepsPerInstance(int slot) => _slotStepsPerInstance[slot];
+
   late List<_SampledTexture> _sampled;
   late Int32List _uniformSizes;
 
@@ -889,12 +894,18 @@ final class _WebGpuRenderPipeline extends RenderPipeline {
     final fed = <int>{};
     final buffers = <Map<String, Object?>>[];
     final layout = vertexLayout;
+    _slotStrides = Int32List(vertexSlotCount);
+    _slotElementSizes = Int32List(vertexSlotCount);
+    _slotStepsPerInstance = List.filled(vertexSlotCount, false);
     if (layout == null) {
       final attributes = <Map<String, Object?>>[];
+      _slotStrides[0] = vertexShader.vertexStride;
       for (final input in vertexShader.inputs) {
         final type = declared[input.location];
         if (type == null) continue;
         fed.add(input.location);
+        final end = input.offset + input.vecSize * 4;
+        if (end > _slotElementSizes[0]) _slotElementSizes[0] = end;
         attributes.add({
           'format': _defaultFormat(input.vecSize, type),
           'offset': input.offset,
@@ -906,7 +917,16 @@ final class _WebGpuRenderPipeline extends RenderPipeline {
         'attributes': attributes,
       });
     } else {
-      for (final buffer in layout.buffers) {
+      for (var slot = 0; slot < layout.buffers.length; slot++) {
+        final buffer = layout.buffers[slot];
+        _slotStrides[slot] = buffer.strideInBytes;
+        _slotStepsPerInstance[slot] =
+            buffer.stepMode == VertexStepMode.instance;
+        for (final attribute in buffer.attributes) {
+          final end =
+              attribute.offsetInBytes + attribute.format.bytesPerElement;
+          if (end > _slotElementSizes[slot]) _slotElementSizes[slot] = end;
+        }
         buffers.add({
           'arrayStride': buffer.strideInBytes,
           'stepMode': buffer.stepMode == VertexStepMode.instance

@@ -171,20 +171,16 @@ final class WebGlTexture extends Texture {
     this.mipLevelCount, {
     this.layerCount = 1,
   }) {
-    if (sampleCount != 1 && sampleCount != 4) {
-      throw Exception('Only a sample count of 1 or 4 is currently supported');
-    }
-    if (layerCount < 1 ||
-        (layerCount > 1 &&
-            textureType != TextureType.texture2DArray &&
-            textureType != TextureType.texture3D)) {
-      throw ArgumentError(
-        'layerCount ($layerCount) must be 1 for textures of type $textureType',
-      );
-    }
-    if (_is3dAllocated && sampleCount != 1) {
-      throw ArgumentError('$textureType does not support multisampling');
-    }
+    GpuValidation.createTexture(
+      width: width,
+      height: height,
+      layerCount: layerCount,
+      mipLevelCount: mipLevelCount,
+      sampleCount: sampleCount,
+      array: textureType == TextureType.texture2DArray,
+      volume: textureType == TextureType.texture3D,
+      cube: textureType == TextureType.textureCube,
+    );
     final entry = _formatTable[format];
     if (entry == null) {
       throw Exception('Unsupported PixelFormat: $format');
@@ -512,24 +508,20 @@ final class WebGlTexture extends Texture {
 
   @override
   void overwrite(ByteData sourceBytes, {int mipLevel = 0, int slice = 0}) {
-    if (sampleCount != 1) {
-      throw Exception('Cannot overwrite a multisample texture');
-    }
-    if (mipLevel < 0 || mipLevel >= mipLevelCount) {
-      throw Exception(
-        'mipLevel ($mipLevel) must be in the range [0, $mipLevelCount)',
-      );
-    }
-    if (slice < 0 || slice >= sliceCount) {
-      throw Exception('slice ($slice) must be in [0, $sliceCount)');
-    }
-    final expectedSize = getMipLevelSizeInBytes(mipLevel);
-    if (sourceBytes.lengthInBytes != expectedSize) {
-      throw Exception(
-        'sourceBytes length (${sourceBytes.lengthInBytes}) must equal expected '
-        'size for mip $mipLevel ($expectedSize)',
-      );
-    }
+    final blockBytes = _compressedBlockBytes[format];
+    GpuValidation.overwriteTexture(
+      dataLengthInBytes: sourceBytes.lengthInBytes,
+      width: width,
+      height: height,
+      blockSize: blockBytes == null ? 1 : 4,
+      bytesPerBlock: blockBytes ?? bytesPerTexel,
+      mipLevel: mipLevel,
+      mipLevelCount: mipLevelCount,
+      slice: slice,
+      sliceCount: sliceCount,
+      sampleCount: sampleCount,
+      depthOrStencil: isDepthOrStencil,
+    );
     final view = _upload(sourceBytes, mipLevel: mipLevel, slice: slice);
     _contents.record((mipLevel, slice), sourceBytes, () => view);
   }

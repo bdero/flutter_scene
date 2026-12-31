@@ -29,22 +29,19 @@ final class _WebGpuTexture extends Texture {
          enableShaderReadUsage: enableShaderReadUsage,
          enableShaderWriteUsage: enableShaderWriteUsage,
        ) {
-    if (layerCount < 1 ||
-        (layerCount > 1 &&
-            textureType != TextureType.texture2DArray &&
-            textureType != TextureType.texture3D)) {
-      throw ArgumentError(
-        'layerCount ($layerCount) must be 1 for textures of type $textureType',
-      );
-    }
     _context.validateTextureSize(width, height, textureType, layerCount);
+    GpuValidation.createTexture(
+      width: width,
+      height: height,
+      layerCount: layerCount,
+      mipLevelCount: mipLevelCount,
+      sampleCount: sampleCount,
+      array: textureType == TextureType.texture2DArray,
+      volume: textureType == TextureType.texture3D,
+      cube: textureType == TextureType.textureCube,
+    );
     if (textureType == TextureType.textureExternalOES) {
       throw UnsupportedError('External OES textures do not exist on WebGPU.');
-    }
-    if (sampleCount != 1 && sampleCount != 4) {
-      throw UnsupportedError(
-        'WebGPU supports sample counts 1 and 4, not $sampleCount.',
-      );
     }
     final block = _format.blockSize;
     if (width % block != 0 || height % block != 0) {
@@ -228,27 +225,19 @@ final class _WebGpuTexture extends Texture {
 
   @override
   void overwrite(ByteData sourceBytes, {int mipLevel = 0, int slice = 0}) {
-    if (sampleCount != 1) {
-      throw Exception('Cannot overwrite a multisample texture');
-    }
-    if (_format.depthOrStencil) {
-      throw UnsupportedError('Depth and stencil textures cannot be written.');
-    }
-    if (mipLevel < 0 || mipLevel >= mipLevelCount) {
-      throw Exception(
-        'mipLevel ($mipLevel) must be in the range [0, $mipLevelCount)',
-      );
-    }
-    if (slice < 0 || slice >= sliceCount) {
-      throw Exception('slice ($slice) must be in [0, $sliceCount)');
-    }
-    final expectedSize = getMipLevelSizeInBytes(mipLevel);
-    if (sourceBytes.lengthInBytes != expectedSize) {
-      throw Exception(
-        'sourceBytes length (${sourceBytes.lengthInBytes}) must equal expected '
-        'size for mip $mipLevel ($expectedSize)',
-      );
-    }
+    GpuValidation.overwriteTexture(
+      dataLengthInBytes: sourceBytes.lengthInBytes,
+      width: width,
+      height: height,
+      blockSize: _format.blockSize,
+      bytesPerBlock: _format.bytesPerBlock,
+      mipLevel: mipLevel,
+      mipLevelCount: mipLevelCount,
+      slice: slice,
+      sliceCount: sliceCount,
+      sampleCount: sampleCount,
+      depthOrStencil: _format.depthOrStencil,
+    );
     final block = _format.blockSize;
     final blocksX = (_mipExtent(width, mipLevel) + block - 1) ~/ block;
     final blocksY = (_mipExtent(height, mipLevel) + block - 1) ~/ block;

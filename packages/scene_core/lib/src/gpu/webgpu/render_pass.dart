@@ -34,6 +34,7 @@ final class _WebGpuCommandBuffer extends CommandBuffer {
     if (_submitted) {
       throw StateError('This command buffer was already submitted.');
     }
+    validateRenderTarget(renderTarget);
     _markOpen();
     _active?._end();
     final pass = _WebGpuRenderPass(_context, _encoder, renderTarget);
@@ -57,17 +58,12 @@ final class _WebGpuCommandBuffer extends CommandBuffer {
     if (_submitted) {
       throw StateError('This command buffer was already submitted.');
     }
+    validateCopyBufferToTexture(source, destination);
     _markOpen();
     _active?._end();
     _active = null;
     final texture = destination.texture as _WebGpuTexture;
     final format = texture._format;
-    if (format.compressed || format.depth) {
-      throw UnsupportedError(
-        'copyBufferToTexture supports uncompressed color formats only, not '
-        '${format.name}.',
-      );
-    }
     final mip = destination.mipLevel;
     final levelWidth = texture._mipExtent(texture.width, mip);
     final levelHeight = texture._mipExtent(texture.height, mip);
@@ -77,23 +73,7 @@ final class _WebGpuCommandBuffer extends CommandBuffer {
     final height = destination.height < 0
         ? levelHeight - destination.y
         : destination.height;
-    if (destination.x < 0 ||
-        destination.y < 0 ||
-        width <= 0 ||
-        height <= 0 ||
-        destination.x + width > levelWidth ||
-        destination.y + height > levelHeight) {
-      throw Exception(
-        'Texture copy destination region exceeds the destination texture size',
-      );
-    }
     final rowBytes = width * format.bytesPerBlock;
-    if (source.offsetInBytes < 0 ||
-        source.lengthInBytes < rowBytes * height ||
-        source.offsetInBytes + source.lengthInBytes >
-            source.buffer.sizeInBytes) {
-      throw Exception('BufferView range is out of bounds');
-    }
     final buffer = (source.buffer as _WebGpuDeviceBuffer).buffer;
     void copy(int offset, int y, int rows, int? bytesPerRow) =>
         _encoder.copyBufferToTexture(
@@ -111,12 +91,6 @@ final class _WebGpuCommandBuffer extends CommandBuffer {
         );
     // WebGPU wants a 256-byte row pitch for a multi-row copy, and the source
     // is tightly packed, so a misaligned pitch copies a row at a time.
-    if (source.offsetInBytes % format.bytesPerBlock != 0) {
-      throw Exception(
-        'The BufferView offset must be a multiple of the texel size '
-        '(${format.bytesPerBlock} bytes)',
-      );
-    }
     if (rowBytes % 256 == 0) {
       copy(source.offsetInBytes, destination.y, height, rowBytes);
       return;
@@ -162,10 +136,6 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
   _WebGpuRenderPass(this._context, GPUCommandEncoder encoder, this._target)
     : _bindings = _context.acquireBindingTable() {
     final colors = _target.colorAttachments;
-    if (colors.isEmpty) {
-      _context.releaseBindingTable(_bindings);
-      throw Exception('RenderTarget must have at least one color attachment');
-    }
     final first = colors.first;
     final firstTexture = first.texture as _WebGpuTexture;
     _width = _mipExtent(firstTexture.width, first.mipLevel);
@@ -476,6 +446,15 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
             : 'Pipeline VertexLayout declares $slots buffers',
       );
     }
+    assert(() {
+      GpuValidation.bindVertexBuffer(
+        slot: slot,
+        offsetInBytes: bufferView.offsetInBytes,
+        lengthInBytes: bufferView.lengthInBytes,
+        bufferSizeInBytes: bufferView.buffer.sizeInBytes,
+      );
+      return true;
+    }());
     _bindings.bindVertexBuffer(
       slot,
       bufferView.buffer as _WebGpuDeviceBuffer,
@@ -486,6 +465,15 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
   @override
   void bindIndexBuffer(BufferView bufferView, IndexType indexType) {
     _checkOpen();
+    assert(() {
+      GpuValidation.bindIndexBuffer(
+        offsetInBytes: bufferView.offsetInBytes,
+        lengthInBytes: bufferView.lengthInBytes,
+        bufferSizeInBytes: bufferView.buffer.sizeInBytes,
+        indexSizeInBytes: indexType == IndexType.int16 ? 2 : 4,
+      );
+      return true;
+    }());
     _indexBuffer = bufferView.buffer as _WebGpuDeviceBuffer;
     _indexOffset = bufferView.offsetInBytes;
     _hasIndexBuffer = true;
@@ -516,6 +504,25 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
     final buffer = bufferView.buffer as _WebGpuDeviceBuffer;
     final offset = bufferView.offsetInBytes;
     final length = bufferView.lengthInBytes;
+    assert(() {
+      // A block Tint dropped binds nothing, so its size is not held.
+      var blockSize = 0;
+      if (ownBlock != null && ownBlock.declared) blockSize = ownBlock.size;
+      if (otherBlock != null &&
+          otherBlock.declared &&
+          otherBlock.size > blockSize) {
+        blockSize = otherBlock.size;
+      }
+      GpuValidation.bindUniform(
+        name: s.uniformName,
+        offsetInBytes: offset,
+        lengthInBytes: length,
+        bufferSizeInBytes: buffer.sizeInBytes,
+        offsetAlignment: _context.minimumUniformByteAlignment,
+        blockSizeInBytes: blockSize,
+      );
+      return true;
+    }());
     if (ownBlock != null) {
       _bindings.bindUniform(
         ownBlock.binding,
@@ -559,6 +566,15 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
       );
     }
     final tex = texture as _WebGpuTexture;
+    assert(() {
+      GpuValidation.bindTexture(
+        name: s.uniformName,
+        sampleCount: tex.sampleCount,
+        shaderReadable: tex.enableShaderReadUsage,
+        passAttachment: isRenderTargetAttachment(_target, tex),
+      );
+      return true;
+    }());
     if (ownSlot != null) {
       _bindings.bindTexture(ownSlot.binding, tex, sampler, explicit: true);
     }
@@ -663,6 +679,15 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
   @override
   void setScissor(Scissor scissor) {
     _checkOpen();
+    assert(() {
+      GpuValidation.setScissor(
+        x: scissor.x,
+        y: scissor.y,
+        width: scissor.width,
+        height: scissor.height,
+      );
+      return true;
+    }());
     // WebGPU rejects a rect past the attachment; GL clips it.
     final x0 = scissor.x.clamp(0, _width);
     final y0 = scissor.y.clamp(0, _height);
@@ -674,6 +699,15 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
   @override
   void setViewport(Viewport viewport) {
     _checkOpen();
+    assert(() {
+      GpuValidation.setViewport(
+        x: viewport.x,
+        y: viewport.y,
+        width: viewport.width,
+        height: viewport.height,
+      );
+      return true;
+    }());
     final near = viewport.depthRange.zNear.clamp(0.0, 1.0);
     final far = viewport.depthRange.zFar.clamp(0.0, 1.0);
     // TODO(webgpu-reversed-depth-range): WebGPU needs minDepth <= maxDepth;
@@ -694,7 +728,15 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
   void draw(int vertexCount, {int instanceCount = 1}) {
     _checkOpen();
     final pipeline = _bound('draw');
+    assert(() {
+      GpuValidation.draw(
+        vertexCount: vertexCount,
+        instanceCount: instanceCount,
+      );
+      return true;
+    }());
     if (vertexCount == 0 || instanceCount == 0) return;
+    assert(_debugValidateVertexRanges(pipeline, vertexCount, instanceCount));
     _prepare(pipeline);
     _encoder.draw(vertexCount, instanceCount);
   }
@@ -703,11 +745,26 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
   void drawIndexed(int indexCount, {int instanceCount = 1}) {
     _checkOpen();
     final pipeline = _bound('drawIndexed');
+    assert(() {
+      GpuValidation.drawIndexed(
+        indexCount: indexCount,
+        instanceCount: instanceCount,
+      );
+      return true;
+    }());
     if (indexCount == 0 || instanceCount == 0) return;
     final buffer = _indexBuffer;
     if (!_hasIndexBuffer || buffer == null) {
       throw StateError('drawIndexed called before bindIndexBuffer');
     }
+    assert(() {
+      GpuValidation.drawIndexRange(
+        indexCount: indexCount,
+        indexSizeInBytes: _indexType == IndexType.int16 ? 2 : 4,
+        availableBytes: buffer.sizeInBytes - _indexOffset,
+      );
+      return _debugValidateVertexRanges(pipeline, null, instanceCount);
+    }());
     _prepare(pipeline);
     if (!identical(_encodedIndexBuffer, buffer) ||
         _encodedIndexOffset != _indexOffset ||
@@ -722,6 +779,34 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
       _encodedIndexType = _indexType;
     }
     _encoder.drawIndexed(indexCount, instanceCount);
+  }
+
+  /// Checks what the draw reads from each bound vertex buffer. An indexed
+  /// draw passes no [vertexCount], since its indices decide the vertices.
+  bool _debugValidateVertexRanges(
+    _WebGpuRenderPipeline pipeline,
+    int? vertexCount,
+    int instanceCount,
+  ) {
+    pipeline._refresh();
+    for (var slot = 0; slot < pipeline.vertexSlotCount; slot++) {
+      // [_setVertexBuffers] reports a slot with nothing bound.
+      if (!_bindings.hasVertexBuffer(slot)) continue;
+      final perInstance = pipeline.slotStepsPerInstance(slot);
+      final count = perInstance ? instanceCount : vertexCount;
+      if (count == null) continue;
+      GpuValidation.drawVertexRange(
+        slot: slot,
+        count: count,
+        perInstance: perInstance,
+        strideInBytes: pipeline.slotStride(slot),
+        elementSizeInBytes: pipeline.slotElementSize(slot),
+        availableBytes:
+            _bindings.vertexBuffer(slot).sizeInBytes -
+            _bindings.vertexOffset(slot),
+      );
+    }
+    return true;
   }
 
   void drawIndirect(DeviceBuffer indirectBuffer, {int offsetInBytes = 0}) {
@@ -844,11 +929,11 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
           }
           final buffer = _bindings.uniformBuffer(entry.binding);
           final offset = _bindings.uniformOffset(entry.binding);
+          // Checked at the bind in a debug build, and here in every build.
           if ((offset & alignmentMask) != 0) {
-            throw StateError(
-              'A uniform buffer range at offset $offset is not '
-              'aligned to ${_context.minimumUniformByteAlignment} bytes, '
-              'which WebGPU requires; emplace uniforms through a HostBuffer.',
+            GpuValidation.uniformOffsetAlignment(
+              offsetInBytes: offset,
+              offsetAlignment: _context.minimumUniformByteAlignment,
             );
           }
           // Never past the buffer, even where the block is padded beyond

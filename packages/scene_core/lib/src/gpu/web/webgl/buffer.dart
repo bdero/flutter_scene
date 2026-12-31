@@ -229,14 +229,10 @@ final class WebGlDeviceBuffer extends DeviceBuffer {
   /// offset. Returns true on success.
   @override
   bool overwrite(ByteData sourceBytes, {int destinationOffsetInBytes = 0}) {
-    if (storageMode != StorageMode.hostVisible) {
-      throw Exception(
-        'DeviceBuffer.overwrite can only be used with DeviceBuffers that are host visible',
-      );
-    }
-    if (destinationOffsetInBytes < 0) {
-      throw Exception('destinationOffsetInBytes must be positive');
-    }
+    GpuValidation.writeBuffer(
+      destinationOffsetInBytes: destinationOffsetInBytes,
+      hostVisible: storageMode == StorageMode.hostVisible,
+    );
     final length = sourceBytes.lengthInBytes;
     if (destinationOffsetInBytes + length > sizeInBytes) {
       return false;
@@ -302,9 +298,10 @@ final class WebGlDeviceBuffer extends DeviceBuffer {
         destinationOffsetInBytes: destinationOffsetInBytes,
       );
     }
-    if (destinationOffsetInBytes < 0) {
-      throw Exception('destinationOffsetInBytes must be positive');
-    }
+    GpuValidation.writeBuffer(
+      destinationOffsetInBytes: destinationOffsetInBytes,
+      hostVisible: true,
+    );
     if (destinationOffsetInBytes + source.lengthInBytes > sizeInBytes) {
       return false;
     }

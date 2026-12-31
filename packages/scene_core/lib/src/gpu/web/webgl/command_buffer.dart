@@ -12,6 +12,7 @@ final class WebGlCommandBuffer extends CommandBuffer {
     // Starting a new pass ends the previous one (triggers its MSAA resolve),
     // so a subsequent pass that samples the resolve texture sees finished
     // contents.
+    validateRenderTarget(renderTarget);
     _activePass?._finish();
     final pass = WebGlRenderPass._(_gpuContext, renderTarget);
     _activePass = pass;
@@ -22,15 +23,10 @@ final class WebGlCommandBuffer extends CommandBuffer {
   /// encodes, in order with the draws: an open pass ends first.
   @override
   void copyBufferToTexture(BufferView source, TextureRegion destination) {
+    validateCopyBufferToTexture(source, destination);
     _activePass?._finish();
     _activePass = null;
     final texture = destination.texture as WebGlTexture;
-    if (_isCompressedFormat(texture.format) || texture.isDepthOrStencil) {
-      throw UnsupportedError(
-        'copyBufferToTexture supports uncompressed color formats only, not '
-        '${texture.format.name}.',
-      );
-    }
     final mip = destination.mipLevel;
     final levelWidth = (texture.width >> mip).clamp(1, texture.width).toInt();
     final levelHeight = (texture.height >> mip)
@@ -42,24 +38,6 @@ final class WebGlCommandBuffer extends CommandBuffer {
     final height = destination.height < 0
         ? levelHeight - destination.y
         : destination.height;
-    if (destination.x < 0 ||
-        destination.y < 0 ||
-        width <= 0 ||
-        height <= 0 ||
-        destination.x + width > levelWidth ||
-        destination.y + height > levelHeight ||
-        destination.slice < 0 ||
-        destination.slice >= texture.sliceCount) {
-      throw Exception(
-        'Texture copy destination region exceeds the destination texture size',
-      );
-    }
-    if (source.offsetInBytes < 0 ||
-        source.lengthInBytes < width * height * texture.bytesPerTexel ||
-        source.offsetInBytes + source.lengthInBytes >
-            source.buffer.sizeInBytes) {
-      throw Exception('BufferView range is out of bounds');
-    }
     final gl = _gpuContext._gl;
     (source.buffer as WebGlDeviceBuffer)._bindForTarget(
       web.WebGL2RenderingContext.PIXEL_UNPACK_BUFFER,
