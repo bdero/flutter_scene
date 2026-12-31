@@ -33,6 +33,18 @@ final class CanvasPresenter implements ViewPresenter {
     SamplingQuality quality,
   ) {
     if (viewIndex != 0) return;
+    // A scene waiting on something it draws with shows its last frame again,
+    // which is the same texture.
+    if (!identical(texture, _shown)) {
+      _shown = texture;
+      _framesShown++;
+    }
     gpu.gpuHost.presentToCanvas(texture, canvas);
   }
+
+  /// How many new frames have been shown. A frame shown again while a scene
+  /// waits on a resource is not counted.
+  int get framesShown => _framesShown;
+  int _framesShown = 0;
+  gpu.Texture? _shown;
 }

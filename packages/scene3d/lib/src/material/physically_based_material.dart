@@ -1522,7 +1522,12 @@ class PhysicallyBasedMaterial extends Material {
   @internal
   @override
   bool get awaitsDeferredResources =>
-      (_usesPhysicalVariant && !physicalMaterialResourcesReady) ||
+      (_usesPhysicalVariant &&
+          physicalVariantShadersAwaited(
+            transmissive: _usesTransmissionVariant,
+            lightmapped: _usesLightmapVariant,
+            parallax: _usesParallaxVariant,
+          )) ||
       (_wantsParallax && !parallaxShaderLibraryReady);
 
   /// The bit [variantKey] sets when parallax occlusion is on.
@@ -1685,14 +1690,18 @@ class PhysicallyBasedMaterial extends Material {
       _materialDataDirty = false;
       return;
     }
-    if (!physicalMaterialResourcesReady) {
-      // Draws with the standard shader until the bundle arrives. A scene holds
-      // its frames while the load is in flight, so this shows only if the load
-      // failed or a capture runs during it. Stays dirty to prepare later.
-      requestPhysicalMaterialResources();
+    final lightmapped = _usesLightmapVariant;
+    if (!physicalVariantShadersReady(
+      transmissive: _usesTransmissionVariant,
+      lightmapped: lightmapped,
+      parallax: _usesParallaxVariant,
+    )) {
+      // Draws with the standard shader until its shaders arrive. A scene
+      // holds its frames while the load is in flight, so this shows only if
+      // the load failed or a capture runs during it. Stays dirty to prepare
+      // later.
       return;
     }
-    final lightmapped = _usesLightmapVariant;
     if (lightmapTexture != null && !lightmapped) {
       debugPrint(
         'PhysicallyBasedMaterial "$name" is transmissive, which has no baked '
@@ -2080,6 +2089,12 @@ class PhysicallyBasedMaterial extends Material {
     variant.drawReceivesShadows = drawReceivesShadows;
     return variant.fragmentShaderForLighting(lighting);
   }
+
+  // A prepared variant's shaders are loaded before it is made.
+  @internal
+  @override
+  bool fragmentShaderAwaited(Lighting lighting) =>
+      _variantFor(lighting) == null && super.fragmentShaderAwaited(lighting);
 
   // The filtered pyramid is only sampled when the lod fraction is nonzero
   // (a rough surface behind a refractive index), so smooth glass declares

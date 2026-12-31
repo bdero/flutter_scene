@@ -2,10 +2,12 @@ import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/base/assets.dart';
 import 'package:scene_core/src/generated_assets/generated_asset_lookup.dart';
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
+import 'package:scene3d/src/chunked_shader_library.dart';
 import 'package:scene3d/src/generated_assets/lighting_features.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/material/shader_interface.dart'
     show markEngineShaderLibrary;
+import 'package:scene3d/src/shader_chunks.dart';
 
 gpu.ShaderLibrary? _baseShaderLibrary;
 
@@ -139,14 +141,73 @@ Future<void> _loadBaseShaderLibrary(AssetSource? bundle) async {
     throw Exception(baseShaderBundleUnusableMessage(key));
   }
   markEngineShaderLibrary(lib);
-  _baseShaderLibrary = lib;
+  // A target that fetches its shaders gets the bundle in chunks.
+  final chunkKeys = (await loadGeneratedAssetIndex(bundle)).chunkKeysOf(
+    GeneratedAssetFamily.shaderBundle,
+    'base',
+    package: engineAssetPackage,
+  );
+  if (chunkKeys.isEmpty) {
+    _baseShaderLibrary = lib;
+    return;
+  }
+  final chunked = ChunkedShaderLibrary(
+    core: lib,
+    chunkKeys: chunkKeys,
+    chunkOf: (entry) => engineShaderChunkOf('base', entry),
+    onLoaded: markEngineShaderLibrary,
+  );
+  await chunked.load([
+    for (final chunk in chunked.chunks)
+      if (!shaderChunkLoadsOnFirstUse('base', chunk)) chunk,
+  ]);
+  _baseShaderLibrary = chunked;
+}
+
+/// Whether the effect shaders of the engine's bundles load when a scene first
+/// turns their effect on, instead of with the bundle. Set by `Scene.preload`
+/// before the bundles load.
+@internal
+bool effectShadersLoadOnFirstUse = false;
+
+/// Whether the lit shader variants of the engine's bundles load when a draw
+/// first needs one, instead of with the bundle. Set by `Scene.preload` before
+/// the bundles load.
+@internal
+bool litShadersLoadOnFirstUse = false;
+
+/// Whether [chunk] of the engine bundle [bundle] is left to load on first
+/// use under the settings above.
+@internal
+bool shaderChunkLoadsOnFirstUse(String bundle, String chunk) =>
+    isLitShaderChunk(bundle, chunk)
+    ? litShadersLoadOnFirstUse
+    : effectShadersLoadOnFirstUse;
+
+/// The base library's chunks when the build split it, else null.
+@internal
+ChunkedShaderLibrary? get chunkedBaseShaderLibrary =>
+    switch (_baseShaderLibrary) {
+      final ChunkedShaderLibrary chunked => chunked,
+      _ => null,
+    };
+
+/// Starts loading [chunk] of the base bundle if it has yet to arrive, and
+/// returns whether it has. True where the bundle is not split.
+@internal
+bool baseShaderChunkReady(String chunk) {
+  final chunked = chunkedBaseShaderLibrary;
+  if (chunked == null || chunked.isLoaded(chunk)) return true;
+  chunked.request(chunk);
+  return false;
 }
 
 /// Drops the cached library and any retained load failure, so a test can drive
-/// the load path from a known state.
+/// the load path from a known state. With [library], installs it as the one
+/// loaded.
 @visibleForTesting
-void debugResetBaseShaderLibrary() {
-  _baseShaderLibrary = null;
+void debugResetBaseShaderLibrary([gpu.ShaderLibrary? library]) {
+  _baseShaderLibrary = library;
   _baseShaderLibraryLoadError = null;
 }
 

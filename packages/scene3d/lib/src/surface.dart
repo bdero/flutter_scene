@@ -99,6 +99,13 @@ class Surface {
   gpu.Texture? lastSwapchainColorTexture([int viewIndex = 0]) =>
       _view(viewIndex)._lastIssued;
 
+  /// Takes back the texture [getNextSwapchainColorTexture] just issued for
+  /// [viewIndex], whose frame is not shown, so [lastSwapchainColorTexture]
+  /// is the frame before it again.
+  @internal
+  void discardLastSwapchainColorTexture([int viewIndex = 0]) =>
+      _view(viewIndex).discardLastSwapchainColor();
+
   /// Resident bytes of the transient attachments this surface's views hold.
   @internal
   int get transientBytes {
@@ -302,9 +309,26 @@ class _ViewSurface {
       statesExternalBytes(colors.last, gpuTextureBytes(colors.last));
     }
     final result = colors[sized.cursor];
+    _issuedBefore = _lastIssued;
     sized.cursor = (sized.cursor + 1) % Surface._maxFramesInFlight;
     _lastIssued = result;
     return result;
+  }
+
+  // What [_lastIssued] was before the last texture went out.
+  gpu.Texture? _issuedBefore;
+
+  /// Takes back the texture [nextSwapchainColor] just issued, whose frame is
+  /// not shown, so the one before it is the last again and the next frame
+  /// draws over the one taken back.
+  void discardLastSwapchainColor() {
+    if (_sizes.isEmpty || _lastIssued == null) return;
+    final sized = _sizes.last;
+    sized.cursor =
+        (sized.cursor + Surface._maxFramesInFlight - 1) %
+        Surface._maxFramesInFlight;
+    _lastIssued = _issuedBefore;
+    _issuedBefore = null;
   }
 
   int get heldTextureCount {

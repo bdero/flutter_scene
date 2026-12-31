@@ -17,6 +17,7 @@ import '../generated_assets/wgsl_sidecar.dart';
 import 'package:scene_core/src/gpu/shared/sidecar_hash.dart';
 import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
 import '../importer/build_cache.dart' show buildCacheRevision;
+import '../shader_chunks.dart' show shaderChunkId;
 import 'framework_shaders.dart';
 
 export 'package:scene_core/src/generated_assets/generated_assets.dart'
@@ -117,6 +118,11 @@ Future<void> buildTargetShaderBundleJson({
 /// format cannot describe ([bundleComputeUnreflected]) ships without a WGSL
 /// sidecar, with a warning, instead of failing the build. For a bundle a
 /// WebGPU app can run without.
+///
+/// With [chunkOf], the copy in the generated tree of a target that fetches
+/// its shaders ([shaderChunksForBuild]) is split by it: the bundle's own id
+/// holds the entries [chunkOf] returns null for, and each chunk is recorded
+/// under [shaderChunkId].
 Future<void> buildTargetShaderBundle({
   required BuildInput buildInput,
   required BuildOutputBuilder buildOutput,
@@ -135,6 +141,7 @@ Future<void> buildTargetShaderBundle({
   String? stamp,
   String? fileVariant,
   bool skipUnreflectedWgslSidecar = false,
+  String? Function(String entry)? chunkOf,
 }) async {
   // ignore: deprecated_member_use_from_same_package
   if (assetMode == TargetShaderBundleAssetMode.legacyOnly) {
@@ -246,28 +253,71 @@ Future<void> buildTargetShaderBundle({
     variant: variant,
     target: target,
   );
-  writeGeneratedBytes(copyUri, bytes);
-  tree.recordFile(
-    family: GeneratedAssetFamily.shaderBundle,
-    id: id,
-    uri: copyUri,
-    stamp: stamp ?? fnv1aHex(bytes),
-    owner: owner,
-    target: target,
-  );
-  if (!wgsl.existsSync()) {
-    tree.drop(GeneratedAssetFamily.wgsl, id, target: target);
-  } else {
-    final wgslUri = Uri.file(wgslSidecarPathFor(copyUri.toFilePath()));
-    writeGeneratedBytes(wgslUri, wgsl.readAsBytesSync());
+  final recordStamp = stamp ?? fnv1aHex(bytes);
+  final wholeWgsl = wgsl.existsSync() ? wgsl.readAsStringSync() : null;
+  final split = chunkOf != null && shaderChunksForBuild(buildInput)
+      ? splitShaderBundle(bytes, wholeWgsl, chunkOf)
+      : null;
+  void publish(String id, Uri uri, Uint8List bundle, String? sidecar) {
+    writeGeneratedBytes(uri, bundle);
+    tree.recordFile(
+      family: GeneratedAssetFamily.shaderBundle,
+      id: id,
+      uri: uri,
+      stamp: recordStamp,
+      owner: owner,
+      target: target,
+    );
+    if (sidecar == null) {
+      tree.drop(GeneratedAssetFamily.wgsl, id, target: target);
+      return;
+    }
+    final wgslUri = Uri.file(wgslSidecarPathFor(uri.toFilePath()));
+    writeGeneratedString(wgslUri, sidecar);
     tree.recordFile(
       family: GeneratedAssetFamily.wgsl,
       id: id,
       uri: wgslUri,
-      stamp: stamp ?? fnv1aHex(bytes),
+      stamp: recordStamp,
       owner: owner,
       target: target,
     );
+  }
+
+  publish(id, copyUri, split?.core ?? bytes, split?.coreWgsl ?? wholeWgsl);
+  final chunkIds = <String>{};
+  for (final MapEntry(key: chunk, value: part)
+      in (split?.chunks ?? const {}).entries) {
+    final chunkId = shaderChunkId(id, chunk);
+    chunkIds.add(chunkId);
+    publish(
+      chunkId,
+      tree.fileUri(
+        GeneratedAssetFamily.shaderBundle,
+        nameId: chunkId,
+        extension: '.shaderbundle',
+        variant: variant,
+        target: target,
+      ),
+      part.bundle,
+      part.wgsl,
+    );
+  }
+  // A chunk an earlier build wrote and this one did not would still load.
+  if (chunkOf != null) {
+    for (final family in [
+      GeneratedAssetFamily.shaderBundle,
+      GeneratedAssetFamily.wgsl,
+    ]) {
+      final written = tree.idsStartingWith(
+        family,
+        shaderChunkId(id, ''),
+        target: target,
+      );
+      for (final stale in written) {
+        if (!chunkIds.contains(stale)) tree.drop(family, stale, target: target);
+      }
+    }
   }
   tree.save();
 }
@@ -483,6 +533,82 @@ Uint8List trimShaderBundle(Uint8List bytes, Set<ShaderBundleBackend> backends) {
     formatVersion: bundle.formatVersion,
     shaders: [for (final shader in shaders) _copyShader(shader, backends)],
   ).toBytes('IPSB');
+}
+
+/// A bundle split for a target that fetches its shaders: [core] is what
+/// every app loads, and each of [chunks] loads when something first draws
+/// with one of its shaders. Each part comes with its WGSL sidecar when the
+/// whole bundle had one.
+typedef SplitShaderBundle = ({
+  Uint8List core,
+  String? coreWgsl,
+  Map<String, ({Uint8List bundle, String? wgsl})> chunks,
+});
+
+/// Whether [buildInput]'s target fetches its shaders over a network, so its
+/// bundles are split into chunks ([splitShaderBundle]). True for the set the
+/// web loads.
+bool shaderChunksForBuild(HookInput buildInput) {
+  final backends = shaderBundleBackendsForBuild(buildInput);
+  return backends.length == 1 &&
+      backends.contains(ShaderBundleBackend.openglEs);
+}
+
+/// Splits the trimmed bundle [bytes] by [chunkOf], which names the chunk an
+/// entry belongs to or returns null for the core. [wgsl] is the bundle's
+/// sidecar, split the same way when given.
+///
+/// Every part is a whole bundle, so the loaders read one like any other.
+SplitShaderBundle splitShaderBundle(
+  Uint8List bytes,
+  String? wgsl,
+  String? Function(String entry) chunkOf,
+) {
+  final bundle = fb.ShaderBundle(bytes);
+  final shaders = bundle.shaders;
+  if (shaders == null) {
+    throw const FormatException('Shader bundle has no shaders.');
+  }
+  const core = '';
+  final byChunk = <String, List<fb.Shader>>{core: []};
+  for (final shader in shaders) {
+    (byChunk[chunkOf(shader.name ?? '') ?? core] ??= []).add(shader);
+  }
+  final allBackends = ShaderBundleBackend.values.toSet();
+  Uint8List build(List<fb.Shader> part) => fb.ShaderBundleObjectBuilder(
+    formatVersion: bundle.formatVersion,
+    shaders: [for (final shader in part) _copyShader(shader, allBackends)],
+  ).toBytes('IPSB');
+
+  final sidecar = wgsl == null
+      ? null
+      : (jsonDecode(wgsl) as Map).cast<String, Object?>();
+  final translated = (sidecar?['shaders'] as Map?)?.cast<String, Object?>();
+  String? sidecarOf(List<fb.Shader> part, Uint8List partBytes) {
+    if (sidecar == null) return null;
+    return const JsonEncoder.withIndent(' ').convert({
+      ...sidecar,
+      'bundle': sidecarBundleHash(partBytes),
+      'shaders': {
+        for (final shader in part)
+          if (translated?[shader.name] case final entry?) shader.name!: entry,
+      },
+    });
+  }
+
+  final coreBytes = build(byChunk[core]!);
+  return (
+    core: coreBytes,
+    coreWgsl: sidecarOf(byChunk[core]!, coreBytes),
+    chunks: {
+      for (final MapEntry(:key, :value) in byChunk.entries)
+        if (key != core)
+          key: () {
+            final partBytes = build(value);
+            return (bundle: partBytes, wgsl: sidecarOf(value, partBytes));
+          }(),
+    },
+  );
 }
 
 fb.ShaderObjectBuilder _copyShader(

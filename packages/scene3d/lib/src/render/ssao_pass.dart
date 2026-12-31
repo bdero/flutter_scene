@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene3d/src/shader_chunks.dart' show ShaderChunk;
 import 'package:scene3d/src/render/render_pass_compat.dart';
 
 import 'package:scene3d/src/ambient_occlusion.dart';
@@ -160,6 +161,9 @@ final gpu.SamplerOptions _nearestClamp = gpu.SamplerOptions(
 /// `flutter_scene_ssao.frag` and `flutter_scene_gtao.frag` for the
 /// algorithms.
 class SsaoPass extends RenderGraphPass {
+  @override
+  List<String> get shaderChunks => const [ShaderChunk.ambientOcclusion];
+
   SsaoPass({
     required Size2D dimensions,
     required AmbientOcclusionSettings settings,
@@ -501,6 +505,9 @@ class SsaoPass extends RenderGraphPass {
 ///
 /// See `flutter_scene_ssao_blur.frag`.
 class SsaoBlurPass extends RenderGraphPass {
+  @override
+  List<String> get shaderChunks => const [ShaderChunk.ambientOcclusion];
+
   SsaoBlurPass({
     required Size2D dimensions,
     required AmbientOcclusionSettings settings,

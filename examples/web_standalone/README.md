@@ -9,11 +9,13 @@ From this directory:
 ```sh
 dart pub get
 dart run scene3d:build --output web --scene assets_src/dash.glb
-dart compile js -O2 -o web/main.dart.js web/main.dart
+dart compile js -O2 -Ddart.vm.product=true -o web/main.dart.js web/main.dart
 python3 -m http.server -d web 8000
 ```
 
 Then open `http://localhost:8000/`.
+
+`-Ddart.vm.product=true` is what makes it a release build of the engine. Flutter's tool passes it for you, a plain `dart compile js` does not, and without it the page keeps the engine's debug checks and its hot reload watcher, which fetches every asset a second time.
 
 The build command compiles the engine's shaders, the scenes it is given, and every `.fmat` under `assets/`, then copies them into `web/` beside the page. It needs an `impellerc`, which it takes from a Flutter SDK when `dart` belongs to one. With a plain Dart SDK, add `--fetch-impellerc` to download a pinned one.
 
@@ -23,7 +25,7 @@ The backend is chosen when the page is compiled, so each build ships only one. A
 
 ```sh
 dart run scene3d:build --output web --scene assets_src/dash.glb --webgpu
-dart compile js -O2 -Dflutter_scene.webgpu=true -o web/main_webgpu.dart.js web/main.dart
+dart compile js -O2 -Ddart.vm.product=true -Dflutter_scene.webgpu=true -o web/main_webgpu.dart.js web/main.dart
 ```
 
 Then open `http://localhost:8000/?backend=webgpu`.
@@ -34,10 +36,12 @@ Then open `http://localhost:8000/?backend=webgpu`.
 
 ```sh
 dart run scene3d:build --output web --scene assets_src/flutter_logo_baked.glb
-dart compile js -O4 -o web/viewer.dart.js web/viewer.dart
+dart compile js -O4 -Ddart.vm.product=true -o web/viewer.dart.js web/viewer.dart
 ```
 
 `tools/standalone_web/probe.mjs --gzip --summary --exclude 'scene\.'` lists what the page downloads before its first frame, file by file, with the model left out of the total.
+
+The viewer calls `Scene.preload(effects: false, shaderVariants: false)`, so it fetches the shaders it draws with and leaves the rest for first use. `web/deferred.dart` is the page test for that: it turns effects on while the scene is showing and fails if a frame it shows is missing a draw.
 
 ## Benchmark page
 

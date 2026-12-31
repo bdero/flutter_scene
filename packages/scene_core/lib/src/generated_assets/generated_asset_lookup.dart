@@ -107,6 +107,29 @@ final class GeneratedAssetIndex {
     return matches.first.source.keyOf(matches.first.entry);
   }
 
+  /// The asset keys of the chunks [family]/[id] was split into, by chunk
+  /// name, from the tree [resolveFirstKey] takes [id] itself from. Empty when
+  /// the build did not split it.
+  Map<String, String> chunkKeysOf(
+    GeneratedAssetFamily family,
+    String id, {
+    String? package,
+  }) {
+    final matches = lookup(family, id, package: package);
+    if (matches.isEmpty) return const {};
+    final source = matches.first.source;
+    final prefix = generatedChunkId(id, '');
+    return {
+      for (final entry in source.manifest.ofFamilyForTarget(
+        family,
+        currentShaderTarget,
+      ))
+        if (entry.id.startsWith(prefix) &&
+            (package == null || entry.owner == package))
+          entry.id.substring(prefix.length): source.keyOf(entry),
+    };
+  }
+
   /// The single asset key for [family]/[id], or null when it is absent.
   /// Throws when more than one package provides it and [package] does not
   /// disambiguate.

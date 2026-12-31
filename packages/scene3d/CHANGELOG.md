@@ -1,3 +1,9 @@
+## Unreleased
+
+* On the web the engine's shaders ship in parts, one for each lit shader variant and screen-space effect. `Scene.preload(effects: false, shaderVariants: false)` fetches each part when a scene first draws with it, which takes a model viewer's shader download from 1.4 MB to about 110 KB gzip. Both default to fetching everything up front, as before.
+* `Scene.shownFrameCount` counts the frames a scene has drawn and shown, and stays at zero while it waits on something it draws with, so a loading screen knows when the first frame is up.
+* `BrowserSceneView.frameCount` counts frames shown, not ones a scene held while it waited on a resource.
+
 ## 0.25.2
 
 * Fix a disposed `Scene` keeping its last frame's lighting, environment maps and render target alive until another scene draws.

@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene3d/src/shader_chunks.dart' show ShaderChunk;
 import 'package:scene3d/src/render/render_pass_compat.dart';
 
 import 'package:scene3d/src/render/render_graph.dart';
@@ -15,6 +16,9 @@ import 'package:scene3d/src/render/uniform_slots.dart';
 /// and republishes it so after-tone-mapping effects receive the
 /// anti-aliased image.
 class FxaaPass extends RenderGraphPass {
+  @override
+  List<String> get shaderChunks => const [ShaderChunk.fxaa];
+
   FxaaPass({required gpu.Texture output, required Size2D dimensions})
     : _output = output,
       _dimensions = dimensions;

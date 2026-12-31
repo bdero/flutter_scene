@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene3d/src/shader_chunks.dart' show ShaderChunk;
 import 'package:scene3d/src/render/render_pass_compat.dart';
 
 import 'package:scene3d/src/depth_of_field.dart';
@@ -26,6 +27,9 @@ const gpu.PixelFormat _hdrFormat = gpu.PixelFormat.r16g16b16a16Float;
 /// bloom). Fragment passes only; see `notes/rendering/depth_of_field_design.md`
 /// in the development root for the design and survey behind it.
 class DofPass extends RenderGraphPass {
+  @override
+  List<String> get shaderChunks => const [ShaderChunk.depthOfField];
+
   DofPass({
     required DepthOfField settings,
     required Size2D dimensions,

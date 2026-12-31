@@ -1,3 +1,7 @@
+## Unreleased
+
+* `CanvasPresenter.framesShown` counts the new frames a canvas has shown.
+
 ## 0.25.2
 
 * `textureLimits` (`GpuTextureLimits`) reports the device's largest 2D texture side, plus its array layer and 3D texture limits on web, which are null on native until Flutter GPU reports them.

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/base/geometry.dart';
+import 'package:scene3d/src/shader_chunks.dart' show ShaderChunk;
 import 'package:scene3d/src/components/rect_area_light_component.dart';
 import 'package:scene3d/src/components/sphere_area_light_component.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
@@ -104,6 +105,9 @@ List<double> ssrTraceDepthUvMap({
 /// edge-aware upscales and blends it over the scene color
 /// (`flutter_scene_ssr_composite.frag`).
 class SsrPass extends RenderGraphPass {
+  @override
+  List<String> get shaderChunks => const [ShaderChunk.reflections];
+
   SsrPass({
     required Size2D dimensions,
     required ScreenSpaceReflectionsSettings settings,

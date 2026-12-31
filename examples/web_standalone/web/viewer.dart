@@ -22,8 +22,9 @@ Future<void> _run(web.Element root) async {
   installBrowserHost();
   final canvas = web.document.querySelector('#scene')! as web.HTMLCanvasElement;
 
-  // Before the first scene, since WebGPU acquires its device here.
-  await Scene.preload();
+  // Before the first scene, since WebGPU acquires its device here. The page
+  // fetches the shaders it draws with and leaves the rest for first use.
+  await Scene.preload(effects: false, shaderVariants: false);
   final scene = Scene()..environment = EnvironmentMap.studio();
 
   scene.add(

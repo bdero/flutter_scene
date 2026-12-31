@@ -41,9 +41,10 @@ final class BrowserSceneView {
   int _request = 0;
   double? _lastTime;
 
-  /// How many frames have been shown.
-  int get frameCount => _frameCount;
-  int _frameCount = 0;
+  /// How many frames have been shown. A frame held while the scene waits on
+  /// something it draws with is not counted, so this stays at zero until the
+  /// first real frame is on the canvas.
+  int get frameCount => _presenter.framesShown;
 
   /// Whether frames are being drawn.
   bool get isRunning => _request != 0;
@@ -75,6 +76,5 @@ final class BrowserSceneView {
     if (canvas.clientWidth == 0 || canvas.clientHeight == 0) return;
     onFrame?.call(delta);
     scene.presentView(camera, _presenter, pixelRatio: pixelRatio);
-    _frameCount++;
   }
 }

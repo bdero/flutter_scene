@@ -60,6 +60,7 @@ import 'light.dart';
 import 'scene_features.dart';
 import 'canvas/canvas_encoder.dart' show CanvasEncoder;
 import 'canvas/canvas_layer.dart' show subpixelScrollOf;
+import 'chunked_shader_library.dart' show shaderChunkMissed;
 import 'canvas/canvas_shaders.dart'
     show
         canvasShaderLibraryLoad,
@@ -75,7 +76,8 @@ import 'material/physical_material_variant.dart'
     show
         initializePhysicalMaterialResources,
         physicalMaterialResourcesLoad,
-        physicalMaterialResourcesPending;
+        physicalMaterialResourcesPending,
+        physicalShaderChunksLoad;
 import 'material/parallax_shaders.dart'
     show
         initializeParallaxShaderLibrary,
@@ -508,6 +510,18 @@ base class Scene implements SceneGraph {
   /// [ShaderMaterial] created beforehand reads to check its stage interfaces
   /// on Apple platforms.
   ///
+  /// On the web the engine's shaders are fetched, in a part every scene draws
+  /// with and one part for each lit shader variant and each screen-space
+  /// effect. [effects] and [shaderVariants] both default to fetching all of
+  /// them up front. With [effects] false, the shaders of ambient occlusion,
+  /// screen-space reflections, the irradiance field, depth of field and each
+  /// anti-aliasing mode are fetched when a scene first turns the effect on.
+  /// With [shaderVariants] false, each lit shader is fetched when a draw
+  /// first needs it, which for most pages is one or two of several dozen. A
+  /// scene holds its last frame while one of them is on its way, the same as
+  /// for the resources above. Both take effect only in a call made before
+  /// the first [Scene] is constructed, and change nothing off the web.
+  ///
   /// Safe to call more than once. Retries a load that failed, and completes
   /// with its error, except the compute shaders, whose failure is reported
   /// once and leaves their features on their fallback paths.
@@ -519,7 +533,14 @@ base class Scene implements SceneGraph {
     bool terrain = false,
     bool smaa = false,
     bool compute = false,
+    bool effects = true,
+    bool shaderVariants = true,
   }) async {
+    // Only a first call, before any scene exists, still has the choice.
+    if (_initializeStaticResources == null) {
+      effectShadersLoadOnFirstUse = !effects;
+      litShadersLoadOnFirstUse = !shaderVariants;
+    }
     await Future.wait([
       initializeStaticResources(),
       if (physicalMaterials) initializePhysicalMaterialResources(),
@@ -554,10 +575,37 @@ base class Scene implements SceneGraph {
   // flight.
   bool get _awaitingPhysicalResources =>
       (physicalMaterialResourcesPending ||
+          physicalShaderChunksLoad != null ||
           parallaxShaderLibraryPending ||
           canvasShaderLibraryPending ||
           fmatMaterialLoadsPending) &&
       renderScene.anyMaterial(_awaitsDeferredResources);
+
+  // The load of base shader chunks this scene's last frame found missing.
+  // While it is in flight the scene holds its last frame without drawing
+  // another that could not be shown either.
+  Future<void>? _missedShaderChunks;
+
+  bool get _awaitingShaderChunks {
+    final missed = _missedShaderChunks;
+    if (missed == null) return false;
+    if (identical(missed, chunkedBaseShaderLibrary?.pendingLoad)) return true;
+    _missedShaderChunks = null;
+    return false;
+  }
+
+  // Notes that the frame just drawn found a shader chunk still to arrive, and
+  // repaints once the loads now in flight settle.
+  void _noteMissedShaderChunks() {
+    final load = chunkedBaseShaderLibrary?.pendingLoad;
+    _missedShaderChunks = load;
+    if (load == null) {
+      // It arrived while the frame drew.
+      _repaintRequested.notify();
+      return;
+    }
+    _repaintWhenLoaded(load);
+  }
 
   // Whether one of this scene's materials is waiting on the shader reflection
   // a ShaderMaterial's stage interface check reads.
@@ -583,6 +631,10 @@ base class Scene implements SceneGraph {
         ? fmatMaterialLoadsSettled
         : null;
     final interfaces = _awaitingStageInterfaces ? stageInterfacesLoad : null;
+    final physicalChunks = _awaitingPhysicalResources
+        ? physicalShaderChunksLoad
+        : null;
+    final baseChunks = chunkedBaseShaderLibrary?.pendingLoad;
     final wantsSmaa =
         effectiveAntiAliasingMode == AntiAliasingMode.smaa ||
         [...this.views, ...views].any(
@@ -602,6 +654,8 @@ base class Scene implements SceneGraph {
       ?canvas,
       ?materials,
       ?interfaces,
+      ?physicalChunks,
+      ?baseChunks,
       ?smaa,
       ?compute,
     ]);
@@ -3311,11 +3365,15 @@ base class Scene implements SceneGraph {
     // one, and one waiting on its interface check would draw a pairing that
     // may crash, so hold the previous frame until they land. After the tick,
     // which can give a material a feature that needs them.
-    if (_awaitingPhysicalResources || _awaitingStageInterfaces) {
+    if (_awaitingPhysicalResources ||
+        _awaitingStageInterfaces ||
+        _awaitingShaderChunks) {
       _repaintWhenLoaded(physicalMaterialResourcesLoad);
+      _repaintWhenLoaded(physicalShaderChunksLoad);
       _repaintWhenLoaded(parallaxShaderLibraryLoad);
       _repaintWhenLoaded(fmatMaterialLoadsSettled);
       _repaintWhenLoaded(stageInterfacesLoad);
+      _repaintWhenLoaded(chunkedBaseShaderLibrary?.pendingLoad);
       if (presenter != null) {
         _presentHeldFrame(views, presenter, drawArea);
       }
@@ -4617,6 +4675,7 @@ base class Scene implements SceneGraph {
         );
       }
     }
+    final previousSource = _presentedSource[viewIndex];
     _presentedSource[viewIndex] = srcRect;
 
     final pendingCapture = _pendingGraphCapture;
@@ -4657,6 +4716,7 @@ base class Scene implements SceneGraph {
     }
     final gpu.Texture swapchainColor = activeSurface
         .getNextSwapchainColorTexture(renderSize, viewIndex);
+    shaderChunkMissed = false;
     _renderViewToTexture(
       view: view,
       outputColor: swapchainColor,
@@ -4684,6 +4744,37 @@ base class Scene implements SceneGraph {
       );
     }
 
+    // A frame that found a shader still on its way is missing what draws
+    // with it, so the view keeps its last frame until the shader arrives.
+    if (shaderChunkMissed) {
+      shaderChunkMissed = false;
+      activeSurface.discardLastSwapchainColorTexture(viewIndex);
+      if (previousSource == null) {
+        _presentedSource.remove(viewIndex);
+      } else {
+        _presentedSource[viewIndex] = previousSource;
+      }
+      _noteMissedShaderChunks();
+      final held = activeSurface.lastSwapchainColorTexture(viewIndex);
+      if (held != null && presenter != null && present == null) {
+        presenter.present(
+          held,
+          viewIndex,
+          previousSource ??
+              Rect2D.fromLTWH(
+                0,
+                0,
+                held.width.toDouble(),
+                held.height.toDouble(),
+              ),
+          drawArea,
+          view.filterQuality ?? filterQuality,
+        );
+      }
+      return;
+    }
+
+    if (viewIndex == 0) _shownFrameCount++;
     if (present != null) {
       present(swapchainColor);
       return;
@@ -4700,6 +4791,15 @@ base class Scene implements SceneGraph {
       view.filterQuality ?? filterQuality,
     );
   }
+
+  /// How many frames this scene has drawn and shown on screen.
+  ///
+  /// A frame the scene held while it waited on something it draws with (its
+  /// last frame shown again, or nothing before the first) is not counted, so
+  /// this stays at zero until the first real frame is up, which is when a
+  /// loading screen can go.
+  int get shownFrameCount => _shownFrameCount;
+  int _shownFrameCount = 0;
 
   // How [view]'s passes rasterize depth for a view of [viewportSize] logical
   // pixels: the depth convention, and a near plane fitted to its content.

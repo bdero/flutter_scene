@@ -11,7 +11,11 @@ import 'package:scene_core/src/generated_assets/generated_asset_fetch.dart';
 import 'package:scene_core/src/generated_assets/generated_asset_lookup.dart';
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import '../chunked_shader_library.dart';
 import '../light.dart' show Lighting;
+import '../shader_chunks.dart';
+import '../shader_variants/engine_sources.dart' show physicalMaterialBundleId;
+import '../shaders.dart' show litShadersLoadOnFirstUse;
 import '../render/frame_transients.dart';
 import 'engine_lighting.dart';
 import 'parallax_shaders.dart' show bindParallaxInfo;
@@ -30,10 +34,11 @@ const _missingMessage =
     'compiles them during the build, so this is a build that ran without '
     'hooks. Rebuild with a Flutter version that runs package build hooks.';
 
-/// A physical-bundle entry every build contains, used to tell a bundle this
-/// engine can read from one it cannot.
+/// A physical-bundle entry every build contains, in the part that loads
+/// with the bundle, used to tell a bundle this engine can read from one it
+/// cannot.
 @visibleForTesting
-const String physicalBundleProbeName = 'PhysicalOpaque';
+const String physicalBundleProbeName = 'ShadowCatcher';
 
 /// The bundle loaded, but this engine cannot unpack anything in it, which the
 /// engine also reports per lookup as `Failed to unpack shader "..." from
@@ -138,8 +143,115 @@ Future<_PhysicalAssets> _loadPhysicalAssetsUncached() async {
     throw StateError(physicalBundleUnusableMessage(keys.bundle));
   }
   final sidecar = jsonDecode(await loadGeneratedAssetString(keys.sidecar));
-  return _PhysicalAssets(library, (sidecar as Map).cast<String, Object?>());
+  final metadata = (sidecar as Map).cast<String, Object?>();
+  // A target that fetches its shaders gets the bundle in chunks, one for the
+  // entries each kind of material variant is prepared from.
+  final chunkKeys = (await loadGeneratedAssetIndex()).chunkKeysOf(
+    GeneratedAssetFamily.material,
+    'physical#shaderbundle',
+    package: engineAssetPackage,
+  );
+  if (chunkKeys.isEmpty) return _PhysicalAssets(library, metadata);
+  final chunked = ChunkedShaderLibrary(
+    core: library,
+    chunkKeys: chunkKeys,
+    chunkOf: (entry) => engineShaderChunkOf(physicalMaterialBundleId, entry),
+    onLoaded: markEngineShaderLibrary,
+  );
+  if (!litShadersLoadOnFirstUse) await chunked.load(chunked.chunks);
+  return _PhysicalAssets(chunked, metadata);
 }
+
+// The chunks a variant drawing with [entry] is prepared from, which are its
+// own and the one holding its text twins when a build ships them.
+List<String> _variantChunks(_PhysicalAssets assets, String entry) {
+  final library = assets.library;
+  if (library is! ChunkedShaderLibrary) return const [];
+  final material = entry.startsWith('PhysicalTransmission')
+      ? 'PhysicalTransmission'
+      : 'PhysicalOpaque';
+  final text = (assets.metadata[material] as Map?)?['text'];
+  return [?library.chunkOf(entry), if (text is String) ?library.chunkOf(text)];
+}
+
+String _variantEntry({
+  required bool transmissive,
+  required bool lightmapped,
+  required bool parallax,
+}) {
+  final name = transmissive ? 'PhysicalTransmission' : 'PhysicalOpaque';
+  return parallax
+      ? parallaxEntryName(name)
+      : lightmapped
+      ? lightmapEntryName(name)
+      : name;
+}
+
+/// Whether the shaders of the variant these flags select have loaded, so
+/// [PhysicalMaterialVariant.fromDescriptor] can prepare it. While they have
+/// not, starts them loading.
+@internal
+bool physicalVariantShadersReady({
+  required bool transmissive,
+  required bool lightmapped,
+  required bool parallax,
+}) {
+  if (debugPhysicalMaterialResourcesReadyOverride case final ready?) {
+    return ready;
+  }
+  final assets = _physicalAssets;
+  if (assets == null) {
+    requestPhysicalMaterialResources();
+    return false;
+  }
+  final library = assets.library;
+  if (library is! ChunkedShaderLibrary) return true;
+  var ready = true;
+  final entry = _variantEntry(
+    transmissive: transmissive,
+    lightmapped: lightmapped,
+    parallax: parallax,
+  );
+  for (final chunk in _variantChunks(assets, entry)) {
+    if (library.isLoaded(chunk)) continue;
+    library.request(chunk);
+    ready = false;
+  }
+  return ready;
+}
+
+/// Whether the variant these flags select is waiting on shaders that are
+/// still to arrive. False once their load failed, when the material draws
+/// with the standard shader for good.
+@internal
+bool physicalVariantShadersAwaited({
+  required bool transmissive,
+  required bool lightmapped,
+  required bool parallax,
+}) {
+  if (debugPhysicalMaterialResourcesReadyOverride case final ready?) {
+    return !ready;
+  }
+  final assets = _physicalAssets;
+  if (assets == null) return true;
+  final library = assets.library;
+  if (library is! ChunkedShaderLibrary) return false;
+  final entry = _variantEntry(
+    transmissive: transmissive,
+    lightmapped: lightmapped,
+    parallax: parallax,
+  );
+  return _variantChunks(assets, entry).any(library.awaitsChunk);
+}
+
+/// Completes when the physical bundle's chunk loads in flight settle, or
+/// null when none is in flight. Never completes with an error.
+@internal
+Future<void>? get physicalShaderChunksLoad =>
+    switch (_physicalAssets?.library) {
+      final ChunkedShaderLibrary chunked => chunked.pendingLoad,
+      _ => null,
+    };
 
 /// Loads the internal shader variants used by physically based materials.
 ///
@@ -312,11 +424,11 @@ class PhysicalMaterialVariant extends FmatMaterial {
   }) {
     final transmissive = descriptor.transmission > 0.0;
     final name = transmissive ? 'PhysicalTransmission' : 'PhysicalOpaque';
-    final entry = parallax
-        ? parallaxEntryName(name)
-        : lightmapped
-        ? lightmapEntryName(name)
-        : name;
+    final entry = _variantEntry(
+      transmissive: transmissive,
+      lightmapped: lightmapped,
+      parallax: parallax,
+    );
     final assets = _physicalAssets;
     if (assets == null) {
       throw StateError(
