@@ -68,6 +68,9 @@
 ## 0.25.2
 
 * Fix a disposed `Scene` keeping its last frame's lighting, environment maps and render target alive until another scene draws.
+* `ModelViewer` shows one model with no setup. `ModelViewer.asset`, `.network` and `.memory` load it, and it frames the model once, orbits it, draws only when something changes, and leaves a scrolling page its scroll. `ModelHotspot` pins widgets to the model, `ModelViewerController` moves the camera to a `ModelView`, picks variants and clips, and captures a still, and `groundShadow` adds a soft shadow. See [model_viewer.md](https://github.com/bdero/flutter_scene/blob/master/doc/model_viewer.md).
+* `OrbitCameraController` gains goal accessors, `moveTo` and `jumpTo`, azimuth limits, `frameToFit` (which honors field of view and aspect), auto-rotate, keyboard orbit, and a `changes` listenable. It keeps an on-demand view ticking until it settles, and stops rewriting its node once it has.
+* `CameraControls` takes `wheelZoom` and `yieldToScrollable`, and sends wheel events through the pointer signal resolver. Fixes one wheel notch both zooming the camera and scrolling the page around it.
 * `dart run flutter_scene:dev` observes and drives a running debug app from a terminal. It captures frames (`snapshot`, with node boxes and ids under `--annotate`), prints and edits the live scene graph (`tree`, `inspect`, `set`), pauses, scales and steps time, sends taps, drags and keys, waits on conditions, and reads render stats and audits. Every command takes `--json`, and `mcp` serves them as MCP tools. See [dev_tools.md](https://github.com/bdero/flutter_scene/blob/master/doc/dev_tools.md).
 * `SceneDevCommands.register` exposes an app's own commands to those tools, and `SceneDevTools.enabled` turns the debug service off. Release and profile builds carry none of it.
 * `dart run flutter_scene:init --template game` writes a small starter game to `lib/main.dart` and a flutter_scene section to `AGENTS.md`.
