@@ -471,6 +471,46 @@ void main() {
     expect(machine().states, hasLength(2));
   });
 
+  test('a state keeps a parent that names another state', () {
+    final session = EditorSession.empty();
+    LocalId create(List<Map<String, Object?>> states) => session
+        .run('createStateMachine', {
+          'name': 'nested',
+          'machine': {'states': states},
+        })
+        .records
+        .single
+        .targetId;
+
+    final id = create([
+      {'name': 'grounded'},
+      {'name': 'walk', 'parent': 'grounded'},
+    ]);
+    final machine =
+        session.document.resources[id]! as AnimationStateMachineResource;
+    expect(machine.states.map((s) => s.parent), [null, 'grounded']);
+
+    // The parent survives the file.
+    final restored =
+        readFscene(writeFscene(session.document)).resources[id]!
+            as AnimationStateMachineResource;
+    expect(restored.states[1].parent, 'grounded');
+
+    expect(
+      () => create([
+        {'name': 'walk', 'parent': 'nowhere'},
+      ]),
+      throwsA(isA<CommandException>()),
+    );
+    expect(
+      () => create([
+        {'name': 'a', 'parent': 'b'},
+        {'name': 'b', 'parent': 'a'},
+      ]),
+      throwsA(isA<CommandException>()),
+    );
+  });
+
   test('events replace wholesale, sorted by time', () {
     final session = EditorSession.empty();
     final id = createClip(session);

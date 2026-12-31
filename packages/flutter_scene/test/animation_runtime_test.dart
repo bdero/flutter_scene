@@ -348,4 +348,107 @@ void main() {
       expect(bone.localTransform.getMaxScaleOnAxis(), closeTo(2, 1e-6));
     });
   });
+
+  group('state machine transitions', () {
+    (AnimationStateMachineComponent, List<String>) machine({
+      required List<String> states,
+      required List<MachineTransitionRuntime> transitions,
+      Map<String, bool> bools = const {},
+      Set<String> triggers = const {},
+    }) {
+      final component = AnimationStateMachineComponent(
+        states: [for (final name in states) MachineStateRuntime(name)],
+        transitions: transitions,
+        boolParameters: bools,
+        triggerParameters: triggers,
+      );
+      final entered = <String>[];
+      component.stateChanges.listen((change) => entered.add(change.to));
+      Node(name: 'rig').addComponent(component);
+      // ignore: invalid_use_of_internal_member
+      component.mount();
+      return (component, entered);
+    }
+
+    MachineTransitionRuntime go(
+      String from,
+      String to, {
+      List<MachineConditionRuntime> when = const [],
+    }) => MachineTransitionRuntime(
+      from: from,
+      to: to,
+      duration: 0,
+      conditions: when,
+    );
+
+    test('a chain whose conditions hold resolves in one update', () async {
+      final (component, entered) = machine(
+        states: ['a', 'b', 'c'],
+        bools: {'go': false},
+        transitions: [
+          go('a', 'b', when: const [MachineConditionRuntime('go', 'eq', true)]),
+          go('b', 'c'),
+        ],
+      );
+      component.update(0.016);
+      expect(component.state, 'a');
+
+      component.setBool('go', true);
+      component.update(0.016);
+      expect(component.state, 'c');
+      await Future<void>.delayed(Duration.zero);
+      // Every state on the way is entered and reported, in order.
+      expect(entered, ['a', 'b', 'c']);
+    });
+
+    test('two states that point at each other take one step an update', () {
+      final (component, _) = machine(
+        states: ['a', 'b'],
+        transitions: [go('a', 'b'), go('b', 'a')],
+      );
+      component.update(0.016);
+      expect(component.state, 'b');
+      component.update(0.016);
+      expect(component.state, 'a');
+    });
+
+    test('a trigger fires one transition of a chain, then clears', () {
+      final (component, _) = machine(
+        states: ['a', 'b', 'c'],
+        triggers: {'jump'},
+        transitions: [
+          go(
+            'a',
+            'b',
+            when: const [MachineConditionRuntime('jump', 'eq', true)],
+          ),
+          go(
+            'b',
+            'c',
+            when: const [MachineConditionRuntime('jump', 'eq', true)],
+          ),
+        ],
+      );
+      component.fire('jump');
+      component.update(0.016);
+      expect(component.state, 'b');
+      component.update(0.016);
+      expect(component.state, 'b');
+    });
+
+    test('a long chain stops at the cap and carries on next update', () {
+      const cap = AnimationStateMachineComponent.maxTransitionsPerUpdate;
+      final names = [for (var i = 0; i < cap + 3; i++) 's$i'];
+      final (component, _) = machine(
+        states: names,
+        transitions: [
+          for (var i = 0; i + 1 < names.length; i++) go(names[i], names[i + 1]),
+        ],
+      );
+      component.update(0.016);
+      expect(component.state, 's$cap');
+      component.update(0.016);
+      expect(component.state, names.last);
+    });
+  });
 }

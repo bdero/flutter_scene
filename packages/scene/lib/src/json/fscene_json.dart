@@ -1751,6 +1751,7 @@ Map<String, dynamic> _encodeStateMachine(
   String Function(LocalId) idKey,
 ) => {
   'kind': 'stateMachine',
+  'version': AnimationStateMachineResource.dataVersion,
   if (m.name.isNotEmpty) 'name': m.name,
   if (m.parameters.isNotEmpty)
     'parameters': [
@@ -1768,6 +1769,7 @@ Map<String, dynamic> _encodeStateMachine(
         'name': s.name,
         if (s.clip != null) 'clip': idKey(s.clip!),
         if (s.speed != 1.0) 'speed': s.speed,
+        if (s.parent != null) 'parent': s.parent,
       },
   ],
   if (m.transitions.isNotEmpty)
@@ -1797,6 +1799,21 @@ Map<String, dynamic> _encodeStateMachine(
 AnimationStateMachineResource _decodeStateMachine(
   LocalId id,
   Map<String, dynamic> json,
+) {
+  final version = json['version'] as int? ?? 1;
+  if (version > AnimationStateMachineResource.dataVersion) {
+    throw FsceneVersionException(
+      'State machine "${json['name'] ?? id.toToken()}" is data version '
+      '$version, newer than the ${AnimationStateMachineResource.dataVersion} '
+      'this build reads',
+    );
+  }
+  return _decodeStateMachineData(id, json);
+}
+
+AnimationStateMachineResource _decodeStateMachineData(
+  LocalId id,
+  Map<String, dynamic> json,
 ) => AnimationStateMachineResource(
   id,
   name: json['name'] as String? ?? '',
@@ -1816,6 +1833,7 @@ AnimationStateMachineResource _decodeStateMachine(
         (s as Map)['name'] as String,
         clip: s['clip'] != null ? LocalId.parse(s['clip'] as String) : null,
         speed: _d(s['speed'] ?? 1.0),
+        parent: s['parent'] as String?,
       ),
   ],
   transitions: [
