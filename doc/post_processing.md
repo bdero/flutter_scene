@@ -395,6 +395,10 @@ and tone mapping apply to it. The skybox covers it wherever the skybox draws.
 - **One pass per custom effect.** Each `PostEffect` or `CustomRenderPass`
   is its own full-screen pass. Stacking many has a per-pass cost; the
   built-in suite is folded into a single resolve pass and is cheaper.
+- **The first built-in effect costs more than the next.** While all of them
+  are off the resolve draws with a smaller shader. Turning any one on brings in
+  the code for all, about 7 ms a frame at 720p on a Raspberry Pi 5, so a low
+  quality tier should turn every one off.
 - **Editing a shader's contents needs a clean rebuild.** The shader build
   hook only re-runs on a manifest change, not on a content-only edit to an
   existing shader. After editing a `.frag`, remove the `.dart_tool` and

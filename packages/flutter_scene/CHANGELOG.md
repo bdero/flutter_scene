@@ -73,6 +73,7 @@
 * Adaptive quality decides about once a second on a slow device instead of every 30 frames, treats a run of very slow frames as slow instead of paused, and cannot lower quality during the first two seconds of running or in a window that built a pipeline.
 * The final resolve pass costs less while bloom, color grading and the other screen effects are off, since those frames draw with a shader built without them. On a Raspberry Pi 5 it drops from about 9 ms to 3 at 720p.
 * Fix translucent strokes drawn one after another in a world `CanvasLayer` not blending where they cross.
+* The final resolve pass uses a plain shader when no grading, LUT, vignette, grain, chromatic aberration or bloom is on, about a third of the cost on a weak GPU with the same output.
 * Fix a `CanvasGradient` stop brighter than 1 wrapping to another hue. It now bakes as full brightness.
 * Fix a `CanvasLayer` under a hidden node still drawing.
 * `Scene.timeScale` slows or stops the scene's own tick, for slow motion and hit stop, and `Scene.maxTickDelta` (0.25 s) bounds one step after a hitch.

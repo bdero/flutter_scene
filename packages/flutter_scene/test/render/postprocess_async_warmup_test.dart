@@ -4,6 +4,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart'
@@ -21,6 +22,7 @@ import 'package:scene3d/src/generated_assets/lighting_features.dart'
 import 'package:scene3d/src/light.dart' show Lighting;
 import 'package:scene3d/src/material/material.dart' show Material;
 import 'package:scene3d/src/material/shader_features.dart' show ShaderFeature3D;
+import 'package:scene3d/src/post_process/color_lut.dart' show ColorLut;
 import 'package:scene3d/src/post_process/post_process.dart';
 import 'package:scene3d/src/render/auto_exposure_pass.dart';
 import 'package:scene3d/src/render/bloom_pass.dart';
@@ -145,6 +147,8 @@ final class _FakePass extends gpu.RenderPass {
   @override
   void bindPipeline(gpu.RenderPipeline pipeline) =>
       _backend.boundPipelines.add(pipeline as _FakePipeline);
+  @override
+  void clearBindings() {}
   @override
   void bindVertexBuffer(gpu.BufferView view, {int slot = 0}) {}
   @override
@@ -607,6 +611,142 @@ void main() {
       expect(writer.emplacedFloats.last[36], 1.0);
     },
   );
+
+  group('ResolvePass shader', () {
+    ResolvePass resolve(
+      PostProcessSettings settings, {
+      ToneMappingMode toneMapping = ToneMappingMode.pbrNeutral,
+      bool debugView = false,
+    }) => ResolvePass(
+      outputColor: _FakeTexture(gpu.PixelFormat.r8g8b8a8UNormInt),
+      exposure: 1.5,
+      toneMappingMode: toneMapping,
+      agxWhite: 16.29,
+      agxContrast: 1.25,
+      postProcess: settings,
+      debugViewActive: debugView,
+      time: 0,
+    );
+
+    // The fragment entries one resolve draws with, in order.
+    List<String> drawn(ResolvePass pass, {bool bloomTexture = false}) {
+      final (ctx, _, _) = makeContext();
+      if (bloomTexture) {
+        ctx.blackboard.set(
+          kBloomTextureBlackboardKey,
+          _FakeTexture(gpu.PixelFormat.r16g16b16a16Float),
+        );
+      }
+      backend.boundPipelines.clear();
+      pass.execute(ctx);
+      return [for (final p in backend.boundPipelines) p.fragmentName];
+    }
+
+    // An identity table, two entries on a side.
+    ColorLut lut() => ColorLut.fromCubeString(
+      'LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n',
+    );
+
+    const plain = 'ResolvePlainFragment';
+    const full = 'ResolveFragment';
+
+    test('is plain with every effect off, for every tone mapping mode', () {
+      for (final mode in ToneMappingMode.values) {
+        expect(
+          drawn(resolve(PostProcessSettings(), toneMapping: mode)).last,
+          plain,
+          reason: mode.name,
+        );
+      }
+    });
+
+    test('is plain when only settings of disabled effects differ', () {
+      final settings = PostProcessSettings();
+      settings.colorGrading
+        ..contrast = 1.4
+        ..splitToningStrength = 1.0
+        ..lut = lut()
+        ..lutBlend = 0.0;
+      settings.chromaticAberration.intensity = 1.0;
+      settings.vignette.intensity = 1.0;
+      settings.filmGrain.intensity = 1.0;
+      settings.bloom.intensity = 1.0;
+      expect(drawn(resolve(settings)).last, plain);
+    });
+
+    final effects = <String, void Function(PostProcessSettings)>{
+      'color grading': (s) => s.colorGrading.enabled = true,
+      'a LUT without color grading': (s) => s.colorGrading.lut = lut(),
+      'chromatic aberration': (s) => s.chromaticAberration.enabled = true,
+      'vignette': (s) => s.vignette.enabled = true,
+      'film grain': (s) => s.filmGrain.enabled = true,
+      'dither': (s) => s.dither = true,
+    };
+    for (final MapEntry(key: name, value: enable) in effects.entries) {
+      test('is full for $name alone', () {
+        final settings = PostProcessSettings();
+        enable(settings);
+        expect(drawn(resolve(settings)).last, full);
+      });
+    }
+
+    test('is full for bloom once it has a texture', () {
+      final settings = PostProcessSettings()..bloom.enabled = true;
+      expect(drawn(resolve(settings)).last, plain);
+      expect(drawn(resolve(settings), bloomTexture: true).last, full);
+    });
+
+    test('is full for a surface debug view', () {
+      expect(drawn(resolve(PostProcessSettings(), debugView: true)).last, full);
+    });
+
+    test('reads every effect flag the shader has', () {
+      final source = File(
+        'shaders/flutter_scene_resolve.frag',
+      ).readAsStringSync();
+      expect(
+        RegExp(
+          r'\bfloat (\w+_(?:enabled|active));',
+        ).allMatches(source).map((m) => m.group(1)),
+        unorderedEquals([
+          'grading_enabled',
+          'chromatic_aberration_enabled',
+          'vignette_enabled',
+          'grain_enabled',
+          'dither_enabled',
+          'bloom_enabled',
+          'debug_view_active',
+        ]),
+        reason: 'resolveInfoHasEffects must read a new flag too',
+      );
+    });
+
+    test('draws the other one once, so an effect toggles without a build', () {
+      backend.pipelinesReady = true;
+      expect(drawn(resolve(PostProcessSettings())), [full, plain]);
+      expect(drawn(resolve(PostProcessSettings())), [plain]);
+      backend.createdFragments.clear();
+      expect(drawn(resolve(PostProcessSettings()..vignette.enabled = true)), [
+        full,
+      ]);
+      expect(backend.createdFragments, isEmpty);
+    });
+
+    test('does not wait on the other one while it builds', () {
+      expect(drawn(resolve(PostProcessSettings())), [plain]);
+      expect(backend.createdFragments, containsAll([plain, full]));
+      backend.pipelinesReady = true;
+      expect(drawn(resolve(PostProcessSettings())), [full, plain]);
+    });
+
+    test('a warm-up holds until the other one is built', () {
+      final (ctx, _, _) = makeContext();
+      final pass = resolve(PostProcessSettings());
+      expect(withUnreadyPipelinesHeld(() => pass.execute(ctx)), hasLength(1));
+      backend.pipelinesReady = true;
+      expect(withUnreadyPipelinesHeld(() => pass.execute(ctx)), isEmpty);
+    });
+  });
 
   test(
     'DofPass, TaaPass, and AutoExposurePass defer without mutating state',

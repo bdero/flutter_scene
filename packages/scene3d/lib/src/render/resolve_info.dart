@@ -81,6 +81,21 @@ Vector3 computeWhiteBalanceGains(double temperature, double tint) {
   return Vector3(r, g, b);
 }
 
+/// Whether the packed `ResolveInfo` [info] turns on anything that
+/// `ResolvePlainFragment` is built without.
+///
+/// Reads the flags `flutter_scene_resolve.frag` branches on, so the plain entry
+/// is picked only where the full one would take none of those branches.
+bool resolveInfoHasEffects(Float32List info) =>
+    info[3] > 0.5 || // grading_enabled
+    info[24] > 0.5 || // chromatic_aberration_enabled
+    info[28] > 0.5 || // vignette_enabled
+    info[32] > 0.5 || // grain_enabled
+    info[34] > 0.5 || // dither_enabled
+    info[36] > 0.5 || // bloom_enabled
+    info[38] > 0.5 || // debug_view_active
+    info[44] > 0.0; // lut_params.x
+
 /// Packs the resolve pass's `ResolveInfo` uniform block.
 ///
 /// The layout matches the std140 block in `flutter_scene_resolve.frag`.

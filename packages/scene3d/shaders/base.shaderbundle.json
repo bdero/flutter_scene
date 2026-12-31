@@ -163,6 +163,11 @@
     "type": "fragment",
     "file": "shaders/flutter_scene_resolve.frag"
   },
+  "ResolvePlainFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_resolve.frag",
+    "defines": ["FLUTTER_SCENE_RESOLVE_PLAIN"]
+  },
   "FxaaFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_fxaa.frag"
