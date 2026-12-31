@@ -36,6 +36,25 @@ Positions are 32-bit floats. Subtract a common offset from coordinates far from 
 
 `PointsComponent.stats` reports what the last frame drew. `PointCloud.fromArrays` keeps the order given and suits small sets. It is culled by chunk but never thinned.
 
+### Loading a file
+
+`package:scene_formats/point_cloud.dart` reads PLY, PCD, XYZ and LAS files (LAZ is not read yet).
+
+```dart
+import 'package:scene_formats/point_cloud.dart';
+
+final loaded = await loadPointCloud(
+  bytes,
+  options: const PointCloudReadOptions(
+    maxPoints: 5000000,
+    sourceUpAxis: UpAxis.z,
+  ),
+);
+scene.add(Node()..addComponent(PointsComponent(loaded.cloud)));
+```
+
+`maxPoints` reads a larger file at an even stride. The reader recenters the cloud in double precision and reports the origin it took off as `loaded.data.originX`, `originY` and `originZ`.
+
 For a one-shot render or capture, `await Scene.preload(points: true)` and call `uploadAll()` first, since the point shaders load on first use and the cloud uploads over frames.
 
 ## Eye-dome lighting

@@ -1,3 +1,7 @@
+## Unreleased
+
+- `point_cloud.dart` reads PLY, PCD, XYZ and LAS point clouds with `readPointCloud`, under a point budget and recentered in double precision, and `loadPointCloud` readies one for a `PointsComponent`.
+
 ## 0.1.0
 
 - `stl.dart` writes binary and ASCII STL with `writeStlBinary` and `writeStlAscii`, and a whole scene as one solid with `writeSceneStl`.
