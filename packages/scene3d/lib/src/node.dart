@@ -1770,13 +1770,7 @@ base class Node implements SceneGraph {
   }
 
   Node _cloneAndCollectSkins(bool recursive, List<Skin> clonedSkins) {
-    // Clone the mesh wrapper so each instance owns its primitives (and can be
-    // reskinned independently); the geometry and materials stay shared.
-    Node result = Node(
-      name: name,
-      localTransform: localTransform.clone(),
-      mesh: mesh?.clone(),
-    );
+    Node result = Node(name: name, localTransform: localTransform.clone());
     result.isJoint = isJoint;
     result.isImportRoot = isImportRoot;
     // TODO(node-clone): copy the other per-node render settings (visible,
@@ -1788,12 +1782,13 @@ base class Node implements SceneGraph {
         ? null
         : Float32List.fromList(_morphWeights!);
     result._animations.addAll(_animations);
-    // Components opt into cloning through [Component.cloneFor]; mesh
-    // components are excluded because the mesh is already cloned through the
-    // constructor above.
+    // Components opt into cloning through [Component.cloneFor]. The node's
+    // [mesh] is cloned even when the component drawing it does not opt in.
     for (final component in _components) {
-      if (component is MeshComponent) continue;
-      final copy = component.cloneFor(result);
+      var copy = component.cloneFor(result);
+      if (copy == null && identical(component, _meshComponents.firstOrNull)) {
+        copy = MeshComponent(mesh!.clone());
+      }
       if (copy != null) result.addComponent(copy);
     }
     if (recursive) {
