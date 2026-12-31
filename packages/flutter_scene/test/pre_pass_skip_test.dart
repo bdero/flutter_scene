@@ -1504,6 +1504,31 @@ void main() {
     });
   });
 
+  group('debug builds re-read what the walk skips', () {
+    test('an in-place transform edit of a settled node still throws', () {
+      for (final skipping in [false, true]) {
+        Node.debugPrePassSkipping = skipping;
+        final leaf = _meshNode('leaf', _FakeGeometry(), _FakeMaterial());
+        final root = Node(name: 'root')..add(leaf);
+        root.debugMountInto(RenderScene());
+        _walk(root, 3);
+        leaf.localTransform.setTranslationRaw(1, 0, 0);
+        expect(() => _walk(root), throwsStateError, reason: '$skipping');
+      }
+    });
+
+    test('a draws-nothing change its material did not declare throws', () {
+      final material = _FakeMaterial();
+      final leaf = _meshNode('leaf', _FakeGeometry(), material);
+      final root = Node(name: 'root')..add(Node(name: 'group')..add(leaf));
+      root.debugMountInto(RenderScene());
+      _walk(root, 3);
+      expect(_visitsOf(root), 0);
+      material.hidden = true;
+      expect(() => _walk(root), throwsStateError);
+    });
+  });
+
   // The random edits of the groups above, plus state they leave out.
   group('equivalence with every input', () {
     for (var seed = 1; seed <= 24; seed++) {

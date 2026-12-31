@@ -1917,6 +1917,7 @@ base class Node implements SceneGraph {
         _treeIndex == _nextTreeIndex) {
       // Same place in the tree as last frame and nothing changed: every
       // tree index, visibility flag and render item below is current.
+      assert(_debugCheckSkipped(ancestorsVisible));
       _nextTreeIndex += _prePassSubtreeSize;
       if (walkRoot) {
         PrePassEpoch.skipping = false;
@@ -2000,6 +2001,29 @@ base class Node implements SceneGraph {
       PrePassEpoch.skipping = false;
       _nextTreeIndex = outerTreeIndex;
     }
+  }
+
+  // Debug builds re-read what the walk of a skipped subtree would have, so
+  // state that changed without marking its node throws instead of drawing
+  // stale.
+  bool _debugCheckSkipped(bool ancestorsVisible) {
+    final effectiveVisible = ancestorsVisible && visible;
+    var current = effectiveVisible == _effectiveVisible;
+    for (final meshComponent in _meshComponents) {
+      current = current && meshComponent.debugItemsCurrent(effectiveVisible);
+    }
+    if (!current) {
+      throw StateError(
+        'Node "$name": something the scene pre-pass reads changed without '
+        'marking the node, so the pre-pass skipped it and its draws are '
+        'stale. Whatever makes such a change must call markPrePassDirty() '
+        'on the node.',
+      );
+    }
+    for (final child in _childList) {
+      child._debugCheckSkipped(effectiveVisible);
+    }
+    return true;
   }
 
   /// Refreshes render items and visibility flags across this subtree without
