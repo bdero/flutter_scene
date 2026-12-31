@@ -224,7 +224,7 @@ fl_dart_project_set_enable_flutter_gpu(project, TRUE);
 - Global illumination from a world-space irradiance probe field with probe visibility and offline or progressive baking, plus screen-space indirect light and ground-truth ambient occlusion.
 - A full post-processing stack, with HDR tone mapping, physical camera exposure, automatic eye adaptation, bloom with lens flares, fog, god rays, screen-space reflections, depth of field with bokeh, film-look color grading from `.cube` LUTs, chromatic aberration, and radial screen distortion.
 - Anti-aliasing with FXAA, SMAA, and temporal anti-aliasing, geometric specular anti-aliasing, and resolution scaling.
-- Projected box decals, 3D Gaussian splatting from `.ply` and `.splat` captures, instanced rendering, automatic geometry LODs, mesh chunking at import, and an allocation-light frame loop.
+- Projected box decals, 3D Gaussian splatting from PLY, `.splat`, SPZ, SOG and glTF captures, point clouds of millions of points with eye-dome lighting, GPU picking of both, instanced rendering, automatic geometry LODs, mesh chunking at import, and an allocation-light frame loop.
 - A particle system driven by configurable emitter and behavior modules.
 - Terrain with sculpting and painting, up to 32 textured layers, continuous level of detail, holes, colliders, and automatic foliage.
 

@@ -227,6 +227,28 @@ frame;
 when you opt in, so an effect that does not use it does not have to declare
 it.
 
+**Scene depth.** Pass `inputs: {RenderInput.depth}` to the constructor and
+declare a `sampler2D scene_depth` to read the scene's depth. Its red
+channel is the planar view depth of the nearest opaque surface in world
+units, or the camera's far depth where nothing drew. It is unfiltered float
+data, so read it with `textureLod`. A `PostDepthInfo` block, bound when the
+shader declares it, carries the depth range:
+
+```glsl
+uniform sampler2D scene_depth;
+
+uniform PostDepthInfo {
+  vec4 depth_params; // x far depth, y near depth
+}
+depth_info;
+
+float depth = textureLod(scene_depth, v_uv, 0.0).r;
+bool background = depth >= depth_info.depth_params.x * 0.999;
+```
+
+The built-in `EyeDomeLighting` effect is written this way. For normals,
+shadows, or motion vectors, write a `CustomRenderPass` instead.
+
 **Your own parameters.** Declare uniform blocks and textures and set them
 by name from Dart with `setUniformBlock` / `setTexture`, exactly like
 `ShaderMaterial`. The std140 packing rules are identical; see the uniform
