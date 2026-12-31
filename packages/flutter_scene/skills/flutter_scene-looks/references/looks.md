@@ -135,7 +135,8 @@ Reflects on-screen geometry. Off by default. Requires a `PerspectiveCamera`. Add
 | `screenSpaceReflectionsEnabled` | `false` | Turn SSR on. |
 | `screenSpaceReflectionsIntensity` | `1.0` | Reflection strength. |
 | `screenSpaceReflectionsMaxDistance` | `24.4` | Max world-space ray distance. |
-| `screenSpaceReflectionsThickness` | `0.46` | Assumed surface thickness for hit tests. |
+| `screenSpaceReflectionsThickness` | `0.46` | World-unit cap on the hit range behind a surface. |
+| `screenSpaceReflectionsRelativeThickness` | `0.02` | Hit range behind a surface as a fraction of its view depth. Raise to fill holes behind foreground objects, lower when thin objects smear. |
 | `screenSpaceReflectionsStride` | `9.0` | March step size (larger = faster, coarser). |
 | `screenSpaceReflectionsMaxSteps` | `90` | Ray-march step budget. |
 | `screenSpaceReflectionsBlur` | `0.3` | Roughness-based blur of the reflection. |

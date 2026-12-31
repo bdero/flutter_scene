@@ -18,6 +18,7 @@
 * `RenderPassContext.applyShader` reads 32-bit float textures such as scene depth with nearest filtering unless a sampler is named.
 * Opaque draws sort with a stable radix sort, which is faster in scenes with thousands of draws and keeps tied draws in submission order.
 * `Scene.warmUp` on WebGL2 no longer waits on the SSR, ambient occlusion, bloom, depth of field, TAA, and auto exposure shaders, and a sliced warm-up counts them against its budget.
+* Screen-space reflections accept hits within `relativeThickness` (default 0.02) of view depth, capped by `thickness`, so thin objects no longer smear and grazing mirrors no longer stripe. Changes the default reflection look.
 * Fix `RenderPassContext.applyShader` throwing in a chain pass whose shader reads no `input_color`.
 * Shadow casters that share a mesh draw together whatever their materials, unless a material shows in its shadow.
 * Fix a node that casts double-sided shadows merging with one that does not.
