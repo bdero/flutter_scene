@@ -2325,8 +2325,10 @@ class EditorController extends ChangeNotifier {
     final component = livePlayerComponent(playerNode);
     if (component == null) return;
     component.stop();
+    // Back to bound and not driving, as the player leaves a clip it has not
+    // played.
     for (final animation in component.animations) {
-      component.player.getClipByName(animation.name)?.weight = 1;
+      component.player.getClipByName(animation.name)?.weight = 0;
     }
     component.player.restoreRestPose();
     for (final entry in _liveById.entries) {
