@@ -34,6 +34,10 @@ class AnimationPlayerEvent {
 /// [play] with an optional crossfade, [pause], [stop], [seek]. Playback
 /// runs on the component tick, so it advances whether or not the subtree
 /// is visible.
+///
+/// A player that has played nothing leaves its nodes alone, so code that
+/// moves them, or another player, is not fought. Once a clip plays, the
+/// player holds the nodes that clip drives until its weight is back at zero.
 /// {@category Animation}
 class AnimationPlayerComponent extends Component {
   /// Creates a player, optionally with code-supplied [animations].
@@ -84,6 +88,7 @@ class AnimationPlayerComponent extends Component {
 
   final Map<AnimationClip, double> _fadeTargets = {};
   double _fadeRate = 0;
+  bool _wasDriving = false;
 
   final StreamController<AnimationPlayerEvent> _events =
       StreamController.broadcast();
@@ -194,8 +199,9 @@ class AnimationPlayerComponent extends Component {
     }
   }
 
-  /// Seeks the clip named [name] (or every playing clip when null) to
-  /// [time] seconds.
+  /// Seeks the clip named [name] (or every clip when null) to [time]
+  /// seconds. A clip that has not been played has no weight, so seeking it
+  /// poses nothing until [play].
   void seek(double time, {String? name}) {
     for (final animation in _animations) {
       if (name != null && animation.name != name) continue;
@@ -220,6 +226,8 @@ class AnimationPlayerComponent extends Component {
     final bindRoot = node;
     for (final animation in _animations) {
       final clip = player.createAnimationClip(animation, bindRoot);
+      // Bound, not yet driving. [play] gives a clip its weight.
+      clip.weight = 0;
       clip.loopBehavior =
           _loopBehaviors[animation] ?? AnimationLoopBehavior.loop;
       clip.addEventListener(
@@ -258,7 +266,15 @@ class AnimationPlayerComponent extends Component {
       }
       done.forEach(_fadeTargets.remove);
     }
-    player.update(deltaSeconds * speed);
+    // With no weight on any clip there is nothing to pose. The update after
+    // the last weight leaves still runs, to put the nodes back at rest.
+    var driving = _fadeTargets.isNotEmpty;
+    for (final animation in _animations) {
+      if (driving) break;
+      driving = (player.getClipByName(animation.name)?.weight ?? 0) > 0;
+    }
+    if (driving || _wasDriving) player.update(deltaSeconds * speed);
+    _wasDriving = driving;
   }
 
   @override

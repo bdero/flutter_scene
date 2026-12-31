@@ -398,6 +398,7 @@ void main() {
 
     test('replacing the animation set releases nodes it no longer drives', () {
       final (_, bone, component) = mounted();
+      component.play('slide');
       component.clip('slide')!.seek(1);
       component.update(0);
       expect(bone.localTransform.getTranslation().x, closeTo(1, 1e-6));
@@ -410,9 +411,42 @@ void main() {
       expect(bone.localTransform.getTranslation().x, closeTo(7, 1e-6));
     });
 
+    test('a player that has played nothing leaves its nodes alone', () {
+      final (root, bone, component) = mounted();
+      // Nothing played, so code is free to move the node.
+      bone.localTransform = Matrix4.translationValues(7, 0, 0);
+      component.update(0.1);
+      expect(bone.localTransform.getTranslation().x, closeTo(7, 1e-6));
+
+      // A clip driven from code on the same subtree is not fought either.
+      final clip = root.createAnimationClip(slide())..play();
+      clip.seek(0.5);
+      component.update(0.1);
+      root.scenePrePass(0);
+      expect(bone.localTransform.getTranslation().x, closeTo(0.5, 1e-6));
+    });
+
+    test('a clip faded out hands its nodes back at rest', () {
+      final (_, bone, component) = mounted();
+      component.play('slide');
+      component.clip('slide')!.seek(1);
+      component.update(0);
+      expect(bone.localTransform.getTranslation().x, closeTo(1, 1e-6));
+
+      // The update that takes the last weight away writes the rest pose, and
+      // the ones after it write nothing.
+      component.clip('slide')!.weight = 0;
+      component.update(0);
+      expect(bone.localTransform.getTranslation().x, closeTo(0, 1e-6));
+      bone.localTransform = Matrix4.translationValues(7, 0, 0);
+      component.update(0);
+      expect(bone.localTransform.getTranslation().x, closeTo(7, 1e-6));
+    });
+
     test('a recaptured rest keeps an edit to an undriven component', () {
       final (_, bone, component) = mounted();
       final player = component.player;
+      component.play('slide');
       component.clip('slide')!.seek(1);
       component.update(0);
 
