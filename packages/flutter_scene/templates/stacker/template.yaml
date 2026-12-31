@@ -1,2 +1,10 @@
 dependencies:
   shared_preferences: ^2.3.0
+assets:
+  - assets/fonts/
+fonts:
+  - family: Fraunces
+    fonts:
+      - asset: assets/fonts/Fraunces.ttf
+      - asset: assets/fonts/Fraunces-Italic.ttf
+        style: italic

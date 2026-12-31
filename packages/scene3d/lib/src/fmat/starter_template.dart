@@ -114,7 +114,7 @@ Future<StarterTemplateResult> installStarterTemplate(
     file.to.writeAsBytesSync(file.from.readAsBytesSync());
   }
 
-  final added = _addDependencies(
+  final added = _applyManifest(
     File.fromUri(root.uri.resolve('pubspec.yaml')),
     File.fromUri(source.uri.resolve(_manifestName)),
   );
@@ -140,32 +140,108 @@ Future<StarterTemplateResult> installStarterTemplate(
 // A template's own settings, read here and never copied into the project.
 const String _manifestName = 'template.yaml';
 
-// Adds the packages [manifest] lists under `dependencies` to [pubspec],
-// leaving any the project already depends on. Returns the names added.
-List<String> _addDependencies(File pubspec, File manifest) {
+// Applies [manifest] to [pubspec] and returns what was added. `dependencies`
+// names packages, `assets` names entries for `flutter.assets`, and `fonts`
+// lists families for `flutter.fonts`. Anything the project already has is
+// left as it is.
+List<String> _applyManifest(File pubspec, File manifest) {
   if (!manifest.existsSync() || !pubspec.existsSync()) return const [];
   final wanted = loadYaml(manifest.readAsStringSync());
-  if (wanted is! YamlMap || wanted['dependencies'] is! YamlMap) return const [];
+  if (wanted is! YamlMap) return const [];
   final editor = YamlEditor(pubspec.readAsStringSync());
-  final current = editor.parseAt(['dependencies'], orElse: () => YamlMap());
-  if (current is! YamlMap) return const [];
   final added = <String>[];
-  for (final entry in (wanted['dependencies'] as YamlMap).entries) {
-    final name = entry.key as String;
-    if (current.containsKey(name)) continue;
-    editor.update(['dependencies', name], entry.value);
-    added.add(name);
+
+  final packages = wanted['dependencies'];
+  final current = editor.parseAt(['dependencies'], orElse: () => YamlMap());
+  if (packages is YamlMap && current is YamlMap) {
+    for (final entry in packages.entries) {
+      final name = entry.key as String;
+      if (current.containsKey(name)) continue;
+      editor.update(['dependencies', name], entry.value);
+      added.add(name);
+    }
   }
+
+  String? assetName(Object entry) => entry is String ? entry : null;
+  String? familyName(Object entry) =>
+      entry is Map ? entry['family'] as String? : null;
+  final assets = [...?_listOf(wanted['assets'])];
+  final fonts = [...?_listOf(wanted['fonts'])];
+  if (assets.isNotEmpty || fonts.isNotEmpty) {
+    final missing = YamlScalar.wrap(null);
+    final flutter = editor.parseAt(['flutter'], orElse: () => missing);
+    if (flutter is YamlMap) {
+      added.addAll(_appendMissing(editor, 'assets', assets, assetName));
+      added.addAll(_appendMissing(editor, 'fonts', fonts, familyName));
+    } else {
+      // An empty map can only be written inline, and what is added to it
+      // would stay inline, so the section is written whole.
+      editor.update(
+        ['flutter'],
+        _block({
+          if (assets.isNotEmpty) 'assets': assets,
+          if (fonts.isNotEmpty) 'fonts': fonts,
+        }),
+      );
+      added.addAll(assets.map(assetName).nonNulls);
+      added.addAll(fonts.map(familyName).nonNulls);
+    }
+  }
+
   if (added.isNotEmpty) pubspec.writeAsStringSync(editor.toString());
   return added;
+}
+
+List<Object>? _listOf(Object? node) =>
+    node is YamlList ? [for (final entry in node) entry as Object] : null;
+
+// Written one entry a line, as a hand-edited pubspec is.
+YamlNode _block(Object value) =>
+    wrapAsYamlNode(value, collectionStyle: CollectionStyle.BLOCK);
+
+// Appends each of [wanted] to the list at `flutter.<key>` unless an entry
+// with the same [nameOf] is there. Returns the names appended.
+List<String> _appendMissing(
+  YamlEditor editor,
+  String key,
+  List<Object> wanted,
+  String? Function(Object entry) nameOf,
+) {
+  final path = ['flutter', key];
+  final list = editor.parseAt(path, orElse: () => YamlList());
+  if (list is! YamlList) return const [];
+  final present = {for (final entry in list) nameOf(entry as Object)};
+  final added = <String>[];
+  for (final entry in wanted) {
+    final name = nameOf(entry);
+    if (name == null || present.contains(name)) continue;
+    if (present.isEmpty && added.isEmpty && list.isEmpty) {
+      editor.update(path, _block([entry]));
+    } else {
+      editor.appendToList(path, _block(entry));
+    }
+    added.add(name);
+  }
+  return added;
+}
+
+bool _sameBytes(List<int> a, List<int> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
 }
 
 // Whether [target] holds work the template [source] would destroy.
 bool _isEdited(File target, File source, String path) {
   if (!target.existsSync()) return false;
+  final bytes = target.readAsBytesSync();
+  if (_sameBytes(bytes, source.readAsBytesSync())) return false;
+  // A font or other binary file that differs is someone's own.
+  if (!path.endsWith('.dart')) return bytes.isNotEmpty;
   final existing = target.readAsStringSync();
   if (existing.trim().isEmpty) return false;
-  if (existing == source.readAsStringSync()) return false;
   return path != 'lib/main.dart' || !existing.contains(_stockAppMarker);
 }
 

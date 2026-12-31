@@ -1,2 +1,13 @@
 dependencies:
   shared_preferences: ^2.3.0
+assets:
+  - assets/fonts/
+fonts:
+  - family: Grenze Gotisch
+    fonts:
+      - asset: assets/fonts/GrenzeGotisch.ttf
+  - family: IM Fell English
+    fonts:
+      - asset: assets/fonts/IMFellEnglish-Regular.ttf
+      - asset: assets/fonts/IMFellEnglish-Italic.ttf
+        style: italic

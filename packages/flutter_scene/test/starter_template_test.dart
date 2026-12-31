@@ -176,6 +176,58 @@ void main() {
     expect(at('pubspec.yaml').readAsStringSync(), pubspec);
   });
 
+  test('copies a font and lists its assets and families, once', () async {
+    final font = [0, 1, 0, 0, 0xff, 0xfe, 0x80];
+    File.fromUri(templates.resolve('orbit/assets/fonts/Orbit.ttf'))
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(font);
+    write(
+      templates,
+      'orbit/template.yaml',
+      'assets:\n  - assets/fonts/\n'
+          'fonts:\n  - family: Orbit\n    fonts:\n'
+          '      - asset: assets/fonts/Orbit.ttf\n',
+    );
+    write(
+      project.uri,
+      'pubspec.yaml',
+      'name: app\n\nflutter:\n  uses-material-design: true\n'
+          '  assets:\n    - assets/levels/\n',
+    );
+
+    final result = await install('orbit');
+    expect(result.status, StarterTemplateStatus.installed);
+    expect(at('assets/fonts/Orbit.ttf').readAsBytesSync(), font);
+    final pubspec = at('pubspec.yaml').readAsStringSync();
+    expect(pubspec, contains('- assets/levels/'));
+    expect(pubspec, contains('- assets/fonts/'));
+    expect(pubspec, contains('family: Orbit'));
+    expect(pubspec, contains('asset: assets/fonts/Orbit.ttf'));
+
+    final again = await install('orbit');
+    expect(again.status, StarterTemplateStatus.installed);
+    expect(at('pubspec.yaml').readAsStringSync(), pubspec);
+  });
+
+  test('a project with no assets yet gains the list', () async {
+    write(templates, 'orbit/template.yaml', 'assets:\n  - assets/fonts/\n');
+    write(project.uri, 'pubspec.yaml', 'name: app\n');
+    await install('orbit');
+    expect(at('pubspec.yaml').readAsStringSync(), contains('- assets/fonts/'));
+  });
+
+  test('a different font already in place is not replaced', () async {
+    File.fromUri(templates.resolve('orbit/assets/fonts/Orbit.ttf'))
+      ..createSync(recursive: true)
+      ..writeAsBytesSync([0, 1, 0, 0, 0xff]);
+    File.fromUri(project.uri.resolve('assets/fonts/Orbit.ttf'))
+      ..createSync(recursive: true)
+      ..writeAsBytesSync([0, 1, 0, 0, 0xfe]);
+    final result = await install('orbit');
+    expect(result.status, StarterTemplateStatus.wouldOverwrite);
+    expect(result.message, contains('assets/fonts/Orbit.ttf'));
+  });
+
   test('names the templates for an unknown one', () async {
     final result = await install('nope');
     expect(result.status, StarterTemplateStatus.unknownTemplate);

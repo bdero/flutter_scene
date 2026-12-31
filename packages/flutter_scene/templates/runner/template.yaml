@@ -1,2 +1,20 @@
 dependencies:
   shared_preferences: ^2.3.0
+assets:
+  - assets/fonts/
+fonts:
+  - family: Bungee
+    fonts:
+      - asset: assets/fonts/Bungee-Regular.ttf
+  - family: Bungee Shade
+    fonts:
+      - asset: assets/fonts/BungeeShade-Regular.ttf
+  - family: Bungee Inline
+    fonts:
+      - asset: assets/fonts/BungeeInline-Regular.ttf
+  - family: Barlow Condensed
+    fonts:
+      - asset: assets/fonts/BarlowCondensed-Medium.ttf
+        weight: 500
+      - asset: assets/fonts/BarlowCondensed-SemiBold.ttf
+        weight: 600
