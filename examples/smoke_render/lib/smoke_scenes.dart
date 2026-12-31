@@ -3275,7 +3275,10 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
   // under a pane with a flat red shadow tint, in the open, and through a
   // spot's beam with a ring cookie and a ball's shadow in it. The floor
   // shows the same tints. The march runs at its default half size, so the
-  // depth-fitted composite is covered too. The test samples each column.
+  // depth-fitted composite is covered too. A red BeamComponent crosses low
+  // through a glass block that bends it, to land on the wall, and a point
+  // light glows above the open column. The test samples each column and the
+  // beam.
   SmokeScene(
     'fog_light',
     () {
@@ -3346,6 +3349,46 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
       scene.add(
         Node(mesh: Mesh(SphereGeometry(radius: 0.22), matte(0.6)))
           ..localTransform = vm.Matrix4.translation(vm.Vector3(2.2, 2.3, 0)),
+      );
+      // The beam runs back and to the right, under the sampled air.
+      scene.add(
+        Node(localTransform: vm.Matrix4.translation(vm.Vector3(-3.0, 0.5, 0.5)))
+          ..addComponent(
+            BeamComponent(
+              color: vm.Vector3(1, 0, 0),
+              intensity: 0.4,
+              direction: vm.Vector3(1, 0, -0.6),
+              radius: 0.012,
+              glow: 30.0,
+              glowRadius: 0.35,
+              maxDistance: 20.0,
+            ),
+          ),
+      );
+      // Tilted, so the beam leaves it higher than it went in.
+      scene.add(
+        Node(
+            mesh: Mesh(
+              CuboidGeometry(vm.Vector3(0.5, 0.9, 0.5)),
+              _transmissionPhysicalMaterial!,
+            ),
+          )
+          ..localTransform =
+              vm.Matrix4.translation(vm.Vector3(0.6, 0.5, -1.66)) *
+              vm.Matrix4.rotationZ(0.5),
+      );
+      scene.add(
+        Node(localTransform: vm.Matrix4.translation(vm.Vector3(0.55, 2.5, 0)))
+          ..addComponent(
+            PointLightComponent(
+              PointLight(
+                color: vm.Vector3(1.0, 0.75, 0.4),
+                intensity: 0.6,
+                range: 0.9,
+                volumetricScattering: 1.0,
+              ),
+            ),
+          ),
       );
       return (
         scene: scene,

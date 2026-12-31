@@ -1,7 +1,10 @@
 ## 0.25.2
 
 * `Scene.godRays` takes the tint of translucent casters with a `shadowTransmissionColor`, so colored glass throws colored shafts.
-* `SpotLight.volumetricScattering` shows a spot as a beam in `Scene.godRays`, cut by its shadow and patterned by its cookie. A scene with such spots and no sun gets god rays too.
+* `SpotLight.volumetricScattering` shows a spot as a beam in `Scene.godRays`, cut by its shadow and shaped by its cookie and light profile. A scene with such spots and no sun gets god rays too.
+* `PointLight.volumetricScattering` gives a point light a glow in `Scene.godRays`, worked out exactly with no ray march.
+* `BeamComponent` is a thin beam of light such as a laser. It bends through glass, bounces off smooth metal, lights the surface it lands on, and shows in `Scene.godRays` as a sharp core with a soft glow. `segments` and `hit` report its path.
+* `GetTime()` reads the engine clock in a lit `.fmat`'s depth and shadow passes, so a cutout that animates its alpha casts a matching shadow.
 * `GodRaysSettings.resolutionScale` marches god rays at a fraction of the view's size (half by default) and fits them to the full-size depth. Set it to 1 for the previous full-size march.
 * A translucent `.fmat` that defines `vec3 ShadowTransmission()` computes the light it lets through per fragment, above 1 to focus it, for caustics on surfaces and in god rays. See [materials.md](https://github.com/bdero/flutter_scene/blob/master/doc/materials.md).
 * Fix a disposed `Scene` keeping its last frame's lighting, environment maps and render target alive until another scene draws.

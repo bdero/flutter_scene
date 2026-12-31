@@ -384,6 +384,27 @@ void main() {
           greaterThan(open.g + 20),
           reason: "the spot's beam did not light the air",
         );
+        // The red beam's first stretch, left of the glass, as the most red
+        // any pixel around it carries over its green.
+        var laser = 0;
+        for (
+          var y = image.height * 19 ~/ 32;
+          y < image.height * 21 ~/ 32;
+          y++
+        ) {
+          for (
+            var x = image.width * 5 ~/ 16 - 16;
+            x < image.width * 5 ~/ 16 + 16;
+            x++
+          ) {
+            final p = (y * image.width + x) * 4;
+            final excess = rgba.getUint8(p) - rgba.getUint8(p + 1);
+            if (excess > laser) laser = excess;
+          }
+        }
+        // ignore: avoid_print
+        print('SMOKE fog_light: laser=$laser');
+        expect(laser, greaterThan(40), reason: 'the beam did not show');
       }
       if (smoke.id == 'coverage_cutouts') {
         // The magenta layer of the self-overlapping masked mesh is the only

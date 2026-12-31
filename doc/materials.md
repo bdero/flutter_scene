@@ -445,7 +445,7 @@ fragment {
   // Per channel. 0 blocks the light, 1 passes it, above 1 focuses it.
   vec3 ShadowTransmission() {
     highp vec2 p = GetWorldPosition().xz * 3.0;
-    float ripple = abs(sin(p.x + material_params.phase) * sin(p.y));
+    float ripple = abs(sin(p.x + GetTime()) * sin(p.y));
     return vec3(0.6, 0.9, 1.0) * (0.5 + 1.5 * ripple);
   }
 }
@@ -462,8 +462,8 @@ less than `Surface()` does.
 
 - The varyings (`GetWorldPosition()`, `GetUV0()`, vertex colors), the material
   parameters and its textures all work.
-- Engine inputs do not. There is no scene color or depth from a light's view,
-  and `GetTime()` reads 0, so animate it with a parameter.
+- `GetTime()` works, so a ripple can animate with no help from the app.
+- Scene inputs do not. There is no scene color or depth from a light's view.
 - Only functions the hook calls are compiled into it. A `Surface()` that reads
   `scene_color` is fine, as long as the hook does not call into it.
 
