@@ -45,6 +45,7 @@ import 'example_lod.dart';
 import 'example_terrain.dart';
 import 'example_logo.dart';
 import 'example_materialize.dart';
+import 'example_model_viewer.dart';
 import 'example_multiplayer.dart';
 import 'example_nav_route.dart';
 import 'example_physics.dart';
@@ -296,6 +297,7 @@ class _MyAppState extends State<MyApp> {
       'Flutter Logo': (context) => const ExampleLogo(),
       'Multiplayer': (context) => const ExampleMultiplayer(),
       'Configurator': (context) => const ExampleConfigurator(),
+      'Model Viewer': (context) => const ExampleModelViewer(),
       'Lights': (context) => const ExampleLights(),
       'Area Lights': (context) => const ExampleAreaLights(),
       'Light Profiles (IES)': (context) => const ExampleLightProfiles(),

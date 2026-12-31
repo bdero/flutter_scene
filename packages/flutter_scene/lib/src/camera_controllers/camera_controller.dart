@@ -77,6 +77,13 @@ abstract class CameraController extends Component {
   /// scrolling down/away).
   void handleScroll(double scrollDelta) {}
 
+  /// The user began touching the view (a pointer went down). Controllers that
+  /// run idle motion pause it here.
+  void handleInteractionStart() {}
+
+  /// The last pointer touching the view lifted.
+  void handleInteractionEnd() {}
+
   /// A keyboard event; controllers that move on keys track held state here.
   /// Returns true when the key is consumed (so the driver can stop it
   /// propagating and the platform does not beep at a held movement key).
