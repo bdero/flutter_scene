@@ -22,6 +22,7 @@ import 'package:scene3d/src/material/vertex_attributes.dart';
 import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/material/material_parameters.dart';
 import 'package:scene3d/src/material/physically_based_material.dart';
+import 'package:scene3d/src/pre_pass_epoch.dart';
 import 'package:scene3d/src/material/shader_features.dart';
 import 'package:scene3d/src/shader_variants/fmat_variants.dart';
 import 'package:scene3d/src/render/custom_render_pass.dart';
@@ -1064,6 +1065,11 @@ class FmatMaterial extends Material implements HotReloadableFmat {
     gpu.Shader fragmentShader,
     Map<String, Object?> metadata,
   ) {
+    // A material that loads in the background, or failed to, draws nothing
+    // until its shaders arrive here. No setter on a mesh or node sees that,
+    // so the scene pre-pass walks every node again, including those that
+    // settled while it loaded.
+    if (drawsNothing) PrePassEpoch.bump();
     _shadingModel = _parseShadingModel(metadata['shading_model']);
     final declaredBlending = _parseBlending(metadata['blending']);
     // Reapplied only when the `.fmat` changes it, so blending set at runtime
