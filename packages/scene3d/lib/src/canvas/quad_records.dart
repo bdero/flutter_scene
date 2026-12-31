@@ -50,6 +50,15 @@ const int kQuadFlagTriangle = 8;
 /// the edge to zero there.
 const int kQuadFlagEdgeRamp = 32;
 
+/// With [kQuadFlagEdgeRamp], the ramp's depth pass: it writes its coverage
+/// to depth and leaves the color, so the color pass that follows draws only
+/// the fragment covering each sample most (see [kOverdrawDepthLevel]).
+const int kQuadFlagRampDepthPass = 512;
+
+/// With [kQuadFlagEdgeRamp], a ramp that straddles its edge, half inside
+/// and half outside, as wide as a pixel is across along its normal.
+const int kQuadFlagCenteredRamp = 1024;
+
 /// Record flag for a coverage atlas texture: its red channel holds winding
 /// weighted area, filled non-zero, or even-odd with [kQuadFlagEvenOdd].
 const int kQuadFlagCoverage = 64;
@@ -77,11 +86,21 @@ const int kShapeFlagQuadrantShift = 1;
 
 /// Distinct depths for overdraw-prevented draws in one list, each
 /// [kOverdrawDepthStep] apart.
-const int kMaxOverdrawDepths = 65535;
+const int kMaxOverdrawDepths = 32767;
 
-/// The depth between consecutive overdraw-prevented draws, which every
-/// depth format resolves.
-const double kOverdrawDepthStep = 1 / 65536;
+/// The smallest depth difference a record holds, 2^-24. The vertex shader
+/// places record depths in [0.75, 1), where a 24 bit and a float depth
+/// buffer both resolve it.
+const double kOverdrawDepthLevel = 1 / 16777216;
+
+/// The depth between consecutive overdraw-prevented draws: 128 levels, which
+/// order what one draw's records cover. An edge ramp takes levels 2 to 125
+/// by its coverage, a record that the draw's ramps cover sits at 0, and one
+/// that covers them at [kOverdrawTopLevel].
+const double kOverdrawDepthStep = 128 * kOverdrawDepthLevel;
+
+/// The level within a draw's depth step of a record its ramps never cover.
+const int kOverdrawTopLevel = 127;
 
 /// Floats in one shape record, which takes two record slots. See
 /// [QuadRecordList.addShape] for the layout.
@@ -576,7 +595,10 @@ final class QuadRecordList {
     double ma = 1,
   }) {
     if (source.isEmpty) return;
-    final depthBase = _overdrawDepth;
+    // Whole steps, since the deepest record may sit levels into its own.
+    final depthBase =
+        (_overdrawDepth / kOverdrawDepthStep).floorToDouble() *
+        kOverdrawDepthStep;
     final src = source._data;
     // The next of source's gradient records, which come in slot order.
     var gradient = 0;
@@ -657,7 +679,17 @@ final class QuadRecordList {
               }
             }
             if (from.preventOverdraw) {
-              dst[w + 7] = src[o + 7] + depthBase;
+              // TODO(canvas-overdraw-depth-range): lists appended past
+              // kMaxOverdrawDepths draws in all share the last step, where
+              // overlapping draws hide each other. Split such a layer into
+              // passes that each clear depth.
+              var depth = src[o + 7] + depthBase;
+              const last = kMaxOverdrawDepths * kOverdrawDepthStep;
+              if (depth >= last + kOverdrawDepthStep) {
+                final step = (depth / kOverdrawDepthStep).floorToDouble();
+                depth += last - step * kOverdrawDepthStep;
+              }
+              dst[w + 7] = depth;
               if (dst[w + 7] > _overdrawDepth) _overdrawDepth = dst[w + 7];
             }
             // Premultiplied.

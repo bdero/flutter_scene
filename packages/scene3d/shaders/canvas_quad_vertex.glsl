@@ -67,6 +67,9 @@ vec2 CanvasQuadVertex() {
   // mitered normals (uv) at its two ends, measured through the view's
   // derivative at the edge so it holds under perspective.
   float ramp = mod(floor(flags * 0.03125), 2.0);
+  // A ramp's depth pass writes its coverage to depth and leaves the color.
+  float depth_pass = mod(floor(flags * 0.001953125), 2.0);
+  float world = step(0.5, canvas_info.view_params.x);
   if (ramp > 0.5) {
     vec2 base = i_origin.xy + i_axes.xy * corner.x;
     vec2 normal = mix(i_uv.xy, i_uv.zw, corner.x);
@@ -74,9 +77,18 @@ vec2 CanvasQuadVertex() {
     vec4 at = view * vec4(base, 0.0, 1.0);
     vec4 along = view * vec4(direction, 0.0, 0.0);
     vec2 slope = (along.xy * at.w - at.xy * along.w) / (at.w * at.w);
-    float pixels =
-        length(slope * 0.5 * canvas_info.view_params.zw);
-    p = base + normal * (corner.y / max(pixels, 1e-6));
+    vec2 pixel_slope = slope * 0.5 * canvas_info.view_params.zw;
+    float pixels = max(length(pixel_slope), 1e-6);
+    // A centered ramp straddles its edge and is as wide as a square pixel
+    // is across along the normal, one pixel on an axis and root two on a
+    // diagonal, so its coverage is the pixel's area inside the edge.
+    float centered = mod(floor(flags * 0.0009765625), 2.0);
+    float footprint = (abs(pixel_slope.x) + abs(pixel_slope.y)) / pixels;
+    float across = (corner.y - 0.5 * centered) * mix(1.0, footprint, centered);
+    // A world layer resolves overlap in the stencil, where a depth pass
+    // would take the samples its color pass needs, so it draws nothing.
+    across *= 1.0 - depth_pass * world;
+    p = base + normal * (across / pixels);
   }
   gl_Position = view * vec4(p, 0.0, 1.0);
 
@@ -98,12 +110,20 @@ vec2 CanvasQuadVertex() {
 
   // A layer in the 3D world keeps its projected depth, tested against the
   // scene's. Otherwise a depth-tested run keeps a translucent shape from
-  // blending a sample twice where it overlaps itself.
-  gl_Position.z = mix(i_origin.w, gl_Position.z,
-                      step(0.5, canvas_info.view_params.x));
+  // blending a sample twice where it overlaps itself. Record depths sit in
+  // [0.75, 1) in steps of 2^-24, which a 24 bit and a float depth buffer
+  // both hold exactly. A ramp adds its coverage in 121 levels from the
+  // second up, and its color pass two more, so after the depth pass only
+  // the fragment covering a sample most passes. Two, since interpolation
+  // may round a pass a level either way, and one apart could tie and leave
+  // the sample undrawn. Scaled by w so a view with perspective keeps the
+  // depth through its divide.
+  float level = ramp * ((1.0 - corner.y) * 121.0 + 4.0 - 2.0 * depth_pass);
+  float record_depth = 0.75 + i_origin.w + level * 5.9604644775390625e-8;
+  gl_Position.z = mix(record_depth * gl_Position.w, gl_Position.z, world);
   v_view_depth = dot(canvas_info.depth_row, vec4(p, 0.0, 1.0));
   v_uv = mix(i_uv.xy, i_uv.zw, corner);
-  v_color = i_color;
+  v_color = i_color * (1.0 - depth_pass);
   float coverage = mod(floor(flags * 0.015625), 2.0) *
                    (1.0 + mod(floor(flags * 0.0078125), 2.0));
   v_mode = vec4(mod(flags, 2.0),
