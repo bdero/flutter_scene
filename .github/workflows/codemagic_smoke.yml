@@ -42,9 +42,11 @@ on:
         required: false
         default: ""
 
+# A dispatch gets a group of its own, so a release check on master does not
+# cancel the push run for the same commit.
 concurrency:
   group: >-
-    codemagic-smoke-${{ github.event.workflow_run.head_repository.full_name || github.repository }}-${{ github.event.workflow_run.head_branch || github.ref }}
+    codemagic-smoke-${{ github.event.workflow_run.head_repository.full_name || github.repository }}-${{ github.event.workflow_run.head_branch || github.ref }}${{ github.event_name == 'workflow_dispatch' && format('-dispatch-{0}-{1}', inputs.flutter_channel, inputs.flutter_revision) || '' }}
   cancel-in-progress: true
 
 permissions:
