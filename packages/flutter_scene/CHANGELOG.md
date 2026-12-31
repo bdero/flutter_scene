@@ -12,6 +12,15 @@
 * A component that implements `SequenceTimeDriven` can be placed on a sequence's timeline and is posed at the time the sequence gives it.
 * `fscene.dart` exports `SequenceResource` and the types it is made of, with `resolveSequenceTimes` and `validateSequence`.
 * `layer` and `weight` of `AnimationPlayerComponent` and `AnimationStateMachineComponent` are scene data.
+* `PointsComponent` draws a `PointCloud` as a quad per point, so points have a real size on every backend, in pixels or in world units, as discs, squares or images (`PointsMaterial`), each in its own color.
+* A cloud built with `PointCloud.organize` is sorted into chunks that cull against the view, thin with distance and share `PointsComponent.pointBudget`, so a cloud of ten million points holds an interactive rate, and it uploads over several frames.
+* `EyeDomeLighting` is a post effect that shades from depth alone, which gives an unlit point cloud its shape. `Scene.preload(points: true)` loads the point and eye-dome shaders up front.
+* A `PostEffect` reads the scene's depth with `inputs: {RenderInput.depth}`.
+* `Scene.pick` finds what a view shows under a position from GPU id images, without blocking. It names the point of a `PointCloud` or the splat of a `GaussianSplats` set that a ray cannot hit, and the node of a mesh.
+* `GaussianSplats` loads SPZ, compressed PLY, SOG and glTF `KHR_gaussian_splatting` files, told apart by their leading bytes. `colorSpace` is nullable now and follows what the file states.
+* `GaussianSplats.passesFromAsset` and `passesFromBytes` load a capture in two passes, and `SplatComponent.fromPasses` draws the coarse one while the rest decodes.
+* `SplatComponent.maxSplats` and `lodPixelSize` draw fewer splats, the largest and most opaque first. A loaded set's `data` is now in that order, not the file's.
+* A selected `SplatComponent` outlines the solid part of its splats, where it used to outline their quads.
 
 ## 0.25.3
 

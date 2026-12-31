@@ -128,13 +128,37 @@ Components tick root-first in tree order. For code that must run before every co
 | `MaterialsVariantsComponent` | No public ctor. `MaterialsVariantsComponent.of(root)`/`.allOf(root)`, then `select(name)`, `variants`, `selected` |
 | `SemanticsComponent` | `({label, value, hint, button, onTap, ... boundsOverride, properties})` |
 | `WidgetComponent` | `({required Widget child, required Size size, pixelRatio = 1.0, worldHeight = 1.0, update = everyFrame, input = automatic, ...})`; `.bindOnly(...)` |
-| `SplatComponent` | `SplatComponent(GaussianSplats)`; `opacity`, `splatScale`, `tint`, `shDegree`, `cropBox`, `cropMode` |
+| `SplatComponent` | `SplatComponent(GaussianSplats)` or `await SplatComponent.fromPasses(GaussianSplats.passesFromAsset(path))` (coarse pass first); `opacity`, `splatScale`, `tint`, `shDegree`, `cropBox`, `cropMode`, `maxSplats`, `lodPixelSize` (draw fewer, most important first) |
+| `PointsComponent` | `PointsComponent(PointCloud, {PointsMaterial? material})`; `size`, `sizeUnit` (`PointSizeUnit.pixels`/`.world`), `minPixelSize`, `maxPixelSize`, `color`, `pointBudget` (2 million), `adaptiveDensity`, `uploadAll()`, `stats` |
 | `ParticleEmitterComponent` | `({required system, SpriteMaterial? material})`; `facing`, `flipbookColumns/Rows/Blend`, `paused` |
 | `MeshParticleEmitterComponent` | `({required system, required List<Geometry> geometries, required material, facing = tumble})` |
 | `TrailComponent` | `({width = 0.25, lifetime = 0.6, minVertexDistance = 0.05, maxPoints = 48, ...})`; `emitting`, `clear()` |
 
 `SemanticsComponent`, `SplatComponent`, particle emitters, `TrailComponent`, `WidgetInput`,
 `MeshParticleFacing`, `LodLevel`, `EnvironmentVolumeShape` are all exported.
+
+### Point clouds and splats
+
+There is no `gl_PointSize` and no `Points` mesh mode. A point cloud is a `PointCloud` drawn by a
+`PointsComponent`, a quad per point, so size works on every backend.
+
+- `PointCloud.organize({required Float32List positions, Uint8List? colors, colorSpace, chunkSize})`
+  (async, off-thread) sorts points into chunks so the renderer can cull, thin with distance and hold
+  `pointBudget`. `positions` is `x, y, z` per point, `colors` is 8-bit `r, g, b` per point, sRGB
+  unless `colorSpace: PointColorSpace.linear`. `PointCloud.fromArrays` keeps the order given, for
+  small sets. Subtract a common offset from far-away coordinates first; positions are 32-bit floats.
+- `PointsMaterial({TextureSource? sprite, shape = PointShape.circle})`: unlit, opaque with a cutout
+  by default (`alphaCutoff`), `translucent = true` or an additive `blending` to blend unsorted.
+  Points cast no shadows.
+- `EyeDomeLighting({strength = 1.0, radius = 1.4})` in `scene.postProcess.customEffects` shades from
+  depth, the way to give an unlit cloud shape.
+- `GaussianSplats.fromAsset`/`fromBytes` read `.ply`, `.splat`, `.compressed.ply`, `.spz`, `.sog`
+  (or a loose `meta.json`) and glTF with `KHR_gaussian_splatting`, sniffed from the bytes. Captures
+  from the training layout are +Y down, so give their node a half turn about X.
+- Neither has triangles, so `scene.raycast` cannot hit them. `await scene.pick(camera, position,
+  viewSize, {radius = 2})` (logical pixels, the arguments of `camera.screenPointToRay`) returns a
+  `ScenePickHit` with `node`, `elementIndex` (the point or splat) and `worldPosition`, or null.
+- One-shot captures: `await Scene.preload(points: true)`, and `pointsComponent.uploadAll()`.
 
 ### Terrain
 
@@ -482,8 +506,10 @@ looks blend via `EnvironmentSettings` (snapshot/lerp of the whole look) and `Env
 `ColorLut.fromCubeString`/`.fromCubeAsset` (Adobe `.cube`, edge 2..64).
 
 Custom post: `PostEffect({gpu.Shader? fragmentShader, insertion = beforeTonemap, enabled = true,
-useFrameInfo = false})`, added to `scene.postProcess.customEffects`. Engine binds `uniform sampler2D
-input_color` at `in vec2 v_uv`. `PostInsertion` = `beforeTonemap` (linear HDR premultiplied) |
+useFrameInfo = false, inputs = const {}})`, added to `scene.postProcess.customEffects`. Engine binds
+`uniform sampler2D input_color` at `in vec2 v_uv`, and with `inputs: {RenderInput.depth}` the linear
+view depth as `uniform sampler2D scene_depth` (read with `textureLod(scene_depth, uv, 0.0).r`).
+`EyeDomeLighting` is a built-in one. `PostInsertion` = `beforeTonemap` (linear HDR premultiplied) |
 `afterTonemap` (display-referred).
 
 ---
@@ -550,12 +576,14 @@ Nothing 2D draws until its shaders load; `await Scene.preload(canvas: true)` loa
 offscreen before the first frame; `onProgress` gets a `WarmUpProgress` with `prepared`, `total`,
 `fraction`, `done`), `prepare(node, {views, sliceBudget, allShadingTiers, onProgress})` (the same
 for a node not yet added, so spawning it later does not hitch), `raycast(ray, {maxDistance, layerMask, where, includeInvisible})`,
-`raycastAll(...)`, `addRenderPass`/`removeRenderPass`, `captureRenderGraph({viewIndex, request,
+`raycastAll(...)`, `pick(camera, position, viewSize, {radius, pixelRatio, layerMask})` (async GPU
+pick, the way to hit points and splats), `addRenderPass`/`removeRenderPass`, `captureRenderGraph({viewIndex, request,
 timeout})`, `captureEnvironment({required position, faceResolution = 128, equirectWidth = 512,
 layerMask})` -> `EnvironmentMap` (one-shot static capture; use `ReflectionProbeComponent` for a
 node-anchored, parallax-corrected, auto-blended probe). Statics: `Scene.initializeStaticResources()`,
-`Scene.preload({physicalMaterials = true, smaa = false})` (loads the shaders behind PBR extensions
-and `ShadowCatcherMaterial`, and the SMAA tables, which otherwise load on first use),
+`Scene.preload({physicalMaterials = true, smaa = false, points = false})` (loads the shaders behind
+PBR extensions and `ShadowCatcherMaterial`, the SMAA tables, and the point cloud shaders, which
+otherwise load on first use),
 `Scene.isReadyToRender`, `Scene.physicalCameraExposure`, `Scene.isAntiAliasingModeSupported`,
 `Scene.effectiveAntiAliasingMode`.
 
