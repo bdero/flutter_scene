@@ -30,7 +30,7 @@
 * Fix a replacement WebGL2 context keeping the texture size, anisotropy, and texture unit limits of the context it replaced.
 * `TrailComponent` reuses its path and vertex buffers instead of allocating them on every frame and pass.
 * Fix `SceneView.maxFrameRate` rendering every display refresh while the scene changed, such as a node moved in `onTick`.
-* `SceneView.maxFrameRate` sleeps between paced frames on native platforms too when a frame spans three or more display refreshes (30 fps at 120 Hz), and on the web at half the refresh rate.
+* `SceneView.maxFrameRate` sleeps between paced frames on Android, iOS, macOS and Linux too when a frame spans three or more display refreshes (30 fps at 120 Hz), and on the web at half the refresh rate.
 * `AnimationClip.mask` (`AnimationMask`) limits a clip to chosen nodes, such as `AnimationMask.subtree(spine)` for an upper-body layer.
 * `textureLimits` (`GpuTextureLimits`) reports the device's largest 2D texture side, plus its array layer and 3D texture limits on web, which are null on native until Flutter GPU reports them.
 * The web backends throw a `RangeError` for a texture larger than a device limit, where they used to fail without a Dart error.
