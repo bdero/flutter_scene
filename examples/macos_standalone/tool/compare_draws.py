@@ -1,7 +1,6 @@
-"""Measure submission of individual draws on the three macOS release paths."""
+"""Measure submission of individual draws on the four macOS release paths."""
 import argparse
 import hashlib
-from itertools import permutations
 import json
 import os
 import plistlib
@@ -13,6 +12,15 @@ from tempfile import TemporaryDirectory
 from compare import APPS, FLUTTER, METAL
 
 SIZES = (100, 300, 1000, 3000, 10000, 30000, 100000)
+# "native" is the existing Dart packet path. "metal" has no Dart runtime.
+PATHS = ('flutter', 'dart', 'native', 'metal')
+
+
+def launch_orders():
+    # A balanced Latin square and its reverse. Every path occupies each
+    # position twice and follows every other path twice within a round.
+    orders = [tuple(PATHS[(i + j) % 4] for j in (0, 1, 3, 2)) for i in range(4)]
+    return orders + orders[::-1]
 
 
 def build():
@@ -25,6 +33,10 @@ def build():
                     '-O3', '-framework', 'Foundation', '-framework', 'Metal',
                     '../../packages/scene_metal/native/command_stream.mm',
                     '-o', 'build/command_stream.dylib'], cwd=METAL, check=True)
+    subprocess.run(['xcrun', 'clang++', '-std=c++17', '-fobjc-arc', '-O3',
+                    '-framework', 'Foundation', '-framework', 'Metal',
+                    'native/draw_compare.mm', '-o', 'build/metal_draws'],
+                   cwd=METAL, check=True)
 
 
 def check_image(file, count):
@@ -32,6 +44,7 @@ def check_image(file, count):
     # per right triangle. Compare *all* four channels across every launch.
     pixels = file.read_bytes()
     filled, extra = divmod(count, 400)
+
     def row(n):
         return b''.join((b'\xff' * i + bytes(4 - i)) * n + bytes(4 * (400 - n))
                         for i in (3, 2, 1, 0))
@@ -68,9 +81,9 @@ def sample(name, command, folder, checks):
 
 
 def report(runs):
-    print('draws  path     drained ms    fps   cpu ms  loop ms  native ms  gpu ms')
+    print('draws  path     drained ms    fps   cpu ms  loop ms  packet ms  gpu ms')
     for i, count in enumerate(SIZES):
-        for name in ('flutter', 'dart', 'native'):
+        for name in PATHS:
             rows = [r[i] for r in runs if r[i]['path'] == name]
             ms = median(r['elapsedUs'] / r['frames'] for r in rows) / 1000
             stats = []
@@ -92,7 +105,8 @@ def main():
 
     binary = METAL / 'build/draws/bundle/bin/draw_compare'
     paths = {'flutter': [FLUTTER / APPS['flutter_gpu'][1]],
-             'dart': [binary, 'dart'], 'native': [binary, 'native']}
+             'dart': [binary, 'dart'], 'native': [binary, 'native'],
+             'metal': [METAL / 'build/metal_draws']}
     # Readbacks stay inside the sandbox of the Flutter app.
     contents = paths['flutter'][0].parents[1]
     bundle_id = plistlib.loads((contents / 'Info.plist').read_bytes())['CFBundleIdentifier']
@@ -102,11 +116,11 @@ def main():
                        env={k: v for k, v in os.environ.items() if k != 'DRAW_CAPTURE'})
     checks, runs = {}, []
     with TemporaryDirectory(dir=scratch, prefix='draws-') as tmp:
-        for order in permutations(paths):
+        for order in launch_orders():
             print(' '.join(order), flush=True)
             for name in order:
                 runs.append(sample(name, paths[name], Path(tmp), checks))
-    (METAL / 'build/draws.json').write_text(
+    (METAL / 'build/draws-four.json').write_text(
         json.dumps(dict(checks=checks, runs=runs), indent=2) + '\n')
     report(runs)
 
