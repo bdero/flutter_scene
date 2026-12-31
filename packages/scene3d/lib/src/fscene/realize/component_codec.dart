@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene3d/src/components/component.dart';
@@ -56,6 +58,15 @@ class SerializeContext {
   /// keyed by instance, so a geometry or material shared by several nodes is
   /// emitted once and referenced everywhere.
   final Map<Object, LocalId> serializedResources = <Object, LocalId>{};
+
+  /// When set, collects each live texture a codec asked for that carries no
+  /// source to write, so a caller can read those back and serialize again.
+  Set<Object>? unresolvedTextures;
+
+  /// Pixels read back from live textures, keyed by the texture, which stand
+  /// in for the source a hand-uploaded texture lacks.
+  final Map<Object, ({Uint8List rgba, int width, int height})>
+  textureSnapshots = {};
 }
 
 /// The property every component carries regardless of type: the base

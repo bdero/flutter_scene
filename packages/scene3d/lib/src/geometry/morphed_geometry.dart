@@ -222,6 +222,21 @@ mixin _MorphBlending on Geometry {
   @override
   MorphTargetData get morphTargets => _morphData;
 
+  // The unblended base, since a CPU blend overwrites the uploaded vertices.
+  @internal
+  @override
+  ({Uint8List vertexBytes, Uint8List? indexBytes, bool indices32Bit})?
+  get retainedInterleavedData {
+    final base = _baseVertexFloats;
+    if (base == null) return super.retainedInterleavedData;
+    final indices = _baseIndices;
+    return (
+      vertexBytes: Uint8List.sublistView(base),
+      indexBytes: indices == null ? null : Uint8List.sublistView(indices),
+      indices32Bit: _baseIndexType == gpu.IndexType.int32,
+    );
+  }
+
   /// Whether this geometry blends on the GPU (the deltas fit the guaranteed
   /// texture dimensions) or falls back to CPU blending.
   @override

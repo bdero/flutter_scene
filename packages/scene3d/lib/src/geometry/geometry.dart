@@ -930,6 +930,24 @@ abstract class Geometry {
   /// {@category Geometry}
   bool get isReadable => _cpuVertices != null || _cpuPositions != null;
 
+  /// The interleaved vertex bytes and index bytes this geometry was uploaded
+  /// with, in its own layout (joints and weights included when skinned), or
+  /// null when it retains none in that form. Read by the scene serializer.
+  @internal
+  ({Uint8List vertexBytes, Uint8List? indexBytes, bool indices32Bit})?
+  get retainedInterleavedData {
+    final vertices = _cpuVertices;
+    if (vertices == null) return null;
+    final indices = _cpuIndices;
+    return (
+      vertexBytes: Uint8List.sublistView(vertices),
+      indexBytes: indices == null || _indexCount == 0
+          ? null
+          : Uint8List.sublistView(indices),
+      indices32Bit: _indexType == gpu.IndexType.int32,
+    );
+  }
+
   /// Copies this geometry's retained CPU vertex/index data out as an
   /// isolate-transferable [MeshData] snapshot.
   ///

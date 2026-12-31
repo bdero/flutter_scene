@@ -6,6 +6,7 @@ import 'package:vector_math/vector_math.dart' hide Sphere;
 import 'package:scene3d/src/camera.dart';
 import 'package:scene3d/src/fmat/material_registry.dart' show fmatSourcePathOf;
 import 'package:scene3d/src/fscene/realize/fmat_overrides.dart';
+import 'package:scene3d/src/geometry/geometry.dart';
 import 'package:scene3d/src/geometry/interleaved_layout.dart';
 import 'package:scene3d/src/instanced_mesh.dart';
 import 'package:scene3d/src/geometry/mesh_geometry.dart';
@@ -648,6 +649,8 @@ class MeshCodec extends ComponentCodec {
     LocalId? id;
     if (live is MeshGeometry) {
       id = _serializeMeshGeometry(live, dest);
+    } else if (live is Geometry) {
+      id = _serializeRetainedGeometry(live, dest);
     } else if (live is FmatMaterial) {
       id = _serializeFmat(live, context);
     } else if (live is PhysicallyBasedMaterial) {
@@ -698,6 +701,99 @@ class MeshCodec extends ComponentCodec {
                 ? null
                 : BoundsSpec(min: bounds.min.clone(), max: bounds.max.clone()),
             topology: geometry.primitiveType.name,
+          ),
+        )
+        .id;
+  }
+
+  // Geometry uploaded from packed vertex bytes, as the glTF importer does,
+  // written back in the layout it was uploaded in.
+  LocalId? _serializeRetainedGeometry(Geometry geometry, SceneDocument dest) {
+    final retained = geometry.retainedInterleavedData;
+    final String layout;
+    if (geometry is SkinnedGeometry) {
+      layout = InterleavedLayoutAdapter.skinnedLayout;
+    } else if (geometry is UnskinnedGeometry) {
+      layout = InterleavedLayoutAdapter.unskinnedInterleavedLayout;
+    } else {
+      return null;
+    }
+    if (retained == null) {
+      debugPrint(
+        'fscene: ${geometry.runtimeType} retains no vertex data to serialize',
+      );
+      return null;
+    }
+    final vertices = dest.addPayload(
+      PayloadSpec(
+        dest.newId(),
+        encoding: PayloadEncoding.vertexBuffer,
+        layout: layout,
+        length: retained.vertexBytes.length,
+        bytes: retained.vertexBytes,
+      ),
+    );
+    LocalId? indices;
+    final indexBytes = retained.indexBytes;
+    if (indexBytes != null) {
+      indices = dest
+          .addPayload(
+            PayloadSpec(
+              dest.newId(),
+              encoding: PayloadEncoding.indexBuffer,
+              format: retained.indices32Bit ? 'uint32' : 'uint16',
+              length: indexBytes.length,
+              bytes: indexBytes,
+            ),
+          )
+          .id;
+    }
+    MorphTargetsSpec? morphSpec;
+    final morph = geometry.morphTargets;
+    if (morph != null) {
+      final sections = BytesBuilder(copy: false);
+      for (final floats in [
+        morph.positionDeltas,
+        ?morph.normalDeltas,
+        ?morph.tangentDeltas,
+      ]) {
+        sections.add(
+          floats.buffer.asUint8List(floats.offsetInBytes, floats.lengthInBytes),
+        );
+      }
+      final deltaBytes = sections.toBytes();
+      morphSpec = MorphTargetsSpec(
+        deltas: dest
+            .addPayload(
+              PayloadSpec(
+                dest.newId(),
+                encoding: PayloadEncoding.floats,
+                length: deltaBytes.length,
+                bytes: deltaBytes,
+              ),
+            )
+            .id,
+        targetCount: morph.targetCount,
+        hasNormalDeltas: morph.normalDeltas != null,
+        hasTangentDeltas: morph.tangentDeltas != null,
+        targetNames: morph.targetNames,
+        defaultWeights: morph.defaultWeights,
+      );
+    }
+    // A skinned geometry's bounds cover its poses and are left for the
+    // reader to bake again.
+    final bounds = geometry is SkinnedGeometry ? null : geometry.localBounds;
+    return dest
+        .addResource(
+          GeometryResource(
+            dest.newId(),
+            vertices: vertices.id,
+            indices: indices,
+            bounds: bounds == null
+                ? null
+                : BoundsSpec(min: bounds.min.clone(), max: bounds.max.clone()),
+            topology: geometry.primitiveType.name,
+            morphTargets: morphSpec,
           ),
         )
         .id;
