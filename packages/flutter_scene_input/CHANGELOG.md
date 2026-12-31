@@ -1,3 +1,7 @@
+## Unreleased
+
+* `FlyCameraInputDriver` and `OrbitCameraInputDriver` follow the camera controllers' move to `Vector2` input.
+
 ## 0.1.1
 
 * Requires flutter_scene 0.25.0.

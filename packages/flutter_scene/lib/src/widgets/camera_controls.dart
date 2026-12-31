@@ -1,8 +1,9 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart' show HardwareKeyboard;
+import 'package:flutter/services.dart' show HardwareKeyboard, KeyUpEvent;
 import 'package:flutter/widgets.dart';
 
-import 'package:flutter_scene/src/camera_controllers/camera_controller.dart';
+import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
+import 'package:scene3d/src/camera_controllers/camera_controller.dart';
 
 /// When the mouse wheel zooms a view under [CameraControls].
 /// {@category Widgets}
@@ -96,12 +97,15 @@ class _CameraControlsState extends State<CameraControls> {
   void _onScaleUpdate(ScaleUpdateDetails details) {
     if (!widget.enabled) return;
     if (details.pointerCount <= 1) {
-      _controller.handleDragUpdate(details.focalPointDelta);
+      _controller.handleDragUpdate(details.focalPointDelta.toVector2());
       return;
     }
     final scaleFactor = _lastScale == 0.0 ? 1.0 : details.scale / _lastScale;
     _lastScale = details.scale;
-    _controller.handleScaleUpdate(scaleFactor, details.focalPointDelta);
+    _controller.handleScaleUpdate(
+      scaleFactor,
+      details.focalPointDelta.toVector2(),
+    );
   }
 
   void _onPointerAdded(PointerEvent event) {
@@ -135,7 +139,7 @@ class _CameraControlsState extends State<CameraControls> {
         event,
         (event) => _controller.handleScaleUpdate(
           (event as PointerScaleEvent).scale,
-          Offset.zero,
+          Offset.zero.toVector2(),
         ),
       );
       return;
@@ -153,9 +157,12 @@ class _CameraControlsState extends State<CameraControls> {
 
   KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
     if (!widget.enabled) return KeyEventResult.ignored;
-    return _controller.handleKeyEvent(event)
-        ? KeyEventResult.handled
-        : KeyEventResult.ignored;
+    // A repeat is another down, and the usage is the key's physical position.
+    final consumed = _controller.handleKeyEvent(
+      event.physicalKey.usbHidUsage,
+      isDown: event is! KeyUpEvent,
+    );
+    return consumed ? KeyEventResult.handled : KeyEventResult.ignored;
   }
 
   void _onFocusChange(bool hasFocus) {
@@ -215,7 +222,7 @@ class _CameraControlsState extends State<CameraControls> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             if (constraints.biggest.isFinite) {
-              _controller.viewportSize = constraints.biggest;
+              _controller.viewportSize = constraints.biggest.toSize2D();
             }
             return RawGestureDetector(
               behavior: HitTestBehavior.translucent,

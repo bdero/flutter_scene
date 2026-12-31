@@ -223,8 +223,8 @@ and `player.vector(move)` in `update`, and through `player.fixed` in `fixedUpdat
 (`CharacterInputDriver`, `FlyCameraInputDriver`, `OrbitCameraInputDriver`) feed the bundled
 controllers, and `DefaultActions` has ready-made sets.
 
-Traps. 2D values are +Y up everywhere, mouse movement included, so convert before passing a drag
-`Offset` to `look`. A stick feeding a `DeltaAction` needs a `PerSecond` processor. Wrap the game view (not
+Traps. 2D values are +Y up everywhere, mouse movement included, so flip Y before passing one to
+`look`, which takes a screen-space `Vector2` (a Flutter `Offset` converts with `toVector2()`). A stick feeding a `DeltaAction` needs a `PerSecond` processor. Wrap the game view (not
 the HUD) in `InputListener` for mouse input. Lock the cursor with `PointerLock.instance.lock()` from a
 pointer or tap handler and pause when a listener sees `isLocked` go false; never add the `pointer_lock`
 package. Rebinding goes through `player.overrides` and `listenForBinding`, and profiles persist with

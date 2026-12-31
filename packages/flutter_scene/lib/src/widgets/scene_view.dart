@@ -25,6 +25,7 @@ import 'package:scene3d/src/material/on_demand_shader_bundle.dart'
 import 'package:scene3d/src/node.dart';
 import 'package:scene3d/src/tone_mapping.dart';
 import 'package:flutter_scene/src/widgets/declarative.dart';
+import 'package:scene3d/src/view/scene_view_modes.dart';
 import 'package:scene3d/src/render_view.dart';
 import 'package:flutter_scene/src/components/widget_component.dart';
 import 'package:flutter/gestures.dart';
@@ -107,32 +108,6 @@ enum ScenePresentation {
   /// most at high resolutions, but can cost more with CanvasKit on WebGL2,
   /// whose extra canvases are copied each frame. Measure before opting in.
   domCanvas,
-}
-
-/// Controls how [SceneView] schedules frame ticks.
-/// {@category Widgets}
-enum SceneRenderMode {
-  /// Ticks and renders every display frame while [SceneView.autoTick] is true.
-  /// The default.
-  continuous,
-
-  /// Renders only while settling after reveal, widget updates, pointer
-  /// interaction, scene repaint signals, or [SceneViewController.requestFrame],
-  /// then stops the ticker until the next change so idle views spend zero
-  /// CPU/GPU time.
-  onDemand,
-}
-
-/// How [SceneView] exposes platform reduced-motion preferences through
-/// [SceneScope.reducedMotion].
-/// {@category Widgets}
-enum ReducedMotionPolicy {
-  /// Reads `MediaQuery.disableAnimationsOf(context)` and exposes it via
-  /// [SceneScope.reducedMotion]. The default.
-  respectPlatform,
-
-  /// Always reports `false` for [SceneScope.reducedMotion].
-  ignore,
 }
 
 /// Imperative handle for waking an on-demand [SceneView] or requesting extra

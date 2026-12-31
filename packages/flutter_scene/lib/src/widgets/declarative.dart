@@ -1,15 +1,4 @@
-import 'dart:async' show Completer;
-
-import 'package:flutter/foundation.dart'
-    show
-        Uint8List,
-        ValueListenable,
-        ValueNotifier,
-        debugPrint,
-        immutable,
-        internal,
-        listEquals,
-        visibleForTesting;
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/rendering.dart'
     show
         BoxConstraints,
@@ -20,7 +9,6 @@ import 'package:flutter/rendering.dart'
         PaintingContext,
         RenderBox,
         RenderObject;
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart'
     show
         BuildContext,
@@ -36,25 +24,22 @@ import 'package:flutter/widgets.dart'
         WidgetBuilder;
 import 'package:vector_math/vector_math.dart' show Matrix4, Quaternion, Vector3;
 
-import 'package:scene3d/src/animation.dart'
-    show AnimationClip, DecomposedTransform;
+import 'package:scene3d/declarative.dart';
 import 'package:scene3d/src/components/component.dart';
-import 'package:scene3d/src/components/materials_variants_component.dart';
 import 'package:scene3d/src/geometry/geometry.dart';
-import 'package:scene3d/src/hot_reload/hot_reload_coordinator.dart';
 import 'package:scene3d/src/load_control.dart';
 import 'package:scene3d/src/material/material.dart';
-import 'package:scene3d/src/mesh.dart';
 import 'package:scene3d/src/mesh_edges.dart';
 import 'package:scene3d/src/node.dart';
-import 'package:scene3d/src/resource_group.dart';
 import 'package:flutter_scene/src/widgets/scene_view.dart';
 
 /// The declarative scene layer, widgets that own and reconcile [Node]s in a
 /// retained [Scene]. Widgets are immutable descriptions; each widget's state
-/// holds the engine object and applies property diffs on rebuild, so an
-/// unchanged rebuild writes nothing and structural changes are proportional
-/// to what changed.
+/// holds a binding from `package:scene3d/declarative.dart`, which owns the
+/// engine object and applies property diffs on rebuild, so an unchanged
+/// rebuild writes nothing and structural changes are proportional to what
+/// changed. The bindings hold all the retained logic, and the widgets here
+/// only forward their lifecycle.
 ///
 /// The ownership rule is that a scene widget owns the [Node] it creates. Imperative code
 /// may read those nodes (raycasts, queries) but must not restructure them or
@@ -62,24 +47,6 @@ import 'package:flutter_scene/src/widgets/scene_view.dart';
 /// next build. The bridges between the two worlds are [SceneNodeHost]
 /// (imperative subtree mounted inside a declarative tree) and
 /// [SceneNodeController] (imperative handle to a widget-owned node).
-
-/// Grants imperative access to the [Node] managed by a scene widget.
-///
-/// Attach one to a [SceneNode], [SceneMesh], or [SceneModel] and read [node]
-/// to raycast against it, follow it with a camera, or drive per-frame motion.
-/// Null while the widget is unmounted. For [SceneModel] the node is the
-/// wrapper the imported content mounts under once loaded.
-///
-/// Writes are subject to the ownership rule: do not set properties the
-/// owning widget also declares (they are overwritten on its next build).
-/// A controller may be attached to at most one widget at a time.
-/// {@category Widgets}
-class SceneNodeController {
-  _NodeLifecycle? _state;
-
-  /// The managed node, or null while the owning widget is unmounted.
-  Node? get node => _state?._node;
-}
 
 /// Provides the parent [Node] that descendant scene widgets attach to.
 class _SceneParentScope extends InheritedWidget {
@@ -188,8 +155,8 @@ class SceneSubtree extends StatelessWidget {
 }
 
 /// The shared props of the node-managing scene widgets ([SceneNode],
-/// [SceneMesh], [SceneModel]), so the lifecycle mixin diffs them in one
-/// place and a new prop cannot be forgotten in one widget's diff.
+/// [SceneMesh], [SceneModel]), handed to the node binding as one value so a
+/// new prop cannot be forgotten in one widget's diff.
 abstract class _SceneNodeWidgetBase extends StatefulWidget {
   const _SceneNodeWidgetBase({
     super.key,
@@ -235,22 +202,26 @@ abstract class _SceneNodeWidgetBase extends StatefulWidget {
 
   /// Scene widgets describing this node's children.
   final List<Widget> children;
+
+  SceneNodeProps get _props => SceneNodeProps(
+    name: name,
+    position: position,
+    rotation: rotation,
+    scale: scale,
+    transform: transform,
+    visible: visible,
+    components: components,
+    controller: controller,
+  );
 }
 
-/// The shared engine-node lifecycle behind [SceneNode], [SceneMesh], and
-/// [SceneModel]: creates the node, keeps it attached under the parent
-/// resolved from context, applies transform/component/controller diffs, and
-/// detaches on removal.
-///
-/// Transform props are diffed with the vector_math value equality the types
-/// define; mutating one after passing it to a widget is undefined behavior,
-/// matching Flutter's rule for collection props.
+/// Forwards a scene widget's lifecycle to its [SceneNodeBinding]: props on
+/// creation and on every rebuild, the parent from build, a detach while off
+/// the element tree, and disposal.
 mixin _NodeLifecycle<T extends _SceneNodeWidgetBase> on State<T> {
-  final Node _node = Node();
-  Node? _attachedTo;
-  List<Component> _declaredComponents = const [];
-  List<Component> _appliedComponents = const [];
-  SceneNodeController? _controller;
+  final SceneNodeBinding _binding = SceneNodeBinding();
+
+  Node get _node => _binding.node;
 
   /// The hosted child widgets; [SceneModel]'s state adds its
   /// placeholder/error subtrees.
@@ -259,123 +230,34 @@ mixin _NodeLifecycle<T extends _SceneNodeWidgetBase> on State<T> {
   @override
   void initState() {
     super.initState();
-    _node.name = widget.name ?? '';
-    _applyTransform();
-    _node.visible = widget.visible;
-    _syncComponents();
-    _syncController();
+    _binding.update(widget._props);
   }
 
-  void didUpdateProps(_SceneNodeWidgetBase oldWidget) {
-    if (widget.name != oldWidget.name) {
-      _node.name = widget.name ?? '';
-    }
-    if (widget.transform != oldWidget.transform ||
-        widget.position != oldWidget.position ||
-        widget.rotation != oldWidget.rotation ||
-        widget.scale != oldWidget.scale) {
-      _applyTransform();
-    }
-    if (widget.visible != _node.visible) {
-      _node.visible = widget.visible;
-    }
-    _syncComponents();
-    _syncController();
-  }
-
-  void _applyTransform() {
-    final transform = widget.transform;
-    if (transform != null) {
-      // Clone so later in-place mutation of the caller's matrix cannot skew
-      // the node behind the diff's back.
-      _node.localTransform = transform.clone();
-      return;
-    }
-    _node.setLocalTransformTrs(
-      DecomposedTransform(
-        translation: widget.position?.clone() ?? Vector3.zero(),
-        rotation: widget.rotation?.clone() ?? Quaternion.identity(),
-        scale: widget.scale?.clone() ?? Vector3(1.0, 1.0, 1.0),
-      ),
-    );
-  }
-
-  /// Identity-diffs the declared component list against what is attached:
-  /// removed instances detach, added instances attach. Order changes alone
-  /// are ignored (attach order is not semantic). An unchanged list instance
-  /// (the common rebuild) skips the scan entirely.
-  void _syncComponents() {
-    final declared = widget.components;
-    if (identical(declared, _declaredComponents)) return;
-    _declaredComponents = declared;
-    for (final component in _appliedComponents) {
-      if (!declared.any((c) => identical(c, component))) {
-        _node.removeComponent(component);
-      }
-    }
-    for (final component in declared) {
-      if (!_appliedComponents.any((c) => identical(c, component))) {
-        _node.addComponent(component);
-      }
-    }
-    _appliedComponents = List.of(declared);
-  }
-
-  void _syncController() {
-    final controller = widget.controller;
-    if (identical(controller, _controller)) return;
-    if (identical(_controller?._state, this)) {
-      _controller?._state = null;
-    }
-    _controller = controller;
-    controller?._state = this;
-  }
-
-  /// Attaches the node under the parent resolved from context, moving it if
-  /// the parent changed. Called from build, where inherited dependencies are
-  /// registered, so scope changes rebuild us and re-sync.
-  void _syncParent(BuildContext context) {
-    final parent = _resolveParent(context);
-    if (identical(parent, _attachedTo)) return;
-    _detach();
-    parent.add(_node);
-    _attachedTo = parent;
-  }
-
-  void _detach() {
-    final attachedTo = _attachedTo;
-    if (attachedTo != null) {
-      attachedTo.remove(_node);
-      _attachedTo = null;
-    }
+  @override
+  void didUpdateWidget(T oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _binding.update(widget._props);
   }
 
   @override
   void deactivate() {
     // Leave the scene while off the element tree; build re-attaches on
     // reinsertion (GlobalKey moves), dispose follows otherwise.
-    _detach();
+    _binding.detach();
     super.deactivate();
   }
 
   @override
   void dispose() {
-    // Detach the declared components so their onDetach cleanup runs and the
-    // instances are reusable (a stable component instance declared by a
-    // conditional subtree must attach again on the next mount).
-    for (final component in _appliedComponents) {
-      _node.removeComponent(component);
-    }
-    _appliedComponents = const [];
-    _declaredComponents = const [];
-    if (identical(_controller?._state, this)) {
-      _controller?._state = null;
-    }
+    _binding.dispose();
     super.dispose();
   }
 
+  /// Attaches the node under the parent resolved from context, moving it if
+  /// the parent changed. Called from build, where inherited dependencies are
+  /// registered, so scope changes rebuild us and re-sync.
   Widget buildHost(BuildContext context) {
-    _syncParent(context);
+    _binding.attachTo(_resolveParent(context));
     return _SceneParentScope(
       parent: _node,
       child: _NodeChildHost(children: _children),
@@ -424,12 +306,6 @@ class SceneNode extends _SceneNodeWidgetBase {
 }
 
 class _SceneNodeState extends State<SceneNode> with _NodeLifecycle<SceneNode> {
-  @override
-  void didUpdateWidget(SceneNode oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    didUpdateProps(oldWidget);
-  }
-
   @override
   Widget build(BuildContext context) => buildHost(context);
 }
@@ -487,26 +363,13 @@ class _SceneMeshState extends State<SceneMesh> with _NodeLifecycle<SceneMesh> {
   @override
   void initState() {
     super.initState();
-    _node.mesh = _buildMesh();
-  }
-
-  Mesh _buildMesh() {
-    final lines = widget.edges?.primitiveFor(widget.geometry);
-    if (lines == null) return Mesh(widget.geometry, widget.material);
-    return Mesh.primitives(
-      primitives: [MeshPrimitive(widget.geometry, widget.material), lines],
-    );
+    _binding.setMesh(widget.geometry, widget.material, edges: widget.edges);
   }
 
   @override
   void didUpdateWidget(SceneMesh oldWidget) {
     super.didUpdateWidget(oldWidget);
-    didUpdateProps(oldWidget);
-    if (!identical(widget.geometry, oldWidget.geometry) ||
-        !identical(widget.material, oldWidget.material) ||
-        widget.edges != oldWidget.edges) {
-      _node.mesh = _buildMesh();
-    }
+    _binding.setMesh(widget.geometry, widget.material, edges: widget.edges);
   }
 
   @override
@@ -535,390 +398,19 @@ class SceneNodeHost extends StatefulWidget {
 }
 
 class _SceneNodeHostState extends State<SceneNodeHost> {
-  Node? _attachedTo;
-
-  void _syncParent(BuildContext context) {
-    final parent = _resolveParent(context);
-    if (identical(parent, _attachedTo)) return;
-    _detach(widget.node);
-    parent.add(widget.node);
-    _attachedTo = parent;
-  }
-
-  void _detach(Node node) {
-    final attachedTo = _attachedTo;
-    if (attachedTo != null) {
-      attachedTo.remove(node);
-      _attachedTo = null;
-    }
-  }
-
-  @override
-  void didUpdateWidget(SceneNodeHost oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!identical(widget.node, oldWidget.node)) {
-      _detach(oldWidget.node);
-    }
-  }
+  final SceneNodeHostBinding _binding = SceneNodeHostBinding();
 
   @override
   void deactivate() {
-    _detach(widget.node);
+    _binding.detach();
     super.deactivate();
   }
 
   @override
   Widget build(BuildContext context) {
-    _syncParent(context);
+    _binding.attach(widget.node, _resolveParent(context));
     return const SizedBox.shrink();
   }
-}
-
-/// Describes where a [SceneModel] loads its model bytes from.
-///
-/// Mirrors the `ImageProvider` pattern: the widget diffs sources by
-/// [cacheKey], so rebuilding with an equal-keyed source does not reload.
-/// Built-in sources are [AssetModelSource] and [MemoryModelSource]; apps
-/// with custom transports (network, local cache) subclass this or download
-/// bytes themselves and wrap them in a [MemoryModelSource].
-/// {@category Widgets}
-abstract class SceneModelSource {
-  const SceneModelSource();
-
-  /// Identifies the model. A rebuild whose source has the same key keeps the
-  /// loaded model; a different key discards it and loads the new source.
-  String get cacheKey;
-
-  /// Loads the model's `.glb` bytes.
-  Future<Uint8List> load();
-
-  /// Loads and imports the model, producing the shared template node tree.
-  ///
-  /// The default imports [load]'s bytes as a `.glb`. Override to import
-  /// through another pipeline (or, in tests, to produce a hand-built tree
-  /// with no GPU).
-  ///
-  /// A [SceneModel] calls this inside `runWithLoadControl`, so the engine's
-  /// loaders stop when the last widget showing the model goes away, and
-  /// report progress, with nothing passed here. A source doing work of its
-  /// own, a download say, reads [LoadCancelToken.current] to stop it too.
-  Future<Node> createNode() async => Node.fromGlbBytes(await load());
-}
-
-/// Loads a `.glb` model from the asset bundle.
-/// {@category Widgets}
-class AssetModelSource extends SceneModelSource {
-  const AssetModelSource(this.assetPath);
-
-  /// The bundle path of the `.glb` asset.
-  final String assetPath;
-
-  @override
-  String get cacheKey => 'asset:$assetPath';
-
-  @override
-  Future<Uint8List> load() async {
-    final data = await rootBundle.load(assetPath);
-    return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
-  }
-}
-
-/// Wraps already-loaded `.glb` bytes, for models fetched by the app (a
-/// network download, a local cache, generated content).
-///
-/// [key] must uniquely identify the bytes; the widget reloads when the key
-/// changes, not when the buffer instance does. The buffer stays referenced
-/// while the widget is mounted, since an unmount/remount cycle re-imports
-/// from it after the shared template is evicted.
-/// {@category Widgets}
-class MemoryModelSource extends SceneModelSource {
-  const MemoryModelSource(this.bytes, {required this.key});
-
-  /// The `.glb` file contents.
-  final Uint8List bytes;
-
-  /// Uniquely identifies [bytes] for diffing.
-  final String key;
-
-  @override
-  String get cacheKey => 'memory:$key';
-
-  @override
-  Future<Uint8List> load() async => bytes;
-}
-
-/// Declares the playback state of one of a [SceneModel]'s imported
-/// animations.
-///
-/// An immutable value: rebuild with different values and the widget applies
-/// the differences to the underlying [AnimationClip] as plain property
-/// writes, so [weight] and [speed] can be driven by ordinary Flutter
-/// animations (a `TweenAnimationBuilder` cross-fading two clips' weights,
-/// for example). Clips for the same [name] persist across rebuilds; a spec
-/// that disappears from [SceneModel.animations] stops its clip.
-///
-/// A one-shot spec ([loop] false) whose [playing] flips from false to true
-/// restarts from the beginning; a looping spec resumes.
-/// {@category Widgets}
-@immutable
-class SceneAnimationSpec {
-  const SceneAnimationSpec(
-    this.name, {
-    this.playing = true,
-    this.loop = true,
-    this.weight = 1.0,
-    this.speed = 1.0,
-  });
-
-  /// The imported animation's name.
-  final String name;
-
-  /// Whether the clip advances. Pausing keeps the current playback time.
-  final bool playing;
-
-  /// Whether the clip wraps at the end instead of pausing.
-  final bool loop;
-
-  /// Blend weight in `[0, 1]`; clips driving the same node property are
-  /// weight-blended and normalized by the engine when their sum exceeds one.
-  final double weight;
-
-  /// Playback rate multiplier (negative plays in reverse).
-  final double speed;
-
-  @override
-  bool operator ==(Object other) =>
-      other is SceneAnimationSpec &&
-      other.name == name &&
-      other.playing == playing &&
-      other.loop == loop &&
-      other.weight == weight &&
-      other.speed == speed;
-
-  @override
-  int get hashCode => Object.hash(name, playing, loop, weight, speed);
-}
-
-/// Applies [SceneAnimationSpec]s to a model root's animation clips: creates
-/// clips lazily by name, diffs spec fields onto them, and stops clips whose
-/// specs disappear. Kept separate from the widget so it is testable without
-/// a GPU import.
-@internal
-class SceneAnimationBinder {
-  final Map<String, AnimationClip> _clips = {};
-  final Set<String> _warnedUnknown = {};
-  Map<String, SceneAnimationSpec> _applied = const {};
-  Node? _modelRoot;
-
-  /// The clips created so far, keyed by animation name.
-  Map<String, AnimationClip> get clips => Map.unmodifiable(_clips);
-
-  /// Targets [modelRoot] (or null to unbind), clearing all clip state.
-  void bind(Node? modelRoot) {
-    _modelRoot = modelRoot;
-    _clips.clear();
-    _warnedUnknown.clear();
-    _applied = const {};
-  }
-
-  /// Diffs [specs] against the previously applied set.
-  void apply(List<SceneAnimationSpec> specs) {
-    final root = _modelRoot;
-    if (root == null) return;
-    final wanted = {for (final spec in specs) spec.name};
-    for (final entry in _clips.entries) {
-      if (!wanted.contains(entry.key)) {
-        // Stopping is not enough: the player blends every registered clip
-        // regardless of playing, so a lingering clip would keep posing the
-        // model at its first frame and dilute the remaining weights.
-        entry.value.stop();
-        root.removeAnimationClip(entry.value);
-      }
-    }
-    _clips.removeWhere((name, _) => !wanted.contains(name));
-    for (final spec in specs) {
-      var clip = _clips[spec.name];
-      if (clip == null) {
-        final animation = root.findAnimationByName(spec.name);
-        if (animation == null) {
-          if (_warnedUnknown.add(spec.name)) {
-            debugPrint(
-              'SceneModel: unknown animation "${spec.name}" (available: '
-              '${root.parsedAnimations.map((a) => a.name).toList()}).',
-            );
-          }
-          continue;
-        }
-        clip = root.createAnimationClip(animation);
-        _clips[spec.name] = clip;
-      }
-      final previous = _applied[spec.name];
-      clip.loop = spec.loop;
-      clip.weight = spec.weight;
-      clip.playbackTimeScale = spec.speed;
-      if (spec.playing) {
-        // A one-shot re-triggered after finishing (or after an explicit
-        // pause) restarts; a looping clip just resumes.
-        final restarted = previous != null && !previous.playing;
-        if (restarted && !spec.loop) {
-          clip.replay();
-        } else {
-          clip.play();
-        }
-      } else {
-        clip.pause();
-      }
-    }
-    _applied = {for (final spec in specs) spec.name: spec};
-  }
-}
-
-/// Ties a [SceneModel]'s load into an enclosing view's reveal gate (the
-/// `loading`/`warmUp` machinery): [register] arms a completer against the
-/// gate group once, and [settle] resolves it, so a gated [SceneView] stays
-/// on its loading widget until declarative models are mounted.
-///
-/// [settle] only completes the gate when called for the generation that is
-/// still current. Without that check, a load whose source changed while it
-/// was still in flight could have its stale, superseded attempt complete
-/// the gate in a `finally` block after the fact, revealing (or warming up)
-/// the view before the replacement load that the widget actually settled on
-/// has finished. [forceSettle] (used on dispose, where no later generation
-/// will ever run) completes it unconditionally.
-///
-/// Kept separate from the widget so this generation-safety invariant is
-/// testable without a GPU-backed [Scene].
-@internal
-class SceneModelLoadGate {
-  Completer<void>? _completer;
-  bool _armed = false;
-
-  /// Arms the gate against [group] the first time this is called; later
-  /// calls no-op, matching the once-only "first load" gate contract. A null
-  /// [group] (no enclosing gated view) also no-ops. [alreadySettled] marks
-  /// the gate complete immediately, for a load that resolved before the
-  /// gate was armed (a warm cache).
-  void register(ResourceGroup? group, {required bool alreadySettled}) {
-    if (_armed) return;
-    _armed = true;
-    if (group == null) return;
-    final completer = Completer<void>();
-    _completer = completer;
-    if (alreadySettled) completer.complete();
-    group.add(completer.future);
-  }
-
-  /// Completes the gate if [generation] is still [currentGeneration];
-  /// otherwise a stale generation's completion is silently dropped.
-  void settle(int generation, int currentGeneration) {
-    if (generation != currentGeneration) return;
-    forceSettle();
-  }
-
-  /// Completes the gate unconditionally (idempotent).
-  void forceSettle() {
-    final completer = _completer;
-    if (completer != null && !completer.isCompleted) {
-      completer.complete();
-    }
-  }
-}
-
-/// A refcounted template per [SceneModelSource.cacheKey]: bytes are loaded
-/// and imported once, and each [SceneModel] instance mounts a [Node.clone]
-/// of the shared template (geometry, textures, and materials stay shared;
-/// primitives, skins, and the variants component are per instance). The
-/// entry is evicted when the last user releases it.
-///
-/// [acquire] returns a lease tied to the specific entry it incremented, not
-/// just the cache key: after a hot-reload evict + reacquire, an older lease
-/// and the current entry can share a cache key while being different
-/// objects, and a release must not decrement (or evict) whichever entry a
-/// later acquire happened to install under that key.
-class _ModelTemplateCache {
-  static final Map<String, _ModelTemplateEntry> _entries = {};
-
-  static _ModelTemplateLease acquire(SceneModelSource source) {
-    final cacheKey = source.cacheKey;
-    final entry = _entries.putIfAbsent(cacheKey, () {
-      final newEntry = _ModelTemplateEntry();
-      newEntry.template = _import(source, cacheKey, newEntry);
-      return newEntry;
-    });
-    entry.refCount++;
-    return _ModelTemplateLease._(entry, cacheKey);
-  }
-
-  static Future<Node> _import(
-    SceneModelSource source,
-    String cacheKey,
-    _ModelTemplateEntry entry,
-  ) async {
-    try {
-      return await runWithLoadControl(
-        source.createNode,
-        cancelToken: entry.cancelToken,
-        onProgress: (progress) => entry.progress.value = progress,
-      );
-    } catch (_) {
-      // Evict so a later mount retries instead of caching the failure. Only
-      // if this entry is still the one installed for the key: a hot reload
-      // may have already evicted and reacquired it, and that replacement
-      // must not be torn down by this stale import's failure.
-      if (identical(_entries[cacheKey], entry)) {
-        _entries.remove(cacheKey);
-      }
-      rethrow;
-    }
-  }
-
-  /// Drops the entry for [cacheKey] so the next acquire re-imports. Live
-  /// holders keep their clones; their later releases become no-ops.
-  static void evict(String cacheKey) => _entries.remove(cacheKey);
-
-  // TODO(model-cache-keepalive): eviction is immediate at refcount zero, so
-  // an unmount/remount cycle (a list scrolling a model off and back)
-  // re-imports from scratch; add a small keep-alive or unify with the
-  // SceneRegistry template cache.
-  static void release(_ModelTemplateLease lease) {
-    // A lease given up while its import ran is released at once, and again
-    // when the import's future settles.
-    if (lease._released) return;
-    lease._released = true;
-    final entry = lease._entry;
-    entry.refCount--;
-    if (entry.refCount > 0) return;
-    // Nobody is left to show it, so an import still running stops. One that
-    // already finished ignores the cancel.
-    entry.cancelToken.cancel();
-    if (identical(_entries[lease._cacheKey], entry)) {
-      _entries.remove(lease._cacheKey);
-    }
-  }
-}
-
-/// An [_ModelTemplateCache.acquire] handle bound to the entry it
-/// incremented, so [_ModelTemplateCache.release] always affects that same
-/// entry even if the cache has since evicted and reacquired a different one
-/// under the same cache key.
-class _ModelTemplateLease {
-  _ModelTemplateLease._(this._entry, this._cacheKey);
-  final _ModelTemplateEntry _entry;
-  final String _cacheKey;
-  bool _released = false;
-  Future<Node> get template => _entry.template;
-  ValueListenable<LoadProgress?> get progress => _entry.progress;
-}
-
-class _ModelTemplateEntry {
-  late final Future<Node> template;
-  int refCount = 0;
-
-  // Cancelled when the last lease is released.
-  final LoadCancelToken cancelToken = LoadCancelToken();
-
-  // The import's latest report, shared by every widget waiting on it.
-  final ValueNotifier<LoadProgress?> progress = ValueNotifier(null);
 }
 
 /// A declarative imported model: loads a `.glb` and mounts it as a node.
@@ -1001,7 +493,8 @@ class SceneModel extends _SceneNodeWidgetBase {
   /// Clears the shared model template cache (tests only).
   @visibleForTesting
   static void debugClearModelTemplateCache() =>
-      _ModelTemplateCache._entries.clear();
+      // ignore: invalid_use_of_visible_for_testing_member
+      SceneModelBinding.debugClearTemplateCache();
 
   /// Evicts the shared model template cache entry for [cacheKey], as a hot
   /// reload would, without going through the asset hot-reload machinery
@@ -1009,7 +502,8 @@ class SceneModel extends _SceneNodeWidgetBase {
   /// same key installs a new entry alongside them.
   @visibleForTesting
   static void debugEvictModelTemplateCache(String cacheKey) =>
-      _ModelTemplateCache.evict(cacheKey);
+      // ignore: invalid_use_of_visible_for_testing_member
+      SceneModelBinding.debugEvictTemplate(cacheKey);
 
   /// Where the model bytes come from. Diffed by [SceneModelSource.cacheKey].
   final SceneModelSource source;
@@ -1040,213 +534,59 @@ class SceneModel extends _SceneNodeWidgetBase {
   /// removed or given another source.
   final LoadProgressCallback? onProgress;
 
+  SceneModelProps get _modelProps => SceneModelProps(
+    source: source,
+    variant: variant,
+    animations: animations,
+    onLoaded: onLoaded,
+    onProgress: onProgress,
+  );
+
   @override
   State<SceneModel> createState() => _SceneModelState();
 }
 
 class _SceneModelState extends State<SceneModel>
     with _NodeLifecycle<SceneModel> {
-  Node? _modelRoot;
-  Object? _loadError;
-  int _loadGeneration = 0;
-  _ModelTemplateLease? _heldTemplateLease;
-  _ModelTemplateLease? _pendingTemplateLease;
-  bool _warnedUnknownVariant = false;
-  final SceneAnimationBinder _animations = SceneAnimationBinder();
-
-  // Ties this widget's load into the enclosing SceneView's reveal gate (the
-  // loading/warmUp machinery), so a gated view stays on its loading widget
-  // until declarative models are mounted. Registered once, on first build.
-  final SceneModelLoadGate _loadGate = SceneModelLoadGate();
+  late final SceneModelBinding _model = SceneModelBinding(
+    node: _node,
+    onChanged: () {
+      if (mounted) setState(() {});
+    },
+  );
 
   @override
   List<Widget> get _children => [
     ...widget.children,
-    if (_modelRoot == null && _loadError == null && widget.placeholder != null)
+    if (_model.isLoading && widget.placeholder != null)
       Builder(builder: widget.placeholder!),
-    if (_loadError != null && widget.error != null)
-      Builder(builder: (context) => widget.error!(context, _loadError!)),
+    if (_model.error != null && widget.error != null)
+      Builder(builder: (context) => widget.error!(context, _model.error!)),
   ];
 
   @override
   void initState() {
     super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final generation = ++_loadGeneration;
-    final source = widget.source;
-    final lease = _ModelTemplateCache.acquire(source);
-    void reportProgress() {
-      final progress = lease.progress.value;
-      if (progress == null || generation != _loadGeneration) return;
-      widget.onProgress?.call(progress);
-    }
-
-    lease.progress.addListener(reportProgress);
-    // An import already under way has reported before this widget listened.
-    reportProgress();
-    _pendingTemplateLease = lease;
-    try {
-      final template = await lease.template;
-      if (identical(_pendingTemplateLease, lease)) _pendingTemplateLease = null;
-      if (!mounted || generation != _loadGeneration) {
-        _ModelTemplateCache.release(lease);
-        return;
-      }
-      // Each widget mounts its own clone of the shared template; heavy GPU
-      // resources stay shared, primitives/skins are per instance, and
-      // components come along through Component.cloneFor plus the variants
-      // rebind.
-      final modelRoot = template.clone();
-      MaterialsVariantsComponent.rebindClone(template, modelRoot);
-      _node.add(modelRoot);
-      _heldTemplateLease = lease;
-      setState(() {
-        _modelRoot = modelRoot;
-        _loadError = null;
-      });
-      _applyVariant();
-      _animations.bind(modelRoot);
-      _animations.apply(widget.animations);
-      _registerHotReload(source, modelRoot);
-      widget.onLoaded?.call(modelRoot);
-    } catch (e) {
-      // A throw before the handoff to _heldTemplateLease means nothing else
-      // will ever release this lease (_import's evict only removes the
-      // entry, never this refcount). A throw after the handoff (post-mount
-      // work like an onLoaded callback) lands here too, and there dispose
-      // releases the held lease, so releasing again would double-count a
-      // shared entry.
-      if (identical(_pendingTemplateLease, lease)) _pendingTemplateLease = null;
-      if (!identical(_heldTemplateLease, lease)) {
-        _ModelTemplateCache.release(lease);
-      }
-      // A cancelled load is one this widget gave up on, not a failure.
-      if (!mounted || generation != _loadGeneration) {
-        return;
-      }
-      setState(() => _loadError = e);
-    } finally {
-      lease.progress.removeListener(reportProgress);
-      // Only the generation that is still current settles the once-only
-      // gate: a stale generation finishing after a source change (or
-      // dispose, which bumps the generation itself) must not complete the
-      // gate on the current generation's behalf and reveal the view early.
-      _loadGate.settle(generation, _loadGeneration);
-    }
-  }
-
-  // Asset-sourced models participate in asset hot reload: when the .glb's
-  // bytes change, the shared template is evicted and this instance reloads
-  // in place. Debug only (the coordinator no-ops otherwise). The closure
-  // holds this state weakly so a dead widget cannot pin itself (the
-  // registration itself is dropped once the model root is collected).
-  void _registerHotReload(SceneModelSource source, Node modelRoot) {
-    if (source is! AssetModelSource) return;
-    final weakState = WeakReference<_SceneModelState>(this);
-    HotReloadCoordinator.instance.registerScene(
-      modelRoot,
-      assetKey: source.assetPath,
-      onReload: () async {
-        _ModelTemplateCache.evict(source.cacheKey);
-        final state = weakState.target;
-        if (state == null || !state.mounted) return;
-        state.setState(state._resetModel);
-        await state._load();
-      },
-    );
-  }
-
-  void _registerLoadGate(BuildContext context) {
-    final group = SceneScope.maybeOf(context)?.internalChildLoads;
-    // Already-settled loads (a warm cache) register a completed future, so
-    // the gate never waits on them.
-    _loadGate.register(
-      group,
-      alreadySettled: _modelRoot != null || _loadError != null,
-    );
-  }
-
-  void _releaseTemplate() {
-    final held = _heldTemplateLease;
-    if (held != null) {
-      _ModelTemplateCache.release(held);
-      _heldTemplateLease = null;
-    }
-    // A load still running is given up now, not when it finishes, so an
-    // import nobody else waits on stops.
-    final pending = _pendingTemplateLease;
-    if (pending != null) {
-      _ModelTemplateCache.release(pending);
-      _pendingTemplateLease = null;
-    }
-  }
-
-  void _resetModel() {
-    _loadGeneration++;
-    final modelRoot = _modelRoot;
-    if (modelRoot != null) {
-      _node.remove(modelRoot);
-    }
-    _releaseTemplate();
-    _animations.bind(null);
-    _modelRoot = null;
-    _loadError = null;
-  }
-
-  @override
-  void dispose() {
-    _resetModel();
-    // Unconditional: disposal means no later generation will ever run to
-    // settle the gate itself, so it must complete now regardless of which
-    // generation was in flight.
-    _loadGate.forceSettle();
-    super.dispose();
-  }
-
-  void _applyVariant() {
-    final modelRoot = _modelRoot;
-    if (modelRoot == null) return;
-    final variant = widget.variant;
-    for (final component in MaterialsVariantsComponent.allOf(modelRoot)) {
-      if (variant != null && !component.variants.contains(variant)) {
-        if (!_warnedUnknownVariant) {
-          _warnedUnknownVariant = true;
-          debugPrint(
-            'SceneModel: unknown material variant "$variant" '
-            '(available: ${component.variants}); keeping defaults.',
-          );
-        }
-        component.select(null);
-        continue;
-      }
-      component.select(variant);
-    }
+    _model.update(widget._modelProps);
   }
 
   @override
   void didUpdateWidget(SceneModel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    didUpdateProps(oldWidget);
-    if (widget.source.cacheKey != oldWidget.source.cacheKey) {
-      setState(_resetModel);
-      _load();
-      return;
-    }
-    if (widget.variant != oldWidget.variant) {
-      _warnedUnknownVariant = false;
-      _applyVariant();
-    }
-    if (!listEquals(widget.animations, oldWidget.animations)) {
-      _animations.apply(widget.animations);
-    }
+    _model.update(widget._modelProps);
+  }
+
+  @override
+  void dispose() {
+    _model.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    _registerLoadGate(context);
+    // Ties this model's load into the enclosing SceneView's reveal gate (the
+    // loading/warmUp machinery). Registered once, on first build.
+    _model.registerLoadGate(SceneScope.maybeOf(context)?.internalChildLoads);
     return buildHost(context);
   }
 }

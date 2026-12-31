@@ -92,8 +92,11 @@ material)`; `Mesh.clone()` (shallow, shares geometry+material); `Mesh.localBound
   free flight; `moveVertical: false` = grounded first-person; `look`, `setMoveInput`, `forward`, `right`), `FollowCameraController`
   (third-person easing behind `followTarget` node; `orbitBy`/`dollyBy`, `forward`, `right`). All ease with frame-rate
   independent `smoothing` (settle seconds), clamp pitch short of vertical, and write the node via
-  `lookAtFrom`. Wire input with the `CameraControls({required controller, enabled, autofocus, child})`
-  widget (Focus + gestures + wheel); `SceneView` has no camera-input params by design.
+  `lookAtFrom`. Their input methods take `vector_math` types (`look(Vector2)`, `panBy(Vector2)`), not
+  Flutter's, and keys are `KeyUsage` physical positions; convert an `Offset` with `toVector2()`. Wire
+  input with the `CameraControls({required controller, enabled, autofocus, child})` widget (Focus +
+  gestures + wheel); `SceneView` has no camera-input params by design. A controller still easing
+  keeps an on-demand view drawing by itself.
 - `ModelViewer.asset(path)` / `.network(url)` / `.memory(bytes, cacheKey:)` shows ONE model with no scene, camera,
   or light to set up (product pages, configurators). It frames the model once at load, orbits, draws only on change,
   and leaves an enclosing scroll view its scroll. `ModelViewerController` (`animateTo(ModelView)`, `reframe`,

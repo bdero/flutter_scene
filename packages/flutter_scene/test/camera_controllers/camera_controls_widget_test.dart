@@ -5,18 +5,19 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vector_math/vector_math.dart' show Vector2;
 
 class _RecordingController extends CameraController {
   Offset dragTotal = Offset.zero;
-  final List<LogicalKeyboardKey> keysDown = [];
+  final List<int> keysDown = [];
   bool released = false;
 
   @override
-  void handleDragUpdate(Offset delta) => dragTotal += delta;
+  void handleDragUpdate(Vector2 delta) => dragTotal += delta.toOffset();
 
   @override
-  bool handleKeyEvent(KeyEvent event) {
-    if (event is KeyDownEvent) keysDown.add(event.logicalKey);
+  bool handleKeyEvent(int usage, {required bool isDown}) {
+    if (isDown) keysDown.add(usage);
     return true;
   }
 
@@ -58,7 +59,7 @@ void main() {
     await tester.pump(); // let autofocus settle
 
     await tester.sendKeyEvent(LogicalKeyboardKey.keyW);
-    expect(controller.keysDown, contains(LogicalKeyboardKey.keyW));
+    expect(controller.keysDown, contains(KeyUsage.keyW));
   });
 
   testWidgets('ignores input when disabled', (tester) async {

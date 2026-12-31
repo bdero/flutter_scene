@@ -30,13 +30,6 @@ export 'src/flutter/canvas_presenter.dart'
 export 'src/flutter/flutter_host.dart' show FlutterScene;
 export 'src/flutter/image_helpers.dart'
     show gpuTextureFromImage, imageFromAsset, imageFromBytes;
-export 'src/camera_controllers/camera_controller.dart' show CameraController;
-export 'src/camera_controllers/fly_camera_controller.dart'
-    show FlyCameraController;
-export 'src/camera_controllers/follow_camera_controller.dart'
-    show FollowCameraController;
-export 'src/camera_controllers/orbit_camera_controller.dart'
-    show OrbitCameraController;
 export 'src/components/semantics_component.dart' show SemanticsComponent;
 export 'src/components/widget_component.dart' show WidgetComponent, WidgetInput;
 export 'src/texture/external_texture.dart'
@@ -45,17 +38,7 @@ export 'src/scene_pointer.dart' show ScenePointer;
 export 'src/widget_texture.dart'
     show WidgetTexture, WidgetTextureController, WidgetUpdatePolicy;
 export 'src/widgets/declarative.dart'
-    show
-        AssetModelSource,
-        MemoryModelSource,
-        SceneAnimationSpec,
-        SceneMesh,
-        SceneModel,
-        SceneModelSource,
-        SceneNode,
-        SceneNodeController,
-        SceneNodeHost,
-        SceneSubtree;
+    show SceneMesh, SceneModel, SceneNode, SceneNodeHost, SceneSubtree;
 export 'src/widgets/camera_controls.dart' show CameraControls, WheelZoom;
 export 'src/widgets/model_viewer/model_hotspot.dart' show ModelHotspot;
 export 'src/widgets/model_viewer/model_view.dart' show ModelView;
@@ -71,12 +54,10 @@ export 'src/widgets/model_viewer/network_model_source.dart'
 export 'src/widgets/render_texture_view.dart' show RenderTextureView;
 export 'src/widgets/scene_view.dart'
     show
-        ReducedMotionPolicy,
         SceneCameraBuilder,
         SceneErrorBuilder,
         SceneLoadingBuilder,
         ScenePresentation,
-        SceneRenderMode,
         SceneScope,
         SceneTickCallback,
         SceneView,

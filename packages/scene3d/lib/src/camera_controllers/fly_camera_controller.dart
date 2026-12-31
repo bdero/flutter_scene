@@ -1,9 +1,9 @@
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart';
 import 'package:vector_math/vector_math.dart';
 
-import 'package:flutter_scene/src/camera_controllers/camera_controller.dart';
+import 'package:scene3d/src/camera_controllers/camera_controller.dart';
+import 'package:scene3d/src/input/key_usage.dart';
 
 /// A free-look flying camera: drag to look, WASD to move on the look plane
 /// (strafing ignores pitch so looking down does not drift into the floor),
@@ -14,8 +14,8 @@ import 'package:flutter_scene/src/camera_controllers/camera_controller.dart';
 /// for a grounded first-person camera: Q/E are ignored and forward/back stays
 /// horizontal.
 ///
-/// Attach it to a node that also carries a [CameraComponent]. Drive it with a
-/// [CameraControls] widget, or call [look] and set the move keys directly.
+/// Attach it to a node that also carries a [CameraComponent]. A view forwards
+/// its input here, or call [look] and [setMoveInput] directly.
 /// {@category Scene graph}
 class FlyCameraController extends CameraController {
   /// Creates a fly controller starting at [position] with the given [yaw] and
@@ -39,16 +39,17 @@ class FlyCameraController extends CameraController {
 
   static const double _defaultPitchLimit = 1.5; // ~86 degrees
 
-  /// The movement keys this controller consumes.
-  static final Set<LogicalKeyboardKey> moveKeys = {
-    LogicalKeyboardKey.keyW,
-    LogicalKeyboardKey.keyA,
-    LogicalKeyboardKey.keyS,
-    LogicalKeyboardKey.keyD,
-    LogicalKeyboardKey.keyQ,
-    LogicalKeyboardKey.keyE,
-    LogicalKeyboardKey.shiftLeft,
-    LogicalKeyboardKey.shiftRight,
+  /// The movement keys this controller consumes, as [KeyUsage]s. They are
+  /// physical positions, so the cluster stays in place on every layout.
+  static const Set<int> moveKeys = {
+    KeyUsage.keyW,
+    KeyUsage.keyA,
+    KeyUsage.keyS,
+    KeyUsage.keyD,
+    KeyUsage.keyQ,
+    KeyUsage.keyE,
+    KeyUsage.shiftLeft,
+    KeyUsage.shiftRight,
   };
 
   /// Movement speed, world units per second.
@@ -75,7 +76,7 @@ class FlyCameraController extends CameraController {
   double _yawGoal;
   double _pitch;
   double _pitchGoal;
-  final Set<LogicalKeyboardKey> _heldKeys = {};
+  final Set<int> _heldKeys = {};
   final Vector3 _velocity = Vector3.zero();
 
   // Held until changed, and summed with the held keys so either can drive the
@@ -119,25 +120,24 @@ class FlyCameraController extends CameraController {
 
   /// Rotates the view by a drag delta (logical pixels). Horizontal drags turn,
   /// vertical drags pitch (clamped short of vertical).
-  void look(Offset delta) {
-    _yawGoal -= delta.dx * lookSensitivity;
-    _pitchGoal = (_pitchGoal - delta.dy * lookSensitivity).clamp(
+  void look(Vector2 delta) {
+    _yawGoal -= delta.x * lookSensitivity;
+    _pitchGoal = (_pitchGoal - delta.y * lookSensitivity).clamp(
       -pitchLimit,
       pitchLimit,
     );
   }
 
   @override
-  void handleDragUpdate(Offset delta) => look(delta);
+  void handleDragUpdate(Vector2 delta) => look(delta);
 
   @override
-  bool handleKeyEvent(KeyEvent event) {
-    final key = event.logicalKey;
-    if (!moveKeys.contains(key)) return false;
-    if (event is KeyDownEvent || event is KeyRepeatEvent) {
-      _heldKeys.add(key);
-    } else if (event is KeyUpEvent) {
-      _heldKeys.remove(key);
+  bool handleKeyEvent(int usage, {required bool isDown}) {
+    if (!moveKeys.contains(usage)) return false;
+    if (isDown) {
+      _heldKeys.add(usage);
+    } else {
+      _heldKeys.remove(usage);
     }
     return true;
   }
@@ -152,6 +152,15 @@ class FlyCameraController extends CameraController {
   }
 
   @override
+  bool get requiresContinuousTick =>
+      _heldKeys.isNotEmpty ||
+      _moveInput.length2 > 0 ||
+      _elevateInput != 0 ||
+      _velocity.length2 > 1e-8 ||
+      isSettling(_yaw, _yawGoal) ||
+      isSettling(_pitch, _pitchGoal);
+
+  @override
   void update(double deltaSeconds) {
     final dt = clampDeltaSeconds(deltaSeconds);
     final lookR = smoothingResponse(dt);
@@ -164,13 +173,13 @@ class FlyCameraController extends CameraController {
     var alongForward = _moveInput.y;
     var alongRight = _moveInput.x;
     var alongUp = moveVertical ? _elevateInput : 0.0;
-    if (_heldKeys.contains(LogicalKeyboardKey.keyW)) alongForward += 1.0;
-    if (_heldKeys.contains(LogicalKeyboardKey.keyS)) alongForward -= 1.0;
-    if (_heldKeys.contains(LogicalKeyboardKey.keyD)) alongRight += 1.0;
-    if (_heldKeys.contains(LogicalKeyboardKey.keyA)) alongRight -= 1.0;
+    if (_heldKeys.contains(KeyUsage.keyW)) alongForward += 1.0;
+    if (_heldKeys.contains(KeyUsage.keyS)) alongForward -= 1.0;
+    if (_heldKeys.contains(KeyUsage.keyD)) alongRight += 1.0;
+    if (_heldKeys.contains(KeyUsage.keyA)) alongRight -= 1.0;
     if (moveVertical) {
-      if (_heldKeys.contains(LogicalKeyboardKey.keyE)) alongUp += 1.0;
-      if (_heldKeys.contains(LogicalKeyboardKey.keyQ)) alongUp -= 1.0;
+      if (_heldKeys.contains(KeyUsage.keyE)) alongUp += 1.0;
+      if (_heldKeys.contains(KeyUsage.keyQ)) alongUp -= 1.0;
     }
     final targetVelocity = Vector3.zero()
       ..addScaled(moveForward, alongForward)
@@ -178,8 +187,8 @@ class FlyCameraController extends CameraController {
       ..addScaled(Vector3(0.0, 1.0, 0.0), alongUp);
     final boosted =
         _boostInput ||
-        _heldKeys.contains(LogicalKeyboardKey.shiftLeft) ||
-        _heldKeys.contains(LogicalKeyboardKey.shiftRight);
+        _heldKeys.contains(KeyUsage.shiftLeft) ||
+        _heldKeys.contains(KeyUsage.shiftRight);
     // Clamp rather than normalize, so an analog push keeps its magnitude while
     // key combinations still top out at full speed.
     final length2 = targetVelocity.length2;

@@ -6,7 +6,6 @@
 import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
@@ -26,12 +25,6 @@ int _settle(OrbitCameraController orbit, {int limit = 2000}) {
   }
   return frames;
 }
-
-KeyDownEvent _down(LogicalKeyboardKey key) => KeyDownEvent(
-  physicalKey: PhysicalKeyboardKey.keyA,
-  logicalKey: key,
-  timeStamp: Duration.zero,
-);
 
 void main() {
   group('pose and goals', () {
@@ -245,7 +238,7 @@ void main() {
       orbit.changes.addListener(() => changes++);
       orbit.orbitBy(0.1, 0.0);
       orbit.dollyBy(1.0);
-      orbit.panBy(const Offset(0.1, 0.0));
+      orbit.panBy(Vector2(0.1, 0.0));
       orbit.azimuthGoal = 1.0;
       orbit.moveTo(polar: 0.2);
       orbit.jumpTo(distance: 3.0);
@@ -274,23 +267,23 @@ void main() {
     test('input notifies, and input a setting turns off does not', () {
       final orbit = _mount(
         OrbitCameraController(panEnabled: false, zoomEnabled: false),
-      ).orbit..viewportSize = const Size(400, 300);
+      ).orbit..viewportSize = const Size2D(400, 300);
       var changes = 0;
       orbit.changes.addListener(() => changes++);
-      orbit.handleDragUpdate(const Offset(10, 0));
+      orbit.handleDragUpdate(Vector2(10, 0));
       expect(changes, 1);
       expect(orbit.azimuthGoal, isNot(0.0));
 
       orbit.handleScroll(120);
-      orbit.handleScaleUpdate(1.2, const Offset(5, 5));
-      orbit.handleSecondaryDragUpdate(const Offset(5, 5));
+      orbit.handleScaleUpdate(1.2, Vector2(5, 5));
+      orbit.handleSecondaryDragUpdate(Vector2(5, 5));
       expect(changes, 1);
       expect(orbit.distanceGoal, 6.0);
       expect(orbit.targetGoal, Vector3.zero());
 
       orbit
         ..orbitEnabled = false
-        ..handleDragUpdate(const Offset(10, 0));
+        ..handleDragUpdate(Vector2(10, 0));
       expect(changes, 1);
       // The intent methods still work.
       orbit.dollyBy(1.0);
@@ -390,7 +383,7 @@ void main() {
             autoRotate: true,
             autoRotateDelay: const Duration(seconds: 3),
           ),
-        ).orbit..viewportSize = const Size(400, 300);
+        ).orbit..viewportSize = const Size2D(400, 300);
         advance(const Duration(seconds: 4));
         for (var i = 0; i < 120; i++) {
           orbit.update(_dt);
@@ -422,12 +415,12 @@ void main() {
             autoRotate: true,
             autoRotateDelay: const Duration(seconds: 3),
           ),
-        ).orbit..viewportSize = const Size(400, 300);
+        ).orbit..viewportSize = const Size2D(400, 300);
         advance(const Duration(seconds: 2));
         orbit.handleScroll(120);
         expect(orbit.autoRotateResumesIn, const Duration(seconds: 3));
         advance(const Duration(seconds: 2));
-        orbit.handleDragUpdate(const Offset(4, 0));
+        orbit.handleDragUpdate(Vector2(4, 0));
         advance(const Duration(seconds: 2));
         expect(orbit.isAutoRotating, isFalse);
         advance(const Duration(seconds: 1));
@@ -521,7 +514,7 @@ void main() {
     final bounds = Aabb3.minMax(Vector3(-3, -1, -1), Vector3(5, 1, 1));
     final radius = (bounds.max - bounds.min).length / 2;
 
-    OrbitCameraController withLens(double fov, Size viewport) {
+    OrbitCameraController withLens(double fov, Size2D viewport) {
       final orbit = OrbitCameraController(maxDistance: 1e6)
         ..viewportSize = viewport;
       Node()
@@ -533,7 +526,7 @@ void main() {
     }
 
     test('fits the sphere to the vertical field of view when wide', () {
-      final orbit = withLens(math.pi / 3, const Size(800, 400));
+      final orbit = withLens(math.pi / 3, const Size2D(800, 400));
       final fit = orbit.frameToFit(bounds, margin: 1.0);
       expect(fit, closeTo(radius / math.sin(math.pi / 6), 1e-9));
       expect(orbit.distanceGoal, fit);
@@ -541,7 +534,7 @@ void main() {
     });
 
     test('fits the narrower horizontal field of view when tall', () {
-      final orbit = withLens(math.pi / 3, const Size(200, 400));
+      final orbit = withLens(math.pi / 3, const Size2D(200, 400));
       final fit = orbit.frameToFit(bounds, margin: 1.0);
       final halfHorizontal = math.atan(math.tan(math.pi / 6) * 0.5);
       expect(fit, closeTo(radius / math.sin(halfHorizontal), 1e-9));
@@ -549,18 +542,18 @@ void main() {
     });
 
     test('a longer lens frames from farther, and margin pads', () {
-      final wide = withLens(1.2, const Size(400, 400)).frameToFit(bounds);
-      final long = withLens(0.3, const Size(400, 400)).frameToFit(bounds);
+      final wide = withLens(1.2, const Size2D(400, 400)).frameToFit(bounds);
+      final long = withLens(0.3, const Size2D(400, 400)).frameToFit(bounds);
       expect(long, greaterThan(wide * 3));
       final padded = withLens(
         0.3,
-        const Size(400, 400),
+        const Size2D(400, 400),
       ).frameToFit(bounds, margin: 1.5);
       expect(padded, closeTo(long / 1.05 * 1.5, 1e-9));
     });
 
     test('an explicit aspect ratio overrides the viewport', () {
-      final orbit = withLens(math.pi / 3, const Size(800, 400));
+      final orbit = withLens(math.pi / 3, const Size2D(800, 400));
       final fit = orbit.frameToFit(bounds, aspectRatio: 0.5, margin: 1.0);
       final halfHorizontal = math.atan(math.tan(math.pi / 6) * 0.5);
       expect(fit, closeTo(radius / math.sin(halfHorizontal), 1e-9));
@@ -577,7 +570,7 @@ void main() {
     });
 
     test('frame keeps its lens-blind rule', () {
-      final orbit = withLens(0.3, const Size(200, 400));
+      final orbit = withLens(0.3, const Size2D(200, 400));
       orbit.frame(bounds);
       expect(orbit.distanceGoal, closeTo(radius * 2 * 1.5, 1e-9));
     });
@@ -606,10 +599,7 @@ void main() {
   group('keyboard', () {
     test('is off by default', () {
       final orbit = _mount(OrbitCameraController()).orbit;
-      expect(
-        orbit.handleKeyEvent(_down(LogicalKeyboardKey.arrowLeft)),
-        isFalse,
-      );
+      expect(orbit.handleKeyEvent(KeyUsage.arrowLeft, isDown: true), isFalse);
       expect(orbit.azimuthGoal, 0.0);
     });
 
@@ -617,23 +607,20 @@ void main() {
       final orbit = _mount(
         OrbitCameraController(keyboardEnabled: true, keyOrbitStep: 0.25),
       ).orbit;
-      expect(
-        orbit.handleKeyEvent(_down(LogicalKeyboardKey.arrowRight)),
-        isTrue,
-      );
+      expect(orbit.handleKeyEvent(KeyUsage.arrowRight, isDown: true), isTrue);
       expect(orbit.azimuthGoal, 0.25);
-      orbit.handleKeyEvent(_down(LogicalKeyboardKey.arrowLeft));
-      orbit.handleKeyEvent(_down(LogicalKeyboardKey.arrowLeft));
+      orbit.handleKeyEvent(KeyUsage.arrowLeft, isDown: true);
+      orbit.handleKeyEvent(KeyUsage.arrowLeft, isDown: true);
       expect(orbit.azimuthGoal, -0.25);
-      orbit.handleKeyEvent(_down(LogicalKeyboardKey.arrowUp));
+      orbit.handleKeyEvent(KeyUsage.arrowUp, isDown: true);
       expect(orbit.polarGoal, closeTo(0.55, 1e-12));
-      orbit.handleKeyEvent(_down(LogicalKeyboardKey.arrowDown));
+      orbit.handleKeyEvent(KeyUsage.arrowDown, isDown: true);
       expect(orbit.polarGoal, closeTo(0.3, 1e-12));
 
-      orbit.handleKeyEvent(_down(LogicalKeyboardKey.equal));
+      orbit.handleKeyEvent(KeyUsage.equal, isDown: true);
       expect(orbit.distanceGoal, lessThan(6.0));
-      orbit.handleKeyEvent(_down(LogicalKeyboardKey.minus));
-      orbit.handleKeyEvent(_down(LogicalKeyboardKey.numpadSubtract));
+      orbit.handleKeyEvent(KeyUsage.minus, isDown: true);
+      orbit.handleKeyEvent(KeyUsage.numpadSubtract, isDown: true);
       expect(orbit.distanceGoal, greaterThan(6.0));
     });
 
@@ -641,11 +628,11 @@ void main() {
       final orbit = _mount(
         OrbitCameraController(keyboardEnabled: true, zoomEnabled: false),
       ).orbit;
-      expect(orbit.handleKeyEvent(_down(LogicalKeyboardKey.keyW)), isFalse);
-      expect(orbit.handleKeyEvent(_down(LogicalKeyboardKey.minus)), isFalse);
+      expect(orbit.handleKeyEvent(KeyUsage.keyW, isDown: true), isFalse);
+      expect(orbit.handleKeyEvent(KeyUsage.minus, isDown: true), isFalse);
       expect(orbit.distanceGoal, 6.0);
       orbit.orbitEnabled = false;
-      expect(orbit.handleKeyEvent(_down(LogicalKeyboardKey.arrowUp)), isFalse);
+      expect(orbit.handleKeyEvent(KeyUsage.arrowUp, isDown: true), isFalse);
     });
   });
 }

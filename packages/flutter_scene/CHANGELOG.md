@@ -76,6 +76,11 @@
 * `MaterialBlending.orderIndependent` blends translucent surfaces that cross each other the same in any draw order, and `MaterialBlending.depthPrepass` blends only a mesh's nearest layer.
 * `Scene.hdrOutput` draws in extended range on the WebGPU backend where the frame goes to a page canvas (`BrowserSceneView`, or `SceneView` with `ScenePresentation.domCanvas`), so highlights come out brighter than display white.
 * A web page fetches the code that expands prefabs and upgrades older `.fsceneb` files with the first scene that needs it, about 9 KB of gzip less in the first download.
+## Unreleased
+* `package:scene3d/declarative.dart` holds the logic behind the declarative scene widgets with no UI framework. `SceneNodeBinding`, `SceneModelBinding` and `SceneNodeHostBinding` own the engine nodes and apply `SceneNodeProps` and `SceneModelProps` diffs, so a binding for another UI framework needs only thin elements of its own.
+* The camera controllers (`CameraController`, `OrbitCameraController`, `FlyCameraController`, `FollowCameraController`) take `Vector2` and `Size2D` in place of `Offset` and `Size`, and `handleKeyEvent(int usage, {required bool isDown})` takes a `KeyUsage` in place of a Flutter `KeyEvent`. Convert an `Offset` with `toVector2()`. **Breaking.**
+* `KeyUsage` names keyboard keys by physical position, and `FlyCameraController` moves on them, so its movement keys stay in place on every keyboard layout.
+* A camera controller that is still easing keeps a `SceneRenderMode.onDemand` view drawing until it settles.
 
 ## 0.25.3
 

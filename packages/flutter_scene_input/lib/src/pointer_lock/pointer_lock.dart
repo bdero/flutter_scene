@@ -19,7 +19,7 @@ import 'package:flutter_scene_input/src/pointer_lock/pointer_lock_platform.dart'
 /// PointerLock.instance.lock();
 ///
 /// // Every frame, for example in a SceneView tick or Component.update:
-/// flyController.look(PointerLock.instance.movement);
+/// flyController.look(PointerLock.instance.movement.toVector2());
 ///
 /// // Pause when the lock drops, whoever dropped it:
 /// PointerLock.instance.addListener(() {
