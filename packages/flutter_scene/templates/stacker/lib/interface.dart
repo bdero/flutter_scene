@@ -128,7 +128,6 @@ class Lettering {
 
   final FontCollection _upright, _italic;
   final Map<Object, TextLayout> _set = {};
-  final Map<String, (CanvasPath, double)> _letters = {};
 
   static Future<Lettering> load() async {
     Future<FontCollection> face(String file) async {
@@ -274,19 +273,9 @@ class Lettering {
     if (t > 0) cut(low + 1, saturate(2 * t));
   }
 
-  /// The outline of one letter at its heaviest and roundest, one unit to the em
-  /// with its baseline at zero, and how far it moves the next one along.
-  (CanvasPath, double) letter(String text) => _letters[text] ??= () {
-    final layout = _layout(text, _upright, (
-      optical: 144,
-      weight: 900,
-      soft: 100,
-      wonk: 0,
-    ), 1);
-    final outline = CanvasPath()
-      ..addText(layout, y: -layout.lines.first.baseline);
-    return (outline, layout.width);
-  }();
+  /// [text] at its heaviest and roundest, for letters to be cut from.
+  TextLayout solid(String text) =>
+      _layout(text, _upright, (optical: 144, weight: 900, soft: 100, wonk: 0));
 
   final Map<String, CanvasPath> _outlines = {};
   final CanvasPath _inkSoFar = CanvasPath();
