@@ -38,13 +38,22 @@ typedef DrawBatch =
       gpu.RenderPass pass,
       void Function() record,
     );
+
+/// Called once per workload before warmup. The returned function runs inside
+/// the frame timer, including any packet writes it performs.
+typedef PrepareDrawBatch =
+    DrawBatch Function(
+      gpu.RenderPipeline pipeline,
+      List<gpu.BufferView> views,
+      int count,
+    );
 typedef MeasureGpu = Duration? Function() Function(void Function() submit);
 
 Future<void> benchmarkDrawCalls(
   gpu.GpuBackend backend,
   gpu.ShaderLibrary library, {
   required String path,
-  DrawBatch? batch,
+  PrepareDrawBatch? prepareBatch,
   MeasureGpu? measureGpu,
 }) async {
   final context = backend.context;
@@ -82,6 +91,9 @@ Future<void> benchmarkDrawCalls(
     (30000, 6, 24),
     (100000, 4, 12),
   ]) {
+    final setup = clock.elapsedMicroseconds;
+    final batch = prepareBatch?.call(pipeline, views, count);
+    final setupUs = clock.elapsedMicroseconds - setup;
     final samples = <Map<String, int>>[];
     final pending = Queue<Future<void>>();
     Future<void> run(int n, bool measure) async {
@@ -150,7 +162,7 @@ Future<void> benchmarkDrawCalls(
     final prefix = Platform.environment['DRAW_CAPTURE'];
     if (prefix != null) await File('$prefix-$count.rgba').writeAsBytes(pixels);
     stdout.writeln(
-      'DRAWS ${jsonEncode({'path': path, 'draws': count, 'warmup': warmup, 'frames': frames, 'depth': _depth, 'elapsedUs': elapsed, 'samples': samples})}',
+      'DRAWS ${jsonEncode({'path': path, 'draws': count, 'warmup': warmup, 'frames': frames, 'depth': _depth, 'elapsedUs': elapsed, 'setupUs': setupUs, 'samples': samples})}',
     );
   }
   await stdout.flush();

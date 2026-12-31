@@ -310,11 +310,13 @@ xcrun clang++ -std=c++17 -fobjc-arc -O3 -framework Foundation -framework Metal \
 build/metal_draws
 ```
 
-For the four-way comparison, also install Flutter, Dart and Python 3.
+For the comparisons, also install Flutter, Dart and Python 3.
 Keep Metal validation off while timing.
 
 ```sh
 python3 tool/compare_draws.py
+# Add three vertex batch variants to the four controls
+python3 tool/compare_draws.py --batches
 # Reuse all release binaries
 python3 tool/compare_draws.py --no-build
 # Run correctness checks separately with Metal validation
@@ -323,7 +325,7 @@ MTL_DEBUG_LAYER=1 build/metal_draws
 ```
 
 The [Dart workload](../stress_scenes/lib/draw_calls.dart) binds a different
-48-byte vertex range and calls `draw(3)` for each triangle. All four paths
+48-byte vertex range and calls `draw(3)` for each triangle. All paths
 use a single pipeline and one 1600 × 1000 RGBA8 pass with up to three
 submissions in flight. The 400 × 250 grid leaves space for 100,000 visible
 triangles. Geometry and pipelines are prepared before timing. Every measured
@@ -336,26 +338,41 @@ frame repeats every bind and draw.
 | `native` | Same Dart AOT binary with the [native encoder](../../packages/scene_metal/README.md#optional-native-command-stream) |
 | `metal` | Standalone Objective-C++ directly encoding Metal commands |
 
-Both standalone Dart paths enable frame QoS and binding caching. The packet
-path rebuilds up to 200,000 packets per frame. The runner checks it makes
-one packet call per frame. Pure Metal binds the vertex buffer once, updates
+With `--batches`, the runner adds three [vertex batch](../../packages/scene_metal/README.md#reusing-draw-packets)
+variants to the same experiment.
+
+| Runner label | Packet preparation |
+| --- | --- |
+| `fixed` | Rebuild per frame with one `add(view)` per draw. Resolve pipeline, depth and buffer state once per batch. |
+| `bulk` | Rebuild per frame with one `addRange` over the contiguous geometry. |
+| `replay` | Build once with `addRange` before warmup and reuse those packets on every frame. |
+
+All standalone Dart paths enable frame QoS and binding caching. The packet
+paths send up to 200,000 packets per frame through the same encoder. The
+runner checks for a single packet call per measured frame.
+Pure Metal binds the vertex buffer once, updates
 the offset for every subsequent draw and issues the same draw commands
 directly. It waits for the oldest command buffer before reusing a target.
 The Dart paths use completion callbacks. This measures the whole submission
 path, including differences in scheduling, validation and state tracking.
 
-The runner uses eight rounds, with each path appearing twice in each
-position. Outside the timer it verifies the exact coverage mask and compares
+The runner uses eight rounds by default and fourteen with `--batches`.
+Each path appears twice in each position. Outside the timer the runner
+verifies the exact coverage mask and compares
 SHA-256 digests of the full RGBA readback at each size across all launches.
 
-`build/draws-four.json` contains per-frame samples, warmup and frame counts,
-run times and image digests. The table reports the median of eight run means
-for wall time including queue drain. FPS is its reciprocal, without window
-presentation. Other columns give the median of eight within-run medians.
+The runner saves per-frame samples, warmup and frame counts, run times and
+image digests to `build/draws-four.json` or `build/draws-batches.json`.
+For the Dart workload, `setupUs` times the per-size preparation hook before
+warmup, including the initial packet build for replay. The `fixed` and
+`bulk` paths include packet construction in the timed loop.
+The table reports the median of run means for wall time including queue
+drain. FPS is its reciprocal, without window
+presentation. Other columns give the median of within-run medians.
 CPU spans command creation through submission, including the draw loop.
 The packet interval sits inside that loop. The remainder includes Dart
 packing, binding checks and pass setup. GPU times use Metal command buffer
-timestamps on the three standalone paths. Phases can overlap. The benchmark
+timestamps on the standalone paths. Phases can overlap. The benchmark
 isolates draw submission and excludes scene traversal, animation and culling.
 
 ## Compare backends

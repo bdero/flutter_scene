@@ -1,4 +1,4 @@
-"""Measure submission of individual draws on the four macOS release paths."""
+"""Measure submission of individual draws on macOS release paths."""
 import argparse
 import hashlib
 import json
@@ -14,12 +14,18 @@ from compare import APPS, FLUTTER, METAL
 SIZES = (100, 300, 1000, 3000, 10000, 30000, 100000)
 # "native" is the existing Dart packet path. "metal" has no Dart runtime.
 PATHS = ('flutter', 'dart', 'native', 'metal')
+BATCHES = ('fixed', 'bulk', 'replay')
 
 
-def launch_orders():
-    # A balanced Latin square and its reverse. Every path occupies each
-    # position twice and follows every other path twice within a round.
-    orders = [tuple(PATHS[(i + j) % 4] for j in (0, 1, 3, 2)) for i in range(4)]
+def launch_orders(paths=PATHS):
+    # A balanced Latin square. For odd sizes reverse each row as well.
+    # Each path occupies each position twice and follows every other path
+    # twice within a round across the complete experiment.
+    n = len(paths)
+    steps = [0] + [(j + 1) // 2 if j % 2 else -j // 2 for j in range(1, n)]
+    orders = [tuple(paths[(i + j) % n] for j in steps) for i in range(n)]
+    if n % 2:
+        return orders + [row[::-1] for row in orders]
     return orders + orders[::-1]
 
 
@@ -75,15 +81,16 @@ def sample(name, command, folder, checks):
                 or len(row['samples']) != row['frames']
                 or checks.setdefault(count, check) != check):
             raise ValueError(f'Image or workload mismatch on {name} at {count}')
-        if name == 'native' and any(s['calls'] != 1 for s in row['samples']):
+        if name in ('native', *BATCHES) and any(
+                s['calls'] != 1 for s in row['samples']):
             raise ValueError('Expected one packet submission per pass')
     return rows
 
 
-def report(runs):
-    print('draws  path     drained ms    fps   cpu ms  loop ms  packet ms  gpu ms')
+def report(runs, paths=PATHS):
+    print('draws  path     drained ms    fps   cpu ms  loop ms  packet ms  gpu ms  setup ms')
     for i, count in enumerate(SIZES):
-        for name in PATHS:
+        for name in paths:
             rows = [r[i] for r in runs if r[i]['path'] == name]
             ms = median(r['elapsedUs'] / r['frames'] for r in rows) / 1000
             stats = []
@@ -93,12 +100,18 @@ def report(runs):
                     stats.append(f'{value/1000:8.3f}')
                 else:
                     stats.append('       -')
+            if name in ('native', *BATCHES) and all('setupUs' in r for r in rows):
+                stats.append(f"{median(r['setupUs'] for r in rows)/1000:8.3f}")
+            else:
+                stats.append('       -')
             print(f'{count:6} {name:7} {ms:9.3f} {1000/ms:8.1f}', *stats)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--no-build', action='store_true')
+    parser.add_argument('--batches', action='store_true',
+                        help='Include fixed-state, bulk generation and static replay')
     args = parser.parse_args()
     if not args.no_build:
         build()
@@ -107,6 +120,9 @@ def main():
     paths = {'flutter': [FLUTTER / APPS['flutter_gpu'][1]],
              'dart': [binary, 'dart'], 'native': [binary, 'native'],
              'metal': [METAL / 'build/metal_draws']}
+    if args.batches:
+        for mode in BATCHES:
+            paths[mode] = [binary, mode]
     # Readbacks stay inside the sandbox of the Flutter app.
     contents = paths['flutter'][0].parents[1]
     bundle_id = plistlib.loads((contents / 'Info.plist').read_bytes())['CFBundleIdentifier']
@@ -116,13 +132,14 @@ def main():
                        env={k: v for k, v in os.environ.items() if k != 'DRAW_CAPTURE'})
     checks, runs = {}, []
     with TemporaryDirectory(dir=scratch, prefix='draws-') as tmp:
-        for order in launch_orders():
+        for order in launch_orders(tuple(paths)):
             print(' '.join(order), flush=True)
             for name in order:
                 runs.append(sample(name, paths[name], Path(tmp), checks))
-    (METAL / 'build/draws-four.json').write_text(
+    filename = 'draws-batches.json' if args.batches else 'draws-four.json'
+    (METAL / 'build' / filename).write_text(
         json.dumps(dict(checks=checks, runs=runs), indent=2) + '\n')
-    report(runs)
+    report(runs, paths)
 
 
 if __name__ == '__main__':

@@ -14,11 +14,8 @@ enum _Op {
   indexed32,
 }
 
-/// Optional synchronous encoder for runs of buffer bindings and direct draws.
-/// Build native/command_stream.mm as a dylib and reuse the stream across frames.
-/// The library is never loaded by the regular Dart backend.
-final class MetalCommandStream implements Finalizable {
-  MetalCommandStream.open(String library, {int capacity = 4096})
+abstract base class _PacketBuffer implements Finalizable {
+  _PacketBuffer(String library, int capacity)
     : _encode = DynamicLibrary.open(
         library,
       ).lookupFunction<_EncodeNative, _Encode>('scene_metal_encode_v1') {
@@ -32,11 +29,34 @@ final class MetalCommandStream implements Finalizable {
   final _Encode _encode;
   late final Pointer<Uint64> _data;
   late final Uint64List _words;
-  final _resources = Set<_Buffer>.identity();
   final _native = Stopwatch();
+  bool _disposed = false;
+
+  void _submit(_Pass pass, int packets) {
+    final encoder = pass._encoder.ref.pointer.cast<Void>();
+    _native.start();
+    final status = _encode(encoder, _data, packets);
+    _native.stop();
+    if (status != 0) throw StateError('Native Metal encoding failed ($status)');
+  }
+
+  void _dispose() {
+    _disposed = true;
+    _free.detach(this);
+    malloc.free(_data);
+  }
+}
+
+/// Optional synchronous encoder for runs of buffer bindings and direct draws.
+/// Build native/command_stream.mm as a dylib and reuse the stream across frames.
+/// The library is never loaded by the regular Dart backend.
+final class MetalCommandStream extends _PacketBuffer {
+  MetalCommandStream.open(String library, {int capacity = 4096})
+    : super(library, capacity);
+
+  final _resources = Set<_Buffer>.identity();
   _Pass? _pass;
   int _used = 0, _calls = 0;
-  bool _disposed = false;
 
   /// Record synchronously on an open Metal pass. A full stream or another
   /// encoder operation (e.g. a texture or pipeline change) drains packets in
@@ -142,21 +162,174 @@ final class MetalCommandStream implements Finalizable {
     for (final buffer in _resources) {
       if (!buffer.isValid) throw StateError('Released buffer');
     }
-    final encoder = _pass!._encoder.ref.pointer.cast<Void>();
-    _native.start();
-    final status = _encode(encoder, _data, _used ~/ 4);
-    _native.stop();
+    _submit(_pass!, _used ~/ 4);
     _calls++;
     _used = 0;
     _resources.clear();
-    if (status != 0) throw StateError('Native Metal encoding failed ($status)');
   }
 
   void dispose() {
     if (_pass != null) throw StateError('Cannot dispose an active stream');
     if (_disposed) return;
-    _disposed = true;
-    _free.detach(this);
-    malloc.free(_data);
+    _dispose();
+  }
+}
+
+/// Replayable direct draws with a common pipeline, primitive and vertex buffer.
+///
+/// [capacity] counts draws. Each draw still emits a vertex binding and a Metal
+/// draw. Use [MetalCommandStream] for mixed states, buffers or indexed draws.
+final class MetalVertexBatch extends _PacketBuffer {
+  MetalVertexBatch.open(
+    String library, {
+    required RenderPipeline pipeline,
+    required this.capacity,
+    required int vertexCount,
+    int instanceCount = 1,
+    int slot = 0,
+    PrimitiveType primitive = .triangle,
+  }) : _pipeline = pipeline as _Pipeline,
+       _index = _stream(slot),
+       _primitive = _primitives[primitive.index],
+       _counts = vertexCount | (instanceCount << 32),
+       super(
+         library,
+         RangeError.checkValueInInterval(capacity, 1, 0x7fffffff, 'capacity') *
+             2,
+       ) {
+    RangeError.checkValueInInterval(vertexCount, 1, 0xffffffff, 'vertexCount');
+    RangeError.checkValueInInterval(
+      instanceCount,
+      1,
+      0xffffffff,
+      'instanceCount',
+    );
+    final layout = _pipeline.layout;
+    if (layout == null ||
+        slot < 0 ||
+        slot > 30 ||
+        slot >= layout.buffers.length) {
+      throw ArgumentError('Expected an explicit layout for the batch slot');
+    }
+    final input = layout.buffers[slot];
+    final stride = input.strideInBytes;
+    if (input.stepMode != .vertex ||
+        stride <= 0 ||
+        stride > 0x7fffffff ||
+        stride % 4 != 0 ||
+        input.attributes.any(
+          (a) =>
+              a.offsetInBytes < 0 ||
+              a.offsetInBytes > stride - a.format.bytesPerElement,
+        )) {
+      throw ArgumentError('Expected a valid per-vertex stream');
+    }
+    _bytesPerDraw = stride * vertexCount;
+  }
+
+  final int capacity;
+  final _Pipeline _pipeline;
+  final MTLPrimitiveType _primitive;
+  final int _index, _counts;
+  late final int _bytesPerDraw;
+  _Buffer? _buffer;
+  int _length = 0;
+
+  int get length => _length;
+
+  /// Append a draw at an arbitrary byte offset in the same vertex buffer.
+  void add(BufferView view) => addRange(view, 1);
+
+  /// Append [drawCount] contiguous draws starting at [view]'s byte offset.
+  /// Validate the whole range once, then emit the ordinary packet ABI.
+  void addRange(BufferView view, int drawCount) {
+    if (_disposed) throw StateError('Disposed vertex batch');
+    RangeError.checkValueInInterval(
+      drawCount,
+      1,
+      capacity - _length,
+      'drawCount',
+    );
+    final buffer = view.buffer as _Buffer;
+    if (!identical(buffer.context, _pipeline.context) ||
+        (_buffer != null && !identical(buffer, _buffer))) {
+      throw ArgumentError('Use one Metal vertex buffer per batch');
+    }
+    _view(view, alignment: 4);
+    if (drawCount > view.lengthInBytes ~/ _bytesPerDraw) {
+      throw ArgumentError('Vertex range is too short');
+    }
+
+    final words = _words;
+    final changeOffset = _Op.vertexOffset.index | (_index << 32);
+    final draw = _Op.draw.index | (_primitive.value << 32);
+    var offset = view.offsetInBytes;
+    var i = _length * 8;
+    final end = i + drawCount * 8;
+    while (i < end) {
+      words[i] = changeOffset;
+      words[i + 1] = 0;
+      words[i + 2] = offset;
+      words[i + 3] = 0;
+      words[i + 4] = draw;
+      words[i + 5] = 0;
+      words[i + 6] = 0;
+      words[i + 7] = _counts;
+      offset += _bytesPerDraw;
+      i += 8;
+    }
+    if (_length == 0) {
+      // The first packet must bind the resource on every new encoder.
+      words[0] = _Op.vertex.index | (_index << 32);
+      words[1] = buffer.native.ref.pointer.address;
+      _buffer = buffer;
+    }
+    _length += drawCount;
+  }
+
+  /// Replay on the bound pipeline. Other bindings and state come from [pass].
+  /// The packet memory can be reused as soon as the synchronous call returns.
+  ({int calls, int nativeUs}) execute(RenderPass pass) {
+    final render = pass as _Pass;
+    if (_disposed ||
+        render._ended ||
+        render._streaming != null ||
+        !identical(render.pipeline, _pipeline) ||
+        render.primitive != _primitive ||
+        !identical(render.context, _pipeline.context)) {
+      throw StateError(
+        'Expected an open pass with the batch pipeline and primitive',
+      );
+    }
+    if (_length == 0) return (calls: 0, nativeUs: 0);
+    final buffer = _buffer!;
+    if (!buffer.isValid) throw StateError('Released vertex buffer');
+    render._prepare();
+    _native.reset();
+    try {
+      _submit(render, _length * 2);
+    } catch (_) {
+      render._end();
+      rethrow;
+    }
+    if (render.context.cacheBindings) {
+      final lastOffset = _words[(_length - 1) * 8 + 2];
+      render._buffers[(true, _index)] = (buffer.native, lastOffset);
+    }
+    final timing = render.context.timing;
+    if (timing != null) timing._offsets += _length - 1;
+    return (calls: 1, nativeUs: _native.elapsedMicroseconds);
+  }
+
+  /// Forget the recorded bindings and draws while retaining packet storage.
+  void clear() {
+    _length = 0;
+    _buffer = null;
+  }
+
+  void dispose() {
+    if (_disposed) return;
+    clear();
+    _dispose();
   }
 }

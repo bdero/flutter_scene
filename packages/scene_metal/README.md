@@ -87,6 +87,46 @@ can be reused with a new command buffer. See the
 [draw comparison](../../examples/macos_standalone/README.md#individual-draw-calls)
 for the AOT benchmark and validation steps.
 
+### Reusing draw packets
+
+For repeated direct draws from one vertex buffer, `MetalVertexBatch` resolves
+the pipeline and depth state once per execution. Each draw uses the same
+vertex count, instance count, primitive and slot. The pipeline needs an
+explicit vertex layout. Bind the other inputs, including any per-frame
+uniforms and textures, on the pass before executing the batch.
+
+```dart
+final batch = MetalVertexBatch.open(
+  libraryPath,
+  pipeline: pipeline,
+  vertexCount: 3,
+  capacity: triangleCount,
+);
+try {
+  batch.addRange(packedVertices, triangleCount);
+  for (final pass in passes) {
+    pass.bindPipeline(pipeline);
+    batch.execute(pass);
+  }
+} finally {
+  batch.dispose();
+}
+```
+
+Use `add(view)` for arbitrary offsets or `addRange(view, count)` for a
+contiguous range of tightly packed draws. The latter checks the range
+once. Both produce the same two 32-byte packets per draw as the general
+stream. Capacity is measured in draws and exceeding it throws. Each
+execution starts with a full vertex binding, making replay independent of
+the previous encoder's state. Every execution still sends all draws to Metal.
+
+Keep the vertex buffer alive through execution. The batch references its
+contents, so observe normal GPU synchronization when changing them. For
+different offsets, order or buffer identity, call `clear()` and refill.
+An unchanged batch can be replayed across frames without refilling. Use
+the general stream for mixed pipelines, indexed draws or state changes
+between draws.
+
 ## Compute and indirect drawing
 
 Build a compute pipeline from a desktop Metal entry with

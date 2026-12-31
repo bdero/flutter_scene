@@ -35,16 +35,22 @@ void main() {
   tearDownAll(() => temp.delete(recursive: true));
 
   for (final cache in [true, false]) {
-    test(
-      'mixed draws survive packet boundaries and scissor changes (cache $cache)',
-      () async {
-        final backend = installMetal(
+    group('binding cache $cache', () {
+      late MetalBackend backend;
+      late gpu.GpuContext context;
+      late gpu.RenderPipeline pipeline;
+      late gpu.Texture color;
+      late gpu.BufferView vertices, small, large;
+      late List<gpu.BufferView> views;
+
+      setUp(() async {
+        backend = installMetal(
           root: Directory.current,
           engine: Directory('../../packages/scene3d'),
           optimizations: [if (cache) MetalOptimization.bindings],
         );
         await backend.initialize();
-        final context = backend.context;
+        context = backend.context;
         final shaders = await backend.loadShaderLibraryFromBytesAsync(
           ByteData.sublistView(
             await File(
@@ -52,7 +58,7 @@ void main() {
             ).readAsBytes(),
           ),
         );
-        final pipeline = context.createRenderPipeline(
+        pipeline = context.createRenderPipeline(
           shaders['DrawVertex']!,
           shaders['DrawFragment']!,
           vertexLayout: const gpu.VertexLayout(
@@ -66,7 +72,7 @@ void main() {
             ],
           ),
         );
-        final color = context.createTexture(
+        color = context.createTexture(
           .devicePrivate,
           4,
           1,
@@ -85,7 +91,7 @@ void main() {
           );
         }
 
-        final vertices = upload(
+        vertices = upload(
           Float32List.fromList([
             for (final value in [0.0, .25, .5, 1.0]) ...[
               -1,
@@ -103,9 +109,9 @@ void main() {
             ],
           ]),
         );
-        final small = upload(Uint16List.fromList([0, 0, 0, 1, 2]), offset: 4);
-        final large = upload(Uint32List.fromList([0, 0, 1, 2]), offset: 4);
-        final views = List.generate(
+        small = upload(Uint16List.fromList([0, 0, 0, 1, 2]), offset: 4);
+        large = upload(Uint32List.fromList([0, 0, 1, 2]), offset: 4);
+        views = List.generate(
           4,
           (i) => gpu.BufferView(
             vertices.buffer,
@@ -113,64 +119,170 @@ void main() {
             lengthInBytes: 48,
           ),
         );
-        gpu.RenderPass begin(gpu.CommandBuffer commands) =>
-            commands.createRenderPass(
-              gpu.RenderTarget.singleColor(
-                gpu.ColorAttachment(texture: color, clearValue: Vector4.zero()),
-              ),
-            )..bindPipeline(pipeline);
+      });
 
-        for (final capacity in [1, 16]) {
-          final stream = MetalCommandStream.open(library, capacity: capacity);
-          addTearDown(stream.dispose);
-          final commands = context.createCommandBuffer();
-          final pass = begin(commands);
-          void column(int x) {
-            pass.setScissor(gpu.Scissor(x: x, width: 1, height: 1));
-            pass.bindVertexBuffer(views[x]);
+      gpu.RenderPass begin(gpu.CommandBuffer commands) =>
+          commands.createRenderPass(
+            gpu.RenderTarget.singleColor(
+              gpu.ColorAttachment(texture: color, clearValue: Vector4.zero()),
+            ),
+          )..bindPipeline(pipeline);
+
+      test(
+        'mixed draws survive packet boundaries and scissor changes',
+        () async {
+          for (final capacity in [1, 16]) {
+            final stream = MetalCommandStream.open(library, capacity: capacity);
+            addTearDown(stream.dispose);
+            final commands = context.createCommandBuffer();
+            final pass = begin(commands);
+            void column(int x) {
+              pass.setScissor(gpu.Scissor(x: x, width: 1, height: 1));
+              pass.bindVertexBuffer(views[x]);
+            }
+
+            final stats = stream.encode(pass, () {
+              expect(stream.dispose, throwsStateError);
+              expect(() => stream.encode(pass, () {}), throwsStateError);
+              expect(() => commands.submit(), throwsStateError);
+              column(0);
+              pass.draw(3);
+              column(1);
+              pass.bindIndexBuffer(small, .int16);
+              pass.drawIndexed(3, instanceCount: 2);
+              column(2);
+              pass.bindIndexBuffer(large, .int32);
+              pass.drawIndexed(3);
+            });
+            expect(stats.calls, capacity == 1 ? 6 : 3);
+            // Return to the ordinary encoder and its binding cache on this pass.
+            column(3);
+            pass.draw(3);
+            final done = Completer<gpu.CompletionStatus>();
+            commands.submit(completionCallback: done.complete);
+            expect(await done.future, gpu.CompletionStatus.successful);
+            expect(() => stream.encode(pass, () {}), throwsStateError);
+            expect(await backend.readTextureAsync(color), [
+              255,
+              0,
+              0,
+              255,
+              255,
+              64,
+              0,
+              255,
+              255,
+              128,
+              0,
+              255,
+              255,
+              255,
+              0,
+              255,
+            ]);
+          }
+        },
+      );
+
+      test(
+        'vertex batches replay across passes and restore the binding cache',
+        () async {
+          // A replay must begin with a full binding on each new encoder,
+          // preserve other pass state and leave the last offset in the cache.
+          final batch = MetalVertexBatch.open(
+            library,
+            pipeline: pipeline,
+            capacity: 3,
+            vertexCount: 3,
+          );
+          addTearDown(batch.dispose);
+          expect(() => batch.addRange(views.first, 2), throwsArgumentError);
+          expect(() => batch.addRange(vertices, 0), throwsRangeError);
+          batch.add(views[1]);
+          expect(() => batch.add(large), throwsArgumentError);
+          batch.addRange(
+            gpu.BufferView(
+              vertices.buffer,
+              offsetInBytes: 96,
+              lengthInBytes: 96,
+            ),
+            2,
+          );
+          expect(batch.length, 3);
+          expect(() => batch.add(views.first), throwsRangeError);
+
+          for (var frame = 0; frame < 2; frame++) {
+            final commands = context.createCommandBuffer();
+            final pass = begin(commands);
+            pass.setPrimitiveType(.line);
+            expect(() => batch.execute(pass), throwsStateError);
+            pass.setPrimitiveType(.triangle);
+            void select(int x) =>
+                pass.setScissor(gpu.Scissor(x: x, width: 1, height: 1));
+
+            select(0);
+            expect(batch.execute(pass).calls, 1);
+            select(1);
+            pass.bindVertexBuffer(views[1]);
+            pass.draw(3);
+            select(2);
+            expect(batch.execute(pass).calls, 1);
+            select(3);
+            // The second batch changed the offset. A stale cache would skip this.
+            pass.bindVertexBuffer(views[1]);
+            pass.draw(3);
+
+            final done = Completer<gpu.CompletionStatus>();
+            commands.submit(completionCallback: done.complete);
+            expect(await done.future, gpu.CompletionStatus.successful);
+            expect(() => batch.execute(pass), throwsStateError);
+            expect(await backend.readTextureAsync(color), [
+              255,
+              255,
+              0,
+              255,
+              255,
+              64,
+              0,
+              255,
+              255,
+              255,
+              0,
+              255,
+              255,
+              64,
+              0,
+              255,
+            ]);
           }
 
-          final stats = stream.encode(pass, () {
-            expect(stream.dispose, throwsStateError);
-            expect(() => stream.encode(pass, () {}), throwsStateError);
-            expect(() => commands.submit(), throwsStateError);
-            column(0);
-            pass.draw(3);
-            column(1);
-            pass.bindIndexBuffer(small, .int16);
-            pass.drawIndexed(3, instanceCount: 2);
-            column(2);
-            pass.bindIndexBuffer(large, .int32);
-            pass.drawIndexed(3);
-          });
-          expect(stats.calls, capacity == 1 ? 6 : 3);
-          // Return to the ordinary encoder and its binding cache on this pass.
-          column(3);
-          pass.draw(3);
-          final done = Completer<gpu.CompletionStatus>();
-          commands.submit(completionCallback: done.complete);
-          expect(await done.future, gpu.CompletionStatus.successful);
-          expect(() => stream.encode(pass, () {}), throwsStateError);
+          final rewritten = context.createCommandBuffer();
+          final fresh = begin(rewritten);
+          batch.clear();
+          expect(batch.execute(fresh).calls, 0);
+          batch.add(views[2]);
+          batch.execute(fresh);
+          final completion = Completer<gpu.CompletionStatus>();
+          rewritten.submit(completionCallback: completion.complete);
+          expect(await completion.future, gpu.CompletionStatus.successful);
           expect(await backend.readTextureAsync(color), [
-            255,
-            0,
-            0,
-            255,
-            255,
-            64,
-            0,
-            255,
-            255,
-            128,
-            0,
-            255,
-            255,
-            255,
-            0,
-            255,
+            for (var i = 0; i < 4; i++) ...[255, 128, 0, 255],
           ]);
-        }
 
+          backend.host.releaseBuffer(vertices.buffer);
+          final closed = context.createCommandBuffer();
+          final finalPass = begin(closed);
+          expect(() => batch.execute(finalPass), throwsStateError);
+          batch.dispose();
+          expect(() => batch.add(views.first), throwsStateError);
+          expect(() => batch.execute(finalPass), throwsStateError);
+          final end = Completer<gpu.CompletionStatus>();
+          closed.submit(completionCallback: end.complete);
+          expect(await end.future, gpu.CompletionStatus.successful);
+        },
+      );
+
+      test('a failed stream prevents partial submission', () {
         final stream = MetalCommandStream.open(library);
         addTearDown(stream.dispose);
         final rejected = context.createCommandBuffer();
@@ -193,7 +305,7 @@ void main() {
         );
         stream.dispose();
         expect(() => stream.encode(next, () {}), throwsStateError);
-      },
-    );
+      });
+    });
   }
 }
