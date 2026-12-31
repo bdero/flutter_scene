@@ -107,7 +107,6 @@ Vector3 reflectBeam(Vector3 incident, Vector3 normal) =>
 /// change around it, and call [markDirty] when it does.
 /// {@category Lighting and environment}
 // TODO(beam-fresnel-split): follow the reflected part at a glass surface too.
-// TODO(fscene-beam): save beams with a scene.
 class BeamComponent extends Component {
   /// Creates a beam.
   BeamComponent({
@@ -128,6 +127,23 @@ class BeamComponent extends Component {
     // The landing light shades through the punctual light loop.
     markSceneEntryPoint(SceneEntryPoint.pointLight);
   }
+
+  /// A beam with the default settings, for content the engine reads from a
+  /// file or copies, which does not tell the build the app turns this on.
+  @internal
+  BeamComponent.unmarked()
+    : color = Vector3(1.0, 1.0, 1.0),
+      intensity = 4.0,
+      direction = Vector3(0.0, -1.0, 0.0),
+      radius = 0.01,
+      maxDistance = 100.0,
+      maxBounces = 8,
+      glow = 1.0,
+      glowRadius = 0.5,
+      landingLight = 1.0,
+      landingLightRange = 2.0,
+      layerMask = 0xFFFFFFFF,
+      traceEveryFrame = true;
 
   /// Linear RGB color of the beam.
   Vector3 color;
@@ -466,20 +482,19 @@ class BeamComponent extends Component {
 
   /// Clones aim a beam of their own with the same settings.
   @override
-  Component? cloneFor(Node cloneOwner) => BeamComponent(
-    color: color.clone(),
-    intensity: intensity,
-    direction: direction.clone(),
-    radius: radius,
-    maxDistance: maxDistance,
-    maxBounces: maxBounces,
-    glow: glow,
-    glowRadius: glowRadius,
-    landingLight: landingLight,
-    landingLightRange: landingLightRange,
-    layerMask: layerMask,
-    traceEveryFrame: traceEveryFrame,
-  );
+  Component? cloneFor(Node cloneOwner) => BeamComponent.unmarked()
+    ..color = color.clone()
+    ..intensity = intensity
+    ..direction = direction.clone()
+    ..radius = radius
+    ..maxDistance = maxDistance
+    ..maxBounces = maxBounces
+    ..glow = glow
+    ..glowRadius = glowRadius
+    ..landingLight = landingLight
+    ..landingLightRange = landingLightRange
+    ..layerMask = layerMask
+    ..traceEveryFrame = traceEveryFrame;
 }
 
 // A beam's power is spread over the air it crosses, and only a little of it

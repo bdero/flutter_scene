@@ -3,8 +3,8 @@
 // sampling the directional light's cascaded shadow map per step to decide
 // where sunlight reaches and what colored casters tint it, and accumulates
 // single-scattering with a Henyey-Greenstein phase. Spots that ask add their
-// cones the same way. flutter_scene_god_rays_composite.frag adds the result
-// to the scene color.
+// cones the same way, and point lights that ask add a glow with no march.
+// flutter_scene_god_rays_composite.frag adds the result to the scene color.
 //
 // Runs through the custom-pass API: `input_depth` is the engine's linear
 // (view-space) depth and `input_shadow` the shadow atlas, with
@@ -59,11 +59,14 @@ uniform GodRaysInfo {
 }
 god;
 
-// The spots to march: each one's row in punctual_lights and its scattering
-// strength. params: (spot count, steps per spot, -, -).
-uniform GodRaysSpotInfo {
+// The spots to march and the point lights to draw: each one's row in
+// punctual_lights and its scattering strength.
+// params: (spot count, steps per spot, point light count, -).
+uniform GodRaysLightInfo {
   vec4 rows;
   vec4 scattering;
+  vec4 point_rows;
+  vec4 point_scattering;
   vec4 params;
 }
 spots;
@@ -73,6 +76,7 @@ out vec4 frag_color;
 
 const int kMaxSteps = 64;
 const int kMaxSpots = 4;
+const int kMaxPoints = 4;
 const int kMaxSpotSteps = 32;
 // A small light-clip-space bias so a lit volume sample does not shadow itself
 // against the surface that cast into the same texel.
@@ -161,6 +165,15 @@ vec4 LightTexel(float row, int col) {
   return texelFetch(punctual_lights, ivec2(col, int(row + 0.5)), 0);
 }
 
+// A light profile's texel, twelve to a row of the light table.
+highp vec4 LightProfileTexel(int first_row, int texel) {
+  int line = texel / 12;
+  return texelFetch(punctual_lights, ivec2(texel - line * 12, first_row + line),
+                    0);
+}
+
+#include <light_profile.glsl>
+
 // The stretch of the ray origin + t * dir, t in [0, max_t], inside the cone
 // around [axis] from [apex] whose half angle has cosine [cos_outer], as
 // (start, end). Empty when end <= start.
@@ -228,6 +241,9 @@ vec3 SpotInScatter(float row, vec3 origin, vec3 dir, float max_t, float g,
     vec4 cookie = LightTexel(row, 10);
     bool has_cookie = cookie.x >= 0.5 && cookie.w > 0.0;
     bool has_shadow = l3.y > -0.5;
+    // A light with a profile carries a quarter on its type.
+    bool has_profile = l0.w - 2.0 > 0.125;
+    vec4 profile = has_profile ? LightTexel(row, 11) : vec4(0.0);
     mat4 m = mat4(1.0);
     vec4 rect = vec4(0.0);
     vec4 shadow_params = vec4(0.0);
@@ -251,7 +267,14 @@ vec3 SpotInScatter(float row, vec3 origin, vec3 dir, float max_t, float g,
       float factor = dist_sq * l1.w * l1.w;
       float window = clamp(1.0 - factor * factor, 0.0, 1.0);
       float cone = clamp(dot(axis, travel) * l2.w + l3.x, 0.0, 1.0);
-      float light = window * window * cone * cone /
+      // Inside the outer cone a profile is the whole falloff, as it is on
+      // surfaces.
+      float angular = cone * cone;
+      if (has_profile && cone > 0.0) {
+        angular = LightProfileIntensity(int(profile.x + 0.5), l2.xyz,
+                                        profile.yzw, travel);
+      }
+      float light = window * window * angular /
                     max(pow(max(dist_sq, radius2), l3.z * 0.5), 1e-4);
       if (light > 0.0 && (has_cookie || has_shadow)) {
         vec4 clip = clip0 + fi * dclip;
@@ -280,6 +303,42 @@ vec3 SpotInScatter(float row, vec3 origin, vec3 dir, float max_t, float g,
     sum *= l1.rgb * step_len;
   }
   return sum;
+}
+
+// The light the point light in table row [row] scatters toward the eye along
+// the ray, before the fog's density, with no march. Along a straight ray the
+// inverse-square falloff integrates to an arctangent. A light with a range
+// has what it would give at that range taken off, so the glow ends there
+// with no edge. Shadows do not cut it.
+vec3 PointInScatter(float row, vec3 origin, vec3 dir, float max_t, float g) {
+  vec3 result = vec3(0.0);
+  vec4 l0 = LightTexel(row, 0);  // position, type
+  vec4 l1 = LightTexel(row, 1);  // color, inverse range
+  vec4 l3 = LightTexel(row, 3);  // -, -, falloff, radius
+  vec3 to_light = l0.xyz - origin;
+  // Where the ray passes closest, and how far off the light is there. The
+  // source radius floors it, so the light itself is not a spike.
+  float tc = dot(to_light, dir);
+  float h2 = max(dot(to_light, to_light) - tc * tc, max(l3.w * l3.w, 1e-3));
+  float h = sqrt(h2);
+  float t0 = 0.0;
+  float t1 = max_t;
+  float at_range = 0.0;
+  if (l1.w > 0.0) {
+    // The stretch of the ray inside the light's range.
+    float half_chord2 = 1.0 / (l1.w * l1.w) - h2;
+    float half_chord = sqrt(max(half_chord2, 0.0));
+    t0 = max(t0, tc - half_chord);
+    t1 = min(t1, tc + half_chord);
+    at_range = l1.w * l1.w;
+  }
+  if (t1 > t0) {
+    float lit = (atan((t1 - tc) / h) - atan((t0 - tc) / h)) / h -
+                (t1 - t0) * at_range;
+    // The light crosses the ray at right angles where it is strongest.
+    result = l1.rgb * max(lit, 0.0) * Phase(0.0, g);
+  }
+  return result;
 }
 
 // Interleaved gradient noise (Jimenez), animated by frame time, to jitter the
@@ -385,6 +444,19 @@ void main() {
                   : (s == 2 ? spots.scattering.z : spots.scattering.w));
     spot_scatter +=
         strength * SpotInScatter(row, ray_origin, ray_dir, ray_len, g, noise);
+  }
+  int point_count = int(spots.params.z + 0.5);
+  for (int p = 0; p < kMaxPoints; p++) {
+    if (p >= point_count) break;
+    float row = p == 0 ? spots.point_rows.x
+        : (p == 1 ? spots.point_rows.y
+                  : (p == 2 ? spots.point_rows.z : spots.point_rows.w));
+    float strength = p == 0 ? spots.point_scattering.x
+        : (p == 1 ? spots.point_scattering.y
+                  : (p == 2 ? spots.point_scattering.z
+                            : spots.point_scattering.w));
+    spot_scatter +=
+        strength * PointInScatter(row, ray_origin, ray_dir, ray_len, g);
   }
   in_scatter += spot_scatter * density * god.params0.x;
   frag_color = vec4(in_scatter, min(linear_depth, kMaxStoredDepth));

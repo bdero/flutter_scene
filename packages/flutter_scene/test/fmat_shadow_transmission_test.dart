@@ -109,10 +109,27 @@ void main() {
     expect(source, isNot(contains('GetSceneColor(')));
     expect(source, isNot(contains('#define FLUTTER_SCENE_SCENE_COLOR')));
     expect(source, isNot(contains('scene_opaque_color')));
-    // The color entry still has all of it.
+    // The color entry keeps the surface and drops the hook, with the helper
+    // only the hook calls.
     final color = emitFragmentGlsl(compiled.material);
     expect(color, contains('#define FLUTTER_SCENE_SCENE_COLOR'));
     expect(color, contains('void Surface('));
+    expect(color, contains('vec3 Behind()'));
+    expect(color, isNot(contains('vec3 ShadowTransmission()')));
+    expect(color, isNot(contains('float Ridge(')));
+  });
+
+  test('a helper the surface shares with the hook stays in both', () {
+    final shared = _water.replaceFirst(
+      'material.base_color = vec4(Behind(), material_params.tint.a);',
+      'material.base_color = vec4(Behind() * Ridge(GetUV0()), 1.0);',
+    );
+    final compiled = compileFmat(shared, fileName: 'water.fmat');
+    expect(emitFragmentGlsl(compiled.material), contains('float Ridge('));
+    expect(
+      emitFragmentGlsl(compiled.material, shadowTransmission: true),
+      contains('float Ridge('),
+    );
   });
 
   test('a sidecar drops the entry alone', () {

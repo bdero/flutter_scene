@@ -632,19 +632,17 @@ class FmatMaterial extends Material implements HotReloadableFmat {
     bool orthographic = false,
     Matrix4? viewProjection,
   }) {
-    // Surface() may read the camera through either engine block, which the
-    // variant always keeps (FragInfo exists only in lit shaders). Both are
-    // zero apart from the camera.
-    if (shadingModel != FmatShadingModel.unlit) {
-      _bindCameraBlock(
-        pass,
-        shader,
-        transientsBuffer,
-        'FragInfo',
-        cameraPosition,
-        cameraForward,
-      );
-    }
+    // The pass may read the camera through either engine block, and the
+    // clock through FragInfo, which a lit shader and a shadow transmission
+    // entry keep. Both are zero apart from those.
+    _bindCameraBlock(
+      pass,
+      shader,
+      transientsBuffer,
+      'FragInfo',
+      cameraPosition,
+      cameraForward,
+    );
     _bindCameraBlock(
       pass,
       shader,
@@ -763,6 +761,12 @@ class FmatMaterial extends Material implements HotReloadableFmat {
 
     put('camera_position', position);
     put('camera_forward', forward);
+    // The clock GetTime() reads, as the color pass sets it, so a surface or
+    // a hook animates the same in a depth pass.
+    final inputs = slot.getMemberOffsetInBytes('scene_inputs');
+    if (inputs != null && inputs + 16 <= size) {
+      data.setFloat32(inputs + 8, materialClockSeconds(), Endian.little);
+    }
     // ViewInfo's camera_forward.w marks an orthographic camera.
     final forwardOffset = slot.getMemberOffsetInBytes('camera_forward');
     if (orthographic && forwardOffset != null && forwardOffset + 16 <= size) {

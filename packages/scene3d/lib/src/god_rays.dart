@@ -20,7 +20,8 @@ import 'package:scene3d/src/shaders.dart';
 /// with the light's `DirectionalLight.shadowStrength`, and are gone at `0`.
 ///
 /// A [SpotLight] with a `volumetricScattering` shows its cone as a beam,
-/// cut by its shadow and patterned by its cookie. A [BeamComponent] shows
+/// cut by its shadow and shaped by its cookie and light profile, and a
+/// [PointLight] with one glows. A [BeamComponent] shows
 /// as a thin line of light with a glow, drawn exactly with no march.
 ///
 /// The march is per-pixel and samples the shadow map at every step, so it is a
@@ -56,7 +57,6 @@ class GodRaysSettings {
   /// height, clamped to `0.25..1`. They are then fitted to the full-size
   /// depth, so geometry in front of a beam keeps its edges. Half size (the
   /// default) costs a quarter of the full-size march.
-  // TODO(fscene-god-rays-resolution-scale): save this with a scene's stage.
   double resolutionScale = 0.5;
 
   /// Dither applied to the ray start (in steps) to trade banding for fine
@@ -137,13 +137,28 @@ class GodRaysPass extends CustomRenderPass {
     final shadowInfo = context.shadowInfo;
     final lights = punctualLighting.paramsTexture;
     final spots = lights == null
-        ? const <VolumetricSpot>[]
+        ? const <VolumetricLight>[]
         : punctualLighting.volumetricSpots;
+    final points = lights == null
+        ? const <VolumetricLight>[]
+        : punctualLighting.volumetricPoints;
     final segmentCount = packBeamSegments(beams, _segmentData);
-    if (shadowInfo == null && spots.isEmpty && segmentCount == 0) return;
+    if (shadowInfo == null &&
+        spots.isEmpty &&
+        points.isEmpty &&
+        segmentCount == 0) {
+      return;
+    }
     final white = Material.getWhitePlaceholderTexture();
     // Beams alone need nothing marched, so the march takes a single step.
     final marched = shadowInfo != null || spots.isNotEmpty;
+    // The camera's place in PostCameraInfo, after its projection and basis.
+    final cameraInfo = context.cameraInfo;
+    final eye = Vector3(
+      cameraInfo.getFloat32(64, Endian.host),
+      cameraInfo.getFloat32(68, Endian.host),
+      cameraInfo.getFloat32(72, Endian.host),
+    );
 
     final scatter = context.createTransientTarget(
       'god_rays_scatter',
@@ -164,10 +179,10 @@ class GodRaysPass extends CustomRenderPass {
         'punctual_lights': depthAndShadowSampler,
       },
       uniforms: {
-        'PostCameraInfo': context.cameraInfo,
+        'PostCameraInfo': cameraInfo,
         'PostShadowInfo': shadowInfo ?? _noSun,
         'GodRaysInfo': _packSettings(stepCount: marched ? null : 1),
-        'GodRaysSpotInfo': packSpots(spots, settings.stepCount),
+        'GodRaysLightInfo': packLights(spots, points, settings.stepCount, eye),
       },
       frameInfo: true,
     );
@@ -195,7 +210,7 @@ class GodRaysPass extends CustomRenderPass {
         'beam_segments': depthAndShadowSampler,
       },
       uniforms: {
-        'PostCameraInfo': context.cameraInfo,
+        'PostCameraInfo': cameraInfo,
         'GodRaysCompositeInfo': ByteData.sublistView(info),
       },
       frameInfo: true,
@@ -246,21 +261,47 @@ class GodRaysPass extends CustomRenderPass {
     return count;
   }
 
-  /// Packs the `GodRaysSpotInfo` block: each spot's light table row, its
-  /// scattering, then the spot count and the steps each takes.
+  /// Packs the `GodRaysLightInfo` block: the light table rows and scattering
+  /// of the [kMaxVolumetricLights] spots nearest [eye], the same for the
+  /// point lights, then the spot count, the steps each spot takes, and the
+  /// point count.
   @visibleForTesting
-  static ByteData packSpots(List<VolumetricSpot> spots, int stepCount) {
-    final f = Float32List(12);
-    final count = spots.length < kMaxVolumetricSpots
-        ? spots.length
-        : kMaxVolumetricSpots;
-    for (var i = 0; i < count; i++) {
-      f[i] = spots[i].row.toDouble();
-      f[4 + i] = spots[i].scattering;
+  static ByteData packLights(
+    List<VolumetricLight> spots,
+    List<VolumetricLight> points,
+    int stepCount,
+    Vector3 eye,
+  ) {
+    final f = Float32List(20);
+    final nearSpots = _nearest(spots, eye);
+    final nearPoints = _nearest(points, eye);
+    for (var i = 0; i < nearSpots.length; i++) {
+      f[i] = nearSpots[i].row.toDouble();
+      f[4 + i] = nearSpots[i].scattering;
     }
-    f[8] = count.toDouble();
-    f[9] = (stepCount ~/ 2).clamp(1, 32).toDouble();
+    for (var i = 0; i < nearPoints.length; i++) {
+      f[8 + i] = nearPoints[i].row.toDouble();
+      f[12 + i] = nearPoints[i].scattering;
+    }
+    f[16] = nearSpots.length.toDouble();
+    f[17] = (stepCount ~/ 2).clamp(1, 32).toDouble();
+    f[18] = nearPoints.length.toDouble();
     return ByteData.sublistView(f);
+  }
+
+  // The [kMaxVolumetricLights] of [lights] whose lit volume comes nearest
+  // [eye], in their scene order when all of them fit.
+  static List<VolumetricLight> _nearest(
+    List<VolumetricLight> lights,
+    Vector3 eye,
+  ) {
+    if (lights.length <= kMaxVolumetricLights) return lights;
+    double gap(VolumetricLight light) =>
+        light.position.distanceTo(eye) - light.range;
+    return (lights.toList()..sort((a, b) => gap(a).compareTo(gap(b)))).sublist(
+      0,
+      kMaxVolumetricLights,
+    );
   }
 
   ByteData _packSettings({int? stepCount}) {

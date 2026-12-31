@@ -15,6 +15,11 @@ import 'package:scene3d/src/render/frame_transients.dart';
 import 'package:scene3d/src/render/irradiance_field.dart';
 import 'package:scene3d/src/render/uniform_slots.dart';
 
+/// The clock materials read through `GetTime()`, in seconds, wrapped so it
+/// keeps its precision as a float.
+double materialClockSeconds() =>
+    DateTime.now().millisecondsSinceEpoch.remainder(100000) / 1000.0;
+
 /// Packs the engine lighting half of the shared `FragInfo` uniform block and
 /// binds the image-based-lighting and shadow samplers.
 ///

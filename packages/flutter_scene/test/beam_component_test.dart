@@ -24,6 +24,19 @@ PhysicallyBasedMaterial _matte() => PhysicallyBasedMaterial()
   ..roughnessFactor = 1.0
   ..metallicFactor = 0.0;
 
+final _glassDefinition = FmatMaterial.define(
+  PhysicallyBasedMaterial.source,
+  features: const {PhysicallyBasedFeature.transmission},
+);
+
+// Clear glass with some thickness to bend through.
+PhysicallyBasedMaterial _glass() =>
+    PhysicallyBasedMaterial(definition: _glassDefinition)
+      ..baseColorFactor = Vector4(1, 1, 1, 1)
+      ..transmission = 1.0
+      ..thickness = 1.0
+      ..ior = 1.5;
+
 Node _box(Vector3 size, Vector3 at, Material material) => Node(
   localTransform: Matrix4.translation(at),
   mesh: Mesh(CuboidGeometry(size), material),
@@ -135,17 +148,10 @@ void main() {
 
   test('materials decide what a beam does at a surface', () {
     expect(beamSurfaceResponse(_matte()), BeamSurfaceResponse.stop);
-    expect(
-      beamSurfaceResponse(
-        _matte()
-          ..transmission = 1.0
-          ..thickness = 0.5,
-      ),
-      BeamSurfaceResponse.refract,
-    );
+    expect(beamSurfaceResponse(_glass()), BeamSurfaceResponse.refract);
     // Thin-walled glass has nothing to bend through.
     expect(
-      beamSurfaceResponse(_matte()..transmission = 1.0),
+      beamSurfaceResponse(_glass()..thickness = 0.0),
       BeamSurfaceResponse.pass,
     );
     expect(
@@ -169,11 +175,7 @@ void main() {
   test(
     'a beam bends into a glass slab and leaves it on its old heading',
     () async {
-      final glass = _matte()
-        ..transmission = 1.0
-        ..thickness = 1.0
-        ..ior = 1.5
-        ..baseColorFactor = Vector4(0.5, 1.0, 0.25, 1.0);
+      final glass = _glass()..baseColorFactor = Vector4(0.5, 1.0, 0.25, 1.0);
       final floor = _box(Vector3(20, 0.2, 20), Vector3(0, -3, 0), _matte());
       final beam = BeamComponent(intensity: 2.0);
       final scene = Scene()
@@ -361,13 +363,13 @@ void main() {
     );
     final glowing = await _render(
       _beamAcrossView(
-        BeamComponent(intensity: 2.0, glow: 100.0, glowRadius: 1.5),
+        BeamComponent(intensity: 2.0, glow: 100.0, glowRadius: 0.8),
       ),
     );
-    // Three rows off the core, about 0.8 world units.
+    // Three rows off the core, about 0.45 world units.
     expect(bare[12][16], lessThan(8));
     expect(glowing[12][16], greaterThan(bare[12][16] + 15));
-    // And gone past the glow radius.
+    // And gone ten rows off, about 1.35 units, past the glow radius.
     expect(glowing[5][16], lessThan(8));
   }, skip: noGpu);
 

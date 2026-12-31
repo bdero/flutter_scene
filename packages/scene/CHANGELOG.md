@@ -2,6 +2,7 @@
 
 ## 0.5.1
 
+- `EnvironmentEffectsSpec.godRaysResolutionScale` (default 0.5) stores the size god rays are marched at, as a fraction of the view.
 - Fix `composeScene` losing the mesh data of colliders inside prefabs.
 - `EnvironmentEffectsSpec.screenSpaceReflectionsRelativeThickness` (default 0.02) stores the reflection hit range as a fraction of view depth, written as `relativeThickness` in `.fscene`.
 

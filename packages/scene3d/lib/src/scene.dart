@@ -66,7 +66,8 @@ import 'canvas/canvas_shaders.dart'
         canvasShaderLibraryPending,
         canvasShadersReady,
         initializeCanvasShaderLibrary;
-import 'material/engine_lighting.dart' show EngineLightingUniforms;
+import 'material/engine_lighting.dart'
+    show EngineLightingUniforms, materialClockSeconds;
 import 'material/environment.dart';
 import 'material/material.dart';
 import 'material/fmat_material.dart'
@@ -5106,12 +5107,14 @@ base class Scene implements SceneGraph {
         : const <ShadowCascade>[];
 
     // God rays march the camera depth against the sun's cascades and the
-    // spots that ask, and draw the beams, so they need one of the three.
+    // spots that ask, and draw the point lights that ask and the beams, so
+    // they need one of those.
     final wantGodRays =
         godRays.enabled &&
         projectionValid &&
         (cascades.isNotEmpty ||
             punctualLighting.volumetricSpots.isNotEmpty ||
+            punctualLighting.volumetricPoints.isNotEmpty ||
             renderScene.beams.isNotEmpty) &&
         !debugActive;
 
@@ -5484,8 +5487,7 @@ base class Scene implements SceneGraph {
     }
 
     final graph = RenderGraph();
-    final postTime =
-        DateTime.now().millisecondsSinceEpoch.remainder(100000) / 1000.0;
+    final postTime = materialClockSeconds();
 
     // Skip custom passes during linear environment/probe captures so screen
     // post-processing does not run on cubemap faces or allocate per-face
@@ -5698,7 +5700,7 @@ base class Scene implements SceneGraph {
         sunShadow: sunShadow,
         punctualLighting: punctualLighting,
         cascades: effectiveCascades,
-        time: DateTime.now().millisecondsSinceEpoch.remainder(100000) / 1000.0,
+        time: materialClockSeconds(),
       );
       for (final pass in capturePasses) {
         graph.addPass(pass);
@@ -6099,7 +6101,7 @@ base class Scene implements SceneGraph {
         maxCaptureBatches: effectiveSceneColorCaptureBatches,
         // Depth binding needs the prepass, which needs a valid projection.
         bindSceneDepth: bindSceneDepth && projectionValid,
-        time: DateTime.now().millisecondsSinceEpoch.remainder(100000) / 1000.0,
+        time: materialClockSeconds(),
         cullingPlanes: view.cullingPlanes,
         cullingFrustum: cullingFrustum,
         includeOffscreen: _warmUpIncludeOffscreen,

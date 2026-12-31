@@ -9,6 +9,8 @@ import 'dart:ui' as ui;
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
 import 'package:scene3d/src/god_rays.dart';
+// ignore: implementation_imports
+import 'package:scene3d/src/render/punctual_lights.dart' show VolumetricLight;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -110,12 +112,14 @@ SpotLight _spot({
   double volumetricScattering = 1.0,
   bool castsShadow = false,
   SpotCookiePattern cookiePattern = SpotCookiePattern.none,
+  LightProfile? profile,
 }) => SpotLight(
   intensity: 20.0,
   innerConeAngle: 0.2,
   outerConeAngle: 0.3,
   castsShadow: castsShadow,
   cookiePattern: cookiePattern,
+  profile: profile,
   volumetricScattering: volumetricScattering,
 );
 
@@ -129,18 +133,116 @@ void main() {
     if (noGpu == null) await Scene.preload();
   });
 
-  test('packSpots lays out rows, scattering, count and steps', () {
-    final f = GodRaysPass.packSpots([
-      (row: 3, scattering: 0.5),
-      (row: 7, scattering: 2.0),
-    ], 24).buffer.asFloat32List();
+  test('packLights lays out rows, scattering, counts and steps', () {
+    VolumetricLight light(int row, double scattering, double x) => (
+      row: row,
+      scattering: scattering,
+      position: Vector3(x, 0, 0),
+      range: 0,
+    );
+    final f = GodRaysPass.packLights(
+      [light(3, 0.5, 0), light(7, 2.0, 1)],
+      [light(9, 4.0, 0)],
+      24,
+      Vector3.zero(),
+    ).buffer.asFloat32List();
     expect(f.sublist(0, 4), [3, 7, 0, 0]);
     expect(f.sublist(4, 8), [0.5, 2, 0, 0]);
-    expect(f[8], 2);
-    expect(f[9], 12);
+    expect(f.sublist(8, 12), [9, 0, 0, 0]);
+    expect(f.sublist(12, 16), [4, 0, 0, 0]);
+    expect(f[16], 2);
+    expect(f[17], 12);
+    expect(f[18], 1);
     // The spot march holds at most 32 steps.
-    expect(GodRaysPass.packSpots(const [], 64).buffer.asFloat32List()[9], 32);
+    expect(
+      GodRaysPass.packLights(
+        const [],
+        const [],
+        64,
+        Vector3.zero(),
+      ).buffer.asFloat32List()[17],
+      32,
+    );
   });
+
+  test('packLights keeps the lights nearest the eye', () {
+    final spots = [
+      for (var i = 0; i < 6; i++)
+        (
+          row: i,
+          scattering: 1.0,
+          position: Vector3(10.0 * i, 0, 0),
+          range: 0.0,
+        ),
+    ];
+    // Nearest the far end.
+    final f = GodRaysPass.packLights(
+      spots,
+      const [],
+      24,
+      Vector3(50, 0, 0),
+    ).buffer.asFloat32List();
+    expect(f.sublist(0, 4), [5, 4, 3, 2]);
+    expect(f[16], 4);
+  });
+
+  test('a point light with volumetric scattering glows in the air', () async {
+    Future<({int near, int far})> glow(double scattering) async {
+      final scene = Scene()
+        ..environment = EnvironmentMap.empty()
+        ..add(
+          Node(localTransform: Matrix4.translationValues(0, 1, 0))
+            ..addComponent(
+              PointLightComponent(
+                PointLight(
+                  intensity: 4.0,
+                  range: 2.0,
+                  volumetricScattering: scattering,
+                ),
+              ),
+            ),
+        )
+        ..add(
+          Node(
+            localTransform: Matrix4.translationValues(0, 0, -3),
+            mesh: Mesh(
+              CuboidGeometry(Vector3(40, 40, 0.1)),
+              UnlitMaterial()..baseColorFactor = Vector4(0, 0, 0, 1),
+            ),
+          ),
+        );
+      scene.godRays
+        ..enabled = true
+        ..anisotropy = 0.0
+        ..density = 1.0
+        ..intensity = 1.0;
+      late ByteData bytes;
+      for (var frame = 0; frame < 6; frame++) {
+        final recorder = ui.PictureRecorder();
+        scene.render(
+          PerspectiveCamera(
+            position: Vector3(0, 1, 5),
+            target: Vector3(0, 1, 0),
+          ),
+          ui.Canvas(recorder),
+          viewport: const ui.Rect.fromLTWH(0, 0, _size + 0.0, _size + 0.0),
+          pixelRatio: 1.0,
+        );
+        final image = await recorder.endRecording().toImage(_size, _size);
+        bytes = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+        image.dispose();
+      }
+      scene.dispose();
+      int at(int column, int row) => bytes.getUint8((row * _size + column) * 4);
+      // Two columns off the light, and a corner well outside its range.
+      return (near: at(_size ~/ 2 + 2, _size ~/ 2), far: at(1, 1));
+    }
+
+    final glowing = await glow(1.0);
+    expect(glowing.near, greaterThan(40));
+    expect(glowing.far, lessThan(8));
+    expect((await glow(0.0)).near, lessThan(8));
+  }, skip: noGpu);
 
   test(
     'a spot with volumetric scattering lights the air in its cone',
@@ -185,6 +287,14 @@ void main() {
         }
       }
     }
+  }, skip: noGpu);
+
+  test("the beam follows the spot's light profile", () async {
+    final plain = await _beam(_spot());
+    // Dark along the axis, which is most of a narrow cone.
+    final profiled = await _beam(_spot(profile: LightProfile([0, 1])));
+    expect(plain.centre, greaterThan(40));
+    expect(profiled.centre, lessThan(plain.centre ~/ 3));
   }, skip: noGpu);
 
   test("the beam carries the spot's cookie", () async {

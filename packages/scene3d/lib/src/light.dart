@@ -826,6 +826,7 @@ class PointLight {
     this.shadowNormalBias = 0.1,
     this.shadowSoftness = 1.0,
     this.shadowCasterFaces = ShadowCasterFaces.front,
+    this.volumetricScattering = 0.0,
     this.channelMask = 0xFF,
     this.shadowCasterChannelMask = 0xFF,
     this.profile,
@@ -866,6 +867,14 @@ class PointLight {
   /// of bounded brightness instead of a point of unbounded radiance, and the
   /// inverse-square falloff stops growing inside it. `0` is a point source.
   double radius;
+
+  /// How strongly this light glows in the air when `Scene.godRays` is on, a
+  /// halo around the light worked out exactly with no ray march. `0` (the
+  /// default) leaves it out. The glow passes through whatever stands between
+  /// the light and the air, and a view draws the four such lights nearest
+  /// its camera.
+  // TODO(god-rays-point-shadows): cut the glow by the light's shadow.
+  double volumetricScattering;
 
   /// Whether this light casts a shadow. When true, the renderer renders six
   /// perspective depth faces around the light if the scene's point-shadow
@@ -1302,11 +1311,9 @@ class SpotLight {
   double cookieStrength;
 
   /// How strongly this spot lights the air when `Scene.godRays` is on, so
-  /// its cone shows as a beam shaped by its shadow and cookie. `0` (the
-  /// default) leaves it out. The first four such spots in the scene are
-  /// drawn.
-  // TODO(god-rays-light-profile): shape the beam by [profile] too.
-  // TODO(fscene-volumetric-scattering): save this with the scene.
+  /// its cone shows as a beam shaped by its shadow, cookie and [profile].
+  /// `0` (the default) leaves it out. A view draws the four such spots
+  /// nearest its camera.
   double volumetricScattering;
 
   /// The light channels this spot illuminates, an 8-bit mask (default `0xFF`,

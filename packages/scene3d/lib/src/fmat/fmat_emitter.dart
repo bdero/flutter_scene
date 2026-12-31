@@ -320,13 +320,57 @@ String shadowTransmissionEntryName(FmatDocument material) =>
 String _reachableSource(String fragmentSource, [String root = 'Surface']) {
   final code = _codeOnly(fragmentSource);
   final definitions = _functionDefinitions(code);
+  final byName = _definitionsByName(definitions);
+  if (!byName.containsKey(root)) return fragmentSource;
+  final reachable = _reachableFrom(code, byName, [root]);
+  return _blankDefinitions(
+    fragmentSource,
+    definitions.where((d) => !reachable.contains(d.name)),
+  );
+}
+
+/// [fragmentSource] without `ShadowTransmission()` and whatever only it
+/// calls, for the entries that never run the hook. It is written for a
+/// light's view, so it may use what those entries do not declare.
+String _withoutShadowTransmissionHook(String fragmentSource) {
+  final code = _codeOnly(fragmentSource);
+  final definitions = _functionDefinitions(code);
+  final byName = _definitionsByName(definitions);
+  if (!byName.containsKey('ShadowTransmission')) return fragmentSource;
+  final hookOnly = _reachableFrom(code, byName, ['ShadowTransmission']);
+  // What anything else reaches stays, even when the hook calls it too.
+  final kept = _reachableFrom(
+    code,
+    byName,
+    byName.keys.where((name) => !hookOnly.contains(name)),
+  );
+  return _blankDefinitions(
+    fragmentSource,
+    definitions.where(
+      (d) => hookOnly.contains(d.name) && !kept.contains(d.name),
+    ),
+  );
+}
+
+Map<String, List<_FunctionDefinition>> _definitionsByName(
+  List<_FunctionDefinition> definitions,
+) {
   final byName = <String, List<_FunctionDefinition>>{};
   for (final definition in definitions) {
     (byName[definition.name] ??= []).add(definition);
   }
-  if (!byName.containsKey(root)) return fragmentSource;
+  return byName;
+}
+
+// The functions [roots] call, directly or through others, themselves
+// included.
+Set<String> _reachableFrom(
+  String code,
+  Map<String, List<_FunctionDefinition>> byName,
+  Iterable<String> roots,
+) {
   final reachable = <String>{};
-  final pending = [root];
+  final pending = roots.toList();
   while (pending.isNotEmpty) {
     final name = pending.removeLast();
     if (!reachable.add(name)) continue;
@@ -338,9 +382,16 @@ String _reachableSource(String fragmentSource, [String root = 'Surface']) {
       }
     }
   }
-  final chars = fragmentSource.split('');
+  return reachable;
+}
+
+// [source] with each of [definitions] turned to spaces, newlines kept.
+String _blankDefinitions(
+  String source,
+  Iterable<_FunctionDefinition> definitions,
+) {
+  final chars = source.split('');
   for (final definition in definitions) {
-    if (reachable.contains(definition.name)) continue;
     for (var i = definition.start; i < definition.end; i++) {
       if (chars[i] != '\n') chars[i] = ' ';
     }
@@ -687,7 +738,7 @@ String emitFragmentGlsl(
   } else if (lit) {
     sb.writeln('#include <material_engine_lighting.glsl>');
     sb.writeln('#include <material_lighting.glsl>');
-  } else if (engineInputs.isNotEmpty || minMaxEmulation) {
+  } else if (engineInputs.isNotEmpty || minMaxEmulation || shadowTransmission) {
     // An unlit material with engine inputs (or min/max blend emulation) takes
     // the FragInfo block and the scene-input accessors without any of the
     // lighting samplers. The block costs no texture unit.
@@ -823,7 +874,7 @@ String emitFragmentGlsl(
       ? _reachableSource(material.fragmentSource, 'ShadowTransmission')
       : (surfaceOnly
             ? _reachableSource(material.fragmentSource)
-            : material.fragmentSource);
+            : _withoutShadowTransmissionHook(material.fragmentSource));
   sb.write(fragmentSource);
   if (!fragmentSource.endsWith('\n')) sb.writeln();
   sb.writeln();
@@ -977,11 +1028,11 @@ void _writeShadowTransmissionMain(
   );
   // The engine blocks the pass binds are kept, so binding them is always
   // valid.
-  final lit = material.shadingModel != FmatShadingModel.unlit;
   final keepAlive = [
     ?_fragmentKeepAliveTerm(material, uniforms, samplers, engineInputs: false),
     'view_info.camera_forward.x',
-    if (lit) 'frag_info.camera_position.x',
+    // Every transmission entry carries FragInfo, for GetTime().
+    'frag_info.camera_position.x',
     if (material.writesDepthOverride) 'pass_depth_info.depth_params.x',
   ].join(' + ');
   sb.writeln('  if ($kFragmentKeepAliveInstance.keep_alive.x != 0.0) {');

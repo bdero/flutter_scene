@@ -11,6 +11,7 @@ import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/material/physically_based_material.dart';
 import 'package:scene3d/src/material/fmat_material.dart';
 import 'package:scene3d/src/material/unlit_material.dart';
+import 'package:scene3d/src/components/beam_component.dart';
 import 'package:scene3d/src/components/camera_component.dart';
 import 'package:scene3d/src/components/component.dart';
 import 'package:scene3d/src/components/directional_light_component.dart';
@@ -68,6 +69,7 @@ void registerBuiltinComponentCodecs(FsceneComponentRegistry registry) {
     ..register(RectAreaLightCodec())
     ..register(ReflectionProbeCodec())
     ..register(SpotLightCodec())
+    ..register(BeamCodec())
     ..register(CameraCodec())
     ..register(TerrainCodec())
     ..register(EnvironmentVolumeCodec())
@@ -1118,6 +1120,15 @@ class PointLightCodec extends DeclarativeComponentCodec<PointLightComponent> {
       get: (c) => c.light.radius,
       set: (c, v) => c.light.radius = v,
     ),
+    ComponentField.number(
+      'volumetricScattering',
+      defaultValue: 0.0,
+      doc:
+          'How strongly the light glows in the air under god rays, 0 for none.',
+      constraints: const [Range.nonNegative(), SoftRange(0, 4)],
+      get: (c) => c.light.volumetricScattering,
+      set: (c, v) => c.light.volumetricScattering = v,
+    ),
     ComponentField.boolean(
       'castsShadow',
       defaultValue: false,
@@ -1294,6 +1305,14 @@ class SpotLightCodec extends DeclarativeComponentCodec<SpotLightComponent> {
       get: (c) => c.light.outerConeAngle,
       set: (c, v) => c.light.outerConeAngle = v,
     ),
+    ComponentField.number(
+      'volumetricScattering',
+      defaultValue: 0.0,
+      doc: 'How strongly the cone shows as a beam under god rays, 0 for none.',
+      constraints: const [Range.nonNegative(), SoftRange(0, 4)],
+      get: (c) => c.light.volumetricScattering,
+      set: (c, v) => c.light.volumetricScattering = v,
+    ),
     ComponentField.boolean(
       'castsShadow',
       defaultValue: false,
@@ -1369,6 +1388,122 @@ class SpotLightCodec extends DeclarativeComponentCodec<SpotLightComponent> {
   @override
   SpotLightComponent create(PropertyReader props) =>
       SpotLightComponent.unmarked(SpotLight());
+}
+
+/// Codec for [BeamComponent]. The node transform places the beam and turns
+/// its aim.
+class BeamCodec extends DeclarativeComponentCodec<BeamComponent> {
+  @override
+  String get type => 'beam';
+
+  @override
+  ComponentSchema get schema => ComponentSchema(
+    type,
+    icon: 'light-spot',
+    properties: propertySchema,
+    gizmo: const GizmoSpec([
+      GizmoIcon(color: GizmoColor.bind('color')),
+      GizmoArrow(axisBind: 'direction', length: GizmoScalar(0.8)),
+    ]),
+  );
+
+  @override
+  List<ComponentField<BeamComponent>> get fields => [
+    ComponentField.vec3(
+      'direction',
+      defaultValue: () => Vector3(0, -1, 0),
+      doc: 'Beam aim in the node\'s local space.',
+      constraints: const [Normalized()],
+      get: (c) => c.direction,
+      set: (c, v) => c.direction = v,
+    ),
+    ComponentField.vec3(
+      'color',
+      defaultValue: () => Vector3(1, 1, 1),
+      doc: 'Linear RGB beam color.',
+      constraints: const [RgbColor()],
+      get: (c) => c.color,
+      set: (c, v) => c.color = v,
+    ),
+    ComponentField.number(
+      'intensity',
+      defaultValue: 4.0,
+      doc: 'Beam power.',
+      constraints: const [Range.nonNegative(), SoftRange(0, 40)],
+      get: (c) => c.intensity,
+      set: (c, v) => c.intensity = v,
+    ),
+    ComponentField.number(
+      'radius',
+      defaultValue: 0.01,
+      doc: 'Radius of the bright core.',
+      constraints: const [Range.nonNegative(), SoftRange(0, 0.2)],
+      get: (c) => c.radius,
+      set: (c, v) => c.radius = v,
+    ),
+    ComponentField.number(
+      'maxDistance',
+      defaultValue: 100.0,
+      doc: 'How far the beam reaches when nothing stops it.',
+      constraints: const [Range.nonNegative(), SoftRange(0, 200)],
+      get: (c) => c.maxDistance,
+      set: (c, v) => c.maxDistance = v,
+    ),
+    ComponentField.integer(
+      'maxBounces',
+      defaultValue: 8,
+      doc: 'The most surfaces the beam bends at or bounces off.',
+      constraints: const [IntRange(0, 32)],
+      get: (c) => c.maxBounces,
+      set: (c, v) => c.maxBounces = v,
+    ),
+    ComponentField.number(
+      'glow',
+      defaultValue: 1.0,
+      doc: 'Scales the soft glow around the core, 0 for none.',
+      group: 'Glow',
+      constraints: const [Range.nonNegative(), SoftRange(0, 200)],
+      get: (c) => c.glow,
+      set: (c, v) => c.glow = v,
+    ),
+    ComponentField.number(
+      'glowRadius',
+      defaultValue: 0.5,
+      doc: 'How far from the core the glow reaches.',
+      group: 'Glow',
+      constraints: const [Range.nonNegative(), SoftRange(0, 4)],
+      get: (c) => c.glowRadius,
+      set: (c, v) => c.glowRadius = v,
+    ),
+    ComponentField.number(
+      'landingLight',
+      defaultValue: 1.0,
+      doc: 'Scales the light on the surface the beam lands on, 0 for none.',
+      group: 'Landing light',
+      constraints: const [Range.nonNegative(), SoftRange(0, 10)],
+      get: (c) => c.landingLight,
+      set: (c, v) => c.landingLight = v,
+    ),
+    ComponentField.number(
+      'landingLightRange',
+      defaultValue: 2.0,
+      doc: 'How far that light reaches from where the beam lands.',
+      group: 'Landing light',
+      constraints: const [Range.nonNegative(), SoftRange(0, 10)],
+      get: (c) => c.landingLightRange,
+      set: (c, v) => c.landingLightRange = v,
+    ),
+    ComponentField.boolean(
+      'traceEveryFrame',
+      defaultValue: true,
+      doc: 'Whether the path is traced again every frame.',
+      get: (c) => c.traceEveryFrame,
+      set: (c, v) => c.traceEveryFrame = v,
+    ),
+  ];
+
+  @override
+  BeamComponent create(PropertyReader props) => BeamComponent.unmarked();
 }
 
 /// Codec for [CameraComponent], perspective or orthographic; the node transform

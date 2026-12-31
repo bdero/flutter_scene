@@ -43,6 +43,26 @@ fragment {
 }
 ''';
 
+// Green while the engine's clock runs, red if the hook reads none.
+const _clockPane = '''
+material {
+  name: "ClockPane",
+  shading_model: unlit,
+  blending: alpha,
+  culling: none,
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = vec4(0.5, 0.5, 0.5, 0.25);
+  }
+
+  vec3 ShadowTransmission() {
+    return GetTime() > 0.0 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+  }
+}
+''';
+
 const int _size = 32;
 
 typedef _Rgb = ({int r, int g, int b});
@@ -143,21 +163,28 @@ void main() async {
 
   late Directory cacheDir;
   late Material pane;
+  late Material clockPane;
 
   setUpAll(() async {
     if (skip != false) return;
     await Scene.preload();
     cacheDir = Directory.systemTemp.createTempSync('fmat_transmission_test_');
-    final compiled = await FmatRuntimeCompiler(
+    final compiler = FmatRuntimeCompiler(
       impellerc: impellerc!,
       includeDirectories: [Directory('shaders').absolute.uri],
       cacheDirectory: cacheDir,
-    ).compile(_pane, fileName: 'pane.fmat');
-    final library = await FmatBytesLibrary.load(
-      compiled.shaderBundle,
-      compiled.sidecar,
     );
-    pane = library.createMaterial(compiled.entryName);
+    Future<Material> load(String source, String fileName) async {
+      final compiled = await compiler.compile(source, fileName: fileName);
+      final library = await FmatBytesLibrary.load(
+        compiled.shaderBundle,
+        compiled.sidecar,
+      );
+      return library.createMaterial(compiled.entryName);
+    }
+
+    pane = await load(_pane, 'pane.fmat');
+    clockPane = await load(_clockPane, 'clock_pane.fmat');
   });
 
   tearDownAll(() {
@@ -173,6 +200,11 @@ void main() async {
     expect(floor.under.r, lessThan(floor.beside.r ~/ 4));
     expect(floor.under.g, closeTo(floor.beside.g, 12));
     expect(floor.under.b, greaterThan(floor.beside.b + 10));
+  }, skip: skip);
+
+  test('the hook reads the engine clock', () async {
+    final floor = await _render(clockPane, godRays: false);
+    expect(floor.under.g, greaterThan(floor.under.r + 40));
   }, skip: skip);
 
   test('the fog takes it too', () async {

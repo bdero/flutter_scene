@@ -397,6 +397,7 @@ void _applyEffectSpec(
     ..godRaysStepCount = effects.godRaysStepCount
     ..godRaysMaxDistance = effects.godRaysMaxDistance
     ..godRaysJitter = effects.godRaysJitter
+    ..godRaysResolutionScale = effects.godRaysResolutionScale
     ..godRaysColor.setFrom(effects.godRaysColor)
     ..depthOfFieldEnabled = effects.depthOfFieldEnabled
     ..depthOfFieldFocusDistance = effects.depthOfFieldFocusDistance
@@ -820,6 +821,7 @@ EnvironmentEffectsSpec _effectSpecFromSettings(
   godRaysStepCount: s.godRaysStepCount,
   godRaysMaxDistance: s.godRaysMaxDistance,
   godRaysJitter: s.godRaysJitter,
+  godRaysResolutionScale: s.godRaysResolutionScale,
   godRaysColor: s.godRaysColor.clone(),
   depthOfFieldEnabled: s.depthOfFieldEnabled,
   depthOfFieldFocusDistance: s.depthOfFieldFocusDistance,
