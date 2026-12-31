@@ -24,7 +24,10 @@ import 'package:scene_core/src/base/geometry.dart';
 /// replays until [invalidate], so a list that rarely changes costs no
 /// drawing code per frame.
 ///
-/// Text draws from glyph curves, crisp at any camera zoom.
+/// Text draws from glyph curves, crisp at any camera zoom. Curves flatten
+/// and layers render for the display's pixel ratio, which sets the list's
+/// [DrawList2D.curveScale] and [DrawList2D.layerPixelRatio] before each
+/// recording.
 ///
 /// {@category 2D}
 class DrawList2DComponent extends CanvasDrawable {
@@ -97,7 +100,18 @@ class DrawList2DComponent extends CanvasDrawable {
   @override
   bool get recordsChanged => _needsRecording || _ppu != _writtenPixelsPerUnit;
 
-  bool get _needsRecording => _stale || !_retained || _list.hasLostLayers;
+  bool get _needsRecording =>
+      _stale ||
+      !_retained ||
+      _list.hasLostLayers ||
+      _pixelRatio != _recordedPixelRatio;
+
+  // Device pixels a logical pixel covers, or null with no host to say.
+  double? get _pixelRatio =>
+      isSceneHostInstalled ? sceneHost.devicePixelRatio : null;
+
+  // What the list was last recorded for, so a display change records again.
+  double? _recordedPixelRatio;
 
   double _writtenPixelsPerUnit = double.nan;
 
@@ -109,14 +123,15 @@ class DrawList2DComponent extends CanvasDrawable {
   @override
   void writeRecords(QuadRecordList records, Matrix4 toLayer, Vector4 modulate) {
     if (_needsRecording) {
+      final ratio = _pixelRatio;
       _list
         ..reset()
-        ..layerPixelRatio = isSceneHostInstalled
-            ? sceneHost.devicePixelRatio
-            : null
+        ..layerPixelRatio = ratio
+        ..curveScale = ratio ?? 1
         ..material = _material
         ..copyInstanceAttributes(_itemValues);
       draw(_list);
+      _recordedPixelRatio = ratio;
       // A layer drawn before the 2D shaders loaded records again.
       _stale = _list.provisional;
     }
