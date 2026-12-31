@@ -10,23 +10,23 @@
       "targetGzipBytes": 409600
     },
     "stage_webgl2": {
-      "gzipBytes": 317896,
+      "gzipBytes": 315300,
       "targetGzipBytes": 286720
     },
     "stage_webgpu": {
-      "gzipBytes": 336437,
+      "gzipBytes": 332300,
       "targetGzipBytes": 286720
     },
     "minimal_webgl2": {
-      "gzipBytes": 284982,
+      "gzipBytes": 282300,
       "targetGzipBytes": 256000
     },
     "minimal_webgpu": {
-      "gzipBytes": 301993,
+      "gzipBytes": 297800,
       "targetGzipBytes": 256000
     },
     "flutter_viewer_webgl2": {
-      "gzipBytes": 116000,
+      "gzipBytes": 115600,
       "targetGzipBytes": 102400
     }
   }

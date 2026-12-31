@@ -8,7 +8,7 @@
 //       [--min-colors 200] [--gzip] [--throttle <Mbps>:<latency ms>]
 //       [--runs <count>] [--exclude <regex>] [--include <regex>] [--summary]
 //       [--without-webgpu api|adapter] [--status <text>]
-//       [--profile <out.cpuprofile>]
+//       [--profile <out.cpuprofile>] [--startup-profile <out.cpuprofile>]
 //       [--chrome <binary>] [--flag=--some-chrome-flag ...]
 //
 // The page reports progress through `data-scene` on its root element. The
@@ -28,6 +28,8 @@
 //
 // --profile samples the main thread over the --bench window, writes the
 // profile for DevTools, and lists the functions with the most self time.
+// --startup-profile samples it from navigation to the first frame instead,
+// on the last run.
 import { spawn, spawnSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -297,13 +299,16 @@ function processMemory(ids) {
 
 // The functions of a CPU profile with the most self time, as a share of the
 // samples taken while the page was not idle.
-function hottest(profile, count) {
+function hottest(profile, count, untilMicros = Infinity) {
   const self = new Map();
   const byId = new Map(profile.nodes.map((node) => [node.id, node]));
   let busy = 0;
+  let elapsed = 0;
   for (let i = 0; i < profile.samples.length; i++) {
     const frame = byId.get(profile.samples[i]).callFrame;
     const delta = profile.timeDeltas[i] ?? 0;
+    elapsed += delta;
+    if (elapsed > untilMicros) break;
     if (frame.functionName === '(idle)' || frame.functionName === '(program)') continue;
     busy += delta;
     const name = frame.functionName || `(anonymous ${frame.url.split('/').pop()}:${frame.lineNumber + 1})`;
@@ -550,6 +555,12 @@ try {
       })();`,
     });
     requests.length = 0;
+    const profileStartup = args['startup-profile'] && run === runs - 1;
+    if (profileStartup) {
+      await session.send('Profiler.enable');
+      await session.send('Profiler.setSamplingInterval', { interval: 100 });
+      await session.send('Profiler.start');
+    }
     const started = Date.now();
     await session.send('Page.navigate', { url: report.url });
     const deadline = started + args.timeout * 1000;
@@ -563,6 +574,15 @@ try {
     report.waitedMs = Date.now() - started;
     const ready = await session.evaluate('window.__probeReady ?? null');
     if (ready) firstFrames.push(+ready.ms.toFixed(1));
+    if (profileStartup) {
+      const { profile } = await session.send('Profiler.stop');
+      writeFileSync(args['startup-profile'], JSON.stringify(profile));
+      const hot = hottest(profile, 30, ready ? ready.ms * 1000 : Infinity);
+      report.startup = {
+        busyMs: hot[0] ? +(hot[0].selfMs / hot[0].share).toFixed(1) : 0,
+        hottest: hot,
+      };
+    }
     // What the page fetched after its first frame is not part of reaching it.
     const before = ready ? requests.filter((request) => request.at <= ready.wall) : [...requests];
     report.download = describeDownload(root, before, exclude, include);
