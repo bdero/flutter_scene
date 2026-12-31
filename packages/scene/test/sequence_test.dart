@@ -595,7 +595,7 @@ void main() {
         'Track 0 names the role "nobody"',
         'Block "b1" has no length',
         'Block "b1" starts before frame 0',
-        'Block "b1" has a time scale of 0.0',
+        'Block "b1" has a time scale of 0',
         'Block "b1" has a weight outside 0 to 1',
         'Block "b1" has a negative fade',
         'Block "b1" names no clip',

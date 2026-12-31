@@ -331,7 +331,6 @@ class SequenceDirectorComponent extends Component implements AnimationSource {
   /// without playing it and whether or not this component is enabled, the
   /// way an editor scrubs a timeline. Returns false when the director holds
   /// no such sequence. [endPose] puts the scene back.
-  @internal
   bool poseAt(String name, double seconds) {
     if (current?.name != name) {
       play(name);
@@ -348,7 +347,6 @@ class SequenceDirectorComponent extends Component implements AnimationSource {
   }
 
   /// Ends a [poseAt], returning every node it drove to rest.
-  @internal
   void endPose() => _reset();
 
   /// Binds [role] to [node] for every later [play], or back to the
