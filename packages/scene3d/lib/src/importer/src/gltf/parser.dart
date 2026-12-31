@@ -34,6 +34,10 @@ GltfDocument parseGltfJson(Map<String, Object?> json) {
         ),
   ];
 
+  // TODO(gltf-lights-ies): read EXT_lights_ies, whose profiles (a uri or a
+  // buffer view of IES LM-63 text) hang off nodes with a multiplier and a
+  // color, into point lights with a `LightProfile`. It aims a profile along
+  // the node's -Z and asks for photometric type B as well as C.
   // KHR_lights_punctual declares its lights at the document's extensions.
   final docExtensions = json['extensions'] as Map?;
   final punctual = docExtensions?['KHR_lights_punctual'] as Map?;

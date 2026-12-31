@@ -4,14 +4,15 @@ import 'dart:typed_data';
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:vector_math/vector_math.dart';
 
-/// How bright a light is in each direction, as luminaire makers measure it: a
-/// narrow beam, a batwing, a wall washer that throws to one side.
+/// How bright a light is in each direction, as luminaire makers measure it,
+/// be it a narrow beam, a batwing, or a wall washer that throws to one side.
 ///
 /// Give one to `PointLight.profile` or `SpotLight.profile`. Directions are two
 /// angles in radians. The polar angle runs from the light's axis (0, straight
 /// down for a point light, `SpotLight.direction` for a spot) to its opposite
-/// (pi). The azimuth runs around the axis: with the axis straight down, 0 is
-/// the node's +Z and pi / 2 its +X. Turn the node to aim a lopsided light.
+/// (pi). The azimuth runs around the axis, counterclockwise seen from behind
+/// the light. With the axis straight down, 0 is the node's +Z and pi / 2 its
+/// +X. Turn the node to aim a lopsided light.
 ///
 /// Intensities are relative. With a peak of 1, the light's `intensity` is its
 /// brightness in the brightest direction.
@@ -20,8 +21,9 @@ import 'package:vector_math/vector_math.dart';
 /// copy, so make one per kind of lamp and reuse it.
 /// {@category Lighting and environment}
 class LightProfile {
-  /// A profile that is the same all around the axis: [intensities] at evenly
-  /// spaced polar angles, from the axis (the first) to its opposite (the last).
+  /// A profile that is the same all around the axis, with [intensities] at
+  /// evenly spaced polar angles from the axis (the first) to its opposite (the
+  /// last).
   factory LightProfile(List<double> intensities) {
     if (intensities.isEmpty) {
       throw ArgumentError.value(
@@ -84,8 +86,10 @@ class LightProfile {
   /// Reads the text of an IES file (IES LM-63, any edition), scaled to a peak
   /// of 1.
   ///
-  /// Azimuth 0 is the file's horizontal angle 0. The file's lumens, wattage,
-  /// and lamp size are not used, nor is its `TILT` table.
+  /// A horizontal angle of the file is the same azimuth here, so the file's
+  /// 0 degree plane lies on azimuth 0 and its 90 degree plane on pi / 2. The
+  /// file's lumens, wattage, and lamp size are not used, nor is its `TILT`
+  /// table.
   ///
   /// Throws a [FormatException] for text that is not an IES file, is cut short,
   /// or was measured in the floodlight types A and B rather than type C.
@@ -152,7 +156,7 @@ class LightProfile {
         width * t * u * (slope(a1) * u - slope(a1 + 1) * t);
   }
 
-  /// The samples the shader reads: [kProfilePolarSamples] for each of
+  /// The samples the shader reads, [kProfilePolarSamples] for each of
   /// [kProfileAzimuthSamples] azimuths, or for one when it [isRound].
   @internal
   late final Float32List packed = isRound
@@ -228,6 +232,9 @@ double profilePolarAngle(int i) {
   return u < 0.5 ? fromEnd : math.pi - fromEnd;
 }
 
+// TODO(light-profile-mirror): a mirrored node (negative determinant) turns
+// the frame without mirroring the azimuths, so a lopsided profile keeps its
+// handedness. Pass the sign to the shader and negate its sideways axis.
 /// The world axis and azimuth 0 of a profile on a node with [rotation], for a
 /// light aimed along the local [direction]. Azimuth 0 is the node's +Z for a
 /// light aimed along -Y, and turns with the aim.
@@ -298,6 +305,9 @@ LightProfile _readIes(String source) {
   final lamp = read(13);
   final verticals = count(lamp[3]);
   final horizontals = count(lamp[4]);
+  // TODO(light-profile-ies-types): read photometric types A and B, which
+  // floodlights and vehicle lamps use, by resampling their grids onto polar
+  // and azimuth angles.
   if (lamp[5] != 1) fail('only photometric type C is supported');
 
   final vertical = read(verticals);
@@ -309,6 +319,11 @@ LightProfile _readIes(String source) {
   }
   if (!ascends(horizontal)) fail('its horizontal angles do not ascend');
 
+  // IES LM-63 counts type C horizontal angles counterclockwise in the
+  // horizontal plane. Read from above a luminaire that shines down, as
+  // lighting tools read it, that is the way azimuths turn here, so a
+  // horizontal angle is its azimuth unchanged.
+  //
   // A lamp with symmetry lists part of the way around. The rest mirrors it.
   final first = horizontal.first;
   final last = horizontal.last;
@@ -327,6 +342,9 @@ LightProfile _readIes(String source) {
     fail('its horizontal angles run from $first to $last');
   }
 
+  // TODO(light-profile-candela): the file's brightness is dropped. Keep the
+  // peak candela times the candela multiplier (lamp[2]) and the ballast factor
+  // (lamp[10]) as a read-only value an app can set a light's intensity from.
   final columns = <double, List<double>>{};
   var peak = 0.0;
   for (final angle in horizontal) {

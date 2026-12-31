@@ -1052,6 +1052,10 @@ class DirectionalLightCodec
   }
 }
 
+// TODO(fscene-light-profile): scene files drop `PointLight.profile` and
+// `SpotLight.profile`, and the editor inspector shows nothing for them. Save a
+// profile's angles and intensities once per document, name it from each light
+// that uses it, and give the inspector a field that loads an IES file.
 /// Codec for [PointLightComponent].
 class PointLightCodec extends DeclarativeComponentCodec<PointLightComponent> {
   @override
