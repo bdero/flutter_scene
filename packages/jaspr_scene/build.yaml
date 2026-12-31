@@ -1,15 +1,19 @@
+# Builds the engine's shaders, and the site's models and materials, as part
+# of `jaspr serve` and `jaspr build`.
 builders:
   scene_assets:
     import: "package:jaspr_scene/builder.dart"
     builder_factories: ["buildSceneAssets"]
+    # One archive, since a builder must name its outputs ahead of time and
+    # the asset build does not know its file names until it has run.
     build_extensions:
       "$package$":
-        - "web/scene.assets.bundle"
+        - "web/scene.assets"
     auto_apply: root_package
     build_to: cache
-    applies_builders: ["jaspr_scene:scene_assets_extractor"]
+    applies_builders: ["jaspr_scene:scene_assets_unpack"]
 
 post_process_builders:
-  scene_assets_extractor:
+  scene_assets_unpack:
     import: "package:jaspr_scene/builder.dart"
-    builder_factory: "extractSceneAssets"
+    builder_factory: "unpackSceneAssets"

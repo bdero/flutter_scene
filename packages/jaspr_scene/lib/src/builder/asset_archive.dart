@@ -1,29 +1,30 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-/// Packs [files] by their paths into a single file.
-///
-/// A builder has to declare its outputs up front, but the engine's assets
-/// have content hashes in their names. So they pass through the build as one file.
-Uint8List packBundle(Map<String, List<int>> files) {
+// The archive is a 4-byte big-endian header length, a JSON array of
+// [path, length] pairs, then each file's bytes in that order.
+
+/// Packs [files], keyed by path, into one archive.
+Uint8List packAssetArchive(Map<String, List<int>> files) {
   final header = utf8.encode(
     jsonEncode([
       for (final file in files.entries) [file.key, file.value.length],
     ]),
   );
-  final length = ByteData(4)..setUint32(0, header.length);
   final builder = BytesBuilder(copy: false)
-    ..add(length.buffer.asUint8List())
+    ..add((ByteData(4)..setUint32(0, header.length)).buffer.asUint8List())
     ..add(header);
   files.values.forEach(builder.add);
   return builder.takeBytes();
 }
 
-/// Returns the files in a [bundle] created by [packBundle].
-Map<String, Uint8List> unpackBundle(List<int> bundle) {
-  final bytes = bundle is Uint8List ? bundle : Uint8List.fromList(bundle);
+/// The files of an archive [packAssetArchive] made, keyed by path.
+Map<String, Uint8List> unpackAssetArchive(List<int> archive) {
+  final bytes = archive is Uint8List ? archive : Uint8List.fromList(archive);
   final headerLength = ByteData.sublistView(bytes, 0, 4).getUint32(0);
-  final header = jsonDecode(utf8.decode(Uint8List.sublistView(bytes, 4, 4 + headerLength))) as List<Object?>;
+  final header =
+      jsonDecode(utf8.decode(Uint8List.sublistView(bytes, 4, 4 + headerLength)))
+          as List<Object?>;
   final files = <String, Uint8List>{};
   var offset = 4 + headerLength;
   for (final entry in header) {

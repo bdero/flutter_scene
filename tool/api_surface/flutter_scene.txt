@@ -659,6 +659,7 @@ package:flutter_scene/scene.dart
   IrradianceProbeGrid class
   IrradianceVolumeComponent class
   IrradianceVolumeMode enum
+  KeyUsage class
   Ktx2FormatException class
   LatheGeometry class
   LensFlareSettings class
@@ -851,6 +852,7 @@ package:flutter_scene/scene.dart
   ScenePathFrame class
   ScenePickHit class
   ScenePointer class
+  ScenePointerEvent class
   ScenePresentation enum
   SceneRaycastHit class
   SceneRegistry class

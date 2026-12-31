@@ -1,30 +1,39 @@
-import 'package:jaspr/dom.dart' show Styles, div;
+import 'package:jaspr/dom.dart' show Position, Styles, div;
 import 'package:jaspr/jaspr.dart';
 import 'package:universal_web/web.dart' as web;
-import 'package:vector_math/vector_math.dart' show Matrix4, Vector3;
+import 'package:vector_math/vector_math.dart' show Vector3;
 
+import 'driver/driver_stub.dart'
+    if (dart.library.js_interop) 'driver/driver_web.dart'
+    as driver;
 import 'scene_nodes.dart';
-import 'scene_view.dart';
+import 'scene_scope.dart';
 
-/// Places HTML over the canvas at a point in the scene, such as a label or a tooltip.
+/// Places HTML over the canvas at a point in the scene, such as a label, a
+/// tooltip or a button.
 ///
-/// The point is relative to the closest scene component above, so an anchor
-/// in the children of a `SceneNode` follows that node.
-/// The center of [child] is at the point.
+/// The point is [offset] in the space of the nearest scene component
+/// above, so an anchor among a `SceneNode`'s children follows that node.
+/// [child] is centered on the point.
 ///
-/// The HTML is always in front of the scene, even if the point is behind an object.
-/// It is hidden while the point is behind the camera.
+/// The HTML is always in front of the scene, even when something covers
+/// the point, and is hidden while the point is behind the camera.
+///
+/// ```dart
+/// SceneNode(
+///   position: Vector3(0, 1, 0),
+///   children: [
+///     SceneAnchor(child: span([.text('Limited edition')])),
+///   ],
+/// )
+/// ```
 class SceneAnchor extends StatefulComponent {
-  /// Creates an anchor that shows [child] at [position].
-  const SceneAnchor({this.position, this.classes, required this.child, super.key});
+  const SceneAnchor({super.key, this.offset, required this.child});
 
-  /// The position relative to the parent node. Defaults to its origin.
-  final Vector3? position;
+  /// The point, in the parent node's space. Its origin when null.
+  final Vector3? offset;
 
-  /// The CSS classes of the element that contains [child].
-  final String? classes;
-
-  /// The content to show.
+  /// The HTML to place.
   final Component child;
 
   @override
@@ -32,52 +41,45 @@ class SceneAnchor extends StatefulComponent {
 }
 
 class _SceneAnchorState extends State<SceneAnchor> {
-  final GlobalNodeKey<web.HTMLElement> _key = GlobalNodeKey();
-  Listenable? _frame;
+  final _elementKey = GlobalNodeKey<web.HTMLElement>();
   SceneScope? _scope;
-  late Matrix4 Function() _parentTransform;
+  Listenable? _frame;
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
+  // Moved once a frame, straight on the element, so no component rebuilds.
+  void _place() {
+    final scope = _scope;
+    final element = _elementKey.currentNode;
+    if (scope == null || element == null || !mounted) return;
     final parent = resolveSceneParent(context);
-    _parentTransform = () => parent.globalTransform;
-    _scope = SceneScope.maybeOf(context);
-    final frame = _scope?.frame;
-    if (!identical(frame, _frame)) {
-      _frame?.removeListener(_updatePosition);
-      _frame = frame?..addListener(_updatePosition);
-    }
-  }
-
-  // Moves the element directly, since a rebuild for each frame would be slow.
-  void _updatePosition() {
-    final element = _key.currentNode;
-    if (element == null) return;
-    final point = _parentTransform().transformed3(component.position ?? Vector3.zero());
-    final position = _scope?.view?.project(point);
-    if (position == null) {
-      element.style.visibility = 'hidden';
-      return;
-    }
-    element.style
-      ..transform = 'translate(-50%, -50%) translate(${position.x}px, ${position.y}px)'
-      ..visibility = 'visible';
+    final world = parent.globalTransform.transformed3(
+      component.offset ?? Vector3.zero(),
+    );
+    final point = scope.worldToView(world);
+    driver.placeElement(element, point?.x, point?.y);
   }
 
   @override
   void dispose() {
-    _frame?.removeListener(_updatePosition);
+    _frame?.removeListener(_place);
     super.dispose();
   }
 
   @override
   Component build(BuildContext context) {
+    final scope = _scope = SceneScope.of(context);
+    if (!identical(scope.frame, _frame)) {
+      _frame?.removeListener(_place);
+      _frame = scope.frame..addListener(_place);
+    }
+    // Registers the dependency, so a move to another node places it again.
+    resolveSceneParent(context);
     return div(
-      key: _key,
-      classes: component.classes,
-      // Hidden until the first frame, when the position is known.
-      styles: const Styles(raw: {'position': 'absolute', 'top': '0', 'left': '0', 'visibility': 'hidden'}),
+      key: _elementKey,
+      styles: const Styles(
+        position: Position.absolute(),
+        // Hidden until the first frame places it.
+        raw: {'left': '0', 'top': '0', 'visibility': 'hidden'},
+      ),
       [component.child],
     );
   }
