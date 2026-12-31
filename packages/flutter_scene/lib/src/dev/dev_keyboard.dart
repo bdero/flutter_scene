@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:scene3d/src/dev/dev_error.dart';
 
@@ -42,6 +43,7 @@ final class DevKeyInjector {
   /// app handled the main key's press.
   Future<bool> tap(String chord) async {
     final keys = parseChord(chord);
+    await _activate();
     final modifiers = keys.sublist(0, keys.length - 1);
     final main = keys.last;
     final pressed = <LogicalKeyboardKey>[];
@@ -66,6 +68,7 @@ final class DevKeyInjector {
   /// Presses every key of [chord] and leaves them down. Returns whether the
   /// app handled the last one.
   Future<bool> press(String chord) async {
+    await _activate();
     var handled = false;
     for (final key in parseChord(chord)) {
       if (_held.contains(key)) continue;
@@ -82,6 +85,23 @@ final class DevKeyInjector {
       handled = await _send(key, down: false);
     }
     return handled;
+  }
+
+  // An app that is not in front parks focus on the root scope, so no
+  // focused widget hears a key. Report it resumed, the way the engine does,
+  // before the first one.
+  Future<void> _activate() async {
+    if (SchedulerBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+      return;
+    }
+    ServicesBinding.instance.channelBuffers.push(
+      SystemChannels.lifecycle.name,
+      SystemChannels.lifecycle.codec.encodeMessage(
+        AppLifecycleState.resumed.toString(),
+      ),
+      (_) {},
+    );
+    await delay(const Duration(milliseconds: 50));
   }
 
   Future<bool> _send(LogicalKeyboardKey key, {required bool down}) {
