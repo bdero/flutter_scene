@@ -14,7 +14,7 @@ import 'package:scene3d/src/render/frame_transients.dart'
     show rendererSubmissions;
 import 'package:vector_math/vector_math.dart' as vm;
 
-import 'points_bench.dart';
+import 'example_bench.dart';
 
 import 'example_overlay.dart';
 import 'example_panel.dart';
@@ -39,12 +39,12 @@ class ExamplePoints extends StatefulWidget {
 }
 
 final int _initialCount =
-    int.tryParse(pointsSetting('POINTS_COUNT') ?? '') ?? 2000000;
-final bool _bench = pointsSetting('POINTS_BENCH') == '1';
+    int.tryParse(benchSetting('POINTS_COUNT') ?? '') ?? 2000000;
+final bool _bench = benchSetting('POINTS_BENCH') == '1';
 final int _benchBudget =
-    int.tryParse(pointsSetting('POINTS_BUDGET') ?? '') ?? 2000000;
-final String? _capturePath = pointsSetting('POINTS_CAPTURE');
-final bool _benchPick = pointsSetting('POINTS_PICK') == '1';
+    int.tryParse(benchSetting('POINTS_BUDGET') ?? '') ?? 2000000;
+final String? _capturePath = benchSetting('POINTS_CAPTURE');
+final bool _benchPick = benchSetting('POINTS_PICK') == '1';
 
 /// The terrain height at a point of the plane, a few octaves of ridged sine
 /// noise with a crater in the middle.
@@ -124,11 +124,11 @@ class ExamplePointsState extends State<ExamplePoints> {
   bool _loading = true;
   double _loadSeconds = 0;
 
-  double _size = double.tryParse(pointsSetting('POINTS_SIZE') ?? '') ?? 2.0;
-  bool _worldUnits = pointsSetting('POINTS_WORLD') == '1';
-  bool _round = pointsSetting('POINTS_SQUARE') != '1';
+  double _size = double.tryParse(benchSetting('POINTS_SIZE') ?? '') ?? 2.0;
+  bool _worldUnits = benchSetting('POINTS_WORLD') == '1';
+  bool _round = benchSetting('POINTS_SQUARE') != '1';
   bool _orbit = true;
-  bool _eyeDomeOn = pointsSetting('POINTS_EDL') != '0';
+  bool _eyeDomeOn = benchSetting('POINTS_EDL') != '0';
   int _budget = _benchBudget;
 
   // The measured run: how long the GPU takes to finish each frame's work,
@@ -306,7 +306,7 @@ class ExamplePointsState extends State<ExamplePoints> {
               as RenderRepaintBoundary;
       final image = await boundary.toImage(pixelRatio: 1.0);
       final png = await image.toByteData(format: ui.ImageByteFormat.png);
-      final written = writePointsCapture(path, png!.buffer.asUint8List());
+      final written = writeBenchCapture(path, png!.buffer.asUint8List());
       debugPrint('POINTS capture $written ${image.width}x${image.height}');
     }
     if (_benchPick) {
@@ -335,7 +335,7 @@ class ExamplePointsState extends State<ExamplePoints> {
         );
       }
     }
-    if (pointsSetting('POINTS_QUIT') == '1') quitPointsBench();
+    if (benchSetting('POINTS_QUIT') == '1') quitBench();
   }
 
   Future<void> _pick(Offset position) async {

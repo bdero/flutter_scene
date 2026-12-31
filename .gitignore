@@ -35,3 +35,9 @@ pubspec_overrides.yaml
 # Fetched splat capture for the Gaussian Splats example (see
 # examples/flutter_app/tool/fetch_splat_asset.sh).
 examples/assets_src/*.splat
+# The same capture in the other splat formats (see
+# examples/flutter_app/tool/convert_splat_formats.py).
+examples/assets_src/*.spz
+examples/assets_src/*.sog
+examples/assets_src/*.compressed.ply
+examples/assets_src/*_splats.glb
