@@ -1,7 +1,8 @@
 // Renders a white floor under a point light and a spot light to check that a
 // light profile actually shapes the light. A profile that is dark along its
-// axis darkens the floor straight under the light, a spot with a profile drops
-// its cone, and a lopsided profile lights one side.
+// axis darkens the floor straight under the light, a spot's profile is its
+// falloff inside the outer cone and lights nothing outside it, and a lopsided
+// profile lights one side.
 @TestOn('vm')
 library;
 
@@ -118,7 +119,7 @@ void main() {
     expect(pointedUp, closeTo(uniform, 8));
   }, skip: noGpu);
 
-  test('a profiled spot is lit by its profile, not its cone', () async {
+  test('a profiled spot is shaped by its profile inside its cone', () async {
     // A narrow cone that would light the floor's centre fully...
     SpotLight spot({LightProfile? profile}) => SpotLight(
       intensity: 2.0,
@@ -127,12 +128,47 @@ void main() {
       profile: profile,
     );
     final cone = await _floorUnder(SpotLightComponent(spot()));
-    // ...and a profile that is dark on the axis, which replaces the cone.
+    // ...and a profile that is dark on the axis.
     final profiled = await _floorUnder(
       SpotLightComponent(spot(profile: LightProfile([0, 1]))),
     );
     expect(cone, greaterThan(120));
     expect(profiled, lessThan(cone ~/ 3));
+  }, skip: noGpu);
+
+  test('a profiled spot lights nothing outside its outer cone', () async {
+    // Lit the same all around, so only the cone can darken the floor. The
+    // side points are about 33 degrees off the axis.
+    Future<({int center, int plusX, int minusX, int plusZ, int minusZ})> floor(
+      double outerConeAngle,
+    ) => _floor(
+      SpotLightComponent(
+        SpotLight(
+          intensity: 2.0,
+          outerConeAngle: outerConeAngle,
+          profile: LightProfile([1, 1]),
+        ),
+      ),
+      Matrix4.identity(),
+    );
+    final wide = await floor(1.2);
+    expect(wide.center, greaterThan(120));
+    expect(wide.plusX, greaterThan(60));
+    // A cone that ends short of the side points leaves them black.
+    final narrow = await floor(0.3);
+    expect(narrow.center, closeTo(wide.center, 8));
+    for (final side in [
+      narrow.plusX,
+      narrow.minusX,
+      narrow.plusZ,
+      narrow.minusZ,
+    ]) {
+      expect(side, lessThan(4));
+    }
+    // Inside the cone the profile is the whole falloff. The cone's own ramp,
+    // a quarter here, is not applied on top.
+    final inside = await floor(0.8);
+    expect(inside.plusX, closeTo(wide.plusX, 8));
   }, skip: noGpu);
 
   test('a lopsided profile lights the side it is turned to', () async {
@@ -159,6 +195,25 @@ void main() {
     );
     expect(spot.plusZ, closeTo(ahead.plusZ, 8));
     expect(spot.minusZ, lessThan(20));
+  }, skip: noGpu);
+
+  test("an IES file's 90 degree plane is the +X side", () async {
+    // No plane of symmetry. Bright towards 90 degrees, dim towards 0, dark
+    // towards 180 and 270.
+    final profile = LightProfile.fromIes(
+      'IESNA:LM-63-2002\nTILT=NONE\n'
+      '1 -1 1 3 4 1 2 0 0 0\n1 1 10\n'
+      '0 45 90\n0 90 180 270\n'
+      '2 2 2\n10 10 10\n0 0 0\n0 0 0\n',
+    );
+    final floor = await _floor(
+      PointLightComponent(PointLight(intensity: 2.0, profile: profile)),
+      Matrix4.identity(),
+    );
+    expect(floor.plusX, greaterThan(100));
+    expect(floor.plusZ, inExclusiveRange(20, floor.plusX - 30));
+    expect(floor.minusX, lessThan(20));
+    expect(floor.minusZ, lessThan(20));
   }, skip: noGpu);
 
   test('azimuth pi / 2 is the +X side', () async {

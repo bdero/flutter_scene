@@ -964,7 +964,8 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
     int light_row = int(punctual_record.x + 0.5);
     highp vec4 l0 = FetchPunctualTexel(light_row, 0); // position.xyz, type
     highp vec4 l1 = FetchPunctualTexel(light_row, 1); // color.rgb, inverse range
-    float type = l0.w;
+    // A point or spot light with a light profile adds a quarter to its type.
+    float type = floor(l0.w + 0.5);
     highp vec3 radiance = l1.rgb;
     // A sized point or spot light (radius in texel 3.w) widens the specular
     // lobe by its apparent half-angle, so a glossy surface reflects a bulb
@@ -1309,31 +1310,51 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
 #ifdef FLUTTER_SCENE_LIGHTING_HOOKS
       light_context.distance_attenuation = distance_attenuation;
 #endif
-      // A light profile (texel 11.x: its first row, -1 = none): the relative
-      // intensity by direction from the light. For a spot it is the beam,
-      // replacing the cone below.
-      highp vec4 l11 = FetchPunctualTexel(light_row, 11);
-      bool profiled = l11.x > -0.5;
-      if (profiled) {
-        radiance *= LightProfileIntensity(
-            int(l11.x + 0.5), FetchPunctualTexel(light_row, 2).xyz, l11.yzw,
-            -punctual_light_vector);
-      }
+      // A spot's cone, a squared linear ramp on the cosine between the inner
+      // and outer cone from the precomputed scale (texel 2.w) and offset.
+      float cone = 1.0;
+      highp vec4 l2 = vec4(0.0); // direction.xyz, angular scale
       if (type > 1.5) {
-        // Spot cone: a squared linear ramp on the cosine between the inner and
-        // outer cone, using the precomputed scale (texel 2 w) and offset.
-        highp vec4 l2 = FetchPunctualTexel(light_row, 2); // direction.xyz, angular scale
+        l2 = FetchPunctualTexel(light_row, 2);
         float cd = dot(normalize(l2.xyz), -punctual_light_vector);
-        float cone = profiled ? 1.0 : clamp(cd * l2.w + l3.x, 0.0, 1.0);
-        radiance *= cone * cone;
+        cone = clamp(cd * l2.w + l3.x, 0.0, 1.0);
 #ifdef FLUTTER_SCENE_LIGHTING_HOOKS
-        light_context.cone_attenuation = cone * cone;
         light_context.direction = normalize(l2.xyz);
 #else
         if (cone <= 0.0) {
           continue;
         }
 #endif
+      }
+      highp float angular = cone * cone;
+#ifndef FLUTTER_SCENE_NO_LIGHT_PROFILES
+      // A light profile, the relative intensity by direction from the light
+      // (texel 11, read only for a light whose type carries the quarter).
+      // Inside a spot's outer cone it is the whole falloff, and the spot stays
+      // dark outside, where its shadow map and cookie do not reach.
+      if (l0.w - type > 0.125 && cone > 0.0) {
+        highp vec4 l11 = FetchPunctualTexel(light_row, 11);
+        if (type < 1.5) {
+          // A point light keeps its profile's axis in the direction texel.
+          l2 = FetchPunctualTexel(light_row, 2);
+        }
+        // Half precision resolves the cosine near the axis only to a few
+        // degrees.
+        highp vec3 to_receiver = -to_light * inversesqrt(max(dist_sq, 1e-8));
+        angular = LightProfileIntensity(int(l11.x + 0.5), l2.xyz, l11.yzw,
+                                        to_receiver);
+#ifndef FLUTTER_SCENE_LIGHTING_HOOKS
+        if (angular <= 0.0) {
+          continue;
+        }
+#endif
+      }
+#endif
+      radiance *= angular;
+#ifdef FLUTTER_SCENE_LIGHTING_HOOKS
+      light_context.cone_attenuation = angular;
+#endif
+      if (type > 1.5) {
         if (cone > 0.0) {
           radiance *= EvaluateSpotCookie(light_row, v_position);
         }
