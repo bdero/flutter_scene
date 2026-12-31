@@ -1,5 +1,6 @@
 ## Unreleased
 
+* `--dart-define=flutter_scene.web_backend=auto` builds a web app with both backends, which picks WebGPU when the browser hands out an adapter and WebGL2 otherwise. Each backend is a deferred library, so a page fetches only the one it runs. `gpuBackendName` says which. `flutter_scene.webgpu=true` stays the smallest build.
 * `CanvasPresenter.framesShown` counts the new frames a canvas has shown.
 
 ## 0.25.2

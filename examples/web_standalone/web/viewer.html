@@ -17,11 +17,13 @@
     <canvas id="scene"></canvas>
     <pre id="status"></pre>
     <script>
-      // ?backend=webgpu loads the WebGPU build.
+      // ?backend=webgpu loads the WebGPU build, and ?backend=auto the build
+      // that picks a backend when it starts.
+      const backend = new URLSearchParams(location.search).get('backend');
       const script = document.createElement('script');
       script.src =
-          new URLSearchParams(location.search).get('backend') === 'webgpu'
-              ? 'viewer_webgpu.dart.js'
+          backend === 'webgpu' ? 'viewer_webgpu.dart.js'
+              : backend === 'auto' ? 'viewer_auto.dart.js'
               : 'viewer.dart.js';
       document.body.append(script);
     </script>

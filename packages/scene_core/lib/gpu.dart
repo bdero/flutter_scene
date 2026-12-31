@@ -23,6 +23,7 @@ export 'src/gpu/gpu.dart'
         StorageMode,
         ExternalTargetHandleKind,
         // Compute pipeline and backend capability surface.
+        gpuBackendName,
         supportsCompute,
         computeLimits,
         GpuComputeLimits,

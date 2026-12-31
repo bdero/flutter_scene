@@ -461,7 +461,7 @@ FrameTransients createFrameTransients(
   GpuSubmissionTracker tracker, {
   int? alignment,
   bool vertexData = false,
-}) => kImmediateGpuExecution
+}) => immediateGpuExecution
     ? ImmediatePoolTransients(tracker, vertexData: vertexData)
     : TransientArena(tracker, alignment: alignment);
 

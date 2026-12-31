@@ -10,3 +10,12 @@ GpuBackend createPlatformGpuBackend() => throw StateError(
   'at startup. Call FlutterScene.ensureInitialized() first where that has not '
   'run, such as a background isolate.',
 );
+
+/// Only a browser picks among built-in backends.
+Future<void> selectPlatformGpuBackend(
+  void Function(GpuBackend? backend) install,
+) async {
+  final backend = createPlatformGpuBackend();
+  install(backend);
+  await backend.initialize();
+}

@@ -9,9 +9,21 @@ part of '_gpu.dart';
 /// Const, so the backend left out is tree-shaken. A conditional import cannot
 /// make this choice: the web compilers ignore environment tests in import
 /// conditions.
-// TODO(webgpu-runtime-selection): add the `auto` probe that picks WebGPU at
-// startup when the device supports it, falling back to WebGL2.
+///
+/// The smallest build: one backend's code and nothing to decide when the
+/// page starts. [selectWebBackendAtRuntime] is the build that carries both.
 const bool useWebGpuBackend = bool.fromEnvironment('flutter_scene.webgpu');
+
+/// Builds with both web backends and picks one when the page starts
+/// (`--dart-define=flutter_scene.web_backend=auto`): WebGPU where the
+/// browser hands out an adapter and the device comes up, WebGL2 otherwise.
+///
+/// Each backend is a deferred library, so a page fetches the code of the one
+/// it runs. The build needs the WGSL the WebGPU backend loads as well as the
+/// GLSL. Nothing may touch the GPU before [initializeGpuBackend] completes,
+/// which is where the choice is made.
+const bool selectWebBackendAtRuntime =
+    String.fromEnvironment('flutter_scene.web_backend') == 'auto';
 
 /// Everything a backend provides beyond its resource classes.
 abstract base class GpuBackend {
@@ -22,6 +34,13 @@ abstract base class GpuBackend {
   /// Whether [initialize] has completed and capability getters like
   /// [supportsCompute] reflect the real device.
   bool get isInitialized => true;
+
+  /// Whether GPU commands run while a pass is encoded, as WebGL2's do, and
+  /// not when its command buffer is submitted.
+  bool get executesImmediately => false;
+
+  /// What [gpuBackendName] reports for this backend.
+  String get name => 'custom';
 
   GpuContext get context;
   GpuHost get host;
@@ -176,7 +195,13 @@ GpuBackend? _installedBackend;
 
 // A browser's backends come with the engine, so they create themselves. On
 // every other platform the host installs one.
-GpuBackend get _backend => _installedBackend ??= createPlatformGpuBackend();
+GpuBackend get _backend => _installedBackend ??= selectWebBackendAtRuntime
+    ? throw StateError(
+        'This build picks its GPU backend when the page starts, and nothing '
+        'has picked one yet. Await Scene.preload() (or '
+        'Scene.initializeStaticResources()) before creating GPU resources.',
+      )
+    : createPlatformGpuBackend();
 
 /// Whether a GPU backend is in place, either installed by the host or built
 /// in to this platform.
@@ -189,10 +214,55 @@ void installGpuBackend(GpuBackend backend) => _installedBackend = backend;
 
 /// Readies the selected backend. `Scene.initializeStaticResources` awaits it
 /// before anything touches [gpuContext].
-Future<void> initializeGpuBackend() => _backend.initialize();
+///
+/// A build that picks its web backend at run time
+/// ([selectWebBackendAtRuntime]) does so here, on the first call.
+Future<void> initializeGpuBackend() {
+  if (_awaitsBackendChoice) {
+    // Each candidate is installed while it starts, since a backend reaches
+    // the entry points here as it does, and taken back out if it fails.
+    return _selectingBackend ??=
+        selectPlatformGpuBackend((backend) => _installedBackend = backend).then(
+          (_) => _selectingBackend = null,
+          onError: (Object error, StackTrace stack) {
+            // A later call may retry, as Scene.initializeStaticResources
+            // does.
+            _installedBackend = null;
+            _selectingBackend = null;
+            Error.throwWithStackTrace(error, stack);
+          },
+        );
+  }
+  return _backend.initialize();
+}
 
-/// Whether the selected backend has finished initializing.
-bool get isGpuBackendInitialized => _backend.isInitialized;
+Future<void>? _selectingBackend;
+
+// Whether this build picks its backend at run time and has yet to settle on
+// one. An entry point that is asynchronous anyway waits for the choice,
+// since a first candidate may give way to another.
+bool get _awaitsBackendChoice =>
+    selectWebBackendAtRuntime &&
+    (_selectingBackend != null || _installedBackend == null);
+
+/// Whether the selected backend has finished initializing. False before a
+/// build that picks its backend at run time has picked.
+bool get isGpuBackendInitialized =>
+    _awaitsBackendChoice ? false : _backend.isInitialized;
+
+/// Whether the active backend runs GPU commands while a pass is encoded
+/// ([GpuBackend.executesImmediately]).
+bool get gpuExecutesImmediately => _backend.executesImmediately;
+
+/// The backend the engine draws through: `webgl2` or `webgpu` on the web,
+/// and `impeller` under Flutter everywhere else.
+///
+/// Says which one a web build that picks its backend when the page starts
+/// (`--dart-define=flutter_scene.web_backend=auto`) ended up on. Read it
+/// once `Scene.preload` or `Scene.initializeStaticResources` has completed.
+///
+/// {@category Rendering}
+String get gpuBackendName => _backend.name;
 
 /// The active backend's context.
 GpuContext get gpuContext => _backend.context;
@@ -666,13 +736,25 @@ abstract base class GpuHost {
 }
 
 Future<ShaderLibrary?> loadShaderLibraryAsync(String assetName) =>
-    _backend.loadShaderLibraryAsync(assetName);
+    _awaitsBackendChoice
+    ? initializeGpuBackend().then(
+        (_) => _backend.loadShaderLibraryAsync(assetName),
+      )
+    : _backend.loadShaderLibraryAsync(assetName);
 
 Future<ShaderLibrary?> loadShaderLibraryFromBytesAsync(ByteData bytes) =>
-    _backend.loadShaderLibraryFromBytesAsync(bytes);
+    _awaitsBackendChoice
+    ? initializeGpuBackend().then(
+        (_) => _backend.loadShaderLibraryFromBytesAsync(bytes),
+      )
+    : _backend.loadShaderLibraryFromBytesAsync(bytes);
 
 Future<void> reinitializeShaderLibraryAsync(String assetKey) =>
-    _backend.reinitializeShaderLibraryAsync(assetKey);
+    _awaitsBackendChoice
+    ? initializeGpuBackend().then(
+        (_) => _backend.reinitializeShaderLibraryAsync(assetKey),
+      )
+    : _backend.reinitializeShaderLibraryAsync(assetKey);
 
 Future<String?> reinitializeShaderLibraryFromBytesAsync(
   ShaderLibrary library,
