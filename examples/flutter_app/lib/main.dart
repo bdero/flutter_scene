@@ -33,6 +33,7 @@ import 'example_configurator.dart';
 import 'example_dice_shadows.dart';
 import 'example_dicom.dart';
 import 'example_kit.dart';
+import 'example_light_beams.dart';
 import 'example_light_profiles.dart';
 import 'example_lights.dart';
 import 'example_spot_shadow.dart';
@@ -300,6 +301,7 @@ class _MyAppState extends State<MyApp> {
       'Reflection Probes': (context) => const ExampleReflectionProbes(),
       'Planar Mirror': (context) => const ExamplePlanarMirror(),
       'Spot Shadow': (context) => const ExampleSpotShadow(),
+      'Light Beams': (context) => const ExampleLightBeams(),
       'Cloth': (context) => const ExampleCloth(),
       'Gameplay Kit': (context) => const ExampleKit(),
       'Particles': (context) => const ExampleParticles(),

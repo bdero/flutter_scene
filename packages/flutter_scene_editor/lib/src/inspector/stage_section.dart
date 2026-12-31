@@ -1420,6 +1420,13 @@ class EnvironmentEffectsControls extends StatelessWidget {
                 max: 2000,
               ),
               _slider('Jitter', 'godRaysJitter', e.godRaysJitter, max: 2),
+              _slider(
+                'Resolution scale',
+                'godRaysResolutionScale',
+                e.godRaysResolutionScale,
+                min: 0.25,
+                max: 1,
+              ),
               _color('Color', 'godRaysColor', e.godRaysColor, channelMax: 8),
             ],
           ),

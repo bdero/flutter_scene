@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `EnvironmentEffectsSpec.godRaysResolutionScale` (default 0.5) stores the size god rays are marched at, as a fraction of the view.
+
 ## 0.5.1
 
 - Fix `composeScene` losing the mesh data of colliders inside prefabs.

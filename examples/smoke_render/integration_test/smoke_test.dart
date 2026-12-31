@@ -332,6 +332,80 @@ void main() {
         expect(green, greaterThan(100), reason: 'an assigned material drew');
         expect(tallBlue, 0, reason: 'an assigned geometry did not draw');
       }
+      if (smoke.id == 'fog_light') {
+        // The air at eye level in front of the dark wall, by column: under
+        // the hook's pane, under the red pane, in the open, and in the
+        // spot's beam.
+        ({double r, double g, double b}) air(double fraction) {
+          final centre = (image.width * fraction).round();
+          var r = 0, g = 0, b = 0, count = 0;
+          for (
+            var y = image.height * 15 ~/ 32;
+            y < image.height * 17 ~/ 32;
+            y++
+          ) {
+            for (var x = centre - 24; x < centre + 24; x++) {
+              final p = (y * image.width + x) * 4;
+              r += rgba.getUint8(p);
+              g += rgba.getUint8(p + 1);
+              b += rgba.getUint8(p + 2);
+              count++;
+            }
+          }
+          return (r: r / count, g: g / count, b: b / count);
+        }
+
+        final hook = air(0.098);
+        final tinted = air(0.389);
+        final open = air(0.6);
+        final beam = air(0.822);
+        // ignore: avoid_print
+        print(
+          'SMOKE fog_light: hook=$hook tinted=$tinted open=$open beam=$beam',
+        );
+        expect(open.g, greaterThan(40), reason: 'the open air is not lit');
+        expect(
+          (open.r - open.b).abs(),
+          lessThan(20),
+          reason: 'the open air is not white',
+        );
+        expect(
+          hook.b,
+          greaterThan(hook.r + 15),
+          reason: 'the air under the hook pane did not take its blue',
+        );
+        expect(
+          tinted.r,
+          greaterThan(tinted.g + 15),
+          reason: 'the air under the red pane did not take its tint',
+        );
+        expect(
+          beam.g,
+          greaterThan(open.g + 20),
+          reason: "the spot's beam did not light the air",
+        );
+        // The red beam's first stretch, left of the glass, as the most red
+        // any pixel around it carries over its green.
+        var laser = 0;
+        for (
+          var y = image.height * 19 ~/ 32;
+          y < image.height * 21 ~/ 32;
+          y++
+        ) {
+          for (
+            var x = image.width * 5 ~/ 16 - 16;
+            x < image.width * 5 ~/ 16 + 16;
+            x++
+          ) {
+            final p = (y * image.width + x) * 4;
+            final excess = rgba.getUint8(p) - rgba.getUint8(p + 1);
+            if (excess > laser) laser = excess;
+          }
+        }
+        // ignore: avoid_print
+        print('SMOKE fog_light: laser=$laser');
+        expect(laser, greaterThan(40), reason: 'the beam did not show');
+      }
       if (smoke.id == 'coverage_cutouts') {
         // The magenta layer of the self-overlapping masked mesh is the only
         // magenta in the frame, and lies wholly in front of its cyan layer.

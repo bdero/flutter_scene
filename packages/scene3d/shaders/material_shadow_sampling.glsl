@@ -601,6 +601,8 @@ highp vec2 PunctualLightSlice() {
   return vec2(frag_info.radiance_blend.w, frag_info.radiance_blend.z);
 }
 
+#include <spot_cookie.glsl>
+
 // Evaluates a spot light's projected procedural gobo/cookie mask using the
 // spot projection matrix in cols 4..7 and cookie params in col 10
 // (x = pattern, y = scale, z = rotation, w = strength). Zero extra samplers.
@@ -620,37 +622,7 @@ float EvaluateSpotCookie(int light_row, highp vec3 world_pos) {
       if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
         result = 0.0;
       } else {
-        vec2 centered = (uv - vec2(0.5)) * max(c.y, 0.01);
-        float ca = cos(c.z);
-        float sa = sin(c.z);
-        vec2 p = vec2(centered.x * ca - centered.y * sa,
-                      centered.x * sa + centered.y * ca) + vec2(0.5);
-        float mask = 1.0;
-        int pattern = int(c.x + 0.5);
-        if (pattern == 1) {
-          // Grid: square light panes separated by dark mullions.
-          vec2 f = abs(fract(p * 4.0) - vec2(0.5));
-          float bar =
-              max(smoothstep(0.38, 0.42, f.x), smoothstep(0.38, 0.42, f.y));
-          mask = 1.0 - bar;
-        } else if (pattern == 2) {
-          // Venetian blinds: parallel horizontal slats.
-          float f = abs(fract(p.y * 8.0) - 0.5);
-          mask = 1.0 - smoothstep(0.28, 0.34, f);
-        } else if (pattern == 3) {
-          // Concentric radial rings.
-          float r = length(p - vec2(0.5)) * 10.0;
-          mask = smoothstep(-0.1, 0.1, sin(r * 6.2831853));
-        } else if (pattern == 4) {
-          // Four-pane architectural window frame with outer border.
-          vec2 edge = abs(p - vec2(0.5));
-          float border = max(smoothstep(0.42, 0.45, edge.x),
-                             smoothstep(0.42, 0.45, edge.y));
-          float cross_bar = 1.0 - min(smoothstep(0.03, 0.05, edge.x),
-                                      smoothstep(0.03, 0.05, edge.y));
-          mask = (1.0 - border) * (1.0 - cross_bar);
-        }
-        result = mix(1.0, clamp(mask, 0.0, 1.0), clamp(c.w, 0.0, 1.0));
+        result = SpotCookieMask(c, uv);
       }
     }
   }

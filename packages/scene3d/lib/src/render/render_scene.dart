@@ -13,6 +13,7 @@ import 'package:scene3d/src/components/directional_light_component.dart';
 import 'package:scene3d/src/components/environment_volume_component.dart';
 import 'package:scene3d/src/components/hemisphere_light_component.dart';
 import 'package:scene3d/src/components/irradiance_volume_component.dart';
+import 'package:scene3d/src/components/beam_component.dart';
 import 'package:scene3d/src/components/point_light_component.dart';
 import 'package:scene3d/src/components/rect_area_light_component.dart';
 import 'package:scene3d/src/components/sphere_area_light_component.dart';
@@ -872,6 +873,21 @@ class RenderScene {
   /// Unregisters [light]. Called when its owning node unmounts.
   void removeDirectionalLight(DirectionalLightComponent light) {
     directionalLights.remove(light);
+  }
+
+  /// The beams contributed by mounted [BeamComponent]s, in registration
+  /// order. God rays draw their traced paths.
+  final List<BeamComponent> beams = [];
+
+  /// Registers [beam]. Called by a [BeamComponent] when its owning node
+  /// mounts.
+  void addBeam(BeamComponent beam) {
+    beams.add(beam);
+  }
+
+  /// Unregisters [beam]. Called when its owning node unmounts.
+  void removeBeam(BeamComponent beam) {
+    beams.remove(beam);
   }
 
   /// The point lights contributed by mounted [PointLightComponent]s, in

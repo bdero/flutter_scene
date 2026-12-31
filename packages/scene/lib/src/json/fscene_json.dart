@@ -1142,6 +1142,8 @@ Map<String, dynamic> _encodeEnvironmentEffects(EnvironmentEffectsSpec e) {
     if (e.godRaysStepCount != 24) 'stepCount': e.godRaysStepCount,
     if (e.godRaysMaxDistance != 200.0) 'maxDistance': e.godRaysMaxDistance,
     if (e.godRaysJitter != 1.0) 'jitter': e.godRaysJitter,
+    if (e.godRaysResolutionScale != 0.5)
+      'resolutionScale': e.godRaysResolutionScale,
     if (e.godRaysColor != Vector3.all(1.0)) 'color': _vec3Json(e.godRaysColor),
   };
   final dof = <String, dynamic>{
@@ -2192,6 +2194,7 @@ EnvironmentEffectsSpec _decodeEnvironmentEffects(Object? value) {
     godRaysStepCount: (rays['stepCount'] as num?)?.toInt() ?? 24,
     godRaysMaxDistance: _d(rays['maxDistance'] ?? 200.0),
     godRaysJitter: _d(rays['jitter'] ?? 1.0),
+    godRaysResolutionScale: _d(rays['resolutionScale'] ?? 0.5),
     godRaysColor: _effectVec(rays['color'], Vector3.all(1.0)),
     depthOfFieldEnabled: dof['enabled'] as bool? ?? false,
     depthOfFieldFocusDistance: _d(dof['focusDistance'] ?? 10.0),

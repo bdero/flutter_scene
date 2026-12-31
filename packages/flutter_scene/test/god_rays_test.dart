@@ -32,13 +32,13 @@ void main() {
     'god rays shader guards cascade depth range, tile UV, and atlas row math',
     () {
       final source = _shader('flutter_scene_god_rays.frag');
-      expect(source, contains('proj.z >= 0.0 && proj.z <= 1.0'));
+      expect(source, contains('p.z >= 0.0 && p.z <= 1.0'));
       expect(
         source,
         contains('clamp(proj.xy * 0.5 + 0.5, vec2(0.001), vec2(0.999))'),
       );
       expect(source, contains('max(shadow.cascade_atlas.z, 1.0)'));
-      expect(source, contains('floor((float(IDX) + 0.5) / cols)'));
+      expect(source, contains('floor((index + 0.5) / cols)'));
     },
   );
 }

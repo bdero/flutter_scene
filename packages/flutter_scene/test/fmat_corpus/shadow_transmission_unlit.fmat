@@ -1,0 +1,17 @@
+// An unlit translucent surface with a ShadowTransmission() hook and no
+// parameters, so its entry keeps only the engine's camera block.
+material {
+  name: "CorpusShadowTransmissionUnlit",
+  shading_model: unlit,
+  blending: alpha,
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = vec4(0.9, 0.2, 0.2, 0.5);
+  }
+
+  vec3 ShadowTransmission() {
+    return vec3(1.0, 0.2, 0.2) * step(0.5, fract(GetUV0().x * 4.0));
+  }
+}

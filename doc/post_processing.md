@@ -124,6 +124,59 @@ warps bloom along with the rest of the frame and reads the same
 `Scene.postProcess.chromaticAberration` does; the two are independent and
 will double up if both are on, so drive one or the other for a given pulse.
 
+### Light in the air
+
+`Scene.godRays` is the air's scattering. Turn it on and everything below
+shows up in it, each computed in the linear HDR color before tone mapping.
+
+```dart
+scene.godRays
+  ..enabled = true
+  ..density = 0.4;
+
+// The sun's shafts need a shadow-casting directional light. Translucent
+// casters tint them (Material.shadowTransmissionColor, or a .fmat's
+// ShadowTransmission() hook for caustics).
+scene.directionalLight = DirectionalLight(castsShadow: true);
+
+// A spot shows as a beam, cut by its shadow, cookie and light profile.
+final spot = SpotLight(castsShadow: true, volumetricScattering: 1.0);
+
+// A point light glows.
+final lamp = PointLight(range: 4.0, volumetricScattering: 1.0);
+
+// A laser. It bends through glass, bounces off smooth metal, and lights
+// the surface it lands on.
+node.addComponent(
+  BeamComponent(color: Vector3(1, 0.1, 0.1), intensity: 4.0),
+);
+```
+
+The sun and spots are ray marched at `resolutionScale` (half the view's size
+by default) and fitted to the full-size depth, so `stepCount` and
+`resolutionScale` trade sharpness for cost. A fine cookie or caustic pattern
+wants more steps.
+
+Point light glows and beams are not marched. Each is a closed-form integral
+along the view ray, so they cost the same at any quality and never show
+noise. A view draws the four spots and the four point lights nearest its
+camera, and up to 64 straight stretches of beam.
+
+`BeamComponent.segments` is the path a beam took and `BeamComponent.hit` the
+surface it ended on, for gameplay that follows it. Tracing is a scene raycast
+for each stretch every frame; set `traceEveryFrame` to false for a beam whose
+surroundings do not change.
+
+Limits to know.
+
+- A point light's glow is not cut by its shadow.
+- A beam follows one path. At glass it takes the refracted direction and
+  drops the reflection.
+- Glass needs a `thickness` to bend a beam. Thin-walled glass lets it
+  straight through.
+- God rays are added after the scene, so they draw over translucent
+  surfaces in front of them without being refracted.
+
 ## The full pass order
 
 The built-in pipeline is a fixed sequence; you turn stages on and tune
@@ -143,7 +196,7 @@ them, you do not reorder them. From `Scene.render` for one view, in order:
 5. Screen-space reflections refine the lit HDR color in place, when
    enabled.
 6. God rays add volumetric in-scattered light, when enabled (`Scene.godRays`,
-   requires a shadow-casting directional light and a perspective camera).
+   see "Light in the air" above).
 7. User `CustomRenderPass`es at `RenderStage.afterScene` run, in the order
    added.
 8. Depth of field defocuses the HDR image, when enabled.

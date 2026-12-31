@@ -451,6 +451,7 @@ class FmatMaterial extends Material implements HotReloadableFmat {
     ?_textCubeShadowShader,
     ...?_vertexShaders?.values,
     ...?_depthSurfaceShaders?.values,
+    ?_shadowTransmissionShader,
   ];
 
   // Declares the loaded shaders as variants, each under the features its
@@ -574,14 +575,19 @@ class FmatMaterial extends Material implements HotReloadableFmat {
 
   Map<DepthSurfaceKind, gpu.Shader>? _depthSurfaceShaders;
 
-  /// Sets the depth-pass fragments named by a sidecar's `depth_surface` map,
-  /// looking each entry up with [shaderFor]. Missing entries leave the
-  /// engine's depth shaders in place for that pass.
+  /// Sets the depth-pass fragments named by a sidecar's `depth_surface` map
+  /// and its `shadow_transmission` entry, looking each entry up with
+  /// [shaderFor]. Missing entries leave the engine's shaders in place for
+  /// that pass.
   @internal
   void setDepthSurfaceShadersFromMetadata(
     Map<String, Object?> metadata,
     gpu.Shader? Function(String entryName) shaderFor,
   ) {
+    _shadowTransmissionShader = switch (metadata['shadow_transmission']) {
+      final String entry => shaderFor(entry),
+      _ => null,
+    };
     final meta = metadata['depth_surface'];
     if (meta is! Map) {
       setDepthSurfaceShaders(null);
@@ -607,6 +613,14 @@ class FmatMaterial extends Material implements HotReloadableFmat {
   gpu.Shader? depthSurfaceShader(DepthSurfaceKind kind) =>
       _depthSurfaceShaders?[kind];
 
+  // The sidecar's `shadow_transmission` entry, which runs the material's
+  // `ShadowTransmission()`.
+  gpu.Shader? _shadowTransmissionShader;
+
+  @override
+  @internal
+  gpu.Shader? get shadowTransmissionShader => _shadowTransmissionShader;
+
   @override
   @internal
   void bindDepthSurface(
@@ -618,19 +632,17 @@ class FmatMaterial extends Material implements HotReloadableFmat {
     bool orthographic = false,
     Matrix4? viewProjection,
   }) {
-    // Surface() may read the camera through either engine block, which the
-    // variant always keeps (FragInfo exists only in lit shaders). Both are
-    // zero apart from the camera.
-    if (shadingModel != FmatShadingModel.unlit) {
-      _bindCameraBlock(
-        pass,
-        shader,
-        transientsBuffer,
-        'FragInfo',
-        cameraPosition,
-        cameraForward,
-      );
-    }
+    // The pass may read the camera through either engine block, and the
+    // clock through FragInfo, which a lit shader and a shadow transmission
+    // entry keep. Both are zero apart from those.
+    _bindCameraBlock(
+      pass,
+      shader,
+      transientsBuffer,
+      'FragInfo',
+      cameraPosition,
+      cameraForward,
+    );
     _bindCameraBlock(
       pass,
       shader,
@@ -749,6 +761,12 @@ class FmatMaterial extends Material implements HotReloadableFmat {
 
     put('camera_position', position);
     put('camera_forward', forward);
+    // The clock GetTime() reads, as the color pass sets it, so a surface or
+    // a hook animates the same in a depth pass.
+    final inputs = slot.getMemberOffsetInBytes('scene_inputs');
+    if (inputs != null && inputs + 16 <= size) {
+      data.setFloat32(inputs + 8, materialClockSeconds(), Endian.little);
+    }
     // ViewInfo's camera_forward.w marks an orthographic camera.
     final forwardOffset = slot.getMemberOffsetInBytes('camera_forward');
     if (orthographic && forwardOffset != null && forwardOffset + 16 <= size) {

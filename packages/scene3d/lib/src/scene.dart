@@ -66,7 +66,8 @@ import 'canvas/canvas_shaders.dart'
         canvasShaderLibraryPending,
         canvasShadersReady,
         initializeCanvasShaderLibrary;
-import 'material/engine_lighting.dart' show EngineLightingUniforms;
+import 'material/engine_lighting.dart'
+    show EngineLightingUniforms, materialClockSeconds;
 import 'material/environment.dart';
 import 'material/material.dart';
 import 'material/fmat_material.dart'
@@ -1696,7 +1697,7 @@ base class Scene implements SceneGraph {
       if (item.visible &&
           item.castsShadows &&
           !item.material.isOpaque() &&
-          item.material.shadowTransmissionColor != null) {
+          item.material.tintsShadows) {
         return true;
       }
     }
@@ -2652,10 +2653,10 @@ base class Scene implements SceneGraph {
   /// mapping, so it works on any camera type.
   final Fog fog = Fog();
 
-  /// Directional volumetric god rays. Off by default; set
-  /// [GodRaysSettings.enabled] to turn them on. Requires a shadow-casting
-  /// [DirectionalLight] and a [PerspectiveCamera] (they march the cascaded
-  /// shadow map against the camera depth); skipped otherwise.
+  /// Volumetric god rays. Off by default; set [GodRaysSettings.enabled] to
+  /// turn them on. They show a shadow-casting [DirectionalLight] and the
+  /// spots with a `SpotLight.volumetricScattering`, and are skipped when the
+  /// scene has neither.
   final GodRaysSettings godRays = GodRaysSettings();
   late final GodRaysPass _godRaysPass = GodRaysPass(godRays);
 
@@ -5105,12 +5106,16 @@ base class Scene implements SceneGraph {
               )
         : const <ShadowCascade>[];
 
-    // God rays march the cascaded shadow map against the camera depth, so they
-    // need both and a shadow-casting directional light.
+    // God rays march the camera depth against the sun's cascades and the
+    // spots that ask, and draw the point lights that ask and the beams, so
+    // they need one of those.
     final wantGodRays =
         godRays.enabled &&
         projectionValid &&
-        cascades.isNotEmpty &&
+        (cascades.isNotEmpty ||
+            punctualLighting.volumetricSpots.isNotEmpty ||
+            punctualLighting.volumetricPoints.isNotEmpty ||
+            renderScene.beams.isNotEmpty) &&
         !debugActive;
 
     // A pure display-referred image warp; no depth, shadow, or camera
@@ -5214,7 +5219,7 @@ base class Scene implements SceneGraph {
       if (item.visible &&
           item.castsShadows &&
           !item.material.isOpaque() &&
-          item.material.shadowTransmissionColor != null) {
+          item.material.tintsShadows) {
         hasColoredShadowCasters = true;
         break;
       }
@@ -5482,8 +5487,7 @@ base class Scene implements SceneGraph {
     }
 
     final graph = RenderGraph();
-    final postTime =
-        DateTime.now().millisecondsSinceEpoch.remainder(100000) / 1000.0;
+    final postTime = materialClockSeconds();
 
     // Skip custom passes during linear environment/probe captures so screen
     // post-processing does not run on cubemap faces or allocate per-face
@@ -5696,7 +5700,7 @@ base class Scene implements SceneGraph {
         sunShadow: sunShadow,
         punctualLighting: punctualLighting,
         cascades: effectiveCascades,
-        time: DateTime.now().millisecondsSinceEpoch.remainder(100000) / 1000.0,
+        time: materialClockSeconds(),
       );
       for (final pass in capturePasses) {
         graph.addPass(pass);
@@ -6097,7 +6101,7 @@ base class Scene implements SceneGraph {
         maxCaptureBatches: effectiveSceneColorCaptureBatches,
         // Depth binding needs the prepass, which needs a valid projection.
         bindSceneDepth: bindSceneDepth && projectionValid,
-        time: DateTime.now().millisecondsSinceEpoch.remainder(100000) / 1000.0,
+        time: materialClockSeconds(),
         cullingPlanes: view.cullingPlanes,
         cullingFrustum: cullingFrustum,
         includeOffscreen: _warmUpIncludeOffscreen,
@@ -6212,6 +6216,10 @@ base class Scene implements SceneGraph {
     // the in-scattered light tone-maps with the rest of the frame. Built on the
     // custom-pass API: it reads the depth + shadow inputs it declared.
     if (wantGodRays) {
+      // The light table is the frame's, the same for every view.
+      _godRaysPass
+        ..punctualLighting = punctualLighting
+        ..beams = renderScene.beams;
       graph.addPass(
         UserRenderGraphPass(
           pass: _godRaysPass,

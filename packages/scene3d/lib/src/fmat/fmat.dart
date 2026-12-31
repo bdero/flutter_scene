@@ -25,7 +25,9 @@ export 'package:scene3d/src/fmat/fmat_emitter.dart'
         buildSidecar,
         kFrameworkVaryingSchemaVersion,
         kMaterialParamsBlock,
-        kMaterialParamsInstance;
+        kMaterialParamsInstance,
+        materialHasShadowTransmission,
+        shadowTransmissionEntryName;
 export 'package:scene3d/src/fmat/fmat_parser.dart' show parseFmat;
 
 /// The result of preprocessing a `.fmat` source: the parsed material, the

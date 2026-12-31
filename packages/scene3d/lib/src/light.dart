@@ -826,6 +826,7 @@ class PointLight {
     this.shadowNormalBias = 0.1,
     this.shadowSoftness = 1.0,
     this.shadowCasterFaces = ShadowCasterFaces.front,
+    this.volumetricScattering = 0.0,
     this.channelMask = 0xFF,
     this.shadowCasterChannelMask = 0xFF,
     this.profile,
@@ -866,6 +867,14 @@ class PointLight {
   /// of bounded brightness instead of a point of unbounded radiance, and the
   /// inverse-square falloff stops growing inside it. `0` is a point source.
   double radius;
+
+  /// How strongly this light glows in the air when `Scene.godRays` is on, a
+  /// halo around the light worked out exactly with no ray march. `0` (the
+  /// default) leaves it out. The glow passes through whatever stands between
+  /// the light and the air, and a view draws the four such lights nearest
+  /// its camera.
+  // TODO(god-rays-point-shadows): cut the glow by the light's shadow.
+  double volumetricScattering;
 
   /// Whether this light casts a shadow. When true, the renderer renders six
   /// perspective depth faces around the light if the scene's point-shadow
@@ -1170,6 +1179,7 @@ class SpotLight {
     this.cookieScale = 1.0,
     this.cookieRotation = 0.0,
     this.cookieStrength = 1.0,
+    this.volumetricScattering = 0.0,
     this.channelMask = 0xFF,
     this.shadowCasterChannelMask = 0xFF,
     this.profile,
@@ -1300,6 +1310,12 @@ class SpotLight {
   /// Blend strength (`0.0..1.0`) of the projected cookie mask.
   double cookieStrength;
 
+  /// How strongly this spot lights the air when `Scene.godRays` is on, so
+  /// its cone shows as a beam shaped by its shadow, cookie and [profile].
+  /// `0` (the default) leaves it out. A view draws the four such spots
+  /// nearest its camera.
+  double volumetricScattering;
+
   /// The light channels this spot illuminates, an 8-bit mask (default `0xFF`,
   /// every channel). A node receives this light only when
   /// `channelMask & node.lightChannelMask` is nonzero, so a zero mask on
@@ -1381,6 +1397,7 @@ class ProjectorLight extends SpotLight {
     super.cookieScale = 1.0,
     super.cookieRotation = 0.0,
     super.cookieStrength = 1.0,
+    super.volumetricScattering = 0.0,
     this.aspectRatio = 1.0,
     super.channelMask = 0xFF,
     super.shadowCasterChannelMask = 0xFF,

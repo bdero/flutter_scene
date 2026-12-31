@@ -2084,6 +2084,11 @@ bool _applyEnvironmentEffects(
     (v) => e.godRaysMaxDistance = v,
   );
   number('godRaysJitter', e.godRaysJitter, (v) => e.godRaysJitter = v);
+  number(
+    'godRaysResolutionScale',
+    e.godRaysResolutionScale,
+    (v) => e.godRaysResolutionScale = v,
+  );
   vector('godRaysColor', e.godRaysColor, (v) => e.godRaysColor = v);
   boolean('depthOfFieldEnabled', (v) => e.depthOfFieldEnabled = v);
   number(

@@ -430,6 +430,46 @@ outputs it premultiplied.
 > not implemented yet; today, `lit` uses the engine BRDF and `unlit` gives you
 > full control.
 
+## Tinting the light a surface lets through (`ShadowTransmission()`)
+
+A translucent material (any `blending` but `opaque`) can say what light it
+passes on to the surfaces and the fog behind it. Define the hook beside
+`Surface()`.
+
+```glsl
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = vec4(0.2, 0.5, 0.6, 0.4);
+  }
+
+  // Per channel. 0 blocks the light, 1 passes it, above 1 focuses it.
+  vec3 ShadowTransmission() {
+    highp vec2 p = GetWorldPosition().xz * 3.0;
+    float ripple = abs(sin(p.x + GetTime()) * sin(p.y));
+    return vec3(0.6, 0.9, 1.0) * (0.5 + 1.5 * ripple);
+  }
+}
+```
+
+The directional light's shadow then carries that color and brightness, so a
+water surface can throw moving caustics on the floor below, and `Scene.godRays`
+shows the same pattern as shafts in the air. It replaces the flat
+`Material.shadowTransmissionColor`, and costs one more shader in the bundle
+for each material that defines it.
+
+The hook runs in the light's view, once for each shadow cascade, so it sees
+less than `Surface()` does.
+
+- The varyings (`GetWorldPosition()`, `GetUV0()`, vertex colors), the material
+  parameters and its textures all work.
+- `GetTime()` works, so a ripple can animate with no help from the app.
+- Scene inputs do not. There is no scene color or depth from a light's view.
+- Only functions the hook calls are compiled into it. A `Surface()` that reads
+  `scene_color` is fine, as long as the hook does not call into it.
+
+If the hook fails to compile, the build warns and ships the material without
+it, as it does for a material's own depth passes.
+
 ---
 
 # The `vertex` block

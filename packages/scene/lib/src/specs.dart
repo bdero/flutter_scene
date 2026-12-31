@@ -882,6 +882,7 @@ class EnvironmentEffectsSpec {
     this.godRaysStepCount = 24,
     this.godRaysMaxDistance = 200.0,
     this.godRaysJitter = 1.0,
+    this.godRaysResolutionScale = 0.5,
     Vector3? godRaysColor,
     this.depthOfFieldEnabled = false,
     this.depthOfFieldFocusDistance = 10.0,
@@ -1049,6 +1050,7 @@ class EnvironmentEffectsSpec {
         godRaysStepCount: other.godRaysStepCount,
         godRaysMaxDistance: other.godRaysMaxDistance,
         godRaysJitter: other.godRaysJitter,
+        godRaysResolutionScale: other.godRaysResolutionScale,
         godRaysColor: other.godRaysColor.clone(),
         depthOfFieldEnabled: other.depthOfFieldEnabled,
         depthOfFieldFocusDistance: other.depthOfFieldFocusDistance,
@@ -1195,6 +1197,7 @@ class EnvironmentEffectsSpec {
   int godRaysStepCount;
   double godRaysMaxDistance;
   double godRaysJitter;
+  double godRaysResolutionScale;
   Vector3 godRaysColor;
   bool depthOfFieldEnabled;
   double depthOfFieldFocusDistance;

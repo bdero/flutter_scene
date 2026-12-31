@@ -26,7 +26,9 @@ import 'fmat_emitter.dart'
         canvasMaterialOutputs,
         depthSurfaceEntryName,
         emitCanvasGlsl,
-        materialDepthSurfaceKinds;
+        materialDepthSurfaceKinds,
+        materialHasShadowTransmission,
+        shadowTransmissionEntryName;
 import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
 import 'depth_surface_fallback.dart';
 import 'framework_shaders.dart';
@@ -173,8 +175,10 @@ const _frameworkShaderFiles = <String>[
   'octahedral.glsl',
   'parallax.glsl',
   'pbr.glsl',
+  'scattering.glsl',
   'scene_inputs.glsl',
   'smaa.glsl',
+  'spot_cookie.glsl',
   'ssao_depth_pack.glsl',
   'ssao_geometry.glsl',
   'surface_gradient.glsl',
@@ -591,6 +595,8 @@ Future<void> _buildMaterials({
     final depthSurfaceOwners = <String, String>{};
     // Each material's velocity vertex entry, mapped to the material.
     final velocityVertexOwners = <String, String>{};
+    // Each material's shadow transmission entry, mapped to the material.
+    final shadowTransmissionOwners = <String, String>{};
     // What the runtime binds for each entry it knows the bindings of.
     final boundResources = <String, List<String>>{};
     for (final materialPath in materialPaths) {
@@ -627,6 +633,12 @@ Future<void> _buildMaterials({
       );
       for (final kind in materialDepthSurfaceKinds(compiled.material)) {
         depthSurfaceOwners[depthSurfaceEntryName(compiled.material, kind)] =
+            entryName;
+      }
+      if (materialHasShadowTransmission(compiled.material)) {
+        shadowTransmissionOwners[shadowTransmissionEntryName(
+              compiled.material,
+            )] =
             entryName;
       }
       boundResources.addAll(
@@ -699,14 +711,30 @@ Future<void> _buildMaterials({
         _lintMaterialBundle(bundleFile, manifest, generatedDir, {
           ...depthSurfaceOwners,
           ...velocityVertexOwners,
+          ...shadowTransmissionOwners,
         }, boundResources);
         break;
       } catch (error) {
         final blamed = entriesFailingOnlyIn(error, {
           ...depthSurfaceOwners.keys,
           ...velocityVertexOwners.keys,
+          ...shadowTransmissionOwners.keys,
         }, manifest.keys.toSet());
         if (blamed == null) rethrow;
+        for (final entry in blamed) {
+          final material = shadowTransmissionOwners.remove(entry);
+          if (material == null) continue;
+          manifest.remove(entry);
+          sidecars[material] = withoutShadowTransmission(
+            (sidecars[material]! as Map).cast<String, Object?>(),
+          );
+          stderr.writeln(
+            'flutter_scene: material "$material" ships without its '
+            'ShadowTransmission() hook, so it tints no shadow. A light\'s '
+            'view offers no scene inputs or lighting. The hook failed to '
+            'build:\n$error',
+          );
+        }
         for (final entry in blamed) {
           final material = velocityVertexOwners.remove(entry);
           if (material == null) continue;
@@ -903,6 +931,7 @@ Map<String, List<String>> materialBoundResources(
   final depthPasses = {
     for (final kind in DepthSurfaceKind.values)
       depthSurfaceEntryName(material, kind),
+    shadowTransmissionEntryName(material),
   };
   final bound = fmatBoundResources(material);
   return {
@@ -949,6 +978,11 @@ Map<String, String> emitFragmentShaderVariants(
       depthSurfaceEntryName(material, kind): emitFragmentGlsl(
         material,
         depthSurface: kind,
+      ),
+    if (materialHasShadowTransmission(material))
+      shadowTransmissionEntryName(material): emitFragmentGlsl(
+        material,
+        shadowTransmission: true,
       ),
   };
   // Every shaded entry is the material's source under the defines its key

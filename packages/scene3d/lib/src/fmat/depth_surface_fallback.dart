@@ -50,6 +50,11 @@ Map<String, Object?> withoutDepthSurfaces(Map<String, Object?> sidecar) {
   return copy;
 }
 
+/// [sidecar] without its shadow transmission entry, so the material casts
+/// only the flat tint it is given, or none.
+Map<String, Object?> withoutShadowTransmission(Map<String, Object?> sidecar) =>
+    Map<String, Object?>.of(sidecar)..remove('shadow_transmission');
+
 /// The bundle entry of [sidecar]'s velocity vertex variant, or null when it
 /// has none.
 String? velocityVertexEntryName(Map<String, Object?> sidecar) =>
