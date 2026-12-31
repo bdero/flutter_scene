@@ -1,0 +1,6 @@
+dartdoc:
+  categoryOrder:
+    - "Mesh formats"
+    - "OBJ"
+    - "STL"
+    - "PLY"
