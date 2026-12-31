@@ -25,6 +25,7 @@ void main(List<String> args) {
         'assets/canvas_sprites_only.fmat',
         'assets/canvas_items.fmat',
         'assets/feature_glow.fmat',
+        'assets/velocity_hook.fmat',
       ],
       assetMode: dataAssetsLane
           ? MaterialAssetMode.dataAssetsRequired

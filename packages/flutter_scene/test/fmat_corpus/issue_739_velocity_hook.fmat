@@ -1,0 +1,43 @@
+// Corpus entry for issue #739, a vertex hook whose motion the velocity pass
+// writes. Its velocity vertex variant carries the two parameters the hook
+// reads and the feature switch, not the one only the fragment stage reads,
+// beside a custom attribute, a per-instance attribute, a varying and a
+// vertex-stage sampler.
+material {
+  name: "CorpusVelocityHook",
+  shading_model: lit,
+  features: [gust],
+  parameters: [
+    { name: "sway", type: float, default: 0.0 },
+    { name: "wind", type: vec3, default: [1.0, 0.0, 0.0] },
+    { name: "tint", type: vec4, default: [0.4, 0.7, 0.3, 1.0] },
+    { name: "bend_map", type: sampler2D, stage: vertex, hint: default_white },
+  ],
+  attributes: [
+    { type: float, name: stiffness },
+  ],
+  instance_attributes: [
+    { type: float, name: lean },
+  ],
+  varyings: [
+    { type: float, name: bend },
+  ],
+}
+
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    float limp = (1.0 - stiffness) * textureLod(bend_map, vertex.uv, 0.0).r;
+    bend = limp * (material_params.sway + instance_lean);
+    if (feature_gust) {
+      bend *= 2.0;
+    }
+    vertex.world_position += material_params.wind * bend;
+  }
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = material_params.tint * (1.0 - 0.5 * bend);
+    material.roughness = 0.8;
+  }
+}

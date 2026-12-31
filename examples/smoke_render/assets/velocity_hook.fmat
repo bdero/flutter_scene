@@ -1,0 +1,23 @@
+// A surface that slides along x in its vertex stage while its node stands
+// still, so its motion reaches the velocity buffer only through the hook.
+
+material {
+  name: "VelocityHook",
+  shading_model: unlit,
+  parameters: [
+    { type: float, name: slide, default: 0.0 },
+  ],
+}
+
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    vertex.world_position.x += material_params.slide;
+  }
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = vec4(0.5, 0.5, 0.5, 1.0);
+    PrepareMaterial(material);
+  }
+}
