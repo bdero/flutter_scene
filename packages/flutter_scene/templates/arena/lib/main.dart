@@ -1,26 +1,31 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/widgets.dart';
+import 'package:flutter_scene/kit.dart' show Spring;
 import 'package:flutter_scene/scene.dart';
+import 'package:vector_math/vector_math.dart' show Vector2;
 
 import 'game.dart';
+import 'interface.dart';
 import 'shell.dart';
 import 'world.dart';
+
+const Color _dark = Color(0xFF05070D);
+const Color _umber = Color(0xFF6E4D30);
 
 void main() => runApp(
   WidgetsApp(
     title: 'Lantern',
-    color: amber,
+    color: _dark,
     debugShowCheckedModeBanner: false,
     builder: (_, _) => const LanternGame(),
   ),
 );
-
-/// The screen laid over the game, if any.
-enum Sheet { none, pause, settings }
 
 class LanternGame extends StatefulWidget {
   const LanternGame({super.key});
@@ -30,32 +35,37 @@ class LanternGame extends StatefulWidget {
 }
 
 class _LanternGameState extends State<LanternGame> with WidgetsBindingObserver {
-  static const double _stickRadius = 56;
-
   final Game _game = Game();
   final Settings _settings = Settings(DeviceStore());
   late final World _world = World(_game);
 
-  // Built once the world is, and again only for a new frame rate, so a score
-  // change redraws the text and not the scene view.
+  late final Interface _interface =
+      Interface(
+          _game,
+          _world,
+          _settings,
+          Deeds(begin: _begin, restart: _restart, show: _show),
+        )
+        ..touch =
+            defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS;
+
+  // Built once the world is, and again only for a new frame rate.
   late Widget _view = _buildView();
   int? _viewFrameRate;
   RenderQualityTier? _quality;
 
-  // Where the drag is anchored and how far it pushes, or null with no drag.
-  final ValueNotifier<(Offset, Offset)?> _stick = ValueNotifier(null);
   final FocusNode _focus = FocusNode();
   Offset _anchor = Offset.zero;
   int? _pointer;
+  bool _onControl = false;
   double _walked = 0;
   bool _ready = false;
   bool _opened = false;
-  Sheet _sheet = Sheet.none;
-  bool _touch =
-      defaultTargetPlatform == TargetPlatform.android ||
-      defaultTargetPlatform == TargetPlatform.iOS;
+  double _warmed = 0;
+  bool _starting = false;
 
-  // What the overlays show. They rebuild only when one of these changes.
+  // What a screen reader is told. It is rebuilt only when this changes.
   Object? _shown;
 
   @override
@@ -63,15 +73,19 @@ class _LanternGameState extends State<LanternGame> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _registerDevCommands();
-    _settings
-      ..addListener(_applySettings)
-      ..load();
-    _world.load().then((_) {
-      _world.scene.renderQuality.changes.addListener(_refresh);
-      // The world draws every event. This adds the feel in the hand.
+    _settings.addListener(_applySettings);
+    // What was saved is in place before anything shows, unless the device is
+    // slow to say.
+    final saved = _settings.load().timeout(
+      const Duration(seconds: 1),
+      onTimeout: () {},
+    );
+    Future.wait([saved, _world.load(), _interface.load()]).then((_) {
+      // The world draws every event. These add the ink and the feel in the hand.
       final draw = _game.onEvent!;
       _game.onEvent = (event, at) {
         draw(event, at);
+        _interface.onEvent(event, at);
         _feel(event);
       };
       if (mounted) setState(() => _ready = true);
@@ -82,7 +96,6 @@ class _LanternGameState extends State<LanternGame> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _settings.dispose();
-    _stick.dispose();
     _focus.dispose();
     super.dispose();
   }
@@ -93,7 +106,10 @@ class _LanternGameState extends State<LanternGame> with WidgetsBindingObserver {
     warmUpAllShadingTiers: true,
     warmUpExtraNodes: _world.unseen,
     maxFrameRate: _settings.frameRate?.toDouble(),
-    loadingBuilder: (_, progress) => _Kindling(progress),
+    loadingBuilder: (_, progress) {
+      _warmed = progress;
+      return const SizedBox.expand();
+    },
     onTick: (_, dt) => _tick(dt),
   );
 
@@ -134,45 +150,52 @@ class _LanternGameState extends State<LanternGame> with WidgetsBindingObserver {
       _opened = true;
       _world.open();
     }
-    _game.advance(dt);
+    // The interface moves in real time while the clearing slows or stops.
+    _game.advance(_world.pace(dt));
     _world.update(dt);
+    _interface.update(dt);
     // The drag is learned once it has carried the keeper a few steps.
     if (_game.phase == Phase.playing && !_settings.hintSeen) {
       _walked += _game.keeper.velocity.length * dt;
       if (_walked > 5) _settings.hintSeen = true;
     }
-    final now = (
-      _game.phase,
-      _game.score,
-      _game.wave,
-      _game.canRestart,
-      _world.isTitled,
-      _world.isSummed,
-    );
+    final now = (_interface.sheet, _game.phase, _game.score, _game.wave);
     if (now != _shown) setState(() => _shown = now);
   }
 
   void _begin() {
-    if (_sheet != Sheet.none) return;
-    if (_game.phase == Phase.title || _game.canRestart) _game.start();
+    if (_interface.sheet != Sheet.none) return;
+    if (_game.phase == Phase.title) return _game.start();
+    if (_game.canRestart) _relight();
+  }
+
+  void _restart() {
+    _show(Sheet.none);
+    _relight();
+  }
+
+  // The keeper goes back to the middle behind a blink.
+  void _relight() {
+    if (_starting) return;
+    _starting = true;
+    _world.blink(() {
+      _starting = false;
+      _game.start();
+    });
   }
 
   void _show(Sheet sheet) {
-    if (sheet == _sheet) return;
+    if (sheet == _interface.sheet) return;
     _release();
     _settings.buzz(HapticFeedback.selectionClick);
-    setState(() => _sheet = sheet);
+    setState(() => _interface.sheet = sheet);
     // Settings on the title leave the scene alive behind them.
     _world.paused = sheet != Sheet.none && _game.phase == Phase.playing;
-    // Letting go of focus lets the first button of a menu take it.
-    sheet == Sheet.none
-        ? _focus.requestFocus()
-        : FocusManager.instance.primaryFocus?.unfocus();
   }
 
   // Escape, P and the system back gesture all go one screen back, or pause.
   bool _back() {
-    switch (_sheet) {
+    switch (_interface.sheet) {
       case Sheet.settings:
         _show(_game.phase == Phase.playing ? Sheet.pause : Sheet.none);
       case Sheet.pause:
@@ -190,43 +213,68 @@ class _LanternGameState extends State<LanternGame> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final away = state != AppLifecycleState.resumed;
-    if (away && _sheet == Sheet.none && _game.phase == Phase.playing) {
+    if (away &&
+        _interface.sheet == Sheet.none &&
+        _game.phase == Phase.playing) {
       _show(Sheet.pause);
     }
   }
 
   // --- Input ---
 
+  // Pointers in the interface's space, which starts in the middle of the view.
+  Vector2 _place(PointerEvent event) => Vector2(
+    event.localPosition.dx - _world.view.width / 2,
+    event.localPosition.dy - _world.view.height / 2,
+  );
+
   void _pointerDown(PointerDownEvent event) {
-    if (_pointer != null || _sheet != Sheet.none) return;
+    if (_pointer != null || !_ready) return;
     _pointer = event.pointer;
+    _interface.touch = event.kind == PointerDeviceKind.touch;
+    _onControl = _interface.down(_place(event));
+    if (_onControl || _interface.sheet != Sheet.none) return;
     _anchor = event.localPosition;
-    setState(() => _touch = event.kind == PointerDeviceKind.touch);
+    if (_game.phase == Phase.playing) _interface.learned();
     _begin();
   }
 
-  // The stick appears wherever the drag begins. Its center trails a long
-  // drag, so turning around never means dragging all the way back.
+  // The compass rose appears wherever the drag begins. Its center trails a
+  // long drag, so turning around never means dragging all the way back.
   void _pointerMove(PointerMoveEvent event) {
-    if (event.pointer != _pointer || _game.phase != Phase.playing) return;
+    if (event.pointer != _pointer || _onControl) return;
+    if (_game.phase != Phase.playing || _interface.sheet != Sheet.none) return;
+    const reach = Interface.roseReach;
     var push = event.localPosition - _anchor;
-    if (push.distance > _stickRadius) {
-      push = push / push.distance * _stickRadius;
+    if (push.distance > reach) {
+      push = push / push.distance * reach;
       _anchor = event.localPosition - push;
     }
-    _stick.value = (_anchor, push);
     // Ignore the jitter of a resting thumb.
-    final walk = push.distance < 7 ? Offset.zero : push / _stickRadius;
+    final walk = push.distance < 7 ? Offset.zero : push / reach;
     _game.move.setValues(walk.dx, walk.dy);
+    if (!_interface.touch) return;
+    final middle = _world.view;
+    _interface.hold(
+      Vector2(_anchor.dx - middle.width / 2, _anchor.dy - middle.height / 2),
+      _game.move,
+    );
   }
 
   void _pointerUp(PointerEvent event) {
-    if (event.pointer == _pointer) _release();
+    if (event.pointer != _pointer) return;
+    if (_onControl) {
+      event is PointerUpEvent
+          ? _interface.up(_place(event))
+          : _interface.cancel();
+    }
+    _release();
   }
 
   void _release() {
     _pointer = null;
-    _stick.value = null;
+    _onControl = false;
+    _interface.release();
     _game.move.setZero();
   }
 
@@ -238,24 +286,32 @@ class _LanternGameState extends State<LanternGame> with WidgetsBindingObserver {
     const up = [LogicalKeyboardKey.keyW, LogicalKeyboardKey.arrowUp];
     const down = [LogicalKeyboardKey.keyS, LogicalKeyboardKey.arrowDown];
     final key = event.logicalKey;
+    if (event is KeyDownEvent && _game.phase == Phase.playing) {
+      _interface.learned();
+    }
     if (back.contains(key)) {
       if (event is KeyDownEvent) _back();
       return KeyEventResult.handled;
     }
-    if (_sheet != Sheet.none) {
-      // Arrows walk through a menu the way Tab does.
-      final next = down.contains(key) || right.contains(key);
-      final previous = up.contains(key) || left.contains(key);
-      if (!next && !previous) return KeyEventResult.ignored;
-      final focused = FocusManager.instance.primaryFocus;
-      if (event is! KeyUpEvent) {
-        next ? focused?.nextFocus() : focused?.previousFocus();
+    final pressed = event is! KeyUpEvent;
+    if (key == LogicalKeyboardKey.tab) {
+      if (pressed) {
+        _interface.walk(HardwareKeyboard.instance.isShiftPressed ? -1 : 1);
       }
       return KeyEventResult.handled;
     }
     if (start.contains(key)) {
-      if (!_focus.hasPrimaryFocus) return KeyEventResult.ignored;
-      if (event is KeyDownEvent) _begin();
+      if (event is KeyDownEvent && !_interface.choose()) _begin();
+      return KeyEventResult.handled;
+    }
+    // Off the field, up and down walk the lines and sideways turns a value.
+    if (_interface.sheet != Sheet.none || _game.phase != Phase.playing) {
+      final aside = right.contains(key) ? 1 : (left.contains(key) ? -1 : 0);
+      final along = down.contains(key) ? 1 : (up.contains(key) ? -1 : 0);
+      if (aside == 0 && along == 0) return KeyEventResult.ignored;
+      if (pressed && (aside == 0 || !_interface.adjust(aside))) {
+        _interface.walk(aside + along);
+      }
       return KeyEventResult.handled;
     }
     if (![...left, ...right, ...up, ...down].contains(key)) {
@@ -326,7 +382,7 @@ class _LanternGameState extends State<LanternGame> with WidgetsBindingObserver {
 
   Map<String, Object?> _describe() => {
     'phase': _game.phase.name,
-    'sheet': _sheet.name,
+    'sheet': _interface.sheet.name,
     'score': _game.score,
     'best': _game.best,
     'wave': _game.wave,
@@ -345,205 +401,198 @@ class _LanternGameState extends State<LanternGame> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    final insets = MediaQuery.paddingOf(context);
     _world
       ..view = Size2D(size.width, size.height)
-      ..topInset = insets.top
-      ..calm = MediaQuery.disableAnimationsOf(context)
-      ..hinting = !_settings.hintSeen;
-    final phase = _game.phase;
-    final covered = _sheet != Sheet.none;
-    return DefaultTextStyle(
-      style: const TextStyle(color: bright, fontSize: 17),
-      child: ColoredBox(
-        color: const Color(0xFF05070D),
-        child: Focus(
-          focusNode: _focus,
-          autofocus: true,
-          onKeyEvent: _key,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Listener(
+      ..calm = MediaQuery.disableAnimationsOf(context);
+    _interface.insets = MediaQuery.paddingOf(context);
+    return ColoredBox(
+      color: _dark,
+      child: Focus(
+        focusNode: _focus,
+        autofocus: true,
+        onKeyEvent: _key,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            MouseRegion(
+              onHover: (event) => _interface
+                ..touch = false
+                ..hover(_place(event)),
+              child: Listener(
                 behavior: HitTestBehavior.opaque,
                 onPointerDown: _pointerDown,
                 onPointerMove: _pointerMove,
                 onPointerUp: _pointerUp,
                 onPointerCancel: _pointerUp,
-                child: _ready ? _view : const _Kindling(0),
+                child: _ready ? _view : null,
               ),
-              IgnorePointer(child: CustomPaint(painter: _StickPainter(_stick))),
-              Padding(
-                padding: insets + const EdgeInsets.fromLTRB(28, 24, 28, 24),
-                child: Stack(
-                  children: [
-                    Rising(
-                      shown: phase == Phase.playing,
-                      align: CrossAxisAlignment.start,
-                      children: [
-                        RollingNumber(_game.score),
-                        label('Wave ${_game.wave}', size: 15, color: quiet),
-                      ],
-                    ),
-                    Align(
-                      alignment: Alignment.topRight,
-                      child: _corner(phase, covered),
-                    ),
-                    Align(
-                      alignment: const Alignment(0, 0.94),
-                      child: _prompt(phase, covered),
-                    ),
-                  ],
-                ),
+            ),
+            IgnorePointer(
+              child: _Kindling(
+                progress: () => _ready ? 0.4 + 0.6 * _warmed : 0.3,
+                done: () => _opened,
               ),
-              IgnorePointer(
-                ignoring: !covered,
-                child: AnimatedOpacity(
-                  opacity: covered ? 1 : 0,
-                  duration: const Duration(milliseconds: 260),
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: _back,
-                    child: const ColoredBox(color: Color(0xCC05070D)),
-                  ),
-                ),
-              ),
-              SafeArea(
-                child: Center(
-                  child: PauseScreen(
-                    shown: _sheet == Sheet.pause,
-                    onResume: () => _show(Sheet.none),
-                    onSettings: () => _show(Sheet.settings),
-                    onRestart: () {
-                      _show(Sheet.none);
-                      _game.start();
-                    },
-                  ),
-                ),
-              ),
-              SafeArea(
-                child: Center(
-                  child: SettingsScreen(
-                    shown: _sheet == Sheet.settings,
-                    settings: _settings,
-                    tier: _world.scene.renderQuality.effectiveTier,
-                    onBack: _back,
-                  ),
-                ),
-              ),
-            ],
-          ),
+            ),
+            if (_ready) ..._spoken(size),
+          ],
         ),
       ),
     );
   }
 
-  // Pause while playing, settings everywhere else.
-  Widget _corner(Phase phase, bool covered) {
-    if (!_world.isTitled || covered) return const SizedBox.shrink();
-    final playing = phase == Phase.playing;
-    return InkButton(
-      playing ? 'Pause' : 'Settings',
-      key: ValueKey(playing),
-      size: 15,
-      onPressed: () => _show(playing ? Sheet.pause : Sheet.settings),
+  // The interface is drawn in the scene, so what it says and does is repeated
+  // here for screen readers.
+  Iterable<Widget> _spoken(Size size) sync* {
+    yield Semantics(
+      liveRegion: true,
+      label: switch (_game.phase) {
+        Phase.title => 'Lantern, the keeper\u2019s book of the night watch.',
+        Phase.playing => 'Watch ${_game.wave}. ${_game.score} turned.',
+        Phase.over =>
+          'The light went out. ${_game.score} shades turned away. '
+              'The longest night is ${_game.best}.',
+      },
+      child: const SizedBox.expand(),
     );
+    for (final control in _interface.controls) {
+      final box = control.place();
+      yield Positioned(
+        left: box.left + size.width / 2,
+        top: box.top + size.height / 2,
+        width: box.width,
+        height: box.height,
+        child: Semantics(
+          button: true,
+          label: control.says(),
+          onTap: () => _interface.press(control),
+          onIncrease: _stepper(control, 1),
+          onDecrease: _stepper(control, -1),
+        ),
+      );
+    }
   }
 
-  // The title and the summary are drawn in the scene, so what they say is
-  // repeated here for screen readers.
-  Widget _prompt(Phase phase, bool covered) {
-    final over = phase == Phase.over;
-    final spoken = over
-        ? 'The light went out. ${_game.score} shades banished. '
-              'Best ${_game.best}.'
-        : 'Lantern. Keep the light alive.';
-    final act = over ? 'light it again' : 'begin';
-    return IgnorePointer(
-      child: Rising(
-        shown:
-            !covered &&
-            (over ? _world.isSummed : phase == Phase.title && _world.isTitled),
-        children: [
-          Semantics(
-            label: spoken,
-            child: label(
-              _touch ? 'Touch to $act' : 'Click or press space to $act',
-              size: 18,
-            ),
-          ),
-          if (!over) const SizedBox(height: 8),
-          if (!over && _game.best > 0)
-            label('Best ${_game.best}', size: 15, color: quiet),
-        ],
-      ),
-    );
+  VoidCallback? _stepper(Control control, int by) {
+    final adjust = control.adjust;
+    return adjust == null ? null : () => adjust(by);
   }
 }
 
-/// The first thing on screen while shaders warm up, a spark that a ring of
-/// light closes around. It sits where the lantern is about to catch.
-class _Kindling extends StatelessWidget {
-  const _Kindling(this.progress);
+/// The first thing on screen while shaders warm up, a wick whose flame grows
+/// with the work done. When the scene opens it leaps and goes out over it.
+class _Kindling extends StatefulWidget {
+  const _Kindling({required this.progress, required this.done});
 
-  final double progress;
+  final double Function() progress;
+  final bool Function() done;
 
   @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-    tween: Tween(end: progress),
-    duration: const Duration(milliseconds: 400),
-    curve: Curves.easeOut,
-    builder: (_, drawn, _) =>
-        CustomPaint(size: Size.infinite, painter: _KindlingPainter(drawn)),
-  );
+  State<_Kindling> createState() => _KindlingState();
+}
+
+class _KindlingState extends State<_Kindling>
+    with SingleTickerProviderStateMixin {
+  final Spring _level = Spring.withResponse(response: 0.7, dampingRatio: 0.6);
+  final ValueNotifier<double> _clock = ValueNotifier(0);
+  late final Ticker _ticker = createTicker(_tick);
+  double _gone = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker.start();
+  }
+
+  void _tick(Duration elapsed) {
+    final now = elapsed.inMicroseconds / 1e6;
+    final dt = (now - _clock.value).clamp(0.0, 0.05);
+    _level
+      ..target = widget.done() ? 1.5 : widget.progress()
+      ..update(dt);
+    if (widget.done()) _gone += dt / 0.6;
+    _clock.value = now;
+    if (_gone < 1) return;
+    _ticker.stop();
+    setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _clock.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _gone >= 1
+      ? const SizedBox.shrink()
+      : CustomPaint(size: Size.infinite, painter: _KindlingPainter(this));
 }
 
 class _KindlingPainter extends CustomPainter {
-  _KindlingPainter(this.drawn);
+  _KindlingPainter(this.of) : super(repaint: of._clock);
 
-  final double drawn;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final spark = Paint()
-      ..color = amber.withValues(alpha: 0.35 + 0.65 * drawn)
-      ..maskFilter = MaskFilter.blur(BlurStyle.normal, 2 + 6 * drawn);
-    canvas.drawCircle(center, 3 + 5 * drawn, spark);
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: 34),
-      -1.5708,
-      6.2832 * drawn,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.4
-        ..color = bright.withValues(alpha: 0.6),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_KindlingPainter old) => old.drawn != drawn;
-}
-
-/// A faint ring where the drag began, with a dot showing the push.
-class _StickPainter extends CustomPainter {
-  _StickPainter(this.drag) : super(repaint: drag);
-
-  final ValueNotifier<(Offset, Offset)?> drag;
+  final _KindlingState of;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final (center, push) = drag.value ?? (null, Offset.zero);
-    if (center == null) return;
-    final paint = Paint()..color = bright.withValues(alpha: 0.5);
-    canvas.drawCircle(center + push, 9, paint);
-    paint
-      ..style = PaintingStyle.stroke
-      ..color = bright.withValues(alpha: 0.25);
-    canvas.drawCircle(center, _LanternGameState._stickRadius, paint);
+    final beat = of._clock.value * 6;
+    final left = (1 - of._gone).clamp(0.0, 1.0);
+    final level = math.max(0.0, of._level.value) * left;
+    canvas
+      ..drawColor(_dark.withValues(alpha: left), BlendMode.srcOver)
+      ..translate(size.width / 2, size.height / 2);
+    final paint = Paint();
+    Paint ink(Color color) => paint..color = color.withValues(alpha: left);
+    canvas
+      ..drawOval(
+        Rect.fromCenter(center: const Offset(0, 66), width: 84, height: 17),
+        ink(const Color(0xFF3A2A20)),
+      )
+      ..drawPath(
+        Path()
+          ..moveTo(-15, 64)
+          ..lineTo(-15, 11)
+          ..quadraticBezierTo(-5, 6, 0, 10)
+          ..quadraticBezierTo(7, 6, 15, 10)
+          ..lineTo(15, 30)
+          ..quadraticBezierTo(20, 38, 15, 41)
+          ..lineTo(15, 64)
+          ..quadraticBezierTo(0, 70, -15, 64),
+        ink(const Color(0xFFC5AF86)),
+      )
+      ..drawLine(
+        const Offset(0, 9),
+        const Offset(1, -4),
+        ink(_umber)
+          ..strokeWidth = 3
+          ..strokeCap = StrokeCap.round,
+      );
+    for (final (scale, color) in const [
+      (1.0, Color(0xFFF08434)),
+      (0.62, Color(0xFFE9B04E)),
+      (0.32, Color(0xFFEBD8AE)),
+    ]) {
+      final tall = 82 * level * scale * (1 + 0.08 * math.sin(beat * 1.9));
+      final wide = 20 * scale * math.sqrt(level);
+      final lean = (math.sin(beat) + math.sin(beat * 2.7) * 0.5) * 4 * scale;
+      canvas.drawPath(
+        Path()
+          ..moveTo(lean, -tall)
+          ..cubicTo(wide * 0.6, -tall * 0.7, wide * 1.3, -tall * 0.1, 0, 0)
+          ..cubicTo(
+            -wide * 1.3,
+            -tall * 0.1,
+            -wide * 0.6,
+            -tall * 0.6,
+            lean,
+            -tall,
+          ),
+        paint..color = color.withValues(alpha: left),
+      );
+    }
   }
 
   @override
-  bool shouldRepaint(_StickPainter old) => old.drag != drag;
+  bool shouldRepaint(_KindlingPainter old) => false;
 }

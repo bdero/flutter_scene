@@ -1,10 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
-import 'package:flutter/painting.dart' show TextPainter, TextSpan, TextStyle;
-import 'package:flutter/widgets.dart'
-    show Color, FontWeight, TextDirection, VoidCallback;
+import 'package:flutter/widgets.dart' show Color, VoidCallback;
 import 'package:flutter_scene/canvas.dart';
 import 'package:flutter_scene/kit.dart';
 import 'package:flutter_scene/scene.dart';
@@ -132,26 +129,26 @@ class World {
 
   /// The view in logical pixels, and how much of its top the device covers.
   Size2D view = const Size2D(1280, 800);
-  double topInset = 0;
 
-  /// Freezes the scene's own time, and with it everything drawn from it.
+  /// Holds the clearing still while the interface goes on moving.
   bool paused = false;
 
   /// Keeps the camera steady and the big moves short, for players who ask
   /// their device for less motion.
   bool calm = false;
 
-  /// Whether to show the ghost touch that teaches the drag.
-  bool hinting = false;
+  /// Drawing the interface adds, on the stone in floor units, on the sign that
+  /// stands behind the keeper, and on the glass in logical pixels.
+  void Function(DrawList2D list)? drawOnFloor;
+  void Function(DrawList2D list)? drawOnSign;
+  void Function(DrawList2D list)? drawOnGlass;
 
   static const double _startReach = 5;
-  static const double _floorHeight = 0.115;
+  static const double floorHeight = 0.115;
   static const double _chain = 0.42;
   static const double _signHeight = 800;
   static final Vector3 _hook = Vector3(0.4, 2.12, 0.46);
-  static const String _name = 'LANTERN';
 
-  late final _Glyphs _glyphs;
   late QualityLook _look = QualityLook(scene.renderQuality.effectiveTier);
   final List<_Rune> _runes = [];
 
@@ -180,7 +177,6 @@ class World {
   final List<Node> _smallLightNodes = [];
   final List<_Spark> _sparks = List.generate(200, (_) => _Spark());
   final List<_Mark> _marks = [];
-  final List<double> _threats = List.filled(32, 0);
   final Expando<_ShadeLook> _shadeLooks = Expando();
   final math.Random _random = math.Random();
   final TimelineComponent _show = TimelineComponent();
@@ -238,7 +234,10 @@ class World {
   final Vector3 _lanternAt = Vector3(0.4, 1.7, 0.46);
   final Vector3 _hookSpeed = Vector3.zero();
   Vector3 _hookWas = Vector3.zero();
-  Phase _shownPhase = Phase.title;
+  double _flow = 1;
+  double _step = 0;
+  double _veil = 0;
+  VoidCallback? _behindVeil;
   double _clock = 0;
   double _stride = 0;
   double _yaw = 0.5;
@@ -254,46 +253,72 @@ class World {
   double _ringSize = 5;
   double _closeAge = 10;
   double _hud = 0;
-  double _hint = 0;
-  double _hintClock = 0;
-  final List<double> _flames = List.filled(Game.maxFlames, 0);
-  final List<double> _smoke = List.filled(Game.maxFlames, 10);
   int _nextSpark = 0;
   Timeline _growth = Timeline();
 
-  // The word on the title, one brightness a letter, and how far the summary
-  // has been written.
-  final List<double> _letters = List.filled(_name.length, 0);
   double _sweep = 0;
-  double _written = 0;
-  double _tally = 0;
-  double _signFade = 0;
-  double _aspect = 1.6;
   double _run = 0;
   int _runFrom = 0;
 
   Future<void> load() async {
     await Scene.preload(canvas: true);
-    _glyphs = await _Glyphs.paint();
     _buildLook();
     _buildClearing();
     _buildKeeper();
     _buildCrowd();
     _buildDrawings();
-    scene.root.addComponent(_show);
     game.onEvent = _onEvent;
     scene.renderQuality
       ..adaptive = true
-      ..changes.addListener(_applyQuality);
+      ..changes.addListener(() {
+        final tier = scene.renderQuality.effectiveTier;
+        // A new scale is not seen, where a new tier would be seen to jump.
+        tier == _look.tier ? _applyQuality() : blink(_applyQuality);
+      });
     _applyQuality();
     update(0);
   }
 
-  /// Whether the title has been written out.
-  bool get isTitled => _sweep >= 1;
+  /// How far the lantern's first swing has carried its light across the title.
+  double get sweep => _sweep;
 
-  /// Whether the last embers have finished the summary.
-  bool get isSummed => _written >= 1;
+  QualityLook get look => _look;
+
+  /// How much flame the lantern holds, from 0 to 1.
+  double get life => saturate(_life);
+
+  /// Where the lantern hangs, and how far it has swung.
+  Vector3 get lanternAt => _lanternAt;
+  Vector2 get swing => _swing.value;
+
+  /// Where a point of the clearing lands on the glass, in logical pixels from
+  /// the middle of the view, or null behind the camera.
+  Vector2? onGlass(Vector3 point) {
+    final camera = _camera.getComponent<CameraComponent>()!.toCamera();
+    final spot = camera.worldToScreen(point, view);
+    if (spot == null) return null;
+    return spot..sub(Vector2(view.width / 2, view.height / 2));
+  }
+
+  /// How far this frame carries the clearing, given the [dt] that really
+  /// passed. Pausing slows it to a stop, and a hit holds it for a moment.
+  double pace(double dt) {
+    _flow = damp(_flow, paused ? 0 : 1, 0.05, dt);
+    if (_flow < 0.01 && paused) _flow = 0;
+    _hitStop -= dt;
+    return _step = dt * _flow * (_hitStop > 0 ? 0.08 : 1);
+  }
+
+  /// Runs [change] behind a blink of full dark, so nothing is seen to jump.
+  void blink(VoidCallback change) {
+    final waiting = _behindVeil;
+    _behindVeil = waiting == null
+        ? change
+        : () {
+            waiting();
+            change();
+          };
+  }
 
   /// Plays the opening. The lantern catches, swings across, and the word
   /// lights up under it.
@@ -314,14 +339,6 @@ class World {
           duration: 1.7,
           ease: Ease.inOutSine,
           onUpdate: (t) => _sweep = t,
-        )
-        ..stagger(
-          _name.length,
-          0.2,
-          (i, t) => _letters[i] = t,
-          start: 1.0,
-          duration: 0.8,
-          ease: Ease.outExpo,
         )
         ..tween(
           start: 1.2,
@@ -671,8 +688,8 @@ class World {
         Matrix4.translationValues(0, height, 0)..rotateX(-math.pi / 2);
     scene.addAll([
       layer('Engraving', _drawEngraving, still: true)
-        ..localTransform = lying(_floorHeight - 0.006),
-      layer('Ink', _drawInk, order: 1)..localTransform = lying(_floorHeight),
+        ..localTransform = lying(floorHeight - 0.006),
+      layer('Ink', _drawInk, order: 1)..localTransform = lying(floorHeight),
       layer('Mist', _drawMist, order: 2)..localTransform = lying(0.42),
       _halo = layer(
         'Halo',
@@ -681,9 +698,18 @@ class World {
         billboard: CanvasBillboard.view,
       ),
       _sign..addAll([
-        layer('Writing', _drawSign, order: 4, billboard: CanvasBillboard.view),
+        layer(
+          'Writing',
+          (list) => drawOnSign?.call(list),
+          order: 4,
+          billboard: CanvasBillboard.view,
+        ),
       ]),
-      layer('Marks on the glass', _drawGlass, space: CanvasSpace.overlay),
+      layer(
+        'Interface',
+        (list) => drawOnGlass?.call(list),
+        space: CanvasSpace.overlay,
+      ),
     ]);
   }
 
@@ -725,12 +751,11 @@ class World {
       rune.glow = 0;
     }
     _ring(8);
-    if (_shownPhase == Phase.title) {
-      _guttering(0.13);
-    } else {
-      _show.play(
-        Timeline()..tween(duration: 0.35, onUpdate: (t) => _signFade = 1 - t),
-      );
+    // The keeper is back in the middle, and the dark hides the camera's cut.
+    if (_veil <= 0) {
+      _focus.snap(Vector3(0, 0.2, 0));
+      _tilt.snap(54);
+      _zoom.snap(1);
     }
     _show.play(
       Timeline()
@@ -746,26 +771,16 @@ class World {
     );
   }
 
-  // The letters go out one after another, each with a last flutter and a few
-  // falling embers.
-  void _guttering(double gap) {
-    _show.play(
-      Timeline()..stagger(_name.length, gap, (i, t) {
-        final flutter = math.sin(t * 40 + i * 2) > 0 ? 1.0 : 0.35;
-        if (_letters[i] > 0.3 && t > 0.6) _shedEmbers(i);
-        _letters[i] = (1 - Ease.inQuad(t)) * flutter;
-      }, duration: 0.55),
-    );
-  }
-
-  void _shedEmbers(int letter) {
-    final width = _signWidth;
-    final across = (letter + 0.5) / _name.length - 0.5;
-    final right = _camera.right;
+  /// Drops a few embers from a point [across] the sign, from -0.5 to 0.5 of
+  /// [width] in its units, and [up] above its middle.
+  void shed(double across, double up, double width) {
+    final size = _sign.scale.x / 100;
     for (var i = 0; i < 5 * _look.sparks; i++) {
+      final aside = across + (_random.nextDouble() - 0.5) * 0.08;
       final at =
           _sign.position +
-          right * ((across + (_random.nextDouble() - 0.5) * 0.08) * width);
+          _camera.right * (aside * width * size) +
+          _camera.up * (up * size);
       _spark(at.x, at.y, at.z, 0.7, -0.4);
     }
   }
@@ -799,7 +814,6 @@ class World {
   }
 
   void _hit(Vector2 at, double force) {
-    _smoke[game.flames.clamp(0, Game.maxFlames - 1)] = 0;
     _flare = 1.4 * force;
     _ring(5);
     _burst(at.x, at.y, (18 * force).round(), 4.6);
@@ -823,10 +837,9 @@ class World {
     );
   }
 
-  // The flame fails, there is a breath of dark while the eyes close in, and
-  // then the last embers write the summary.
+  // The flame fails and there is a breath of dark while the eyes close in. A
+  // new best sets every rune alight.
   void _die() {
-    _written = _tally = 0;
     final pace = calm ? 1.6 : 1.0;
     _show.play(
       Timeline(timeScale: pace)
@@ -837,19 +850,6 @@ class World {
             final flutter = 0.55 + 0.45 * math.sin(t * 46 + math.sin(t * 17));
             _life = (1 - Ease.inQuad(t)) * (t < 0.12 ? 1 : flutter);
           },
-        )
-        ..at(1.5, () => _signFade = 1)
-        ..tween(
-          start: 1.5,
-          duration: 1.3,
-          ease: Ease.inOutSine,
-          onUpdate: (t) => _written = t,
-        )
-        ..tween(
-          start: 1.7,
-          duration: 1.1,
-          ease: Ease.outCubic,
-          onUpdate: (t) => _tally = t,
         )
         ..stagger(
           game.isNewBest ? _Rune.count : 0,
@@ -883,13 +883,14 @@ class World {
   // --- Every frame ---
 
   /// Places everything for the current moment of the game.
-  void update(double dt) {
-    // Hit stop is counted in real time, which slowed time has to be undone
-    // for.
-    if (_hitStop > 0 && scene.timeScale > 0) _hitStop -= dt / scene.timeScale;
-    scene.timeScale = paused ? 0 : (_hitStop > 0 ? 0.08 : 1);
+  ///
+  /// [real] is the time that passed, of which the clearing lives through what
+  /// [pace] allowed.
+  void update(double real) {
+    final dt = _step;
+    _show.update(dt);
+    _updateVeil(real);
     _clock += dt;
-    _shownPhase = game.phase;
     final blend = game.blend;
     final x = game.keeper.xAt(blend);
     final z = game.keeper.yAt(blend);
@@ -905,7 +906,16 @@ class World {
     _placeAir(x, z);
     _shades.flush();
     _glows.flush();
-    _updateCamera(dt, x, z);
+    // The camera settles even while the clearing holds still.
+    _updateCamera(math.max(dt, real * (1 - _flow)), x, z);
+  }
+
+  void _updateVeil(double dt) {
+    final change = _behindVeil;
+    _veil = saturate(_veil + (change == null ? dt / 0.32 : -dt / 0.12));
+    if (change == null || _veil > 0) return;
+    _behindVeil = null;
+    change();
   }
 
   void _updateKeeper(double dt, double x, double z) {
@@ -1006,7 +1016,8 @@ class World {
       ..intensity = 1.5 * _look.bounce * alive;
     _lamp.position = _lanternAt;
     final woken = saturate(_life);
-    scene.exposure = _look.woodcut ? 1 : 0.62 + 0.38 * woken;
+    final open = Ease.smooth(_veil);
+    scene.exposure = open * (_look.woodcut ? 1 : 0.62 + 0.38 * woken);
     if (_look.woodcut) _updatePrint(woken);
     scene.postProcess.bloom
       ..enabled = _bloom > 0.01
@@ -1074,15 +1085,9 @@ class World {
     _ringAge += dt;
     _closeAge += dt;
     _waveAge += dt;
-    _hintClock += dt;
     _filled.update(dt);
     final playing = game.phase == Phase.playing;
     _hud = damp(_hud, playing ? 1 : 0, 0.12, dt);
-    _hint = damp(_hint, playing && hinting ? 1 : 0, 0.15, dt);
-    for (var i = 0; i < Game.maxFlames; i++) {
-      _flames[i] = damp(_flames[i], i < game.flames ? 1 : 0, 0.07, dt);
-      _smoke[i] += dt;
-    }
     for (final mark in _marks) {
       mark.age += dt;
     }
@@ -1240,6 +1245,7 @@ class World {
   void _updateCamera(double dt, double x, double z) {
     // Each phase has its shot, and the springs make the move between them.
     final (tilt, zoom, height) = switch (game.phase) {
+      _ when paused => (50.0, 0.8, 0.2),
       Phase.title => (35.0, 0.88, 1.5),
       Phase.playing => (54.0, 1.0, 0.2),
       Phase.over => (60.0, 0.94, 0.2),
@@ -1254,6 +1260,8 @@ class World {
     // the clearing than of the dark, and lean ahead of the keeper.
     final ahead = game.keeper.velocity * (calm ? 0 : 0.3);
     _focus.target.setValues(x * 0.8 + ahead.x, height, z * 0.8 + ahead.y);
+    // Paused, it brings the lantern up to where the shutter leaves its hole.
+    if (paused) _focus.target.setValues(_lanternAt.x, 0.2, _lanternAt.z + 0.7);
     final focus = _focus.update(dt);
 
     // Far enough for the height on a wide screen, and for the pool of light
@@ -1273,13 +1281,12 @@ class World {
       ..start = distance + 3
       ..end = distance + remap(_hazeNow, 0, 1, 60, 24);
 
-    // The writing stands behind the keeper on the title and before the lens
-    // at the end. Scaling it with its depth keeps its size on screen.
-    final depth = distance * (game.phase == Phase.over ? 0.55 : 1.2);
+    // The sign stands behind the keeper. Scaling it with its depth keeps its
+    // size on screen.
+    final depth = distance * 1.2;
     _sign
       ..position = eye + (focus - eye).normalized() * depth
       ..scale = Vector3.all(2 * depth * slope / (_signHeight / 100));
-    _aspect = aspect;
   }
 
   // --- Drawing ---
@@ -1396,13 +1403,14 @@ class World {
       _drawPool(list);
       _drawShadows(list, x, y);
     }
+    final cut = _look.woodcut ? 0.06 : 0.034;
     for (final rune in _runes) {
       if (rune.glow < 0.02 || _groove <= 0) continue;
       final heat = rune.glow > 1 ? _look.ink.hot : _look.ink.lit;
       final ink = heat.withAlpha(saturate(rune.glow) * _groove);
       list
-        ..drawCanvasPath(rune.mark, ink, strokeWidth: 0.034)
-        ..drawCanvasPath(rune.rules, ink, strokeWidth: 0.034);
+        ..drawCanvasPath(rune.mark, ink, strokeWidth: cut)
+        ..drawCanvasPath(rune.rules, ink, strokeWidth: cut);
     }
     if (_run > 0 && _run < 1) {
       // The head of the light running around both rules, trailing off.
@@ -1426,7 +1434,7 @@ class World {
     }
     _drawRing(list, x, y);
     if (_hud > 0.02) _drawProgress(list, x, y);
-    if (_hint > 0.02) _drawFootsteps(list, x, y);
+    drawOnFloor?.call(list);
   }
 
   void _arc(
@@ -1446,39 +1454,26 @@ class World {
     );
   }
 
-  // The number of a new wave on the middle stones. A ring of light leaves
-  // the center, writes it on the way past, and it sinks back into the stone.
+  // A ring of light leaves the center for a new wave and runs to the rim.
   void _drawWave(DrawList2D list) {
-    if (_waveAge > 3.4) return;
-    final front = 11.5 * Ease.outQuad(_waveAge / 1.5);
-    final fade = 1 - Ease.inOutQuad((_waveAge - 1.7) / 1.5);
+    final front = waveFront;
     final sweep = 1 - saturate(front / 11.5);
-    if (sweep > 0) {
-      for (final (lag, width) in const [(0.0, 0.07), (0.25, 0.03)]) {
-        list.drawCircle(
-          Vector2.zero(),
-          math.max(0.05, front - lag),
-          _look.ink.lit.withAlpha(0.8 * sweep),
-          strokeWidth: width,
-        );
-      }
+    if (sweep <= 0) return;
+    for (final (lag, width) in const [(0.0, 0.07), (0.25, 0.03)]) {
+      list.drawCircle(
+        Vector2.zero(),
+        math.max(0.05, front - lag),
+        _look.ink.lit.withAlpha(0.8 * sweep),
+        strokeWidth: width,
+      );
     }
-    _glyphs.draw(
-      list,
-      '${game.wave}',
-      y: 0.05,
-      height: 3.6,
-      slices: 14,
-      ink: (across, down) {
-        final away = (down - 0.5).abs() * 3.6;
-        final reached = smoothstep(away, away + 0.8, front);
-        final fresh = smoothstep(away + 4, away + 0.6, front);
-        return _look.ink.numeral.withAlpha(
-          reached * fade * (0.5 + 0.5 * fresh),
-        );
-      },
-    );
   }
+
+  /// How far out that ring is.
+  double get waveFront => 11.5 * Ease.outQuad(_waveAge / 1.5);
+
+  /// Seconds since the wave began, as the clearing counts them.
+  double get waveAge => _waveAge;
 
   // Where a shade ended. Strokes of shadow leap out, a cold ring snaps past
   // them, and the blot dries.
@@ -1579,46 +1574,6 @@ class World {
     list.restore();
   }
 
-  // Where the ghost touch is in its loop, from -1 to 1 across the drag, and
-  // how firmly it presses.
-  ((double, double), double) _ghost(double at) {
-    final t = at % 3.4;
-    final press = Ease.outBack(t / 0.3) * (1 - Ease.inQuad((t - 2.7) / 0.4));
-    final way = Ease.inOutCubic((t - 0.4) / 0.8);
-    final turn = Ease.inOutCubic((t - 1.4) / 1.0);
-    return ((way - 1.6 * turn, -0.75 * turn), press);
-  }
-
-  void _drawFootsteps(DrawList2D list, double x, double y) {
-    // The keeper of light walks where the ghost touch pulls it.
-    var (px, py) = (x, y);
-    const steps = 26;
-    for (var i = 0; i < steps; i++) {
-      final at = (_hintClock % 3.4) * i / steps;
-      final ((gx, gy), press) = _ghost(at);
-      px += gx * 0.3 * press;
-      py += gy * 0.3 * press;
-      if (i.isOdd) continue;
-      final heading = math.atan2(gy, gx);
-      final side = i % 4 == 0 ? 0.13 : -0.13;
-      final age = i / steps;
-      list
-        ..save()
-        ..translate(
-          px - math.sin(heading) * side,
-          py + math.cos(heading) * side,
-        )
-        ..rotate(heading)
-        ..drawOval(
-          const Rect2D.fromLTRB(-0.12, -0.055, 0.12, 0.055),
-          _look.ink.lit.withAlpha(
-            _hint * press.clamp(0, 1) * (0.25 + 0.75 * age),
-          ),
-        )
-        ..restore();
-    }
-  }
-
   static final CanvasGradient _coldMist = _puff(const Rgba(0.2, 0.28, 0.46));
   static final CanvasGradient _warmMist = _puff(const Rgba(0.95, 0.6, 0.3));
   static final CanvasGradient _glare = _puff(const Rgba(1, 0.62, 0.28));
@@ -1677,231 +1632,6 @@ class World {
         )
         ..restore();
     }
-  }
-
-  // How wide the title is, in the sign's own units.
-  double get _titleWidth => math.min(640, _signHeight * _aspect * 0.84);
-  double get _signWidth => _titleWidth / 100 * _sign.scale.x;
-
-  void _drawSign(DrawList2D list) {
-    if (_letters.any((level) => level > 0.01)) {
-      _glyphs.draw(
-        list,
-        _name,
-        y: -205,
-        width: _titleWidth,
-        spacing: 0.42,
-        slices: 6,
-        upright: true,
-        ink: (across, down) {
-          final letter = (across * _name.length).floor();
-          final level = _letters[letter.clamp(0, _name.length - 1)];
-          // Brightest where the lantern is passing, then it holds a glow.
-          final pass = 1 - saturate((across - _sweep * 1.2 + 0.1).abs() / 0.16);
-          final failing = letter == 4 && _failing ? 0.35 : 1.0;
-          final color = pass > 0.4 ? _look.ink.hot : _look.ink.paper;
-          return color.withAlpha(saturate(level * failing * (0.86 + pass)));
-        },
-      );
-    }
-    if (_signFade < 0.01) return;
-    if (_aspect < 0.9) list.scale(0.8);
-    _drawSummary(list);
-  }
-
-  // One letter fails now and then, like a lamp low on oil.
-  bool get _failing {
-    final t = _clock % 5.3;
-    return t < 0.7 && math.sin(t * 57) + math.sin(t * 31) > 0.2;
-  }
-
-  void _drawSummary(DrawList2D list) {
-    final seconds = (game.time.floor() % 60).toString().padLeft(2, '0');
-    final time = '${game.time ~/ 60}:$seconds';
-    final narrow = _aspect < 0.9;
-    final best = game.isNewBest ? 'A NEW BEST' : 'BEST ${game.best}';
-    final lines = [
-      ('THE LIGHT WENT OUT', -196.0, 19.0),
-      ('${(game.score * _tally).round()}', -82.0, 200.0),
-      ('SHADES BANISHED', 38.0, 19.0),
-      if (narrow) ...[
-        ('TIME $time   WAVE ${game.wave}', 92.0, 17.0),
-        (best, 126.0, 17.0),
-      ] else
-        ('TIME $time     WAVE ${game.wave}     $best', 96.0, 17.0),
-    ];
-    for (final (i, (text, y, height)) in lines.indexed) {
-      // The pen moves down the lines, each starting before the last is done.
-      final pen = _written * (lines.length * 0.6 + 1) - i * 0.6;
-      if (pen <= 0) continue;
-      final dim = height < 18 && !(game.isNewBest && text == best);
-      _glyphs.draw(
-        list,
-        text,
-        y: y,
-        height: height,
-        spacing: height < 30 ? 0.16 : 0.02,
-        slices: height < 30 ? 1 : 6,
-        upright: true,
-        ink: (across, down) {
-          final wet = smoothstep(across, across + 0.12, pen * 1.15);
-          final heat = smoothstep(across + 0.5, across + 0.1, pen);
-          final color = heat > 0.35 ? _look.ink.lit : _look.ink.paper;
-          return color.withAlpha(wet * _signFade * (dim ? 0.66 : 1));
-        },
-      );
-    }
-  }
-
-  // Drawn on the glass rather than in the clearing, in logical pixels from
-  // the middle of the view.
-  void _drawGlass(DrawList2D list) {
-    if (_hud > 0.02) {
-      _drawThreats(list);
-      _drawFlames(list);
-    }
-    if (_hint > 0.02) _drawGhost(list);
-  }
-
-  // Soft arcs at the edge of the view toward shades that are not in it.
-  void _drawThreats(DrawList2D list) {
-    final camera = _camera.getComponent<CameraComponent>()!.toCamera();
-    final (halfWidth, halfHeight) = (view.width / 2, view.height / 2);
-    final wanted = List.filled(_threats.length, 0.0);
-    for (final shade in game.shades) {
-      if (shade.fading) continue;
-      final at = Vector3(shade.position.x, 0.6, shade.position.y);
-      final spot = camera.worldToScreen(at, view);
-      if (spot == null) continue;
-      final (dx, dy) = (spot.x / halfWidth - 1, spot.y / halfHeight - 1);
-      if (dx.abs() < 1 && dy.abs() < 1) continue;
-      final turn = (math.atan2(dy, dx) / (math.pi * 2)) % 1;
-      final slot = (turn * wanted.length).floor() % wanted.length;
-      final away = shade.position.distanceTo(game.keeper.position);
-      wanted[slot] = math.max(wanted[slot], smoothstep(13, 4, away));
-    }
-    final box = Rect2D.fromLTRB(
-      -halfWidth + 14,
-      -halfHeight + 14,
-      halfWidth - 14,
-      halfHeight - 14,
-    );
-    final sector = math.pi * 2 / wanted.length;
-    for (final (i, target) in wanted.indexed) {
-      final level = _threats[i] += (target - _threats[i]) * 0.14;
-      if (level < 0.03) continue;
-      for (final (width, alpha) in const [(14.0, 0.12), (3.0, 0.75)]) {
-        list.drawCanvasPath(
-          CanvasPath()..addArc(box, (i + 0.1) * sector, sector * 0.8),
-          Rgba(0.56, 0.89, 1, alpha * level * _hud),
-          strokeWidth: width * (0.5 + 0.5 * level),
-          cap: StrokeCap2D.round,
-        );
-      }
-    }
-  }
-
-  void _drawFlames(DrawList2D list) {
-    list
-      ..save()
-      ..translate(0, -view.height / 2 + topInset + 54)
-      ..opacity(_hud);
-    for (var i = 0; i < Game.maxFlames; i++) {
-      final (level, beat) = (_flames[i], _clock * (5.6 + i * 0.9) + i * 2.1);
-      final lean = math.sin(beat) * 2.2 + math.sin(beat * 2.7) * 1.1;
-      list
-        ..save()
-        ..translate((i - 1) * 32, 0);
-      final wick = _flamePath(1, 0);
-      list.drawCanvasPath(
-        wick,
-        const Rgba(1, 0.94, 0.86, 0.22),
-        strokeWidth: 1.2,
-      );
-      if (level > 0.03) {
-        final tall = level * (1 + 0.1 * math.sin(beat * 1.9));
-        list
-          ..drawCanvasPath(_flamePath(tall, lean), Rgba(1, 0.66, 0.3, level))
-          ..drawCanvasPath(
-            _flamePath(tall * 0.55, lean * 0.6),
-            Rgba(1, 0.92, 0.7, level),
-          );
-      }
-      final age = _smoke[i] / 1.6;
-      if (age < 1) _drawSmoke(list, age);
-      list.restore();
-    }
-    list.restore();
-  }
-
-  // A flame standing on its base at the origin, [tall] times full size.
-  CanvasPath _flamePath(double tall, double lean) {
-    final (w, h) = (8.5 * math.sqrt(tall), 27 * tall);
-    return CanvasPath()
-      ..moveTo(lean, -h)
-      ..cubicTo(w * 0.3 + lean * 0.6, -h * 0.72, w, -h * 0.55, w, -h * 0.3)
-      ..cubicTo(w, -h * 0.08, w * 0.5, 0, 0, 0)
-      ..cubicTo(-w * 0.5, 0, -w, -h * 0.08, -w, -h * 0.3)
-      ..cubicTo(-w, -h * 0.55, -w * 0.4 + lean * 0.5, -h * 0.62, lean, -h)
-      ..close();
-  }
-
-  void _drawSmoke(DrawList2D list, double age) {
-    final puff = Ease.outCubic(age / 0.4);
-    if (puff < 1) {
-      list.drawCircle(
-        Vector2(0, -10),
-        6 + 13 * puff,
-        Rgba(1, 0.7, 0.4, 0.7 * (1 - puff)),
-        strokeWidth: 3 * (1 - puff) + 0.4,
-      );
-    }
-    final curl = CanvasPath();
-    for (var i = 0; i <= 14; i++) {
-      final up = i / 14;
-      final x = math.sin(up * 5 - age * 6) * 7 * up * (0.4 + age);
-      final y = -14 - 40 * Ease.outQuad(age) * up - 22 * age;
-      i == 0 ? curl.moveTo(x, y) : curl.lineTo(x, y);
-    }
-    final alpha = 0.6 * math.sin(math.pi * math.sqrt(age));
-    list.drawCanvasPath(
-      curl,
-      Rgba(0.8, 0.84, 0.95, alpha),
-      strokeWidth: 2.4 * (1 - age) + 0.6,
-      cap: StrokeCap2D.round,
-    );
-  }
-
-  void _drawGhost(DrawList2D list) {
-    final ((x, y), press) = _ghost(_hintClock);
-    final alpha = _hint * press.clamp(0.0, 1.0);
-    final trail = CanvasPath();
-    for (var i = 0; i <= 10; i++) {
-      final ((tx, ty), _) = _ghost(math.max(0, _hintClock % 3.4 - i * 0.035));
-      i == 0 ? trail.moveTo(tx * 56, ty * 56) : trail.lineTo(tx * 56, ty * 56);
-    }
-    list
-      ..save()
-      ..translate(0, view.height * 0.27)
-      ..drawCircle(
-        Vector2.zero(),
-        56 * press,
-        Rgba(1, 0.94, 0.86, 0.3 * alpha),
-        strokeWidth: 1.4,
-      )
-      ..drawCanvasPath(
-        trail,
-        Rgba(1, 0.94, 0.86, 0.3 * alpha),
-        strokeWidth: 9,
-        cap: StrokeCap2D.round,
-        join: StrokeJoin2D.round,
-      )
-      ..drawCircle(
-        Vector2(x * 56, y * 56),
-        17 * (1.35 - 0.35 * press),
-        Rgba(1, 0.94, 0.86, 0.85 * alpha),
-      )
-      ..restore();
   }
 }
 
@@ -1969,115 +1699,6 @@ class _ShadeLook {
     value: 1,
   );
   double? yaw;
-}
-
-/// The device's own font painted into one texture, so words can be drawn in
-/// the scene a slice at a time.
-class _Glyphs {
-  _Glyphs._(this._texture, this._widths);
-
-  static const String _set = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:';
-  static const int _columns = 8;
-  static const double _cell = 256;
-
-  final Texture2D _texture;
-  final List<double> _widths;
-
-  static Future<_Glyphs> paint() async {
-    final recorder = ui.PictureRecorder();
-    final canvas = ui.Canvas(recorder);
-    final widths = <double>[];
-    for (var i = 0; i < _set.length; i++) {
-      final painter = TextPainter(
-        textDirection: TextDirection.ltr,
-        text: TextSpan(
-          text: _set[i],
-          style: const TextStyle(
-            fontSize: 200,
-            height: 1,
-            fontWeight: FontWeight.w300,
-            color: Color(0xFFFFFFFF),
-          ),
-        ),
-      )..layout();
-      final left = (i % _columns) * _cell + (_cell - painter.width) / 2;
-      painter.paint(canvas, ui.Offset(left, i ~/ _columns * _cell + 28));
-      widths.add(painter.width / _cell);
-    }
-    final rows = (_set.length / _columns).ceil();
-    final image = await recorder.endRecording().toImage(
-      (_columns * _cell).toInt(),
-      (rows * _cell).toInt(),
-    );
-    return _Glyphs._(await Texture2D.fromImage(image), widths);
-  }
-
-  /// Draws [text] centered on x 0 and [y], [height] tall or [width] wide.
-  ///
-  /// [ink] colors each of [slices] strips of a letter from its place across
-  /// the word and down it, both 0 to 1. The strips are columns when
-  /// [upright], else rows.
-  void draw(
-    DrawList2D list,
-    String text, {
-    double y = 0,
-    double? height,
-    double? width,
-    double spacing = 0,
-    int slices = 1,
-    bool upright = false,
-    required Rgba Function(double across, double down) ink,
-  }) {
-    double advance(String letter) {
-      final index = _set.indexOf(letter);
-      return index < 0 ? 0.3 : _widths[index];
-    }
-
-    var total = -spacing;
-    for (var i = 0; i < text.length; i++) {
-      total += advance(text[i]) + spacing;
-    }
-    // A cell is a little taller than the capital inside it.
-    final size = height != null ? height * 1.28 : width! / total;
-    var x = -total * size / 2;
-    for (var i = 0; i < text.length; i++) {
-      final index = _set.indexOf(text[i]);
-      final step = advance(text[i]) * size;
-      if (index >= 0) {
-        final source = Vector2(
-          (index % _columns) * _cell,
-          (index ~/ _columns) * _cell,
-        );
-        final left = x + (step - size) / 2;
-        for (var s = 0; s < slices; s++) {
-          final (from, to) = (s / slices, (s + 1) / slices);
-          final (u0, u1) = upright ? (from, to) : (0.0, 1.0);
-          final (v0, v1) = upright ? (0.0, 1.0) : (from, to);
-          final across = (left + (u0 + u1) / 2 * size) / (total * size) + 0.5;
-          final color = ink(saturate(across), (v0 + v1) / 2);
-          if (color.a < 0.004) continue;
-          list.drawTextureRect(
-            _texture.gpuTexture,
-            Rect2D.fromLTRB(
-              source.x + u0 * _cell,
-              source.y + v0 * _cell,
-              source.x + u1 * _cell,
-              source.y + v1 * _cell,
-            ),
-            Rect2D.fromLTRB(
-              left + u0 * size,
-              y + (v0 - 0.5) * size,
-              left + u1 * size,
-              y + (v1 - 0.5) * size,
-            ),
-            color: color,
-            filter: size < 60 ? CanvasFilter.mipmapped : CanvasFilter.linear,
-          );
-        }
-      }
-      x += step + spacing * size;
-    }
-  }
 }
 
 Vector3 _around(double angle, double radius, double height) =>
