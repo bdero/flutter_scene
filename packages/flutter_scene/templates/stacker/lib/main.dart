@@ -4,8 +4,10 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart';
+import 'package:vector_math/vector_math.dart' show Vector2;
 
 import 'game.dart';
+import 'interface.dart';
 import 'shell.dart';
 import 'world.dart';
 
@@ -47,26 +49,18 @@ class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
   final Game _game = Game();
   final SaveData _save = SaveData();
   final FocusNode _focus = FocusNode();
-  final Map<Menu, FocusScopeNode> _scopes = {
-    for (final menu in [Menu.pause, Menu.settings]) menu: FocusScopeNode(),
-  };
   World? _world;
   QualityChoice? _quality;
   double _warmth = 0;
 
   Menu _menu = Menu.none;
-  final Entrance _pauseSheet = Entrance(8);
-  final Entrance _settingsSheet = Entrance(8);
-  final Entrance _prompt = Entrance();
-
   InputKind _input = switch (defaultTargetPlatform) {
     TargetPlatform.android || TargetPlatform.iOS => InputKind.touch,
     _ => InputKind.mouse,
   };
 
-  // What the overlays last showed. They rebuild only when this changes, not on
-  // every frame.
-  (Phase?, int) _shown = (null, 0);
+  // What the interface was last told to show.
+  Phase? _phase;
 
   @override
   void initState() {
@@ -83,7 +77,7 @@ class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
     // Meshes and materials need the engine's shaders, which load once.
     await Scene.initializeStaticResources();
     await Scene.preload(canvas: true);
-    final type = await Lettering.paint();
+    final type = await Lettering.load();
     if (!mounted) return;
     setState(() {
       _world = World(_game, type)..onImpact = _feel;
@@ -95,9 +89,7 @@ class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    for (final node in [_focus, ..._scopes.values]) {
-      node.dispose();
-    }
+    _focus.dispose();
     super.dispose();
   }
 
@@ -108,9 +100,7 @@ class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
     if (isAway) _pause();
   }
 
-  void _onQualityChanged() {
-    if (mounted) setState(() {});
-  }
+  void _onQualityChanged() => _refreshMenu();
 
   // The player's choice wins. Only Auto lets the engine move the tier.
   void _applySave() {
@@ -126,6 +116,7 @@ class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
         ..adaptive = _quality == QualityChoice.auto;
     }
     if (_game.phase == Phase.title) world.bestToBeat = _save.best;
+    _refreshMenu(direction: _rolling);
   }
 
   // --- Dev commands, in debug builds only ---
@@ -177,16 +168,26 @@ class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
     'reach': _game.reach,
     'offset': _game.offset,
     'velocity': _game.velocity,
+    'detail': _save.quality.name,
+    'pace': _save.frameRate.name,
+    'touch': _save.haptics,
+    if (_world case final world? when _items.isNotEmpty) ...{
+      'focus': world.menuFocus,
+      // Where to press each stone, from the top one down.
+      'stones': [
+        for (final place in world.menuPlaces)
+          '${((place.left + place.right) / 2).round()} '
+              '${((place.top + place.bottom) / 2).round()} '
+              '${(place.right - place.left).round()}',
+      ].join(', '),
+    },
   };
 
   // Plays by the same rules as anyone, one fixed step at a time.
   void _playTo(int slabs) {
     if (slabs == 0) {
       _quit();
-      _prompt
-        ..close()
-        ..update(1);
-      _shown = (null, 0);
+      _phase = null;
       return _world?.replayOpening();
     }
     _start();
@@ -208,8 +209,10 @@ class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
   }
 
   void _press(InputKind kind) {
-    if (_menu != Menu.none) return;
-    if (_input != kind) setState(() => _input = kind);
+    // Nothing lands until the world is moving again after a pause.
+    if (_menu != Menu.none || _world!.flow < 0.9) return;
+    if (_input != kind) _input = kind;
+    _world!.pressVerb = _input.verb;
     if (_game.phase != Phase.playing) _world?.bestToBeat = _game.best;
     _game.press();
   }
@@ -220,21 +223,151 @@ class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
   }
 
   void _open(Menu menu) {
-    setState(() => _menu = menu);
-    _world?.isPaused = menu != Menu.none;
-    menu == Menu.pause ? _pauseSheet.open() : _pauseSheet.close();
-    menu == Menu.settings ? _settingsSheet.open() : _settingsSheet.close();
-    final scope = _scopes[menu];
-    if (scope == null) return _focus.requestFocus();
-    // The sheet only takes focus once it has been built as the open one.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _menu != menu) return;
-      scope.requestFocus();
-      if (scope.focusedChild == null) scope.nextFocus();
-    });
+    final world = _world;
+    if (world == null || menu == _menu) return;
+    // Going back rolls the stones back.
+    final direction = menu == Menu.pause && _menu == Menu.settings ? -1 : 1;
+    _menu = menu;
+    world
+      ..isHeld = _game.phase == Phase.playing && menu != Menu.none
+      ..menuFocus = 0;
+    if (menu == Menu.none && _game.phase != Phase.over) {
+      world.hideMenu();
+    } else {
+      world.showMenu(
+        _items,
+        fromCairn: _game.phase != Phase.over,
+        direction: direction,
+      );
+    }
+    _markCorner();
+    setState(() {});
   }
 
   void _closeMenus() => _open(Menu.none);
+
+  // Carves whatever has changed on the stones that are already out.
+  void _refreshMenu({int direction = 1}) {
+    if (!mounted) return;
+    if (_items.isNotEmpty) {
+      _world?.showMenu(
+        _items,
+        fromCairn: _game.phase != Phase.over,
+        direction: direction,
+      );
+    }
+    setState(() {});
+  }
+
+  /// The stones on show, from the top one down.
+  List<MenuItem> get _items => switch (_menu) {
+    Menu.pause => [
+      MenuItem('Carry on', act: (_) => _closeMenus()),
+      MenuItem('Start again', act: (_) => _start()),
+      MenuItem('Settings', act: (_) => _open(Menu.settings)),
+      MenuItem('Walk away', act: (_) => _quit()),
+    ],
+    Menu.settings => [
+      _choice(
+        'Detail',
+        QualityChoice.values,
+        _save.quality,
+        (value) => (
+          value.label,
+          switch (value) {
+            QualityChoice.auto => Picture.balance,
+            QualityChoice.low => Picture.one,
+            QualityChoice.medium => Picture.two,
+            QualityChoice.high => Picture.three,
+          },
+        ),
+        (value) => _save.quality = value,
+        // How much is being drawn right now, which is news when the choice was
+        // left to the engine.
+        level: (_world?.look.tier.index ?? 0) + 1,
+      ),
+      _pace(),
+      _choice(
+        'Touch',
+        const [true, false],
+        _save.haptics,
+        (isOn) => isOn ? ('Felt', Picture.sunny) : ('Still', Picture.shaded),
+        (isOn) => _save.haptics = isOn,
+      ),
+      MenuItem('Done', act: (_) => _back()),
+    ],
+    Menu.none when _game.phase == Phase.over && _isWritten => [
+      MenuItem('Build again', act: (_) => _start()),
+      MenuItem('Walk away', act: (_) => _quit()),
+    ],
+    Menu.none => const [],
+  };
+
+  // A stone with a value on each side, set by rolling it over.
+  MenuItem _choice<T>(
+    String note,
+    List<T> values,
+    T chosen,
+    (String, Picture) Function(T value) face,
+    void Function(T value) choose, {
+    int level = 0,
+  }) {
+    T after(int step) =>
+        values[(values.indexOf(chosen) + step) % values.length];
+    final (word, picture) = face(chosen);
+    final (nextWord, nextPicture) = face(after(1));
+    return MenuItem(
+      word,
+      picture: picture,
+      note: note,
+      next: MenuItem(nextWord, picture: nextPicture),
+      level: level,
+      act: (step) {
+        _rolling = step;
+        choose(after(step));
+        _rolling = 1;
+      },
+    );
+  }
+
+  // Which way the stones roll for the change being made.
+  int _rolling = 1;
+
+  MenuItem _pace() {
+    const values = FrameRateChoice.values;
+    final at = values.indexOf(_save.frameRate);
+    return MenuItem(
+      '',
+      picture: Picture.groove,
+      note: 'Pace',
+      notches: [for (final value in values) value.label],
+      notch: at,
+      act: (step) => _save.frameRate = values[(at + step) % values.length],
+      pick: (notch) => _save.frameRate = values[notch],
+    );
+  }
+
+  void _markCorner() => _world?.corner.show(switch (_menu) {
+    Menu.none when _game.phase == Phase.playing => CornerMark.pause,
+    Menu.none => CornerMark.settings,
+    _ => CornerMark.resume,
+  });
+
+  void _pressStone(int index, [int step = 1]) {
+    final items = _items;
+    if (index >= items.length) return;
+    _world!
+      ..menuFocus = index
+      ..pressMenu();
+    if (_save.haptics) HapticFeedback.selectionClick();
+    items[index].act?.call(step);
+  }
+
+  void _pressCorner() {
+    _world!.corner.press();
+    if (_menu != Menu.none) return _back();
+    _game.phase == Phase.playing ? _pause() : _open(Menu.settings);
+  }
 
   /// Escape, P and the system's back gesture all mean one step out.
   void _back() {
@@ -270,9 +403,69 @@ class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
     }
   }
 
-  void _onPointerDown(PointerDownEvent event) => _press(
-    event.kind == PointerDeviceKind.mouse ? InputKind.mouse : InputKind.touch,
-  );
+  void _onPointerDown(PointerDownEvent event) {
+    final world = _world!;
+    if (world.corner.contains(_fromMiddle(event.localPosition))) {
+      return _pressCorner();
+    }
+    final stone = _stoneAt(event.localPosition);
+    if (stone != null) {
+      // On a stone with a value, the near end steps it back.
+      final place = world.menuPlaces[stone];
+      final isBack = event.localPosition.dx < place.left + place.width * 0.3;
+      final item = _items[stone];
+      if (item.pick case final pick?) {
+        world.menuFocus = stone;
+        _pegHeld = stone;
+        pick(world.notchUnder(event.localPosition.dx, stone));
+        return;
+      }
+      final hasValue = item.note != null;
+      return _pressStone(stone, hasValue && isBack ? -1 : 1);
+    }
+    // A press beside an open menu puts it away.
+    if (_menu != Menu.none) return _back();
+    _press(
+      event.kind == PointerDeviceKind.mouse ? InputKind.mouse : InputKind.touch,
+    );
+  }
+
+  // The stone whose peg is under the hand.
+  int? _pegHeld;
+
+  void _onPointerMove(PointerMoveEvent event) {
+    final stone = _pegHeld;
+    if (stone == null || stone >= _items.length) return;
+    final item = _items[stone];
+    final notch = _world!.notchUnder(event.localPosition.dx, stone);
+    if (notch != item.notch) item.pick?.call(notch);
+  }
+
+  void _onHover(PointerHoverEvent event) {
+    final world = _world!;
+    world.corner.isLit = world.corner.contains(
+      _fromMiddle(event.localPosition),
+    );
+    final stone = _stoneAt(event.localPosition);
+    if (stone != null) world.menuFocus = stone;
+  }
+
+  Vector2 _fromMiddle(Offset at) {
+    final size = _world!.viewSize;
+    return Vector2(at.dx - size.width / 2, at.dy - size.height / 2);
+  }
+
+  int? _stoneAt(Offset at) {
+    final places = _world!.menuPlaces;
+    final index = places.indexWhere(
+      (place) =>
+          at.dx >= place.left &&
+          at.dx <= place.right &&
+          at.dy >= place.top &&
+          at.dy <= place.bottom,
+    );
+    return index < 0 || index >= _items.length ? null : index;
+  }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     final key = event.logicalKey;
@@ -282,58 +475,62 @@ class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
       if (event is KeyDownEvent) _back();
       return KeyEventResult.handled;
     }
+    final (down, across) = switch (key) {
+      LogicalKeyboardKey.arrowDown => (1, 0),
+      LogicalKeyboardKey.arrowUp => (-1, 0),
+      LogicalKeyboardKey.arrowRight => (0, 1),
+      LogicalKeyboardKey.arrowLeft => (0, -1),
+      _ => (0, 0),
+    };
+    final items = _items;
+    if (items.isNotEmpty) {
+      final world = _world!;
+      if (event is KeyUpEvent) return KeyEventResult.ignored;
+      if (down != 0) {
+        world.menuFocus = (world.menuFocus + down) % items.length;
+        return KeyEventResult.handled;
+      }
+      if (across != 0 && items[world.menuFocus].note != null) {
+        _pressStone(world.menuFocus, across);
+        return KeyEventResult.handled;
+      }
+    }
     final isAction =
         key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.enter;
-    // Arrows walk through a menu. The web binds them to scrolling otherwise.
-    final step = switch (key) {
-      LogicalKeyboardKey.arrowDown || LogicalKeyboardKey.arrowRight => 1,
-      LogicalKeyboardKey.arrowUp || LogicalKeyboardKey.arrowLeft => -1,
-      _ => 0,
-    };
-    if (_menu != Menu.none && step != 0) {
-      final focused = FocusManager.instance.primaryFocus;
-      if (event is! KeyUpEvent) {
-        step > 0 ? focused?.nextFocus() : focused?.previousFocus();
-      }
-      return KeyEventResult.handled;
-    }
-    // In a menu these keys belong to whichever button has the focus.
-    if (!isAction || _menu != Menu.none) return KeyEventResult.ignored;
+    if (!isAction) return KeyEventResult.ignored;
     // Holding the key down must not drop slab after slab.
-    if (event is KeyDownEvent) _press(InputKind.keyboard);
+    if (event is! KeyDownEvent) return KeyEventResult.handled;
+    items.isEmpty ? _press(InputKind.keyboard) : _pressStone(_world!.menuFocus);
     return KeyEventResult.handled;
   }
 
   void _onTick(double dt) {
     final world = _world!;
-    if (_menu == Menu.none) _game.advance(dt);
+    _game.advance(dt * world.flow);
+    if (_game.phase != _phase) {
+      _phase = _game.phase;
+      _isWritten = false;
+      if (_phase == Phase.title) world.bestToBeat = _game.best;
+      if (_phase == Phase.over && _game.best > _save.best) {
+        _save.best = _game.best;
+      }
+      _markCorner();
+      if (_items.isEmpty) world.hideMenu();
+      setState(() {});
+    }
+    // The way back in comes once the page has been read.
+    if (_phase == Phase.over && !_isWritten && world.isWritten) {
+      _isWritten = true;
+      _refreshMenu();
+    }
     world
       ..showHint = !_save.hasLearned
+      ..pressVerb = _input.verb
       ..reducedMotion = MediaQuery.disableAnimationsOf(context)
       ..update(dt);
-    for (final entrance in [_pauseSheet, _settingsSheet, _prompt]) {
-      entrance.update(dt);
-    }
-    final (phase, _) = _shown;
-    if (_game.phase != phase) _onPhase(isFirst: phase == null);
-    final ink = world.ink.toARGB32();
-    if ((_game.phase, ink) != _shown) {
-      setState(() => _shown = (_game.phase, ink));
-    }
   }
 
-  void _onPhase({required bool isFirst}) {
-    switch (_game.phase) {
-      case Phase.title:
-        _world!.bestToBeat = _game.best;
-        _prompt.open(delay: isFirst ? 2.3 : 1);
-      case Phase.playing:
-        _prompt.close();
-      case Phase.over:
-        _prompt.open(delay: 2.6);
-        if (_game.best > _save.best) _save.best = _game.best;
-    }
-  }
+  bool _isWritten = false;
 
   // --- Widgets ---
 
@@ -341,7 +538,11 @@ class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final world = _world;
     if (world == null) return const Opening(progress: 0);
-    world.viewSize = MediaQuery.sizeOf(context);
+    final safe = MediaQuery.paddingOf(context);
+    world
+      ..viewSize = MediaQuery.sizeOf(context)
+      ..safeTop = safe.top
+      ..safeBottom = safe.bottom;
     final isAtRest = _menu == Menu.none && _game.phase == Phase.title;
     return PopScope(
       canPop: isAtRest,
@@ -358,6 +559,10 @@ class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
               // Pointer down rather than a tap, since a drop has to feel
               // immediate.
               onPointerDown: _onPointerDown,
+              onPointerMove: _onPointerMove,
+              onPointerUp: (_) => _pegHeld = null,
+              onPointerCancel: (_) => _pegHeld = null,
+              onPointerHover: _onHover,
               child: SceneView(
                 world.scene,
                 onTick: (_, dt) => _onTick(dt),
@@ -370,116 +575,43 @@ class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
                 loadingBuilder: (_, _) => Opening(progress: _warmth),
               ),
             ),
-            ..._overlays(world),
+            ..._spoken(world),
           ],
         ),
       ),
     );
   }
 
-  List<Widget> _overlays(World world) {
-    final ink = world.ink;
-    final safe = MediaQuery.paddingOf(context);
-    final isPlaying = _game.phase == Phase.playing;
+  // What is drawn in the scene, said again for a screen reader.
+  List<Widget> _spoken(World world) {
+    Widget button(Rect place, String label, VoidCallback onTap) =>
+        Positioned.fromRect(
+          rect: place,
+          child: Semantics(button: true, label: label, onTap: onTap),
+        );
+    final size = world.viewSize;
+    final isPlaying = _menu == Menu.none && _game.phase == Phase.playing;
     return [
-      IgnorePointer(
-        child: Align(
-          alignment: const Alignment(0, 0.93),
-          child: ListenableBuilder(
-            listenable: _prompt,
-            builder: (_, child) => Opacity(
-              opacity: _prompt[0],
-              child: Transform.translate(
-                offset: Offset(0, 14 * (1 - _prompt[0])),
-                child: child,
-              ),
-            ),
-            child: Words(
-              '${_input.verb} to '
-              '${_game.phase == Phase.over ? 'build again' : 'begin'}',
-              17,
-              color: ink,
-            ),
-          ),
-        ),
+      button(
+        Rect.fromLTWH(size.width - 74, world.safeTop + 14, 60, 60),
+        _menu != Menu.none ? 'Back' : (isPlaying ? 'Pause' : 'Settings'),
+        _pressCorner,
       ),
-      Positioned(
-        top: safe.top + 8,
-        right: safe.right + 24,
-        child: WordButton(
-          isPlaying ? 'Pause' : 'Settings',
-          size: 15,
-          color: ink,
-          onPressed: () => isPlaying ? _pause() : _open(Menu.settings),
-        ),
-      ),
-      if (_menu != Menu.none)
-        // A press beside a sheet closes it instead of dropping a stone.
-        GestureDetector(behavior: HitTestBehavior.opaque, onTap: _back),
-      _sheet(Menu.pause, 'PAUSED', _pauseSheet, [
-        for (final (label, action) in [
-          ('Resume', _closeMenus),
-          ('Start over', _start),
-          ('Settings', () => _open(Menu.settings)),
-          ('Leave', _quit),
-        ])
-          WordButton(
-            label,
-            color: ink,
-            onPressed: action,
-            autofocus: label == 'Resume',
+      for (final (i, item) in _items.indexed)
+        if (i < world.menuPlaces.length)
+          button(
+            Rect.fromLTRB(
+              world.menuPlaces[i].left,
+              world.menuPlaces[i].top,
+              world.menuPlaces[i].right,
+              world.menuPlaces[i].bottom,
+            ),
+            [
+              ?item.note,
+              item.notches.isEmpty ? item.word : item.notches[item.notch],
+            ].join(', '),
+            () => _pressStone(i),
           ),
-      ]),
-      _sheet(Menu.settings, 'SETTINGS', _settingsSheet, [
-        Choices(
-          // What Auto chose is news, a tier picked by hand is not.
-          _save.quality == QualityChoice.auto
-              ? 'Quality, now ${world.scene.renderQuality.effectiveTier.name}'
-              : 'Quality',
-          {for (final choice in QualityChoice.values) choice: choice.label},
-          chosen: _save.quality,
-          color: ink,
-          onChosen: (choice) => _save.quality = choice,
-        ),
-        Choices(
-          'Frames a second',
-          {for (final choice in FrameRateChoice.values) choice: choice.label},
-          chosen: _save.frameRate,
-          color: ink,
-          onChosen: (choice) => _save.frameRate = choice,
-        ),
-        Choices(
-          'Haptics',
-          const {true: 'On', false: 'Off'},
-          chosen: _save.haptics,
-          color: ink,
-          onChosen: (isOn) => _save.haptics = isOn,
-        ),
-        WordButton('Done', color: ink, onPressed: _back, autofocus: true),
-      ]),
     ];
   }
-
-  // A sheet on its way out takes no input and no focus.
-  Widget _sheet(
-    Menu menu,
-    String title,
-    Entrance entrance,
-    List<Widget> children,
-  ) => IgnorePointer(
-    ignoring: _menu != menu,
-    child: ExcludeFocus(
-      excluding: _menu != menu,
-      child: FocusScope(
-        node: _scopes[menu],
-        child: Sheet(
-          entrance: entrance,
-          paper: _world!.paper,
-          ink: _world!.ink,
-          title: title,
-          children: children,
-        ),
-      ),
-    ),
-  );
 }
