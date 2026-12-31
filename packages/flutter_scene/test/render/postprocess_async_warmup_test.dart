@@ -584,6 +584,7 @@ void main() {
         agxWhite: 16.29,
         agxContrast: 1.0,
         postProcess: PostProcessSettings()..bloom.enabled = true,
+        time: 0,
       );
 
       expect(withUnreadyPipelinesHeld(() => bloom.execute(ctx)), hasLength(3));

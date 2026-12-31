@@ -2573,11 +2573,55 @@ base class Scene implements SceneGraph {
   final Expando<TaaHistoryState> _offscreenTaaStates = Expando('taa');
   final List<TaaHistoryState> _liveTaaStates = [];
 
+  // What a view's frame-to-frame state is kept under, or null for a view
+  // that keeps it in the slot of its index.
+  Object? _historyKeyOf(RenderView view, int viewIndex) {
+    final scope = view.historyScope;
+    if (scope != null) return scope;
+    if (viewIndex >= 0) return null;
+    return view.target ?? view.camera;
+  }
+
+  /// Releases the frame-to-frame state kept under [scope], a
+  /// [RenderView.historyScope] no view will draw with again.
+  @internal
+  void discardViewHistory(Object scope) {
+    final taa = _offscreenTaaStates[scope];
+    if (taa != null) {
+      taa.dispose();
+      _liveTaaStates.remove(taa);
+      _offscreenTaaStates[scope] = null;
+    }
+    final custom = _offscreenCustomHistory[scope];
+    if (custom != null) {
+      custom.dispose();
+      _liveCustomHistoryStores.remove(custom);
+      _offscreenCustomHistory[scope] = null;
+    }
+    for (final states in [_offscreenAoSvgfStates, _offscreenSsrSvgfStates]) {
+      final svgf = states[scope];
+      if (svgf == null) continue;
+      svgf.dispose();
+      _liveSvgfStates.remove(svgf);
+      states[scope] = null;
+    }
+    _offscreenPreviousViewProj[scope] = null;
+    _offscreenPreviousCameraPosition[scope] = null;
+    _offscreenNearFits[scope] = null;
+    _scopedAutoExposure[scope] = null;
+    _scopedNoiseFrames[scope] = null;
+  }
+
+  // Adapted exposure and the stochastic noise frame for a view with a
+  // history scope, which the scene otherwise keeps one of.
+  final Expando<AutoExposureState> _scopedAutoExposure = Expando('exposure');
+  final Expando<_NoiseFrame> _scopedNoiseFrames = Expando('noise frame');
+
   TaaHistoryState _taaStateFor(RenderView view, int viewIndex) {
-    if (viewIndex >= 0) {
+    final key = _historyKeyOf(view, viewIndex);
+    if (key == null) {
       return _screenTaaStates.putIfAbsent(viewIndex, _newTaaState);
     }
-    final Object key = view.target ?? view.camera;
     return _offscreenTaaStates[key] ??= _newTaaState();
   }
 
@@ -2614,14 +2658,14 @@ base class Scene implements SceneGraph {
   );
 
   CustomHistoryStore _customHistoryStoreFor(RenderView view, int viewIndex) {
-    if (viewIndex >= 0) {
+    final key = _historyKeyOf(view, viewIndex);
+    if (key == null) {
       return _screenCustomHistory.putIfAbsent(viewIndex, () {
         final store = CustomHistoryStore();
         _liveCustomHistoryStores.add(store);
         return store;
       });
     }
-    final Object key = view.target ?? view.camera;
     return _offscreenCustomHistory[key] ??= () {
       final store = CustomHistoryStore();
       _liveCustomHistoryStores.add(store);
@@ -2630,23 +2674,23 @@ base class Scene implements SceneGraph {
   }
 
   Matrix4? _previousViewProjFor(RenderView view, int viewIndex) {
-    if (viewIndex >= 0) return _screenPreviousViewProj[viewIndex];
-    final Object key = view.target ?? view.camera;
+    final key = _historyKeyOf(view, viewIndex);
+    if (key == null) return _screenPreviousViewProj[viewIndex];
     return _offscreenPreviousViewProj[key];
   }
 
   void _setPreviousViewProjFor(RenderView view, int viewIndex, Matrix4 vp) {
-    if (viewIndex >= 0) {
+    final key = _historyKeyOf(view, viewIndex);
+    if (key == null) {
       _screenPreviousViewProj[viewIndex] = vp;
     } else {
-      final Object key = view.target ?? view.camera;
       _offscreenPreviousViewProj[key] = vp;
     }
   }
 
   Vector3? _previousCameraPositionFor(RenderView view, int viewIndex) {
-    if (viewIndex >= 0) return _screenPreviousCameraPosition[viewIndex];
-    final Object key = view.target ?? view.camera;
+    final key = _historyKeyOf(view, viewIndex);
+    if (key == null) return _screenPreviousCameraPosition[viewIndex];
     return _offscreenPreviousCameraPosition[key];
   }
 
@@ -2656,10 +2700,10 @@ base class Scene implements SceneGraph {
     Vector3 position,
   ) {
     final copy = position.clone();
-    if (viewIndex >= 0) {
+    final key = _historyKeyOf(view, viewIndex);
+    if (key == null) {
       _screenPreviousCameraPosition[viewIndex] = copy;
     } else {
-      final Object key = view.target ?? view.camera;
       _offscreenPreviousCameraPosition[key] = copy;
     }
   }
@@ -2682,17 +2726,24 @@ base class Scene implements SceneGraph {
   final Expando<SvgfHistoryState> _offscreenSsrSvgfStates = Expando('ssr_svgf');
   final List<SvgfHistoryState> _liveSvgfStates = [];
   int _stochasticSsrFrame = 0;
+
+  int _nextNoiseFrame(RenderView view) {
+    final scope = view.historyScope;
+    if (scope == null) return _stochasticSsrFrame++;
+    return (_scopedNoiseFrames[scope] ??= _NoiseFrame()).next++;
+  }
+
   int _svgfRenderFrame = 0;
 
   SvgfHistoryState _aoSvgfStateFor(RenderView view, int viewIndex) {
-    if (viewIndex >= 0) {
+    final key = _historyKeyOf(view, viewIndex);
+    if (key == null) {
       return _screenAoSvgfStates.putIfAbsent(viewIndex, () {
         final state = SvgfHistoryState();
         _liveSvgfStates.add(state);
         return state;
       });
     }
-    final Object key = view.target ?? view.camera;
     return _offscreenAoSvgfStates[key] ??= () {
       final state = SvgfHistoryState();
       _liveSvgfStates.add(state);
@@ -2701,14 +2752,14 @@ base class Scene implements SceneGraph {
   }
 
   SvgfHistoryState _ssrSvgfStateFor(RenderView view, int viewIndex) {
-    if (viewIndex >= 0) {
+    final key = _historyKeyOf(view, viewIndex);
+    if (key == null) {
       return _screenSsrSvgfStates.putIfAbsent(viewIndex, () {
         final state = SvgfHistoryState();
         _liveSvgfStates.add(state);
         return state;
       });
     }
-    final Object key = view.target ?? view.camera;
     return _offscreenSsrSvgfStates[key] ??= () {
       final state = SvgfHistoryState();
       _liveSvgfStates.add(state);
@@ -2760,6 +2811,12 @@ base class Scene implements SceneGraph {
   // ping-pong), created the first enabled frame and dropped when disabled,
   // so re-enabling starts fresh and snaps to the metered target.
   AutoExposureState? _autoExposureState;
+
+  AutoExposureState _autoExposureStateFor(RenderView view) {
+    final scope = view.historyScope;
+    if (scope == null) return _autoExposureState ??= AutoExposureState();
+    return _scopedAutoExposure[scope] ??= AutoExposureState();
+  }
 
   // Cross-frame cache for the directional light's shadow tiles, created the
   // first frame any visible caster is `shadowStatic` and dropped when none
@@ -2840,9 +2897,33 @@ base class Scene implements SceneGraph {
   bool removeTickListener(SceneTickListener listener) =>
       _tickListeners.remove(listener);
 
+  double _elapsedSeconds = 0;
+
+  /// The scene's own clock, in seconds. It is the sum of every delta the
+  /// scene has been ticked by, through [update] or the tick a render makes
+  /// on its own.
+  ///
+  /// Everything a frame draws that moves with time reads this clock and
+  /// never the wall clock (the time shaders see, film grain, auto exposure,
+  /// and how often a sky or a render texture refreshes). So a scene stepped
+  /// by [update] at a fixed delta draws the same frames whenever it runs,
+  /// and a scene that is not ticked holds still.
+  /// {@category Rendering}
+  double get elapsedSeconds => _elapsedSeconds;
+
+  // [elapsedSeconds] as shaders take it, wrapped to keep float precision.
+  double get _shaderTime => _elapsedSeconds % 100.0;
+
+  // [elapsedSeconds] for the refresh policies that compare two instants.
+  DateTime get _sceneNow => DateTime.fromMicrosecondsSinceEpoch(
+    (_elapsedSeconds * 1e6).round(),
+    isUtc: true,
+  );
+
   void _tick(double deltaSeconds) {
     _lastTickMillis = DateTime.now().millisecondsSinceEpoch;
     _lastTickSeconds = deltaSeconds;
+    _elapsedSeconds += deltaSeconds;
     _tickListeners.beforeTick(deltaSeconds);
     _stepPhysics(deltaSeconds);
     // Before the walk, so a pose reaches the descendants of the nodes it
@@ -3384,6 +3465,14 @@ base class Scene implements SceneGraph {
     // that waits for the GPU backlog, which pacing exists to avoid.
     final holdFrame = pacingFrame && _canPresentHeldFrame(views, drawArea, dpr);
 
+    // A capture has the scene, so the screen keeps what it last showed.
+    if (_captureHolds > 0 && presenter != null) {
+      _presentHeldFrame(views, presenter, drawArea);
+      renderStats.endFrame(pipelineCacheSize: pipelineCacheSize);
+      rendererSubmissions.endFrame();
+      return;
+    }
+
     _tickFrame();
     declaredSceneFeatureBits = features?.bits;
     _beginCanvasFrame();
@@ -3503,7 +3592,7 @@ base class Scene implements SceneGraph {
     // below it must run before this frame's render graph is built.
     final skyEnv = skyEnvironment;
     if (skyEnv != null) {
-      final baked = skyEnv.bakeIfDue(DateTime.now());
+      final baked = skyEnv.bakeIfDue(_sceneNow);
       if (baked != null) {
         environment = baked;
         // When volume blending holds a sky-lit base, the base snapshot's
@@ -3579,7 +3668,28 @@ base class Scene implements SceneGraph {
     for (final view in canvas.layersInDrawOrder()) {
       view.collectRecords();
     }
+    CanvasEncoder.materialTime = _shaderTime;
     CanvasEncoder.prepare();
+  }
+
+  int _captureHolds = 0;
+
+  /// Gives the scene to a capture until [releaseCaptureHold]. A view of the
+  /// scene that is on screen meanwhile shows its last image and neither
+  /// ticks nor draws, so the capture is the only thing moving the scene's
+  /// clock and the only thing advancing what one frame hands the next.
+  @internal
+  void holdForCapture() => _captureHolds++;
+
+  /// Undoes one [holdForCapture].
+  @internal
+  void releaseCaptureHold() {
+    assert(_captureHolds > 0);
+    _captureHolds--;
+    if (_captureHolds > 0) return;
+    // The next tick a render makes starts from now, not from before the hold.
+    _lastTickMillis = null;
+    _repaintRequested.notify();
   }
 
   // Ticks the scene once for this frame unless update() already did.
@@ -3587,7 +3697,7 @@ base class Scene implements SceneGraph {
     // Advance the scene once per frame (not once per view): tick components
     // and animations and refresh the flat render list before the passes
     // iterate it. Skipped when update() already ran the tick this frame.
-    if (!_tickedThisFrame) {
+    if (!_tickedThisFrame && _captureHolds == 0) {
       final nowMillis = DateTime.now().millisecondsSinceEpoch;
       final lastMillis = _lastTickMillis ?? nowMillis;
       _tick((nowMillis - lastMillis) / 1000.0);
@@ -3938,7 +4048,7 @@ base class Scene implements SceneGraph {
     }
     planarCaptureView ??= textureViews.isNotEmpty ? textureViews.first : null;
 
-    final now = DateTime.now();
+    final now = _sceneNow;
     for (final view in textureViews) {
       final target = view.target!;
       // A frame that gets here is not held, so its texture views render even
@@ -4919,10 +5029,10 @@ base class Scene implements SceneGraph {
   final Expando<_NearFitState> _offscreenNearFits = Expando('near fit');
 
   _NearFitState _nearFitStateFor(RenderView view, int viewIndex) {
-    if (viewIndex >= 0) {
+    final key = _historyKeyOf(view, viewIndex);
+    if (key == null) {
       return _screenNearFits.putIfAbsent(viewIndex, _NearFitState.new);
     }
-    final Object key = view.target ?? view.camera;
     return _offscreenNearFits[key] ??= _NearFitState();
   }
 
@@ -5627,8 +5737,7 @@ base class Scene implements SceneGraph {
     if (gatesShaderChunks && debugActive) {
       graph.addPass(ShaderChunkGate(const [ShaderChunk.debug]));
     }
-    final postTime =
-        DateTime.now().millisecondsSinceEpoch.remainder(100000) / 1000.0;
+    final postTime = _shaderTime;
 
     // Skip custom passes during linear environment/probe captures so screen
     // post-processing does not run on cubemap faces or allocate per-face
@@ -5841,7 +5950,7 @@ base class Scene implements SceneGraph {
         sunShadow: sunShadow,
         punctualLighting: punctualLighting,
         cascades: effectiveCascades,
-        time: DateTime.now().millisecondsSinceEpoch.remainder(100000) / 1000.0,
+        time: _shaderTime,
       );
       for (final pass in capturePasses) {
         graph.addPass(pass);
@@ -6245,7 +6354,7 @@ base class Scene implements SceneGraph {
         maxCaptureBatches: effectiveSceneColorCaptureBatches,
         // Depth binding needs the prepass, which needs a valid projection.
         bindSceneDepth: bindSceneDepth && projectionValid,
-        time: DateTime.now().millisecondsSinceEpoch.remainder(100000) / 1000.0,
+        time: _shaderTime,
         cullingPlanes: view.cullingPlanes,
         cullingFrustum: cullingFrustum,
         includeOffscreen: _warmUpIncludeOffscreen,
@@ -6316,7 +6425,7 @@ base class Scene implements SceneGraph {
       final ssrNoiseFrame =
           taaState?.frameIndex ??
           ssrSvgfState?.frameIndex ??
-          (screenSpaceReflections.stochastic ? _stochasticSsrFrame++ : 0);
+          (screenSpaceReflections.stochastic ? _nextNoiseFrame(view) : 0);
       graph.addPass(
         SsrPass(
           dimensions: pixelSize,
@@ -6530,10 +6639,10 @@ base class Scene implements SceneGraph {
       graph.addPass(
         AutoExposurePass(
           settings: autoExposure,
-          state: _autoExposureState ??= AutoExposureState(),
+          state: _autoExposureStateFor(view)..sceneSeconds = _elapsedSeconds,
         ),
       );
-    } else {
+    } else if (view.historyScope == null) {
       _autoExposureState = null;
     }
 
@@ -6579,6 +6688,7 @@ base class Scene implements SceneGraph {
         agxWhite: agxWhite,
         agxContrast: agxContrast,
         postProcess: postProcess,
+        time: _shaderTime,
         debugViewActive: debugFrame?.anyViewActive ?? false,
         // A wipe between two views is debug output on both sides.
         debugViewSplit: debugActive && debug.splitView?.isActive != true
@@ -7193,4 +7303,9 @@ void notifySceneRepaintForTesting(Scene scene) =>
 class _NearFitState {
   double? fitted;
   NearPlaneFit? last;
+}
+
+// The next stochastic noise frame of one history scope.
+class _NoiseFrame {
+  int next = 0;
 }

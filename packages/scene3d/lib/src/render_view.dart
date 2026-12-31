@@ -71,6 +71,16 @@ class RenderView {
   /// chooses how a region smaller than the view's render size is resampled.
   ExternalRenderTarget? externalTarget;
 
+  /// What this view's frame-to-frame state (anti-aliasing and denoiser
+  /// history, the previous camera, adapted exposure) is kept under.
+  ///
+  /// Null keeps it by the view's place among the views drawn, which two
+  /// renders of the same scene would share. A view that draws beside the
+  /// scene's own, as a capture does, sets an object of its own here and
+  /// hands it to [Scene.discardViewHistory] when it is done.
+  @internal
+  Object? historyScope;
+
   /// A bitmask selecting which `Node` layers this view renders. A node is
   /// drawn only when `node.layers & layerMask != 0`. Defaults to
   /// [kRenderLayerAll] (every layer).

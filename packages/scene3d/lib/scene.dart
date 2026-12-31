@@ -358,6 +358,7 @@ export 'src/load_control.dart'
 export 'src/live_texture.dart' show LiveTexture;
 export 'src/render_texture.dart'
     show RenderTexture, RenderTextureSampling, RenderTextureUpdate;
+export 'src/capture/scene_capture.dart' show CapturedFrame, SceneCapture;
 export 'src/external_render_target.dart'
     show ExternalRenderTarget, FrameCompletion;
 export 'src/render_view.dart' show RenderView, RenderViewGroup;

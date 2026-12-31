@@ -55,7 +55,9 @@ class AutoExposureState {
     return true;
   }
 
-  final Stopwatch _clock = Stopwatch()..start();
+  /// The scene's clock, set before each metered frame.
+  double sceneSeconds = 0;
+  double? _lastMeteredSeconds;
 
   /// The 1x1 holding the previous frame's adapted factor.
   gpu.Texture get previous => _texture(_current);
@@ -69,12 +71,12 @@ class AutoExposureState {
     _hasAdaptedFactor = true;
   }
 
-  /// Seconds since the last metered frame, clamped so a hitch or a pause
-  /// does not step the adaptation by a huge dt. Zero on the first call.
+  /// Scene seconds since the last metered frame, clamped so a hitch or a
+  /// pause does not step the adaptation by a huge dt. Zero on the first call.
   double takeDeltaSeconds() {
-    final dt = _clock.elapsedMicroseconds / 1e6;
-    _clock.reset();
-    return dt.clamp(0.0, 0.25);
+    final last = _lastMeteredSeconds;
+    _lastMeteredSeconds = sceneSeconds;
+    return last == null ? 0.0 : (sceneSeconds - last).clamp(0.0, 0.25);
   }
 
   gpu.Texture _texture(int index) {

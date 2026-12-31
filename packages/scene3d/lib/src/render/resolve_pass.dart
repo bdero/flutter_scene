@@ -33,6 +33,7 @@ class ResolvePass extends RenderGraphPass {
     required double agxWhite,
     required double agxContrast,
     required PostProcessSettings postProcess,
+    required double time,
     bool debugViewActive = false,
     double debugViewSplit = -1.0,
     bool debugSkipsPost = false,
@@ -42,6 +43,7 @@ class ResolvePass extends RenderGraphPass {
        _agxWhite = agxWhite,
        _agxContrast = agxContrast,
        _postProcess = postProcess,
+       _time = time,
        _debugViewActive = debugViewActive,
        _debugViewSplit = debugViewSplit,
        _debugSkipsPost = debugSkipsPost;
@@ -52,6 +54,9 @@ class ResolvePass extends RenderGraphPass {
   final double _agxWhite;
   final double _agxContrast;
   final PostProcessSettings _postProcess;
+
+  // Scene seconds, wrapped, driving the animated film grain.
+  final double _time;
   // A surface debug view is active: its pixels copy through the resolve
   // untouched, right of the split (a width fraction, negative for all).
   final bool _debugViewActive;
@@ -118,10 +123,7 @@ class ResolvePass extends RenderGraphPass {
       kBloomTextureBlackboardKey,
     );
 
-    // Wall-clock seconds (wrapped to keep float precision) drive the
-    // animated film grain.
-    final timeSeconds =
-        DateTime.now().millisecondsSinceEpoch.remainder(100000) / 1000.0;
+    final timeSeconds = _time;
     // Render-to-texture content is stored top-down on every backend, so the
     // resolve samples without a fragment-stage V-flip (flipY is always false).
     final info = packResolveInfo(
