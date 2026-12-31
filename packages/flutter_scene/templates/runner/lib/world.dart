@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
 import 'package:flutter_scene/canvas.dart';
@@ -9,6 +8,7 @@ import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' hide Colors;
 
 import 'game.dart';
+import 'interface.dart';
 
 /// Every color that does not change with the hour.
 abstract final class Palette {
@@ -295,8 +295,17 @@ class World {
   /// Freezes the canyon under the pause menu.
   bool paused = false;
 
-  /// The inputs a new player still has to learn, drawn over the road.
+  /// The inputs a new player still has to learn, shown on signs by the road.
   bool teachSides = false, teachJump = false;
+
+  /// Whether the player is using a touch screen, which decides the prompts.
+  bool touch = false;
+
+  /// How much gloss the signs carry, from 0 for a flat print to 1.
+  double shine = 1;
+
+  /// Draws over the finished frame, in logical pixels from its middle.
+  void Function(DrawList2D list)? overlay;
 
   /// The best distance before this run, marked by a line across the track.
   double bestLine = 0;
@@ -306,7 +315,7 @@ class World {
   double time = 0;
 
   /// 0 to 1 through the opening, the start of a run, and its end.
-  double crane = 0, sunrise = 0, letters = 0, rule = 0, follow = 0, ending = 0;
+  double crane = 0, sunrise = 0, hinge = 0, follow = 0, ending = 0;
 
   late final GradientSkySource _sky, _fill;
   late final DirectionalLight _light;
@@ -340,7 +349,8 @@ class World {
     _buildPools();
     _runner = _RunnerFigure();
     scene.addAll([_runner.node, _runner.scarf.node]);
-    _art = CanvasArt(this, await Glyphs.paint());
+    await Lettering.load();
+    _art = CanvasArt(this);
     scene.renderQuality
       ..adaptive = true
       ..changes.addListener(_applyTier);
@@ -351,13 +361,15 @@ class World {
 
   void dispose() => scene.renderQuality.changes.removeListener(_applyTier);
 
-  /// The title assembles while the camera cranes from the sun to the runner.
+  /// The sign swings out while the camera cranes from the sun to the runner.
   void showTitle() {
     run.rest();
+    _art.clearHints();
     scene.skyEnvironment!.invalidate();
     _shown = Phase.title;
     follow = ending = 0;
-    crane = sunrise = letters = rule = calm ? 1 : 0;
+    crane = sunrise = hinge = calm ? 1 : 0;
+    _art.darkenSign();
     _opening = Timeline();
     if (calm) return;
     _opening
@@ -368,21 +380,22 @@ class World {
           double part(double from, double to) => (t * 3 - from) / (to - from);
           sunrise = Ease.outCubic(part(0, 2.6));
           crane = Ease.inOutCubic(part(0.5, 3));
-          letters = saturate(part(1.5, 3));
-          rule = Ease.inOutCubic(part(2, 2.9));
+          hinge = saturate(part(1.4, 3));
         },
       )
       ..play();
   }
 
-  /// Begins a run. The camera swings in behind while the letters fly off.
+  /// Begins a run. The camera swings in behind past the sign.
   void start({int? seed, double from = 0}) {
     final swing = _shown == Phase.title && !calm;
     bestLine = run.bestDistance;
     run.start(seed: seed, from: from);
+    _art.clearHints();
     // The hour just jumped back, so its light cannot wait for the next bake.
     scene.skyEnvironment!.invalidate();
-    crane = sunrise = letters = rule = 1;
+    // The opening may still be playing, so it finishes on the way.
+    final rest = swing ? [crane, sunrise, hinge] : const [1.0, 1.0, 1.0];
     ending = _crashAge = 0;
     _lastShards = 0;
     _lastMark = from ~/ milestone;
@@ -390,7 +403,12 @@ class World {
       ..tween(
         duration: swing ? 1.1 : 0.01,
         ease: Ease.inOutCubic,
-        onUpdate: (t) => follow = t,
+        onUpdate: (t) {
+          follow = t;
+          crane = _mix(rest[0], 1, t);
+          sunrise = _mix(rest[1], 1, t);
+          hinge = _mix(rest[2], 1, t);
+        },
       )
       ..play();
   }
@@ -817,7 +835,8 @@ class World {
   double get baseView => _mix(50, 64, tall);
   Vector3 get titleEye =>
       Vector3(-1.5, _mix(1.5, 1.9, tall), _mix(4.8, 7.4, tall));
-  Vector3 get titleAim => Vector3(0.7, _mix(2.3, 2.9, tall), -6);
+  Vector3 get titleAim =>
+      Vector3(_mix(-0.7, 0.7, tall), _mix(2.3, 2.9, tall), -6);
 
   // The camera is on springs, so it leans into lane changes and settles.
   void _placeCamera(double dt, double z) {
@@ -1116,65 +1135,6 @@ class _Scarf {
   }
 }
 
-/// The letters and numerals the canyon uses, painted once with the system
-/// font so no font has to ship.
-class Glyphs {
-  Glyphs._(this._texture, this._cells);
-
-  static const _size = 128.0;
-
-  final Texture2D _texture;
-  final Map<String, Rect2D> _cells;
-
-  static Future<Glyphs> paint() async {
-    const style = TextStyle(
-      color: Palette.white,
-      fontSize: _size,
-      height: 1,
-      fontWeight: FontWeight.w900,
-    );
-    final recorder = ui.PictureRecorder();
-    final canvas = ui.Canvas(recorder);
-    final cells = <String, Rect2D>{};
-    var x = 0.0;
-    for (final character in '0123456789SUNDOWRBET'.split('')) {
-      final painter = TextPainter(
-        text: TextSpan(text: character, style: style),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      painter.paint(canvas, Offset(x + 6, 0));
-      cells[character] = Rect2D.fromLTWH(x, 0, painter.width + 12, _size);
-      x += painter.width + 12;
-    }
-    final picture = recorder.endRecording();
-    final image = await picture.toImage(x.ceil(), _size.toInt());
-    return Glyphs._(await Texture2D.fromImage(image), cells);
-  }
-
-  /// Draws [text] centered on ([x], [y]), [height] tall. [lift] moves each
-  /// letter down by a distance that depends on where it is across.
-  void draw(
-    DrawList2D list,
-    String text,
-    double x,
-    double y,
-    double height,
-    Rgba color, {
-    double Function(double x)? lift,
-  }) {
-    double width(String c) => (_cells[c]!.width - 8) * height / _size;
-    final letters = text.split('');
-    var at = x - letters.fold(0.0, (sum, c) => sum + width(c)) / 2;
-    for (final c in letters) {
-      final w = width(c);
-      final top = y - height / 2 + (lift?.call(at + w / 2) ?? 0);
-      final cell = Rect2D.fromLTWH(at, top, w, height);
-      list.drawTextureRect(_texture.gpuTexture, _cells[c]!, cell, color: color);
-      at += w;
-    }
-  }
-}
-
 typedef _Draw = void Function(DrawList2D list);
 
 /// Shorthand for the shapes the canyon is drawn with.
@@ -1235,7 +1195,7 @@ class _Puff {
 /// layer stands in the 3D world, so rock hides it and bloom takes it, except
 /// the last, which draws over the finished frame.
 class CanvasArt {
-  CanvasArt(this.world, this.glyphs) {
+  CanvasArt(this.world) {
     void layer(Node node, _Draw draw, {bool cutOut = false}) {
       final layer = CanvasLayer(
         space: CanvasSpace.world,
@@ -1259,7 +1219,10 @@ class CanvasArt {
     layer(_roadNode..rotation = _turn(1, 0, 0, -math.pi / 2), _drawRoad);
     layer(_bannerNode, _drawBanner, cutOut: true);
     layer(_frontNode, _drawFront);
-    layer(_titleNode, _drawTitle);
+    _buildSign(layer);
+    for (final hint in _hints) {
+      layer(hint.node, (list) => _drawHint(list, hint));
+    }
 
     final pole = _Dressed(
       CylinderGeometry(
@@ -1281,15 +1244,14 @@ class CanvasArt {
 
   static const double _bannerHalf = 7.4;
   static const double _skyDistance = 860;
-  static const double _titleDistance = 13;
 
   final World world;
-  final Glyphs glyphs;
   final Node _skyNode = Node(name: 'Sky art');
   final Node _roadNode = Node(name: 'Road art');
   final Node _bannerNode = Node(name: 'Banner');
   final Node _frontNode = Node(name: 'Runner art');
-  final Node _titleNode = Node(name: 'Wordmark');
+  final SignPainter _painter = SignPainter();
+  final List<_Hint> _hints = [for (var i = 0; i < 3; i++) _Hint()];
   final List<_Puff> _puffs = [];
   final math.Random _random = math.Random(9);
   final Spring _streak = Spring.withResponse(response: 0.35, dampingRatio: 0.6);
@@ -1347,8 +1309,8 @@ class CanvasArt {
     _bannerNode
       ..position = Vector3(0, 0, -bannerAt)
       ..visible = bannerAt + z < 170;
-    _titleNode.visible = world.follow < 0.98 && world.letters > 0;
-    if (_titleNode.visible) _placeTitle(z);
+    _placeSign(dt);
+    _placeHints(dt);
   }
 
   // --- The sky ---
@@ -1475,7 +1437,10 @@ class CanvasArt {
     }
     for (var at = (d - 8) ~/ 100 * 100 + 100; at < d + 90; at += 100) {
       final near = remap(at - d, 90, 60, 0, 1, clamp: true);
-      glyphs.draw(list, '$at', 0, d - at, 3.4, _road(0.5 * near));
+      final ink = _road(0.5 * near);
+      _painter
+        ..list = list
+        ..letter(Face.solid, '$at', 0, d - at, 2.4, ink);
     }
     if (_run.phase != Phase.over) {
       for (final rock in _run.obstacles) {
@@ -1533,7 +1498,9 @@ class CanvasArt {
       final back = burst * (i * 7 % 5) * 0.6 - row * 0.34;
       list.box(x, y + back, 0.68, 0.34, gold);
     }
-    glyphs.draw(list, 'BEST', 0, y - 1.5 - burst * 2, 1.9, gold);
+    _painter
+      ..list = list
+      ..letter(Face.solid, 'Best', 0, y - 1.5 - burst * 2, 1.9, gold);
   }
 
   // The arc of a streak closes around the runner's feet, and landings ring
@@ -1576,13 +1543,26 @@ class CanvasArt {
     band(0.14, 0.22, Palette.cream, 5.4);
     band(1.48, 1.56, Palette.cream, 5.4);
     final cream = _paint(Palette.cream, 1, _daylight * 1.15);
-    glyphs.draw(list, '${bannerAt.round()}', 0, 0.86, 1.35, cream, lift: sag);
+    final digits = '${bannerAt.round()}'.split('');
+    double width(String digit) => Lettering.width(Face.solid, digit, 1.5);
+    var x = -digits.fold(0.0, (sum, digit) => sum + width(digit)) / 2;
+    _painter.list = list;
+    for (final digit in digits) {
+      final middle = x + width(digit) / 2;
+      _painter.letter(
+        Face.solid,
+        digit,
+        middle,
+        0.86 + sag(middle),
+        1.5,
+        cream,
+      );
+      x += width(digit);
+    }
   }
 
   // Stands in the runner's own plane, facing the camera.
   void _drawFront(DrawList2D list) {
-    final playing = _run.phase == Phase.playing;
-    if (playing && (world.teachSides || world.teachJump)) _drawLesson(list);
     for (final puff in _puffs) {
       final t = puff.age / puff.life;
       final x = puff.x + puff.vx * puff.age;
@@ -1593,99 +1573,348 @@ class CanvasArt {
     }
   }
 
-  // A ghost of the swipe the next rock asks for, traced over the runner's
-  // head.
-  void _drawLesson(DrawList2D list) {
-    final d = _run.distance;
-    final next = _run.obstacles.where((rock) => rock.at > d + 0.8).firstOrNull;
-    if (next == null || next.at - d > 17 || next.at - d < 2) return;
-    bool blocked(int lane, bool low) => _run.obstacles.any(
+  // --- Signs by the road ---
+
+  // Signs are drawn in centimeters, under lights that may pass white.
+  SignPainter _paintSign(DrawList2D list) => _painter
+    ..list = (list..scale(0.01))
+    ..time = world.calm ? 0 : _time
+    ..night = _night
+    ..shine = world.shine
+    ..halo = 0.2
+    ..soft = world.fidelity.antiAliasing == AntiAliasingMode.none
+    ..gain = _mix(1, 1.35, world.shine);
+
+  /// Takes the hints down for a new track.
+  void clearHints() {
+    for (final hint in _hints) {
+      hint.at = double.negativeInfinity;
+    }
+  }
+
+  // Looks for rows a new player has no answer to yet, and plants a sign ahead
+  // of each. A sign keeps its message once it stands.
+  void _placeHints(double dt) {
+    final d = _run.distance, playing = _run.phase == Phase.playing;
+    bool taught(_Hint hint) =>
+        hint.way == 0 ? !world.teachJump : !world.teachSides;
+    for (final hint in _hints) {
+      if (hint.at < d - 8) hint.at = double.negativeInfinity;
+      hint.up
+        ..target = hint.stands && !taught(hint) ? 1 : 0
+        ..update(dt);
+      if (!hint.stands) hint.up.snap(0);
+      hint.node
+        ..visible = hint.up.value > 0.01
+        ..position = Vector3(
+          (hint.way < 0 ? -1 : 1) * 3.75,
+          0,
+          hint.stands ? 4.5 - hint.at : 0,
+        )
+        ..rotation = _turn(1, 0, 0, (hint.up.value - 1) * math.pi / 2);
+    }
+    if (!playing || !world.teachSides && !world.teachJump) return;
+    for (final rock in _run.obstacles) {
+      if (rock.at < d + 10 || rock.at > d + 40) continue;
+      if (_hints.any((hint) => (hint.at - rock.at).abs() < 1)) continue;
+      final free = _hints.where((hint) => !hint.stands).firstOrNull;
+      final way = _lessonAt(rock.at);
+      if (free == null || way == null) continue;
+      free
+        ..at = rock.at
+        ..way = way;
+    }
+  }
+
+  // What the row at [at] asks of a runner who stays in lane, a side as -1 or
+  // 1, a jump as 0, or null for nothing new.
+  int? _lessonAt(double at) {
+    final row = _run.obstacles.where((rock) => (rock.at - at).abs() < 0.5);
+    bool blocked(int lane, {required bool low}) => row.any(
       (rock) =>
-          rock.at == next.at &&
           (rock.kind == ObstacleKind.low) == low &&
           (lane * SundownRun.laneWidth - rock.x).abs() < rock.kind.halfWidth,
     );
     final lane = _run.lane;
-    final aside = world.teachSides && blocked(lane, false);
-    if (!aside && !(world.teachJump && blocked(lane, true))) return;
-    final open = [0, -1, 1].firstWhere((lane) => !blocked(lane, false));
-    final way = aside ? Vector2((open - lane).sign * 1.0, 0) : Vector2(0, -1);
-    final beat = _time * 0.95 % 1;
-    final trace = Ease.inOutCubic(beat / 0.55);
-    final alpha = 1 - Ease.inQuad((beat - 0.6) / 0.4);
-    final paint = _paint(Palette.cream, 0.95 * alpha, 1.5);
-    final from = Vector2(_run.x, -2.1) - (aside ? way : Vector2.zero());
-    final tip = from + way * ((aside ? 2 : 1.2) * trace);
-    list
-      ..disc(from.x, from.y, 0.2, _paint(Palette.cream, 0.6 * alpha))
-      ..drawLine(from, tip, paint, width: 0.12);
-    for (final side in const [-0.36, 0.36]) {
-      final wing = tip - way * 0.36 + Vector2(-way.y, way.x) * side;
-      list.drawLine(tip, wing, paint, width: 0.12);
+    if (blocked(lane, low: false)) {
+      if (!world.teachSides) return null;
+      final open = [0, -1, 1].firstWhere((lane) => !blocked(lane, low: false));
+      return (open - lane).sign;
     }
+    return world.teachJump && blocked(lane, low: true) ? 0 : null;
   }
 
-  // --- The wordmark ---
+  static final Outline _diamond = Outline.regular(4, 104, 13);
+  static final Outline _caption = Outline.box(186, 54, 9);
+
+  // A yellow diamond on a post, with the input to use on a plate below.
+  void _drawHint(DrawList2D list, _Hint hint) {
+    final p = _paintSign(list);
+    final ink = p.paint(Enamel.plum);
+    final text = switch ((hint.way, world.touch)) {
+      (0, true) => 'Swipe up',
+      (0, false) => 'Space bar',
+      (< 0, true) => 'Swipe left',
+      (< 0, false) => 'Left arrow',
+      (_, true) => 'Swipe right',
+      _ => 'Right arrow',
+    };
+    p
+      ..box(-6, -300, 12, 300, ink, 3)
+      ..at(0, -262, () {
+        p.plate(_diamond, Enamel.mustard, border: Enamel.plum, stripe: 5);
+        hint.way == 0
+            ? p.leap(0, 0, 106, ink)
+            : p.laneArrow(0, 4, 88, ink, hint.way.toDouble());
+      })
+      ..at(0, -118, () {
+        p
+          ..plate(_caption, Enamel.cream, border: Enamel.plum, margin: 6)
+          ..letter(Face.road, text, 0, 0, 42, ink);
+      });
+  }
+
+  // --- The motel sign ---
+
+  static const double _tubeSize = 98;
+  final Node _sign = Node(name: 'Motel sign');
+  final Node _panels = Node(name: 'Panels');
+  final Spring _gust = Spring.withResponse(response: 1.1, dampingRatio: 0.16);
+  final List<CanvasPath> _tubes = [];
+  final List<Node> _boxes = [];
+  double _lit = 0;
+  bool _passed = false;
+
+  // On a tall view the sign opens like a gate, out of the runner's way.
+  final Spring _gate = Spring.withResponse(response: 0.75, dampingRatio: 0.7);
+
+  /// Puts the sign's lights out, to flicker on again.
+  void darkenSign() {
+    _lit = world.calm ? 9 : 0;
+    _gate.snap(0);
+  }
 
   bool get _stacked => world.viewSize.aspectRatio < 1;
 
-  // The letters stand in the canyon where the title camera ends up looking,
-  // sized to fill the view from there. One card is one unit.
-  void _placeTitle(double z) {
-    final eye = world.titleEye;
-    final ahead = (world.titleAim - eye)..normalize();
-    final view = math.tan(world.baseView * degrees2Radians / 2);
-    final high = _titleDistance * view;
-    final wide = high * world.viewSize.aspectRatio;
-    final place = eye + ahead * _titleDistance + Vector3(0, 0, z);
-    place.y += high * (_stacked ? 0.62 : 0.55);
-    _titleNode
-      ..lookAtFrom(place, place - ahead, modelFront: true)
-      ..scale = Vector3.all(wide * (_stacked ? 0.249 : 0.118));
-  }
+  // The arrow points at the runner, so it faces the other way when the sign
+  // reaches over the road from the right.
+  double get _way => _stacked ? -1 : 1;
 
-  static final EaseCurve _slideIn = Ease.outBackBy(0.16);
-
-  void _drawTitle(DrawList2D list) {
-    final leaving = world.follow;
-    var index = 0;
-    for (final (row, word) in const ['SUNDOWN', 'RUN'].indexed) {
-      for (var i = 0; i < word.length; i++, index++) {
-        final from = index * 0.06;
-        final t = remap(world.letters, from, from + 0.4, 0, 1, clamp: true);
-        if (t <= 0) continue;
-        // The cards come up from the road and tip past level before settling,
-        // and fly off the same way they came.
-        final below = 1 - _slideIn(t);
-        final away = Ease.inBack(remap(leaving, from, from + 0.4, 0, 1));
-        final x = _stacked ? i - (word.length - 1) / 2 : index + row - 5.0;
-        final y = (_stacked ? row * 1.34 : 0) + 3.3 * below - 4.2 * away;
-        final sway = math.sin(_time * 1.3 + index * 0.9) * 0.018;
-        final tip = away * (index.isEven ? 0.7 : -0.7);
-        final shown = math.min(1.0, t * 5);
-        final card = row == 0 ? Palette.cream : Palette.coral;
-        final letter = row == 0 ? Palette.ink : Palette.cream;
-        list
-          ..save()
-          ..translate(x, y)
-          ..rotate(sway + 0.5 * below + tip)
-          ..box(-0.46, -0.62, 0.92, 1.24, _paint(card, shown), 0.07);
-        glyphs.draw(list, word[i], 0, 0, 1.04, _paint(letter, shown));
-        list.restore();
+  // Two sheets of drawing with some air between them, on boxes that give the
+  // sign its thickness.
+  void _buildSign(void Function(Node node, _Draw draw) layer) {
+    final back = Node(name: 'Sign panels');
+    final front = Node(name: 'Sign letters')..position = Vector3(0, 0, 0.13);
+    layer(back, _drawPanels);
+    layer(front, _drawLetters);
+    Mesh solid(MeshGeometry geometry, Color color) =>
+        _Dressed(geometry, color).mesh;
+    _sign.add(
+      Node(
+        mesh: solid(
+          CylinderGeometry(
+            bottomRadius: 0.24,
+            topRadius: 0.17,
+            height: 12,
+            radialSegments: 8,
+          ),
+          Enamel.teal,
+        ),
+      )..position = Vector3(0, -0.6, -0.42),
+    );
+    for (final size in [Vector3(6.6, 1.7, 0.3), Vector3(5.8, 1, 0.3)]) {
+      final box = Node(mesh: solid(CuboidGeometry(size), Enamel.plum));
+      _boxes.add(box);
+      _panels.add(box);
+    }
+    // The tube follows the outlines of the letters, one loop at a time.
+    final word = Lettering.of(Face.solid, 'Run');
+    for (final run in word.runs) {
+      for (var i = 0; i < run.length; i++) {
+        _tubes.add(CanvasPath()..addGlyph(run, i));
       }
     }
-    // The horizon rule draws out from its middle.
-    final reach = (_stacked ? 3.4 : 5.4) * world.rule * (1 - leaving);
-    final y = _stacked ? 2.36 : 0.98;
-    final paint = _paint(Palette.cream, 1 - leaving, 1.2);
-    list.line(-reach, y, reach, y, paint, 0.04);
+    world.scene
+      ..remove(back)
+      ..remove(front)
+      ..add(_sign..add(_panels..addAll([back, front])));
+  }
+
+  void _placeSign(double dt) {
+    final near = _run.viewDistance < 24;
+    _sign.visible = near;
+    if (!_sign.visible) {
+      _passed = false;
+      return;
+    }
+    if (world.hinge > 0.75) _lit += dt;
+    // The runner's wake rocks it on its hinge.
+    final along = _stacked ? 9.0 : 6.0;
+    if (!_passed && _run.viewDistance > along - 1.5) {
+      _passed = true;
+      _gust.impulse(world.calm ? 0 : 1.6);
+    }
+    _gust.update(dt);
+    _gate
+      ..target = _stacked && _run.phase == Phase.playing ? 1 : 0
+      ..update(dt);
+    // It hangs on one post, on the side away from the runner.
+    // Beside the road it shrinks to fit between the lanes and the left edge
+    // of the view, 0.7 m left of the middle there.
+    final edge = -0.7 - 5.03 * world.viewSize.aspectRatio;
+    final size = _stacked ? 1.12 : math.min(0.8, (-2.5 - edge) / 7.44);
+    final arm = -2.7 * _way * size;
+    final shut = 1 - Ease.outBackBy(0.07)(world.hinge);
+    final sway = world.calm ? 0.0 : 0.012 * math.sin(_time * 0.9);
+    final face = (_stacked ? -0.08 : 0.16) + sway + 0.3 * _gust.value;
+    _sign
+      ..position = Vector3(
+        (_stacked ? 1.2 : -2.2 - 3.84 * size) + arm,
+        _stacked ? 8.3 : 1.1 + 3.7 * size,
+        -along,
+      )
+      ..rotation = _turn(0, 1, 0, face + 1.5 * shut * _way - 1.5 * _gate.value);
+    _panels
+      ..position = Vector3(-arm, 0, 0)
+      ..scale = Vector3.all(size);
+    _boxes.first.position = Vector3(0, 0.6, -0.17);
+    _boxes.last.position = Vector3(-0.12 * _way, -1.25, -0.17);
+  }
+
+  static final Outline _board = Outline.box(720, 212, 46);
+  static final Outline _window = Outline.box(316, 94, 16);
+  static final Outline _reader = Outline.box(452, 86, 8);
+  static final Outline _shingle = Outline.box(230, 62, 14);
+  static final List<Outline> _arrows = [
+    for (final way in const [1.0, -1.0])
+      () {
+        const corners = [
+          (-330.0, 60.0, 20.0),
+          (318.0, 60.0, 96.0),
+          (318.0, 236.0, 12.0),
+          (384.0, 236.0, 12.0),
+          (243.0, 392.0, 12.0),
+          (102.0, 236.0, 12.0),
+          (168.0, 236.0, 12.0),
+          (168.0, 190.0, 12.0),
+          (-330.0, 190.0, 20.0),
+        ];
+        final turned = [for (final (x, y, r) in corners) (x * way, y, r)];
+        return Outline(way > 0 ? turned : turned.reversed.toList());
+      }(),
+  ];
+
+  void _drawPanels(DrawList2D list) {
+    final p = _paintSign(list);
+    final arrow = _arrows[_way > 0 ? 0 : 1];
+    // The sun sets behind the board, in a ring of bulbs.
+    p.at(0, -158, () {
+      p
+        ..disc(0, 6, 206, p.paint(Enamel.plum))
+        ..disc(0, 0, 200, p.paint(Enamel.rose))
+        ..setting(172);
+      for (var i = 0; i <= 14; i++) {
+        final angle = (i / 14 - 0.5) * 2.86;
+        final wave = 0.5 + 0.5 * math.cos((i / 5 - p.time * 0.6) * 2 * math.pi);
+        final x = math.sin(angle) * 187, y = -math.cos(angle) * 187;
+        p.bulb(x, y, 7.5, _glow(0.9 + i * 0.05) * (0.3 + 0.7 * wave));
+      }
+    });
+    // The reader board and a shingle hang from the arrow.
+    final swing = 0.05 * _gust.value + 0.012 * math.sin(p.time * 1.3);
+    p.at(-104 * _way, 192, turn: swing, () {
+      for (final x in const [-180.0, 180.0]) {
+        p.chain(x, -6, 34);
+      }
+      p.at(0, 78, () {
+        p.plate(
+          _reader,
+          Enamel.cream,
+          border: Enamel.tomato,
+          margin: 8,
+          stripe: 3,
+        );
+        final prompt = world.touch ? 'Tap to run' : 'Press space to run';
+        p.letter(Face.road, prompt, 0, 1, 56, p.paint(Enamel.plum));
+      });
+      if (_run.bestScore == 0) return;
+      for (final x in const [-80.0, 80.0]) {
+        p.chain(x, 124, 146);
+      }
+      p.at(0, 174, turn: swing, () {
+        p
+          ..plate(_shingle, Enamel.mustard, border: Enamel.plum, margin: 6)
+          ..letter(
+            Face.road,
+            'Best ${_run.bestScore}',
+            0,
+            1,
+            42,
+            p.paint(Enamel.plum),
+          );
+      });
+    });
+    p
+      ..plate(arrow, Enamel.tomato, thick: 8, margin: 21, stripe: 3)
+      ..marquee(arrow.inset(11), 30, 6, lit: _glow(0.8), speed: _way)
+      ..at(-100 * _way, 125, () {
+        // Neon needs the dark behind it.
+        p
+          ..fill(_window.path, p.paint(Enamel.plum))
+          ..stroke(_window.path, p.paint(Enamel.cream), 3);
+      })
+      ..at(0, -60, () {
+        p
+          ..plate(_board, Enamel.teal, thick: 8, margin: 13, stripe: 5)
+          ..letter(Face.shade, 'Sundown', 0, 0, 134, p.paint(Enamel.plum));
+        for (final x in const [-328.0, 328.0]) {
+          p
+            ..bolt(x, -72, 7)
+            ..bolt(x, 72, 7);
+        }
+      });
+  }
+
+  // How far the lights that start [from] seconds in have warmed up.
+  double _glow(double from) => smoothstep(0, 0.3, _lit - from);
+
+  void _drawLetters(DrawList2D list) {
+    final p = _paintSign(list);
+    p
+      ..letter(Face.solid, 'Sundown', 0, -60, 134, p.paint(Enamel.tomato))
+      ..letter(Face.inline, 'Sundown', 0, -60, 134, p.paint(Enamel.cream));
+    final layout = Lettering.of(Face.solid, 'Run');
+    p.at(-100 * _way, 125, () {
+      list
+        ..scale(_tubeSize / 100)
+        ..translate(-layout.width / 2, 36 - layout.lines.first.baseline);
+      for (final (i, tube) in _tubes.indexed) {
+        // Gas runs along each tube, catches with a flutter that dies away,
+        // and buzzes ever after.
+        final age = _lit - 0.1 - i * 0.42;
+        final flutter = math.sin(age * 34) * math.exp(-age * 3.2);
+        final buzz = 0.03 * math.sin(p.time * 47 + i);
+        final on = saturate(smoothstep(0, 0.4, age) + 0.6 * flutter - buzz);
+        p.neon(
+          tube,
+          5.4,
+          Enamel.tomato,
+          age < 0 ? 0 : on,
+          reach: Ease.outQuad(age / 0.35),
+        );
+      }
+    });
   }
 
   // --- Over the finished frame ---
 
   // Drawn in logical pixels from the middle of the view.
   void _drawScreen(DrawList2D list) {
-    if (_run.phase != Phase.playing) return;
+    if (_run.phase == Phase.playing) _drawRush(list);
+    world.overlay?.call(list);
+  }
+
+  void _drawRush(DrawList2D list) {
     final half = Vector2(world.viewSize.width / 2, world.viewSize.height / 2);
     final rush = world.calm ? 0.0 : smoothstep(0.35, 1, _run.difficulty);
     for (var i = 0; rush > 0 && i < world.fidelity.streaks; i++) {
@@ -1700,28 +1929,19 @@ class CanvasArt {
       final paint = _paint(Palette.cream, alpha);
       list.drawLine(way * from, way * to, paint, width: 1.6);
     }
-
-    // Each shard sends a spark up to the counter.
-    final goal = Vector2(46, 46 - half.y);
-    for (final shard in _run.track) {
-      final t = (_run.time - shard.takenAt) / 0.5;
-      if (!shard.taken || t > 1) continue;
-      final at = shard.position;
-      final from = world.camera.worldToScreen(
-        Vector3(at.x, at.y, -_run.viewDistance),
-        Size2D(half.x * 2, half.y * 2),
-      );
-      if (from == null) continue;
-      final start = from - half;
-      for (var i = 0; i < 6; i++) {
-        final s = Ease.inOutQuad(t - i * 0.035);
-        final bow = math.sin(s * math.pi) * (at.x < 0 ? -90 : 90);
-        final spot = start + (goal - start) * s;
-        final paint = _paint(Palette.gold, (1 - i / 6) * (1 - t * t * t));
-        list.disc(spot.x + bow, spot.y, 4.5 - i * 0.6, paint);
-      }
-    }
   }
+}
+
+/// A sign planted before the row [at] meters along the track.
+class _Hint {
+  final Node node = Node(name: 'Road sign');
+  final Spring up = Spring.withResponse(response: 0.6, dampingRatio: 0.42);
+  double at = double.negativeInfinity;
+
+  /// The side it sends the runner to, or 0 for a jump.
+  int way = 0;
+
+  bool get stands => at.isFinite;
 }
 
 /// Copies of one mesh in a single draw, only as many as a frame needs, in

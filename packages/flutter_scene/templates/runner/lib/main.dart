@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
@@ -8,13 +6,14 @@ import 'package:flutter_scene/kit.dart';
 import 'package:flutter_scene/scene.dart';
 
 import 'game.dart';
+import 'interface.dart';
 import 'shell.dart';
 import 'world.dart';
 
 void main() => runApp(
   WidgetsApp(
     title: 'Sundown Run',
-    color: Palette.coral,
+    color: Enamel.tomato,
     debugShowCheckedModeBanner: false,
     pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
       settings: settings,
@@ -23,8 +22,6 @@ void main() => runApp(
     home: const GameView(),
   ),
 );
-
-enum Menu { none, pause, settings }
 
 /// Shows the game, feeds it input, and lays the screens over it.
 class GameView extends StatefulWidget {
@@ -43,30 +40,15 @@ class _GameViewState extends State<GameView> with WidgetsBindingObserver {
     seed: DateTime.now().millisecondsSinceEpoch % 100000,
   );
   late final World world = World(run)..onMoment = _onMoment;
-  final FocusNode _focus = FocusNode();
+  late final Shell shell = Shell(world, settings, onChanged: _refresh);
 
-  /// Repaints the screens every frame. They read their timing from here, so
-  /// they keep to the scene's clock.
-  final ValueNotifier<int> _beat = ValueNotifier(0);
+  /// Repaints the boot screen as the shaders get ready.
+  final ValueNotifier<double> _warmth = ValueNotifier(0);
 
   bool _ready = false;
   RenderQualityTier? _quality;
-  double _warmth = 0, _sinceBoot = 0, _phaseTime = 0, _sheet = 0, _wipe = 1;
-  final Spring _pop = Spring.withResponse(
-    response: 0.3,
-    dampingRatio: 0.4,
-    value: 1,
-  );
-  final Spring _flag = Spring.withResponse(response: 0.5, dampingRatio: 0.6);
-  double _flagTime = 9;
-  String _flagText = '';
-  Phase _phase = Phase.title;
-  Menu _menu = Menu.none, _sheetMenu = Menu.pause;
-
-  /// Whether the player is using a touch screen, which decides the prompts.
-  bool _touch =
-      defaultTargetPlatform == TargetPlatform.android ||
-      defaultTargetPlatform == TargetPlatform.iOS;
+  double _sinceBoot = 0;
+  bool _booting = true, _pointing = false;
   Offset? _pressedAt;
   bool _swiped = false;
 
@@ -77,10 +59,15 @@ class _GameViewState extends State<GameView> with WidgetsBindingObserver {
     settings.addListener(_applySettings);
     settings.load();
     _registerDevCommands();
+    world
+      ..touch =
+          defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS
+      ..overlay = shell.draw;
     world.load().then((_) {
       if (!mounted) return;
+      _ready = true;
       _applySettings();
-      setState(() => _ready = true);
     });
   }
 
@@ -90,15 +77,14 @@ class _GameViewState extends State<GameView> with WidgetsBindingObserver {
     settings.removeListener(_applySettings);
     settings.dispose();
     if (_ready) world.dispose();
-    _focus.dispose();
-    _beat.dispose();
+    _warmth.dispose();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) return;
-    if (run.phase == Phase.playing && _menu == Menu.none) _open(Menu.pause);
+    if (run.phase == Phase.playing && shell.menu == Menu.none) shell.back();
   }
 
   void _applySettings() {
@@ -108,55 +94,43 @@ class _GameViewState extends State<GameView> with WidgetsBindingObserver {
     world
       ..teachSides = !settings.knowsSides
       ..teachJump = !settings.knowsJump;
-    // The player's own choice switches the governor off.
-    if (settings.quality != _quality) {
+    // The player's own choice switches the governor off. A saved one may arrive
+    // before the world, which starts with the governor on.
+    if (_ready && settings.quality != _quality) {
       _quality = settings.quality;
       world.scene.renderQuality
         ..tier = _quality
         ..adaptive = _quality == null;
     }
+    _refresh();
+  }
+
+  void _refresh() {
     if (mounted) setState(() {});
   }
 
   void _tick(Duration elapsed, double deltaSeconds) {
     final dt = deltaSeconds;
-    world
-      ..paused = _menu != Menu.none
-      ..viewSize = context.size!;
-    if (!world.paused) {
-      run.advance(dt);
-      _phaseTime += dt / world.scene.timeScale;
-      _flagTime += dt;
-    }
+    // The interface keeps to real time through the slow motion of a crash,
+    // which the update below may begin.
+    final realTime = dt / world.scene.timeScale;
+    world.paused = shell.freezes;
+    if (!world.paused) run.advance(dt);
     world.update(dt);
+    shell.update(realTime);
     _sinceBoot += dt;
-    _wipe = (_wipe + dt / 0.5).clamp(0, 1);
-    _sheet = (_sheet + dt / (_menu == Menu.none ? -0.2 : 0.5)).clamp(0, 1);
-    _pop.update(dt);
-    _flag
-      ..target = _flagTime < 1.8 ? 1 : 0
-      ..update(dt);
-    if (_phase != run.phase) {
-      if (run.phase == Phase.over) {
-        settings.update((settings) {
-          settings
-            ..bestScore = run.bestScore
-            ..bestDistance = run.bestDistance;
-        });
-      }
-      setState(() => _phase = run.phase);
-      _phaseTime = 0;
-    }
-    _beat.value++;
+    if (_booting && _sinceBoot >= 0.7) setState(() => _booting = false);
+    if (_booting) _warmth.value = 1 + _sinceBoot / 0.7;
   }
 
   void _onMoment(Moment moment) {
-    if (moment == Moment.pickup) _pop.impulse(9);
-    if (moment == Moment.milestone || moment == Moment.best) {
-      _flagTime = 0;
-      _flagText = moment == Moment.best
-          ? 'NEW BEST DISTANCE'
-          : '${(run.distance / 100).round() * 100} METERS';
+    shell.notice(moment);
+    if (moment == Moment.crash) {
+      settings.update((settings) {
+        settings
+          ..bestScore = run.bestScore
+          ..bestDistance = run.bestDistance;
+      });
     }
     if (!settings.haptics) return;
     final buzz = switch (moment) {
@@ -168,16 +142,15 @@ class _GameViewState extends State<GameView> with WidgetsBindingObserver {
     buzz();
   }
 
-  void _begin({int? seed, double from = 0}) {
-    if (run.phase == Phase.over) _wipe = 0;
+  void _begin() {
     final learning = !settings.knowsSides || !settings.knowsJump;
-    world.start(seed: seed ?? (learning ? _lessonSeed : null), from: from);
+    shell.begin(seed: learning ? _lessonSeed : null);
   }
 
   /// Runs [action] during play. On the title and the ticket any input starts
   /// the next run instead.
   void _act(VoidCallback action) {
-    if (!_ready || _menu != Menu.none) return;
+    if (!_ready || shell.menu != Menu.none) return;
     if (run.phase == Phase.playing) {
       action();
       _learn(jump: action == run.jump);
@@ -185,7 +158,7 @@ class _GameViewState extends State<GameView> with WidgetsBindingObserver {
     }
     // A short guard keeps a swipe that came too late from skipping the ticket.
     final guard = run.phase == Phase.title ? 0.4 : 0.9;
-    if (_phaseTime > guard) _begin();
+    if (shell.phaseTime > guard) _begin();
   }
 
   // A lesson ends once its input has been used in play.
@@ -196,35 +169,14 @@ class _GameViewState extends State<GameView> with WidgetsBindingObserver {
     });
   }
 
-  void _open(Menu menu) => setState(() {
-    _menu = menu;
-    if (menu != Menu.none) _sheetMenu = menu;
-    if (menu == Menu.none) _focus.requestFocus();
-  });
-
-  /// Escape, P and the system back gesture. It closes what is open, or
-  /// pauses the run.
-  void _back() {
-    final playing = run.phase == Phase.playing;
-    if (_menu == Menu.none && run.phase == Phase.over) return _quit();
-    final pause = playing && _menu != Menu.pause;
-    _open(pause ? Menu.pause : Menu.none);
-  }
-
-  void _quit() {
-    _open(Menu.none);
-    _phaseTime = 0;
-    _wipe = 0;
-    world.showTitle();
-  }
-
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.keyP) {
-      if (event is KeyDownEvent) _back();
+      if (event is KeyDownEvent) shell.back();
       return KeyEventResult.handled;
     }
-    if (_menu != Menu.none) return KeyEventResult.ignored;
+    if (event is KeyDownEvent && shell.key(key)) return KeyEventResult.handled;
+    if (shell.menu != Menu.none) return KeyEventResult.handled;
     final action = switch (key) {
       LogicalKeyboardKey.arrowLeft || LogicalKeyboardKey.keyA => run.left,
       LogicalKeyboardKey.arrowRight || LogicalKeyboardKey.keyD => run.right,
@@ -234,20 +186,23 @@ class _GameViewState extends State<GameView> with WidgetsBindingObserver {
       _ => null,
     };
     if (action == null) return KeyEventResult.ignored;
-    _touch = false;
+    world.touch = false;
     if (event is KeyDownEvent) _act(action);
     return KeyEventResult.handled;
   }
 
   void _onPointerDown(PointerDownEvent event) {
-    _touch = event.kind == PointerDeviceKind.touch;
-    _pressedAt = event.localPosition;
+    if (!_ready) return;
+    world.touch = event.kind == PointerDeviceKind.touch;
     _swiped = false;
+    final taken = shell.pointerDown(event.localPosition);
+    _pressedAt = taken ? null : event.localPosition;
   }
 
   // A swipe acts as soon as it is long enough, without waiting for the finger
   // to lift.
   void _onPointerMove(PointerMoveEvent event) {
+    shell.pointerMove(event.localPosition);
     final from = _pressedAt;
     if (from == null || _swiped) return;
     final moved = event.localPosition - from;
@@ -261,6 +216,7 @@ class _GameViewState extends State<GameView> with WidgetsBindingObserver {
   }
 
   void _onPointerUp(PointerUpEvent event) {
+    shell.pointerUp(event.localPosition);
     final from = _pressedAt;
     _pressedAt = null;
     if (from == null || _swiped) return;
@@ -268,215 +224,102 @@ class _GameViewState extends State<GameView> with WidgetsBindingObserver {
     _act(third < 1 ? run.left : (third > 2 ? run.right : run.jump));
   }
 
+  void _onHover(PointerHoverEvent event) {
+    final pointing = _ready && shell.hover(event.localPosition);
+    if (pointing != _pointing) setState(() => _pointing = pointing);
+  }
+
   @override
   Widget build(BuildContext context) {
     final rate = settings.frameRate;
+    world.viewSize = MediaQuery.sizeOf(context);
+    shell.safe = MediaQuery.paddingOf(context);
     return PopScope(
-      canPop: _phase == Phase.title && _menu == Menu.none,
+      canPop: run.phase == Phase.title && shell.menu == Menu.none,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped) _back();
+        if (!popped) shell.back();
       },
       child: Focus(
-        focusNode: _focus,
         autofocus: true,
         onKeyEvent: _onKey,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (_ready)
-              Listener(
-                behavior: HitTestBehavior.opaque,
-                onPointerDown: _onPointerDown,
-                onPointerMove: _onPointerMove,
-                onPointerUp: _onPointerUp,
-                child: SceneView(
-                  world.scene,
-                  camera: world.camera,
-                  onTick: _tick,
-                  maxFrameRate: rate?.toDouble(),
-                  // Compiles every tier's shaders, so a change of tier in the
-                  // middle of a run never stalls a frame.
-                  warmUp: true,
-                  warmUpAllShadingTiers: true,
-                  warmUpExtraNodes: world.spares,
-                  onWarmUpProgress: (progress) {
-                    _warmth = progress.fraction;
-                    _beat.value++;
-                  },
-                  loadingBuilder: (_, _) => const SizedBox.expand(),
-                  children: [
-                    Builder(
-                      builder: (context) {
-                        world.calm = SceneScope.reducedMotionOf(context);
-                        return const SizedBox.shrink();
-                      },
+        child: MouseRegion(
+          cursor: _pointing ? SystemMouseCursors.click : MouseCursor.defer,
+          onHover: _onHover,
+          child: Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: _onPointerDown,
+            onPointerMove: _onPointerMove,
+            onPointerUp: _onPointerUp,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (_ready)
+                  SceneView(
+                    world.scene,
+                    camera: world.camera,
+                    onTick: _tick,
+                    maxFrameRate: rate?.toDouble(),
+                    // Compiles every tier's shaders, so a change of tier in
+                    // the middle of a run never stalls a frame.
+                    warmUp: true,
+                    warmUpAllShadingTiers: true,
+                    warmUpExtraNodes: world.spares,
+                    onWarmUpProgress: (progress) =>
+                        _warmth.value = progress.fraction,
+                    loadingBuilder: (_, _) => const SizedBox.expand(),
+                    children: [
+                      Builder(
+                        builder: (context) {
+                          world.calm = SceneScope.reducedMotionOf(context);
+                          return const SizedBox.shrink();
+                        },
+                      ),
+                    ],
+                  ),
+                if (_ready) ..._described(),
+                if (_booting)
+                  ValueListenableBuilder(
+                    valueListenable: _warmth,
+                    builder: (context, warmth, _) => Opacity(
+                      opacity: 1 - Ease.inOutQuad(warmth - 1),
+                      child: CustomPaint(
+                        painter: BootPainter(Ease.outCubic(warmth)),
+                      ),
                     ),
-                  ],
-                ),
-              ),
-            ValueListenableBuilder(
-              valueListenable: _beat,
-              builder: (context, _, _) =>
-                  Stack(fit: StackFit.expand, children: _screens()),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  List<Widget> _screens() {
-    final booted = saturate(_sinceBoot / 0.7);
-    final warmth = _sinceBoot > 0 ? 1.0 : Ease.outCubic(_warmth);
-    return [
-      switch (_phase) {
-        Phase.title => _title(),
-        Phase.playing => _score(),
-        Phase.over => _ending(),
-      },
-      if (_wipe < 1)
-        IgnorePointer(child: CustomPaint(painter: WipePainter(_wipe))),
-      if (_sheet > 0)
-        MenuSheet(
-          shown: _sheet,
-          settings: settings,
-          showSettings: _sheetMenu == Menu.settings,
-          tier: world.scene.renderQuality.effectiveTier,
-          onClose: _back,
-          onSettings: () => _open(Menu.settings),
-          onQuit: _quit,
-        ),
-      if (booted < 1)
-        IgnorePointer(
-          child: Opacity(
-            opacity: 1 - Ease.inOutQuad(booted),
-            child: CustomPaint(painter: BootPainter(warmth)),
-          ),
-        ),
-    ];
-  }
-
-  String _prompt(String action) =>
-      _touch ? 'Tap to $action' : 'Press space or click to $action';
-
-  Widget _title() {
-    double shown(double from) =>
-        world.calm ? 1 : Ease.outCubic((_phaseTime - from) / 0.7);
-    final beat = 0.9 + 0.1 * Ease.inOutSine(pingPong(_phaseTime));
-    final best = 'Best ${run.bestScore}   ·   ${run.bestDistance.floor()} m';
-    return SafeArea(
-      // Beside the runner on a wide view, below it on a tall one.
-      child: Align(
-        alignment: Alignment(world.tall > 0 ? 0 : -1, 1),
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: world.tall > 0
-                ? CrossAxisAlignment.center
-                : CrossAxisAlignment.start,
-            spacing: 12,
-            children: [
-              IgnorePointer(
-                child: Opacity(
-                  opacity: shown(2.6) * beat,
-                  child: Label(_prompt('run'), 20),
-                ),
-              ),
-              if (run.bestScore > 0)
-                Opacity(opacity: shown(2.6), child: Label(best, 14)),
-              Opacity(
-                opacity: shown(2.9),
-                child: PosterButton('Settings', () => _open(Menu.settings)),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _score() {
-    final arrive = Ease.outBack((_phaseTime - 0.2) / 0.7);
-    final flag = _flag.value;
-    final tally = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        RollingNumber(run.viewDistance, 46),
-        const SizedBox(width: 22),
-        Transform.rotate(
-          angle: 0.785 + (_pop.value - 1) * 1.2,
-          child: Transform.scale(
-            scale: _pop.value,
-            child: Container(width: 12, height: 12, color: Palette.gold),
-          ),
-        ),
-        const SizedBox(width: 10),
-        RollingNumber(run.shards, 24),
-      ],
-    );
-    return SafeArea(
-      minimum: const EdgeInsets.all(14),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          IgnorePointer(
-            child: Transform.translate(
-              offset: Offset(0, -90 * (1 - arrive)),
-              child: Column(
-                children: [
-                  tally,
-                  // A banner for milestones, which spreads as it arrives.
-                  if (flag > 0.01)
-                    Opacity(
-                      opacity: saturate(flag),
-                      child: Label(_flagText, 15, spacing: 8 * flag),
-                    ),
-                ],
-              ),
+                  ),
+              ],
             ),
           ),
-          Align(
-            alignment: Alignment.topRight,
-            child: PosterButton('II', () => _open(Menu.pause)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _ending() {
-    final dark = remap(_phaseTime, 0.7, 1.5, 0, 0.5, clamp: true);
-    final shown = saturate((_phaseTime - 2.4) / 0.5);
-    final beat = 0.75 + 0.25 * math.sin(_phaseTime * 3);
-    return IgnorePointer(
-      child: ColoredBox(
-        color: Palette.night.withValues(alpha: dark),
-        child: SafeArea(
-          child: Column(
-            children: [
-              // High enough that the fallen runner shows below it.
-              const Spacer(),
-              RunTicket(run, t: _phaseTime, hour: world.hour.name),
-              const Spacer(flex: 6),
-              Opacity(
-                opacity: shown * beat,
-                child: Label(_prompt('run again'), 16),
-              ),
-              const SizedBox(height: 40),
-            ],
-          ),
         ),
       ),
     );
   }
+
+  // The interface is drawn, so screen readers get its controls from here.
+  List<Widget> _described() => [
+    for (final control in shell.controls)
+      if (control.bounds.width > 0)
+        Positioned(
+          left: control.bounds.left,
+          top: control.bounds.top,
+          width: control.bounds.width,
+          height: control.bounds.height,
+          child: Semantics(
+            button: true,
+            label: control.name,
+            value: control.value?.call(),
+            onTap: control.onPress,
+            child: const SizedBox.expand(),
+          ),
+        ),
+  ];
 
   // Commands a terminal or a coding agent can call on the running game with
   // `dart run flutter_scene:dev call <name>`. Debug builds only.
   void _registerDevCommands() {
     Map<String, Object?> state() => {
       'phase': run.phase.name,
-      'menu': _menu.name,
+      'menu': shell.menu.name,
       'hour': world.hour.name,
       'tier': world.scene.renderQuality.effectiveTier.name,
       'score': run.score,
@@ -498,7 +341,8 @@ class _GameViewState extends State<GameView> with WidgetsBindingObserver {
     const key = SceneDevArgument('action', SceneDevArgumentType.string);
     final commands = <String, (List<SceneDevArgument>, _Command)>{
       'game.state': ([], (_) {}),
-      'game.pause': ([], (_) => _back()),
+      'game.pause': ([], (_) => shell.back()),
+      'game.settings': ([], (_) => shell.open(Menu.settings)),
       'game.input': (
         [key],
         (args) => _act(switch (args['action']) {
@@ -511,9 +355,9 @@ class _GameViewState extends State<GameView> with WidgetsBindingObserver {
       'game.start': (
         [seed, from],
         (args) {
-          _open(Menu.none);
+          shell.open(Menu.none);
           final meters = (args['from'] as num? ?? 0).toDouble();
-          _begin(seed: args['seed'] as int?, from: meters);
+          world.start(seed: args['seed'] as int?, from: meters);
         },
       ),
     };
