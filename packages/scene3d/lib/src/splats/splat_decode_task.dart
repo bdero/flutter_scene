@@ -15,7 +15,9 @@ typedef SplatDecodeRequest = ({
   int stride,
 });
 
-/// Parses a splat file and packs its texture texels off the main thread.
+/// Parses a splat file in one of the two uncompressed layouts and packs its
+/// texture texels off the main thread. The container formats have a task of
+/// their own, `ContainerSplatDecodeTask`, which shares this one's wire form.
 class SplatDecodeTask extends DecodeTask<SplatDecodeRequest, PackedSplats> {
   const SplatDecodeTask();
 
@@ -23,8 +25,16 @@ class SplatDecodeTask extends DecodeTask<SplatDecodeRequest, PackedSplats> {
   String get name => 'splatDecode';
 
   @override
-  PackedSplats run(SplatDecodeRequest message) =>
-      decodeSplatsForIsolate(message);
+  PackedSplats run(SplatDecodeRequest message) => decodeSplats(
+    message.bytes,
+    message.format,
+    options: splatDecodeOptionsOf(
+      alphaCullThreshold: message.alphaCullThreshold,
+      maxShDegree: message.maxShDegree,
+      mirrorZ: message.mirrorZ,
+      stride: message.stride,
+    ),
+  );
 
   @override
   Object? encodeMessage(SplatDecodeRequest message) => {

@@ -4,11 +4,12 @@ import 'dart:typed_data';
 import 'package:meta/meta.dart';
 
 import 'package:scene3d/src/splats/ply_header.dart';
-import 'package:scene3d/src/splats/splat_compressed_ply.dart';
+import 'package:scene3d/src/splats/splat_compressed_ply.dart'
+    show isCompressedSplatPly;
 import 'package:scene3d/src/splats/splat_data.dart';
-import 'package:scene3d/src/splats/splat_gltf.dart';
-import 'package:scene3d/src/splats/splat_sog.dart';
-import 'package:scene3d/src/splats/splat_spz.dart';
+import 'package:scene3d/src/splats/splat_gltf.dart' show looksLikeGlb;
+import 'package:scene3d/src/splats/splat_sog.dart' show looksLikeZip;
+import 'package:scene3d/src/splats/splat_spz.dart' show looksLikeSpz;
 
 /// The splat file formats the runtime loader understands.
 ///
@@ -143,51 +144,41 @@ const int kMaxSplatTextureWidth = 4096;
 /// The degree-0 spherical-harmonic basis constant.
 const double kShC0 = 0.28209479177387814;
 
-/// Decodes [bytes] as [format] and packs the result into GPU-ready texel
-/// arrays. Pure and allocation-only, so it can run on a background isolate
-/// (`compute`).
+/// Decodes [bytes] as one of the two uncompressed layouts ([SplatFormat.ply]
+/// or [SplatFormat.splat]) and packs the result into GPU-ready texel arrays.
+/// Pure and allocation-only, so it can run on a background isolate.
 ///
-/// [files] holds a loose SOG's `meta.json` and images by name, in place of
-/// [bytes].
+/// The formats that unpack a container decode through
+/// `decodeContainerSplats`, in a library of its own that a web page fetches
+/// the first time it opens such a file.
 PackedSplats decodeSplats(
   Uint8List bytes,
   SplatFormat format, {
   SplatDecodeOptions options = const SplatDecodeOptions(),
-  Map<String, Uint8List>? files,
+}) => finishSplats(switch (format) {
+  SplatFormat.ply => parseSplatPly(bytes, options: options),
+  SplatFormat.splat => parseSplatFile(bytes, options: options),
+  _ => throw ArgumentError.value(
+    format,
+    'format',
+    'decodes through decodeContainerSplats',
+  ),
+}, options);
+
+/// Finishes a parsed set for the renderer: mirrors and orders it as
+/// [options] ask, and packs its texels. A parser that thins by
+/// [SplatDecodeOptions.stride] itself has already done so.
+PackedSplats finishSplats(
+  SplatData data,
+  SplatDecodeOptions options, {
+  SplatColorSpace? fileColorSpace,
 }) {
-  SplatColorSpace? fileColorSpace;
-  SplatData data;
-  switch (format) {
-    case SplatFormat.ply:
-      data = parseSplatPly(bytes, options: options);
-    case SplatFormat.splat:
-      data = parseSplatFile(bytes, options: options);
-    case SplatFormat.compressedPly:
-      data = strideSplats(
-        parseCompressedSplatPly(bytes, options: options),
-        options.stride,
-      );
-    case SplatFormat.spz:
-      data = strideSplats(
-        parseSplatSpz(bytes, options: options),
-        options.stride,
-      );
-    case SplatFormat.sog:
-      data = strideSplats(
-        files != null
-            ? parseSplatSogFiles(files, options: options)
-            : parseSplatSog(bytes, options: options),
-        options.stride,
-      );
-    case SplatFormat.gltf:
-      final gltf = parseSplatGltf(bytes, options: options);
-      data = strideSplats(gltf.data, options.stride);
-      fileColorSpace = gltf.colorSpace;
-  }
   if (options.mirrorZ) mirrorSplatsZ(data);
-  if (options.orderByImportance) data = orderSplatsByImportance(data);
+  final ordered = options.orderByImportance
+      ? orderSplatsByImportance(data)
+      : data;
   return packSplats(
-    data,
+    ordered,
     fileColorSpace: fileColorSpace,
     orderedByImportance: options.orderByImportance,
     stride: options.stride,
@@ -324,32 +315,21 @@ void mirrorSplatsZ(SplatData data) {
   }
 }
 
-/// The top-level `compute` entry point for [decodeSplats].
-PackedSplats decodeSplatsForIsolate(
-  ({
-    Uint8List bytes,
-    SplatFormat format,
-    double alphaCullThreshold,
-    int maxShDegree,
-    bool mirrorZ,
-    Map<String, Uint8List>? files,
-    int stride,
-  })
-  args,
-) {
-  return decodeSplats(
-    args.bytes,
-    args.format,
-    options: SplatDecodeOptions(
-      alphaCullThreshold: args.alphaCullThreshold,
-      maxShDegree: args.maxShDegree,
-      mirrorZ: args.mirrorZ,
-      stride: args.stride,
-      orderByImportance: true,
-    ),
-    files: args.files,
-  );
-}
+/// What a decode task is asked for, the fields of `SplatDecodeRequest`, as
+/// the options [decodeSplats] takes. A loaded set is always ordered by
+/// importance.
+SplatDecodeOptions splatDecodeOptionsOf({
+  required double alphaCullThreshold,
+  required int maxShDegree,
+  required bool mirrorZ,
+  required int stride,
+}) => SplatDecodeOptions(
+  alphaCullThreshold: alphaCullThreshold,
+  maxShDegree: maxShDegree,
+  mirrorZ: mirrorZ,
+  stride: stride,
+  orderByImportance: true,
+);
 
 /// Parses a binary little-endian Gaussian-splat PLY.
 ///

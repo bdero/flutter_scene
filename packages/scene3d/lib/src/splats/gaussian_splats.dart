@@ -8,6 +8,9 @@ import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/render/frame_transients.dart'
     show markUpload, uploadHasLanded;
 import 'package:scene3d/src/splats/splat_codec.dart';
+import 'package:scene3d/src/splats/splat_container_formats.dart'
+    deferred as containers
+    show containerSplatDecodeTask;
 import 'package:scene3d/src/splats/splat_data.dart';
 import 'package:scene3d/src/splats/splat_decode_task.dart';
 import 'package:scene3d/src/splats/splat_sog.dart' show sogImageNames;
@@ -255,7 +258,15 @@ class GaussianSplats {
     final sniffed = files != null
         ? SplatFormat.sog
         : sniffSplatFormat(bytes, fallback: format);
-    final packed = await runDecodeTask(const SplatDecodeTask(), (
+    // The container formats' decoders are a deferred library, so a web page
+    // fetches them the first time it opens one. The isolate or worker that
+    // runs the task reaches them directly.
+    var task = const SplatDecodeTask();
+    if (sniffed != SplatFormat.ply && sniffed != SplatFormat.splat) {
+      await containers.loadLibrary();
+      task = containers.containerSplatDecodeTask();
+    }
+    final packed = await runDecodeTask(task, (
       bytes: bytes,
       format: sniffed,
       alphaCullThreshold: alphaCullThreshold,
