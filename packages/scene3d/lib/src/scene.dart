@@ -601,7 +601,7 @@ base class Scene implements SceneGraph {
     return Material.awaitsAreaLightTables;
   }
 
-  // The load of base shader chunks this scene's last frame found missing.
+  // The load of shader chunks this scene's last frame found missing.
   // While it is in flight the scene holds its last frame without drawing
   // another that could not be shown either.
   Future<void>? _missedShaderChunks;
@@ -609,7 +609,7 @@ base class Scene implements SceneGraph {
   bool get _awaitingShaderChunks {
     final missed = _missedShaderChunks;
     if (missed == null) return false;
-    if (identical(missed, chunkedBaseShaderLibrary?.pendingLoad)) return true;
+    if (identical(missed, shaderChunksLoad)) return true;
     _missedShaderChunks = null;
     return false;
   }
@@ -617,7 +617,7 @@ base class Scene implements SceneGraph {
   // Notes that the frame just drawn found a shader chunk still to arrive, and
   // repaints once the loads now in flight settle.
   void _noteMissedShaderChunks() {
-    final load = chunkedBaseShaderLibrary?.pendingLoad;
+    final load = shaderChunksLoad;
     _missedShaderChunks = load;
     if (load == null) {
       // It arrived while the frame drew.
@@ -654,7 +654,7 @@ base class Scene implements SceneGraph {
     final physicalChunks = _awaitingPhysicalResources
         ? physicalShaderChunksLoad
         : null;
-    final baseChunks = chunkedBaseShaderLibrary?.pendingLoad;
+    final baseChunks = shaderChunksLoad;
     final areaLightTables = _awaitingAreaLightTables
         ? Material.areaLightTablesLoad
         : null;
@@ -3399,7 +3399,7 @@ base class Scene implements SceneGraph {
       _repaintWhenLoaded(parallaxShaderLibraryLoad);
       _repaintWhenLoaded(fmatMaterialLoadsSettled);
       _repaintWhenLoaded(stageInterfacesLoad);
-      _repaintWhenLoaded(chunkedBaseShaderLibrary?.pendingLoad);
+      _repaintWhenLoaded(shaderChunksLoad);
       if (presenter != null) {
         _presentHeldFrame(views, presenter, drawArea);
       }
@@ -4105,7 +4105,7 @@ base class Scene implements SceneGraph {
       _repaintWhenLoaded(parallaxShaderLibraryLoad);
       _repaintWhenLoaded(fmatMaterialLoadsSettled);
       _repaintWhenLoaded(stageInterfacesLoad);
-      _repaintWhenLoaded(chunkedBaseShaderLibrary?.pendingLoad);
+      _repaintWhenLoaded(shaderChunksLoad);
       _repaintWhenLoaded(Material.areaLightTablesLoad);
       renderStats.endFrame(pipelineCacheSize: pipelineCacheSize);
       rendererSubmissions.endFrame();

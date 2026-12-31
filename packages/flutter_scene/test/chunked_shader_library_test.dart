@@ -12,7 +12,10 @@ import 'package:scene3d/src/chunked_shader_library.dart';
 import 'package:scene3d/src/material/fragment_variants.dart';
 import 'package:scene3d/src/material/shader_features.dart';
 import 'package:scene3d/src/shader_chunks.dart';
+import 'package:scene3d/src/shader_variants/exact_variants.dart';
+import 'package:scene3d/src/shader_variants/variant_index.dart';
 import 'package:scene3d/src/shaders.dart';
+import 'package:scene_core/src/shader_variants/shader_key.dart';
 import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
 
 final class _FakeShader extends gpu.Shader {
@@ -200,6 +203,92 @@ void main() {
       await loads.fail('lean_cube.shaderbundle');
       expect(variants.awaits(lean), isFalse);
       expect(variants.resolve(lean).name, 'StandardCubeFragment');
+    });
+  });
+
+  group("one of the app's own variants still on its way", () {
+    final shadows = ShaderFeature3D.shadows.bit | shadowPathFeatureBits;
+    final cube = ShaderFeature3D.radianceCube.bit;
+    final lean = baseLightingFeatureBits | shadows | cube;
+    // What the app draws with, which no generic variant carries exactly.
+    final own = lean | ShaderFeature3D.ambientOcclusion.bit;
+
+    late _Loads loads;
+    late ChunkedShaderLibrary generic;
+    late FragmentVariants variants;
+
+    setUp(() {
+      loads = _Loads();
+      generic = _library(loads);
+      debugResetBaseShaderLibrary(generic);
+      resetExactShaderVariantsForTesting(
+        exactShaderVariantsFrom(
+          ShaderVariantIndex(
+            genericStamp: 'generic',
+            variants: [
+              ShaderVariantIndexEntry(
+                entry: 'Standard_own',
+                family: 'Standard',
+                features: [
+                  for (final feature in shaderFeatures3D.featuresOf(
+                    ShaderKey.lanes(own, 0),
+                  ))
+                    feature.name,
+                ],
+              ),
+            ],
+          ),
+          ChunkedShaderLibrary(
+            core: _FakeLibrary(const []),
+            chunkKeys: {'Standard_own': 'own.shaderbundle'},
+            chunkOf: (entry) => entry,
+            load: loads.call,
+          ),
+        ),
+      );
+      variants = FragmentVariants.named(
+        standardFragmentVariants('Standard', 0).where((variant) {
+          return variant.name == 'StandardCubeFragment' ||
+              variant.name == 'StandardLeanCubeFragment';
+        }).toList(),
+        family: 'Standard',
+      );
+    });
+
+    tearDown(resetExactShaderVariantsForTesting);
+
+    test('is fetched alone, and draws once it arrives', () async {
+      expect(variants.awaits(own), isTrue);
+      expect(loads.asked, ['own.shaderbundle']);
+      expect(shaderChunksLoad, isNotNull);
+
+      await loads.finish('own.shaderbundle', ['Standard_own']);
+      expect(shaderChunksLoad, isNull);
+      expect(variants.awaits(own), isFalse);
+      final variant = variants.resolve(own);
+      expect(variant.name, 'Standard_own');
+      expect('${variants.shaderOf(variant)}', 'Standard_own');
+    });
+
+    test('draws with a loaded generic variant meanwhile', () async {
+      generic.request('StandardCubeFragment');
+      await loads.finish('cube.shaderbundle', ['StandardCubeFragment']);
+
+      expect(variants.awaits(own), isFalse);
+      expect(loads.asked, contains('own.shaderbundle'));
+      expect(variants.resolve(own).name, 'StandardCubeFragment');
+
+      await loads.finish('own.shaderbundle', ['Standard_own']);
+      expect(variants.resolve(own).name, 'Standard_own');
+    });
+
+    test('gives way to the generic one when its load fails', () async {
+      expect(variants.awaits(own), isTrue);
+      await loads.fail('own.shaderbundle');
+      expect(variants.awaits(own), isTrue);
+      expect(loads.asked, contains('cube.shaderbundle'));
+      await loads.finish('cube.shaderbundle', ['StandardCubeFragment']);
+      expect(variants.resolve(own).name, 'StandardCubeFragment');
     });
   });
 }

@@ -32,6 +32,10 @@ import 'package:vector_math/vector_math.dart' as vm;
 
 const bool _expectVariants = bool.fromEnvironment('EXPECT_EXACT_VARIANTS');
 
+// Fetches each shader when a draw first needs it, as a page that wants the
+// smallest download does (`--dart-define=SHADERS_ON_FIRST_USE=true`).
+const bool _firstUse = bool.fromEnvironment('SHADERS_ON_FIRST_USE');
+
 const int _size = 256;
 
 final _coated = FmatMaterial.define(
@@ -138,7 +142,7 @@ void main() {
 
   testWidgets('the variants built for this app draw what the generic ones '
       'do', (tester) async {
-    await Scene.preload();
+    await Scene.preload(effects: !_firstUse, shaderVariants: !_firstUse);
     final scene = _scene(
       // Loads in the background, and joins its variants when it lands.
       FmatMaterial(_striped),
@@ -263,7 +267,7 @@ void main() {
 
   testWidgets('a clearcoat variant built without the other extensions draws '
       'what the generic physical shader does', (tester) async {
-    await Scene.preload();
+    await Scene.preload(effects: !_firstUse, shaderVariants: !_firstUse);
     final exact = loadedExactShaderVariants;
     if (exact == null) {
       expect(_expectVariants, isFalse);

@@ -24,6 +24,7 @@ import 'package:scene3d/src/generated_assets/generated_tree.dart';
 import 'package:scene3d/src/generated_assets/wgsl_sidecar.dart';
 import 'package:scene3d/src/fmat/framework_shaders.dart';
 import 'package:scene3d/src/importer/build_cache.dart';
+import 'package:scene3d/src/shader_chunks.dart' show shaderChunkId;
 import 'package:scene3d/src/shader_variants/scene_file_content.dart';
 import 'package:scene3d/src/shader_variants/shader_plan.dart';
 import 'package:scene3d/src/shader_variants/variant_index.dart';
@@ -217,7 +218,11 @@ Future<void> _linkShaderVariants(
   // one deleted by hand comes back when an input next changes.
   output.dependencies.add(pubspec.uri);
 
+  List<String> chunkIds(GeneratedAssetFamily family) =>
+      _chunkIds(tree, family, target);
+
   void drop() {
+    _dropChunks(tree, target);
     tree
       ..drop(
         GeneratedAssetFamily.shaderBundle,
@@ -297,11 +302,15 @@ Future<void> _linkShaderVariants(
     return;
   }
 
+  // A target that fetches its shaders gets one chunk a variant, so a page
+  // downloads the ones it draws with.
+  final chunked = shaderChunksForBuild(input);
   final stamp =
       '${await shaderBundleStamp(input, 'shader variants')} '
       'generic=$genericStamp '
       '${[for (final MapEntry(:key, :value) in materialStamps.entries) '$key=$value '].join()}'
-      'plan=${shortHash([for (final v in plan.variants) '${v.entry}\n${v.source}', ...plan.notes].join())}';
+      'plan=${shortHash([for (final v in plan.variants) '${v.entry}\n${v.source}', ...plan.notes].join())}'
+      '${chunked ? ' chunks=1' : ''}';
   void record() {
     tree
       ..recordFile(
@@ -337,11 +346,21 @@ Future<void> _linkShaderVariants(
 
   // A build for several architectures runs this hook once for each, and the
   // later runs find the first one's outputs here.
-  if (tree.isFresh(GeneratedAssetFamily.shaderBundle, shaderVariantsId, stamp, [
-    bundleUri,
-    indexUri,
-    if (writeWgsl) wgslUri,
-  ], target: target)) {
+  // A split bundle with no chunk on record has lost its variants.
+  final chunksRecorded =
+      !chunked || chunkIds(GeneratedAssetFamily.shaderBundle).isNotEmpty;
+  if (chunksRecorded &&
+      tree.isFresh(GeneratedAssetFamily.shaderBundle, shaderVariantsId, stamp, [
+        bundleUri,
+        indexUri,
+        if (writeWgsl) wgslUri,
+        for (final family in [
+          GeneratedAssetFamily.shaderBundle,
+          if (writeWgsl) GeneratedAssetFamily.wgsl,
+        ])
+          for (final id in chunkIds(family))
+            ?tree.recordedUri(family, id, target: target),
+      ], target: target)) {
     // The lint ran when these were made, by a run with its own report, so
     // its findings come from the index they share.
     final made = ShaderVariantIndex.decode(
@@ -417,8 +436,50 @@ Future<void> _linkShaderVariants(
       return;
     }
   }
-  writeGeneratedBytes(bundleUri, bytes);
-  if (wgsl != null) writeGeneratedString(wgslUri, wgsl);
+  final split = chunked
+      ? splitShaderBundle(bytes, wgsl, (entry) => entry)
+      : null;
+  writeGeneratedBytes(bundleUri, split?.core ?? bytes);
+  if (wgsl != null) writeGeneratedString(wgslUri, split?.coreWgsl ?? wgsl);
+  final written = <String>{};
+  for (final MapEntry(key: chunk, value: part)
+      in (split?.chunks ?? const {}).entries) {
+    final id = shaderChunkId(shaderVariantsId, chunk);
+    written.add(id);
+    final uri = tree.fileUri(
+      GeneratedAssetFamily.shaderBundle,
+      nameId: id,
+      extension: '.shaderbundle',
+      variant: identity,
+      target: target,
+    );
+    writeGeneratedBytes(uri, part.bundle);
+    tree.recordFile(
+      family: GeneratedAssetFamily.shaderBundle,
+      id: id,
+      uri: uri,
+      stamp: stamp,
+      owner: engineAssetPackage,
+      target: target,
+    );
+    final sidecar = part.wgsl;
+    if (sidecar == null) {
+      tree.drop(GeneratedAssetFamily.wgsl, id, target: target);
+      continue;
+    }
+    final sidecarUri = Uri.file(wgslSidecarPathFor(uri.toFilePath()));
+    writeGeneratedString(sidecarUri, sidecar);
+    tree.recordFile(
+      family: GeneratedAssetFamily.wgsl,
+      id: id,
+      uri: sidecarUri,
+      stamp: stamp,
+      owner: engineAssetPackage,
+      target: target,
+    );
+  }
+  // A chunk an earlier build wrote and this one did not would still load.
+  _dropChunks(tree, target, keep: written);
   writeGeneratedString(
     indexUri,
     ShaderVariantIndex(
@@ -479,6 +540,34 @@ Future<Map<String, Uri>> _packageRoots() async {
   }
 }
 
+// The chunks a web build splits the variants bundle into, one a variant,
+// which an earlier run recorded.
+List<String> _chunkIds(
+  GeneratedAssetTree tree,
+  GeneratedAssetFamily family,
+  String target,
+) => tree.idsStartingWith(
+  family,
+  shaderChunkId(shaderVariantsId, ''),
+  target: target,
+);
+
+// Drops every recorded chunk but the ones in [keep].
+void _dropChunks(
+  GeneratedAssetTree tree,
+  String target, {
+  Set<String> keep = const {},
+}) {
+  for (final family in [
+    GeneratedAssetFamily.shaderBundle,
+    GeneratedAssetFamily.wgsl,
+  ]) {
+    for (final id in _chunkIds(tree, family, target)) {
+      if (!keep.contains(id)) tree.drop(family, id, target: target);
+    }
+  }
+}
+
 void _dropFromExistingTree(LinkInput input) {
   final appRoot = _appRoot(input);
   final pubspec = File.fromUri(appRoot.resolve('pubspec.yaml'));
@@ -486,6 +575,7 @@ void _dropFromExistingTree(LinkInput input) {
   final tree = GeneratedAssetTree.openExisting(appRoot, _packageName(pubspec));
   if (tree == null) return;
   final target = shaderBundleTargetKey(input);
+  _dropChunks(tree, target);
   tree
     ..drop(GeneratedAssetFamily.shaderBundle, shaderVariantsId, target: target)
     ..drop(GeneratedAssetFamily.wgsl, shaderVariantsId, target: target)
