@@ -155,9 +155,10 @@ void main() {
         AnimationClipResource(
           doc.newId(),
           name: 'pulse',
-          duration: 2.5,
+          frameRate: const FrameRate(30000, 1001),
+          duration: 150,
           loop: AnimationLoopMode.pingPong,
-          events: [AnimationEventKey(1.0, 'peak', payload: 'ding')],
+          events: [AnimationEventKey(60, 'peak', payload: 'ding')],
           tracks: [
             AnimationTrackSpec(
               targetPath: 'lamp',
@@ -170,13 +171,13 @@ void main() {
                     keys: [
                       ScalarKey(0, 1),
                       ScalarKey(
-                        1,
+                        60,
                         3,
                         interp: AnimationKeyInterp.bezier,
-                        inTangent: const KeyTangent(-0.25, 0),
-                        outTangent: const KeyTangent(0.25, 0.5),
+                        inTangent: const KeyTangent(-15, 0),
+                        outTangent: const KeyTangent(7.5, 0.5),
                       ),
-                      ScalarKey(2, 1, interp: AnimationKeyInterp.constant),
+                      ScalarKey(120, 1, interp: AnimationKeyInterp.constant),
                     ],
                   ),
                 ],
@@ -191,7 +192,7 @@ void main() {
                     keys: [
                       RotationKey(0, Quaternion.identity()),
                       RotationKey(
-                        1,
+                        60,
                         Quaternion.axisAngle(Vector3(0, 1, 0), 1.5),
                         interp: AnimationKeyInterp.linear,
                       ),
@@ -208,7 +209,7 @@ void main() {
                   DiscreteCurveLane(
                     keys: [
                       DiscreteKey(0, const BoolValue(true)),
-                      DiscreteKey(1.5, const BoolValue(false)),
+                      DiscreteKey(90, const BoolValue(false)),
                     ],
                   ),
                 ],
@@ -223,7 +224,9 @@ void main() {
           .whereType<AnimationClipResource>()
           .single;
       expect(clip.name, 'pulse');
-      expect(clip.duration, 2.5);
+      expect(clip.frameRate, const FrameRate(30000, 1001));
+      expect(clip.duration, 150);
+      expect(clip.events.single.frame, 60);
       expect(clip.loop, AnimationLoopMode.pingPong);
       expect(clip.events.single.name, 'peak');
       expect(clip.events.single.payload, 'ding');
@@ -236,7 +239,9 @@ void main() {
       expect(lane.keys, hasLength(3));
       expect(lane.keys[0].interp, AnimationKeyInterp.autoClamped);
       expect(lane.keys[1].interp, AnimationKeyInterp.bezier);
-      expect(lane.keys[1].inTangent!.dt, -0.25);
+      expect(lane.keys.map((k) => k.frame), [0, 60, 120]);
+      expect(lane.keys[1].inTangent!.df, -15);
+      expect(lane.keys[1].outTangent!.df, 7.5);
       expect(lane.keys[1].outTangent!.dv, 0.5);
       expect(lane.keys[2].interp, AnimationKeyInterp.constant);
 
@@ -250,6 +255,68 @@ void main() {
           (clip.tracks[2].data as KeyframedTrackData).lanes.single
               as DiscreteCurveLane;
       expect((discrete.keys[1].value as BoolValue).value, isFalse);
+    });
+
+    test('frames are whole numbers on a stated rate', () {
+      final doc = SceneDocument();
+      doc.createNode(name: 'root', root: true);
+      doc.addResource(
+        AnimationClipResource(
+          doc.newId(),
+          name: 'blink',
+          tracks: [
+            AnimationTrackSpec(
+              targetPath: 'lamp',
+              property: 'components.pointLight.intensity',
+              data: KeyframedTrackData(
+                lanes: [
+                  ScalarCurveLane('', keys: [ScalarKey(12, 1)]),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+      // The rate is written even at the default, so a reader of the file
+      // knows what a frame is worth.
+      Map<String, dynamic> written() =>
+          jsonDecode(writeFscene(doc)) as Map<String, dynamic>;
+      Map<String, dynamic> clipOf(Map<String, dynamic> json) =>
+          (json['resources'] as Map).values.single as Map<String, dynamic>;
+      Map<String, dynamic> keyOf(Map<String, dynamic> json) =>
+          (((((clipOf(json)['tracks'] as List).single as Map)['data']
+                                  as Map)['lanes']
+                              as List)
+                          .single
+                      as Map)['keys']
+                  .single
+              as Map<String, dynamic>;
+      expect(clipOf(written())['frameRate'], [60, 1]);
+      expect(keyOf(written())['f'], 12);
+
+      AnimationClipResource read(Map<String, dynamic> json) => readFscene(
+        jsonEncode(json),
+      ).resources.values.whereType<AnimationClipResource>().single;
+      ScalarKey keyRead(Map<String, dynamic> json) =>
+          ((read(json).tracks.single.data as KeyframedTrackData).lanes.single
+                  as ScalarCurveLane)
+              .keys
+              .single;
+      expect(read(written()).frameRate, FrameRate.fps60);
+      // A clip with no rate reads on the default grid.
+      final bare = written();
+      clipOf(bare).remove('frameRate');
+      expect(read(bare).frameRate, FrameRate.fps60);
+      // A whole number written as a double is still a frame.
+      final asDouble = written();
+      keyOf(asDouble)['f'] = 12.0;
+      expect(keyRead(asDouble).frame, 12);
+      final between = written();
+      keyOf(between)['f'] = 12.5;
+      expect(() => read(between), throwsA(isA<FsceneFormatException>()));
+      final noRate = written();
+      clipOf(noRate)['frameRate'] = [0, 1];
+      expect(() => read(noRate), throwsA(isA<FsceneFormatException>()));
     });
   });
 
@@ -281,7 +348,7 @@ void main() {
                       '',
                       keys: [
                         ScalarKey(0, 1, interp: AnimationKeyInterp.linear),
-                        ScalarKey(1, 3, interp: AnimationKeyInterp.linear),
+                        ScalarKey(60, 3, interp: AnimationKeyInterp.linear),
                       ],
                     ),
                   ],
@@ -374,7 +441,7 @@ void main() {
                       'x',
                       keys: [
                         ScalarKey(0, 0, interp: AnimationKeyInterp.linear),
-                        ScalarKey(1, 2, interp: AnimationKeyInterp.linear),
+                        ScalarKey(60, 2, interp: AnimationKeyInterp.linear),
                       ],
                     ),
                   ],
@@ -433,7 +500,7 @@ void main() {
               AnimationClipResource(
                 doc.newId(),
                 name: name,
-                duration: 1,
+                duration: 60,
                 tracks: [
                   AnimationTrackSpec(
                     targetPath: 'bone',
@@ -444,7 +511,7 @@ void main() {
                           'x',
                           keys: [
                             ScalarKey(0, x, interp: AnimationKeyInterp.linear),
-                            ScalarKey(1, x, interp: AnimationKeyInterp.linear),
+                            ScalarKey(60, x, interp: AnimationKeyInterp.linear),
                           ],
                         ),
                       ],

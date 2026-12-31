@@ -1633,13 +1633,18 @@ Map<String, dynamic> _encodeAnimationClip(
 ) => {
   'kind': 'animationClip',
   if (clip.name.isNotEmpty) 'name': clip.name,
+  'frameRate': [clip.frameRate.numerator, clip.frameRate.denominator],
   if (clip.duration != null) 'duration': clip.duration,
   if (clip.loop != AnimationLoopMode.loop) 'loop': clip.loop.name,
   'tracks': [for (final t in clip.tracks) _encodeTrack(t, idKey)],
   if (clip.events.isNotEmpty)
     'events': [
       for (final e in clip.events)
-        {'t': e.t, 'name': e.name, if (e.payload != null) 'payload': e.payload},
+        {
+          'f': e.frame,
+          'name': e.name,
+          if (e.payload != null) 'payload': e.payload,
+        },
     ],
 };
 
@@ -1694,13 +1699,13 @@ Map<String, dynamic> _encodeLane(
     'keys': [
       for (final k in keys)
         {
-          't': k.t,
+          'f': k.frame,
           'v': k.v,
           if (k.interp != AnimationKeyInterp.autoClamped)
             'i': _encodeInterp(k.interp),
-          if (k.inTangent != null) 'tin': [k.inTangent!.dt, k.inTangent!.dv],
+          if (k.inTangent != null) 'tin': [k.inTangent!.df, k.inTangent!.dv],
           if (k.outTangent != null)
-            'tout': [k.outTangent!.dt, k.outTangent!.dv],
+            'tout': [k.outTangent!.df, k.outTangent!.dv],
         },
     ],
   },
@@ -1709,13 +1714,13 @@ Map<String, dynamic> _encodeLane(
     'keys': [
       for (final k in keys)
         {
-          't': k.t,
+          'f': k.frame,
           'q': [k.q.x, k.q.y, k.q.z, k.q.w],
           if (k.interp != AnimationKeyInterp.autoClamped)
             'i': _encodeInterp(k.interp),
-          if (k.inTangent != null) 'tin': [k.inTangent!.dt, k.inTangent!.dv],
+          if (k.inTangent != null) 'tin': [k.inTangent!.df, k.inTangent!.dv],
           if (k.outTangent != null)
-            'tout': [k.outTangent!.dt, k.outTangent!.dv],
+            'tout': [k.outTangent!.df, k.outTangent!.dv],
         },
     ],
   },
@@ -1723,7 +1728,7 @@ Map<String, dynamic> _encodeLane(
     'kind': 'discrete',
     'keys': [
       for (final k in keys)
-        {'t': k.t, 'v': encodePropertyValue(k.value, idKey)},
+        {'f': k.frame, 'v': encodePropertyValue(k.value, idKey)},
     ],
   },
 };
@@ -2795,7 +2800,8 @@ AnimationClipResource _decodeAnimationClip(
 ) => AnimationClipResource(
   id,
   name: json['name'] as String? ?? '',
-  duration: json['duration'] != null ? _d(json['duration']) : null,
+  frameRate: _decodeFrameRate(json['frameRate']),
+  duration: json['duration'] != null ? _frame(json['duration']) : null,
   loop: json['loop'] != null
       ? AnimationLoopMode.values.byName(json['loop'] as String)
       : AnimationLoopMode.loop,
@@ -2806,7 +2812,7 @@ AnimationClipResource _decodeAnimationClip(
   events: [
     for (final e in (json['events'] as List? ?? const []))
       AnimationEventKey(
-        _d((e as Map)['t']),
+        _frame((e as Map)['f']),
         e['name'] as String,
         payload: e['payload'] as String?,
       ),
@@ -2868,7 +2874,7 @@ AnimationCurveLane _decodeLane(Map<String, dynamic> json) {
         keys: [
           for (final k in keys)
             ScalarKey(
-              _d((k as Map)['t']),
+              _frame((k as Map)['f']),
               _d(k['v']),
               interp: _decodeInterp(k['i']),
               inTangent: _decodeTangent(k['tin']),
@@ -2881,7 +2887,7 @@ AnimationCurveLane _decodeLane(Map<String, dynamic> json) {
         keys: [
           for (final k in keys)
             RotationKey(
-              _d((k as Map)['t']),
+              _frame((k as Map)['f']),
               _quatFromList(k['q'] as List),
               interp: _decodeInterp(k['i']),
               inTangent: _decodeTangent(k['tin']),
@@ -2893,7 +2899,7 @@ AnimationCurveLane _decodeLane(Map<String, dynamic> json) {
       return DiscreteCurveLane(
         keys: [
           for (final k in keys)
-            DiscreteKey(_d((k as Map)['t']), decodePropertyValue(k['v'])),
+            DiscreteKey(_frame((k as Map)['f']), decodePropertyValue(k['v'])),
         ],
       );
     case final kind:
@@ -3147,3 +3153,25 @@ EnvironmentSpec _decodeEnvironment(Object? json) {
 }
 
 double _d(Object? v) => (v as num).toDouble();
+
+// A position on a clip's frame grid. Whole numbers only, whichever number
+// type the JSON reader produced.
+int _frame(Object? v) {
+  if (v is int) return v;
+  if (v is double && v == v.roundToDouble()) return v.toInt();
+  throw FsceneFormatException('A frame must be a whole number, got $v');
+}
+
+FrameRate _decodeFrameRate(Object? json) {
+  if (json == null) return FrameRate.fps60;
+  if (json is List && json.length == 2) {
+    final numerator = _frame(json[0]);
+    final denominator = _frame(json[1]);
+    if (numerator > 0 && denominator > 0) {
+      return FrameRate(numerator, denominator);
+    }
+  }
+  throw FsceneFormatException(
+    'A frame rate is [numerator, denominator], both positive, got $json',
+  );
+}

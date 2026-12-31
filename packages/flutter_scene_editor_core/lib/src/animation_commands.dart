@@ -3,9 +3,10 @@
 /// Every edit replaces the whole clip resource in one [ChangeRecord]
 /// (old spec to new spec), so any keyframe edit, however bulky, is one
 /// reversible step. Key lists ride [ParamType.jsonList] in the same shapes
-/// the `.fscene` JSON uses (`{t, v, i, tin, tout}` scalar keys,
-/// `{t, q, i, tin, tout}` rotation keys, `{t, v: <tagged value>}` discrete
-/// keys, `{t, name, payload}` events).
+/// the `.fscene` JSON uses (`{f, v, i, tin, tout}` scalar keys,
+/// `{f, q, i, tin, tout}` rotation keys, `{f, v: <tagged value>}` discrete
+/// keys, `{f, name, payload}` events). Every `f` is a whole frame on the
+/// clip's frame rate, and a tangent is a `[df, dv]` pair with `df` in frames.
 library;
 
 import 'dart:math';
@@ -41,18 +42,20 @@ AnimationTrackSpec _requireTrack(AnimationClipResource clip, int index) {
 AnimationClipResource _copyClip(
   AnimationClipResource clip, {
   String? name,
-  double? duration,
+  FrameRate? frameRate,
+  int? duration,
   bool clearDuration = false,
   AnimationLoopMode? loop,
   List<AnimationTrackSpec>? tracks,
   List<AnimationEventKey>? events,
-}) => AnimationClipResource(
-  clip.id,
-  name: name ?? clip.name,
-  duration: clearDuration ? null : (duration ?? clip.duration),
-  loop: loop ?? clip.loop,
-  tracks: tracks ?? List.of(clip.tracks),
-  events: events ?? List.of(clip.events),
+}) => clip.copyWith(
+  name: name,
+  frameRate: frameRate,
+  duration: duration,
+  clearDuration: clearDuration,
+  loop: loop,
+  tracks: tracks,
+  events: events,
 );
 
 AnimationTrackSpec _copyTrack(
@@ -63,13 +66,13 @@ AnimationTrackSpec _copyTrack(
   bool? muted,
   bool? locked,
   AnimationTrackData? data,
-}) => AnimationTrackSpec(
-  target: clearTarget ? null : (target ?? track.target),
-  targetPath: targetPath ?? track.targetPath,
-  property: track.property,
-  muted: muted ?? track.muted,
-  locked: locked ?? track.locked,
-  data: data ?? track.data,
+}) => track.copyWith(
+  target: target,
+  clearTarget: clearTarget,
+  targetPath: targetPath,
+  muted: muted,
+  locked: locked,
+  data: data,
 );
 
 // Whether two tracks address the same node. Ids decide when both tracks
@@ -112,9 +115,143 @@ Transaction _replaceClip(
   ],
 );
 
-double _keyTime(Object? entry) {
-  if (entry is Map && entry['t'] is num) return (entry['t'] as num).toDouble();
-  throw const CommandException('A key needs a numeric "t"');
+// A frame number from a command param. JSON clients send whole doubles as
+// readily as ints, so both are taken.
+int _wholeFrame(Object? value, String what) {
+  if (value is int) return value;
+  if (value is double && value == value.roundToDouble()) return value.toInt();
+  throw CommandException('$what must be a whole frame number, got $value');
+}
+
+int _keyFrame(Object? entry) {
+  if (entry is! Map || !entry.containsKey('f')) {
+    throw const CommandException(
+      'A key needs "f", its frame on the clip\'s frame rate',
+    );
+  }
+  final frame = _wholeFrame(entry['f'], 'A key\'s "f"');
+  if (frame < 0) {
+    throw const CommandException('A key cannot sit before frame 0');
+  }
+  return frame;
+}
+
+Set<int> _frameSet(Map<String, Object?> params) {
+  final raw = params['frames'];
+  if (raw is! List) throw const CommandException('frames must be a list');
+  return {for (final f in raw) _wholeFrame(f, 'An entry of frames')};
+}
+
+FrameRate? _optionalFrameRate(Map<String, Object?> params) {
+  final numerator = optionalInt(params, 'frameRate');
+  final denominator = optionalInt(params, 'frameRateDenominator');
+  if (numerator == null) {
+    if (denominator == null) return null;
+    throw const CommandException('frameRateDenominator needs frameRate');
+  }
+  if (numerator <= 0 || (denominator ?? 1) <= 0) {
+    throw const CommandException('A frame rate must be positive');
+  }
+  return FrameRate(numerator, denominator ?? 1);
+}
+
+int? _optionalDuration(Map<String, Object?> params) {
+  final duration = optionalInt(params, 'duration');
+  if (duration != null && duration < 0) {
+    throw const CommandException('A duration cannot be negative');
+  }
+  return duration;
+}
+
+// Moves [clip] onto [rate] with every key, event and the duration staying
+// where it is in seconds. Fails when one of them falls between frames of the
+// new grid.
+AnimationClipResource _regrid(AnimationClipResource clip, FrameRate rate) {
+  final from = clip.frameRate;
+  if (rate == from) return clip;
+  final up = rate.numerator * from.denominator;
+  final down = rate.denominator * from.numerator;
+  int move(int frame, String what) {
+    final scaled = frame * up;
+    if (scaled % down != 0) {
+      throw CommandException(
+        '$what at frame $frame ($from fps) falls between frames at $rate '
+        'fps. Pick a rate that is a multiple of $from, or move it first.',
+      );
+    }
+    return scaled ~/ down;
+  }
+
+  KeyTangent? handle(KeyTangent? t) =>
+      t == null ? null : KeyTangent(t.df * up / down, t.dv);
+  final tracks = <AnimationTrackSpec>[];
+  for (var i = 0; i < clip.tracks.length; i++) {
+    final track = clip.tracks[i];
+    final data = track.data;
+    if (data is! KeyframedTrackData) {
+      tracks.add(track);
+      continue;
+    }
+    final what = 'A key of track $i';
+    tracks.add(
+      _copyTrack(
+        track,
+        data: KeyframedTrackData(
+          lanes: [
+            for (final lane in data.lanes)
+              switch (lane) {
+                ScalarCurveLane() => ScalarCurveLane(
+                  lane.lane,
+                  keys: [
+                    for (final k in lane.keys)
+                      ScalarKey(
+                        move(k.frame, what),
+                        k.v,
+                        interp: k.interp,
+                        inTangent: handle(k.inTangent),
+                        outTangent: handle(k.outTangent),
+                      ),
+                  ],
+                ),
+                RotationCurveLane() => RotationCurveLane(
+                  keys: [
+                    for (final k in lane.keys)
+                      RotationKey(
+                        move(k.frame, what),
+                        k.q,
+                        interp: k.interp,
+                        inTangent: handle(k.inTangent),
+                        outTangent: handle(k.outTangent),
+                      ),
+                  ],
+                ),
+                DiscreteCurveLane() => DiscreteCurveLane(
+                  keys: [
+                    for (final k in lane.keys)
+                      DiscreteKey(move(k.frame, what), k.value),
+                  ],
+                ),
+              },
+          ],
+        ),
+      ),
+    );
+  }
+  return clip.copyWith(
+    frameRate: rate,
+    duration: clip.duration == null
+        ? null
+        : move(clip.duration!, 'The duration'),
+    tracks: tracks,
+    events: [
+      for (final e in clip.events)
+        AnimationEventKey(
+          move(e.frame, 'Event "${e.name}"'),
+          e.name,
+          payload: e.payload,
+        ),
+    ],
+  );
 }
 
 AnimationKeyInterp _decodeInterp(Object? raw) => switch (raw) {
@@ -130,7 +267,7 @@ KeyTangent? _decodeTangent(Object? raw) {
   if (raw is List && raw.length == 2 && raw[0] is num && raw[1] is num) {
     return KeyTangent((raw[0] as num).toDouble(), (raw[1] as num).toDouble());
   }
-  throw const CommandException('A tangent is a [dt, dv] pair');
+  throw const CommandException('A tangent is a [df, dv] pair');
 }
 
 ScalarKey _decodeScalarKey(Object? entry) {
@@ -138,7 +275,7 @@ ScalarKey _decodeScalarKey(Object? entry) {
   final v = map['v'];
   if (v is! num) throw const CommandException('A scalar key needs numeric "v"');
   return ScalarKey(
-    _keyTime(entry),
+    _keyFrame(entry),
     v.toDouble(),
     interp: _decodeInterp(map['i']),
     inTangent: _decodeTangent(map['tin']),
@@ -153,7 +290,7 @@ RotationKey _decodeRotationKey(Object? entry) {
     throw const CommandException('A rotation key needs "q": [x, y, z, w]');
   }
   return RotationKey(
-    _keyTime(entry),
+    _keyFrame(entry),
     Quaternion(
       (q[0] as num).toDouble(),
       (q[1] as num).toDouble(),
@@ -168,10 +305,10 @@ RotationKey _decodeRotationKey(Object? entry) {
 
 DiscreteKey _decodeDiscreteKey(Object? entry) {
   final map = entry as Map;
-  return DiscreteKey(_keyTime(entry), coercePropertyValue(map['v']));
+  return DiscreteKey(_keyFrame(entry), coercePropertyValue(map['v']));
 }
 
-List<T> _sortedKeys<T>(List<T> keys, double Function(T) time) {
+List<T> _sortedKeys<T>(List<T> keys, int Function(T) time) {
   final sorted = List.of(keys)..sort((a, b) => time(a).compareTo(time(b)));
   return sorted;
 }
@@ -217,9 +354,23 @@ final createAnimationClip = CommandEntry(
   paramSchema: const [
     ParamSpec(name: 'name', type: ParamType.string, label: 'Name'),
     ParamSpec(
+      name: 'frameRate',
+      type: ParamType.integer,
+      label: 'Frame rate',
+      description: 'The grid keys sit on, in frames a second (default 60)',
+      required: false,
+    ),
+    ParamSpec(
+      name: 'frameRateDenominator',
+      type: ParamType.integer,
+      label: 'Frame rate denominator',
+      description: 'For a fractional rate, such as 30000 over 1001',
+      required: false,
+    ),
+    ParamSpec(
       name: 'duration',
-      type: ParamType.number,
-      label: 'Duration (s)',
+      type: ParamType.integer,
+      label: 'Duration (frames)',
       required: false,
     ),
     ParamSpec(
@@ -234,7 +385,8 @@ final createAnimationClip = CommandEntry(
     final clip = AnimationClipResource(
       ctx.document.newId(),
       name: requireString(params, 'name'),
-      duration: optionalDouble(params, 'duration'),
+      frameRate: _optionalFrameRate(params) ?? FrameRate.fps60,
+      duration: _optionalDuration(params),
       loop: loopName == null
           ? AnimationLoopMode.loop
           : AnimationLoopMode.values.asNameMap()[loopName] ??
@@ -256,7 +408,10 @@ final createAnimationClip = CommandEntry(
 
 final setAnimationClipMetadata = CommandEntry(
   name: 'setAnimationClipMetadata',
-  doc: 'Rename a clip or change its duration or loop mode.',
+  doc:
+      'Rename a clip or change its frame rate, duration or loop mode. A new '
+      'frame rate keeps every key where it is in seconds, and is refused '
+      'when a key would fall between frames.',
   category: 'Animation',
   paramSchema: const [
     ParamSpec(name: 'clipId', type: ParamType.resourceRef, label: 'Clip'),
@@ -267,9 +422,22 @@ final setAnimationClipMetadata = CommandEntry(
       required: false,
     ),
     ParamSpec(
+      name: 'frameRate',
+      type: ParamType.integer,
+      label: 'Frame rate',
+      required: false,
+    ),
+    ParamSpec(
+      name: 'frameRateDenominator',
+      type: ParamType.integer,
+      label: 'Frame rate denominator',
+      required: false,
+    ),
+    ParamSpec(
       name: 'duration',
-      type: ParamType.number,
-      label: 'Duration (s)',
+      type: ParamType.integer,
+      label: 'Duration (frames)',
+      description: 'Counted on the frame rate this call leaves the clip with',
       required: false,
     ),
     ParamSpec(
@@ -292,13 +460,14 @@ final setAnimationClipMetadata = CommandEntry(
     if (name != null && name.isEmpty) {
       throw const CommandException('A clip name cannot be empty.');
     }
+    final rate = _optionalFrameRate(params);
     final edit = _replaceClip(
       'Edit animation clip',
       clip,
       _copyClip(
-        clip,
+        rate == null ? clip : _regrid(clip, rate),
         name: name,
-        duration: optionalDouble(params, 'duration'),
+        duration: _optionalDuration(params),
         clearDuration: optionalBool(params, 'clearDuration') ?? false,
         loop: loopName == null
             ? null
@@ -556,16 +725,16 @@ final setAnimationKeys = CommandEntry(
       lane = null;
     } else if (laneName == 'q') {
       lane = RotationCurveLane(
-        keys: _sortedKeys(raw.map(_decodeRotationKey).toList(), (k) => k.t),
+        keys: _sortedKeys(raw.map(_decodeRotationKey).toList(), (k) => k.frame),
       );
     } else if (laneName == 'v') {
       lane = DiscreteCurveLane(
-        keys: _sortedKeys(raw.map(_decodeDiscreteKey).toList(), (k) => k.t),
+        keys: _sortedKeys(raw.map(_decodeDiscreteKey).toList(), (k) => k.frame),
       );
     } else {
       lane = ScalarCurveLane(
         laneName,
-        keys: _sortedKeys(raw.map(_decodeScalarKey).toList(), (k) => k.t),
+        keys: _sortedKeys(raw.map(_decodeScalarKey).toList(), (k) => k.frame),
       );
     }
     final tracks = List.of(clip.tracks)
@@ -584,7 +753,7 @@ final setAnimationKeys = CommandEntry(
 final insertAnimationKey = CommandEntry(
   name: 'insertAnimationKey',
   doc:
-      'Insert (or replace) one key on a lane at its time. The key shape '
+      'Insert (or replace) one key on a lane at its frame. The key shape '
       'matches setAnimationKeys entries.',
   category: 'Animation',
   paramSchema: const [
@@ -608,30 +777,30 @@ final insertAnimationKey = CommandEntry(
     final laneName = optionalString(params, 'lane') ?? '';
     final raw = params['key'];
     if (raw is! Map) throw const CommandException('key must be an object');
-    final t = _keyTime(raw);
+    final frame = _keyFrame(raw);
     final data = _withLane(track, laneName, (existing) {
       if (laneName == 'q') {
         final keys = existing is RotationCurveLane
             ? List.of(existing.keys)
             : <RotationKey>[];
-        keys.removeWhere((k) => k.t == t);
+        keys.removeWhere((k) => k.frame == frame);
         keys.add(_decodeRotationKey(raw));
-        return RotationCurveLane(keys: _sortedKeys(keys, (k) => k.t));
+        return RotationCurveLane(keys: _sortedKeys(keys, (k) => k.frame));
       }
       if (laneName == 'v') {
         final keys = existing is DiscreteCurveLane
             ? List.of(existing.keys)
             : <DiscreteKey>[];
-        keys.removeWhere((k) => k.t == t);
+        keys.removeWhere((k) => k.frame == frame);
         keys.add(_decodeDiscreteKey(raw));
-        return DiscreteCurveLane(keys: _sortedKeys(keys, (k) => k.t));
+        return DiscreteCurveLane(keys: _sortedKeys(keys, (k) => k.frame));
       }
       final keys = existing is ScalarCurveLane
           ? List.of(existing.keys)
           : <ScalarKey>[];
-      keys.removeWhere((k) => k.t == t);
+      keys.removeWhere((k) => k.frame == frame);
       keys.add(_decodeScalarKey(raw));
-      return ScalarCurveLane(laneName, keys: _sortedKeys(keys, (k) => k.t));
+      return ScalarCurveLane(laneName, keys: _sortedKeys(keys, (k) => k.frame));
     });
     final tracks = List.of(clip.tracks)
       ..[index] = _copyTrack(track, data: data);
@@ -645,7 +814,7 @@ final insertAnimationKey = CommandEntry(
 
 final deleteAnimationKeys = CommandEntry(
   name: 'deleteAnimationKeys',
-  doc: 'Delete keys at the given times from a lane.',
+  doc: 'Delete the keys at the given frames from a lane.',
   category: 'Animation',
   paramSchema: const [
     ParamSpec(name: 'clipId', type: ParamType.resourceRef, label: 'Clip'),
@@ -656,7 +825,7 @@ final deleteAnimationKeys = CommandEntry(
       label: 'Lane',
       required: false,
     ),
-    ParamSpec(name: 'times', type: ParamType.jsonList, label: 'Times'),
+    ParamSpec(name: 'frames', type: ParamType.jsonList, label: 'Frames'),
   ],
   execute: (ctx, params) {
     final clip = _requireClip(ctx, requireResourceId(params, 'clipId'));
@@ -666,21 +835,19 @@ final deleteAnimationKeys = CommandEntry(
       throw const CommandException('Track is locked');
     }
     final laneName = optionalString(params, 'lane') ?? '';
-    final raw = params['times'];
-    if (raw is! List) throw const CommandException('times must be a list');
-    final times = {for (final t in raw) (t as num).toDouble()};
+    final frames = _frameSet(params);
     final data = _withLane(track, laneName, (existing) {
       switch (existing) {
         case ScalarCurveLane():
-          final keys = existing.keys.where((k) => !times.contains(k.t));
+          final keys = existing.keys.where((k) => !frames.contains(k.frame));
           return keys.isEmpty
               ? null
               : ScalarCurveLane(existing.lane, keys: List.of(keys));
         case RotationCurveLane():
-          final keys = existing.keys.where((k) => !times.contains(k.t));
+          final keys = existing.keys.where((k) => !frames.contains(k.frame));
           return keys.isEmpty ? null : RotationCurveLane(keys: List.of(keys));
         case DiscreteCurveLane():
-          final keys = existing.keys.where((k) => !times.contains(k.t));
+          final keys = existing.keys.where((k) => !frames.contains(k.frame));
           return keys.isEmpty ? null : DiscreteCurveLane(keys: List.of(keys));
         case null:
           return null;
@@ -696,26 +863,26 @@ final deleteAnimationKeys = CommandEntry(
   },
 );
 
-// Inserts or replaces a scalar key at [t] on [laneName], preserving nothing
-// from any existing key at that time.
+// Inserts or replaces a scalar key at [frame] on [laneName], preserving
+// nothing from any existing key on that frame.
 ScalarCurveLane _keyedScalarLane(
   AnimationCurveLane? existing,
   String laneName,
-  double t,
+  int frame,
   double value,
 ) {
   final keys = existing is ScalarCurveLane
       ? List.of(existing.keys)
       : <ScalarKey>[];
-  keys.removeWhere((k) => k.t == t);
-  keys.add(ScalarKey(t, value));
-  return ScalarCurveLane(laneName, keys: _sortedKeys(keys, (k) => k.t));
+  keys.removeWhere((k) => k.frame == frame);
+  keys.add(ScalarKey(frame, value));
+  return ScalarCurveLane(laneName, keys: _sortedKeys(keys, (k) => k.frame));
 }
 
 final keyAnimationValue = CommandEntry(
   name: 'keyAnimationValue',
   doc:
-      'Key a whole property value at a time, writing every lane it spans in '
+      'Key a whole property value on a frame, writing every lane it spans in '
       'one undoable step. The value shape follows the property: a number, '
       'a bool or string (discrete), `{x, y, z}`, `{x, y, z, w}` (a rotation '
       'quaternion on transform.rotation, vec4 lanes otherwise), or '
@@ -724,7 +891,7 @@ final keyAnimationValue = CommandEntry(
   paramSchema: const [
     ParamSpec(name: 'clipId', type: ParamType.resourceRef, label: 'Clip'),
     ParamSpec(name: 'track', type: ParamType.integer, label: 'Track index'),
-    ParamSpec(name: 't', type: ParamType.number, label: 'Time (s)'),
+    ParamSpec(name: 'frame', type: ParamType.integer, label: 'Frame'),
     ParamSpec(name: 'value', type: ParamType.propertyMap, label: 'Value'),
   ],
   execute: (ctx, params) {
@@ -734,7 +901,10 @@ final keyAnimationValue = CommandEntry(
     if (track.locked) {
       throw const CommandException('Track is locked');
     }
-    final t = requireDouble(params, 't');
+    final frame = requireInt(params, 'frame');
+    if (frame < 0) {
+      throw const CommandException('A key cannot sit before frame 0');
+    }
     final value = params['value'];
     var data = track.data is KeyframedTrackData
         ? track.data as KeyframedTrackData
@@ -745,7 +915,8 @@ final keyAnimationValue = CommandEntry(
         next = _withLane(
           _copyTrack(track, data: next),
           entry.key,
-          (existing) => _keyedScalarLane(existing, entry.key, t, entry.value),
+          (existing) =>
+              _keyedScalarLane(existing, entry.key, frame, entry.value),
         );
       }
       return next;
@@ -767,9 +938,9 @@ final keyAnimationValue = CommandEntry(
           final keys = existing is DiscreteCurveLane
               ? List.of(existing.keys)
               : <DiscreteKey>[];
-          keys.removeWhere((k) => k.t == t);
-          keys.add(DiscreteKey(t, coercePropertyValue(value)));
-          return DiscreteCurveLane(keys: _sortedKeys(keys, (k) => k.t));
+          keys.removeWhere((k) => k.frame == frame);
+          keys.add(DiscreteKey(frame, coercePropertyValue(value)));
+          return DiscreteCurveLane(keys: _sortedKeys(keys, (k) => k.frame));
         });
       case Map() when value.containsKey('r'):
         data = scalarLanes({
@@ -785,10 +956,10 @@ final keyAnimationValue = CommandEntry(
           final keys = existing is RotationCurveLane
               ? List.of(existing.keys)
               : <RotationKey>[];
-          keys.removeWhere((k) => k.t == t);
+          keys.removeWhere((k) => k.frame == frame);
           keys.add(
             RotationKey(
-              t,
+              frame,
               Quaternion(
                 component(value, 'x'),
                 component(value, 'y'),
@@ -797,7 +968,7 @@ final keyAnimationValue = CommandEntry(
               ),
             ),
           );
-          return RotationCurveLane(keys: _sortedKeys(keys, (k) => k.t));
+          return RotationCurveLane(keys: _sortedKeys(keys, (k) => k.frame));
         });
       case Map() when value.containsKey('w'):
         data = scalarLanes({
@@ -833,14 +1004,15 @@ final keyAnimationValue = CommandEntry(
 final moveAnimationKeys = CommandEntry(
   name: 'moveAnimationKeys',
   doc:
-      'Shift the keys at the given times by a delta (seconds) across every '
-      'lane of a track, in one undoable step.',
+      'Shift the keys on the given frames by a whole number of frames across '
+      'every lane of a track, in one undoable step. A key lands no earlier '
+      'than frame 0, and a moved key replaces one already on its new frame.',
   category: 'Animation',
   paramSchema: const [
     ParamSpec(name: 'clipId', type: ParamType.resourceRef, label: 'Clip'),
     ParamSpec(name: 'track', type: ParamType.integer, label: 'Track index'),
-    ParamSpec(name: 'times', type: ParamType.jsonList, label: 'Times'),
-    ParamSpec(name: 'delta', type: ParamType.number, label: 'Delta (s)'),
+    ParamSpec(name: 'frames', type: ParamType.jsonList, label: 'Frames'),
+    ParamSpec(name: 'delta', type: ParamType.integer, label: 'Delta (frames)'),
   ],
   execute: (ctx, params) {
     final clip = _requireClip(ctx, requireResourceId(params, 'clipId'));
@@ -849,13 +1021,30 @@ final moveAnimationKeys = CommandEntry(
     if (track.locked) {
       throw const CommandException('Track is locked');
     }
-    final raw = params['times'];
-    if (raw is! List) throw const CommandException('times must be a list');
-    final times = {for (final t in raw) (t as num).toDouble()};
-    final delta = requireDouble(params, 'delta');
-    double shifted(double t) {
-      final next = times.contains(t) ? t + delta : t;
+    final frames = _frameSet(params);
+    final delta = requireInt(params, 'delta');
+    int shifted(int frame) {
+      final next = frames.contains(frame) ? frame + delta : frame;
       return next < 0 ? 0 : next;
+    }
+
+    // Keys stay one to a frame. Where a moved key lands on another, the
+    // moved one wins, and of two moved keys the later.
+    List<T> settle<T>(
+      List<T> keys,
+      int Function(T) frameOf,
+      T Function(T) move,
+    ) {
+      final byFrame = <int, T>{};
+      for (final key in keys) {
+        if (!frames.contains(frameOf(key))) byFrame[frameOf(key)] = key;
+      }
+      for (final key in keys) {
+        if (!frames.contains(frameOf(key))) continue;
+        final moved = move(key);
+        byFrame[frameOf(moved)] = moved;
+      }
+      return _sortedKeys(byFrame.values.toList(), frameOf);
     }
 
     final data = track.data;
@@ -867,33 +1056,37 @@ final moveAnimationKeys = CommandEntry(
         switch (lane) {
           ScalarCurveLane() => ScalarCurveLane(
             lane.lane,
-            keys: _sortedKeys([
-              for (final k in lane.keys)
-                ScalarKey(
-                  shifted(k.t),
-                  k.v,
-                  interp: k.interp,
-                  inTangent: k.inTangent,
-                  outTangent: k.outTangent,
-                ),
-            ], (k) => k.t),
+            keys: settle(
+              lane.keys,
+              (k) => k.frame,
+              (k) => ScalarKey(
+                shifted(k.frame),
+                k.v,
+                interp: k.interp,
+                inTangent: k.inTangent,
+                outTangent: k.outTangent,
+              ),
+            ),
           ),
           RotationCurveLane() => RotationCurveLane(
-            keys: _sortedKeys([
-              for (final k in lane.keys)
-                RotationKey(
-                  shifted(k.t),
-                  k.q,
-                  interp: k.interp,
-                  inTangent: k.inTangent,
-                  outTangent: k.outTangent,
-                ),
-            ], (k) => k.t),
+            keys: settle(
+              lane.keys,
+              (k) => k.frame,
+              (k) => RotationKey(
+                shifted(k.frame),
+                k.q,
+                interp: k.interp,
+                inTangent: k.inTangent,
+                outTangent: k.outTangent,
+              ),
+            ),
           ),
           DiscreteCurveLane() => DiscreteCurveLane(
-            keys: _sortedKeys([
-              for (final k in lane.keys) DiscreteKey(shifted(k.t), k.value),
-            ], (k) => k.t),
+            keys: settle(
+              lane.keys,
+              (k) => k.frame,
+              (k) => DiscreteKey(shifted(k.frame), k.value),
+            ),
           ),
         },
     ];
@@ -911,7 +1104,7 @@ final setAnimationEvents = CommandEntry(
   name: 'setAnimationEvents',
   doc:
       'Replace a clip\'s event markers wholesale '
-      '(entries are `{t, name, payload?}`).',
+      '(entries are `{f, name, payload?}`, `f` a whole frame).',
   category: 'Animation',
   paramSchema: const [
     ParamSpec(name: 'clipId', type: ParamType.resourceRef, label: 'Clip'),
@@ -924,12 +1117,12 @@ final setAnimationEvents = CommandEntry(
     final events = _sortedKeys([
       for (final entry in raw)
         AnimationEventKey(
-          _keyTime(entry),
+          _keyFrame(entry),
           (entry as Map)['name'] as String? ??
               (throw const CommandException('An event needs a "name"')),
           payload: entry['payload'] as String?,
         ),
-    ], (e) => e.t);
+    ], (e) => e.frame);
     return _replaceClip(
       'Set animation events',
       clip,
@@ -1394,7 +1587,8 @@ final convertAnimationTrackToKeyframed = CommandEntry(
   doc:
       'Convert a sampled track to editable keyframe lanes, decimating keys '
       'within a tolerance. Imported tracks are sampled and cannot be curve '
-      'edited until converted.',
+      'edited until converted. Samples must sit on the clip\'s frame rate, '
+      'unless snap moves them to the nearest frame.',
   category: 'Animation',
   paramSchema: const [
     ParamSpec(name: 'clipId', type: ParamType.resourceRef, label: 'Clip'),
@@ -1404,6 +1598,13 @@ final convertAnimationTrackToKeyframed = CommandEntry(
       type: ParamType.number,
       label: 'Tolerance',
       description: 'Max per-component error; 0 keeps every sample',
+      required: false,
+    ),
+    ParamSpec(
+      name: 'snap',
+      type: ParamType.boolean,
+      label: 'Snap to frames',
+      description: 'Move samples that sit between frames to the nearest one',
       required: false,
     ),
   ],
@@ -1433,6 +1634,30 @@ final convertAnimationTrackToKeyframed = CommandEntry(
     if (stride < 1) {
       throw CommandException('Track $index has a malformed sample payload.');
     }
+    final rate = clip.frameRate;
+    if (!(optionalBool(params, 'snap') ?? false)) {
+      final off = times.indexWhere((t) => !rate.isOnGrid(t));
+      if (off >= 0) {
+        final fits = FrameRate.fitting(times);
+        throw CommandException(
+          'Sample $off of track $index sits at ${times[off]} s, between '
+          'frames at $rate fps. '
+          '${fits == null ? '' : 'Set the clip\'s frame rate to $fits, or '}'
+          '${fits == null ? 'Pass' : 'pass'} snap: true to move samples to '
+          'the nearest frame.',
+        );
+      }
+    }
+    // Samples a snap puts on one frame collapse to the later one.
+    List<T> onGrid<T>(Iterable<int> kept, T Function(int frame, int i) key) {
+      final byFrame = <int, T>{};
+      for (final i in kept) {
+        final frame = rate.nearestFrame(times[i]);
+        byFrame[frame] = key(frame, i);
+      }
+      return byFrame.values.toList();
+    }
+
     // TODO(animation-cubic-convert): a cubic spline's tangents are dropped and
     // re-derived from the key mode; keep them as bezier handles for the keys
     // decimation leaves adjacent.
@@ -1466,10 +1691,10 @@ final convertAnimationTrackToKeyframed = CommandEntry(
       final keep = _decimateRotations(times, quaternions, tolerance);
       lanes.add(
         RotationCurveLane(
-          keys: [
-            for (final i in keep)
-              RotationKey(times[i], quaternions[i], interp: interp),
-          ],
+          keys: onGrid(
+            keep,
+            (frame, i) => RotationKey(frame, quaternions[i], interp: interp),
+          ),
         ),
       );
     } else {
@@ -1480,24 +1705,17 @@ final convertAnimationTrackToKeyframed = CommandEntry(
         lanes.add(
           ScalarCurveLane(
             stride == 1 ? '' : (c < names.length ? names[c] : '$c'),
-            keys: [
-              for (final i in keep)
-                ScalarKey(times[i], lane[i], interp: interp),
-            ],
+            keys: onGrid(
+              keep,
+              (frame, i) => ScalarKey(frame, lane[i], interp: interp),
+            ),
           ),
         );
       }
     }
 
     final tracks = List.of(clip.tracks)
-      ..[index] = AnimationTrackSpec(
-        target: track.target,
-        targetPath: track.targetPath,
-        property: track.property,
-        muted: track.muted,
-        locked: track.locked,
-        data: KeyframedTrackData(lanes: lanes),
-      );
+      ..[index] = track.copyWith(data: KeyframedTrackData(lanes: lanes));
     return _replaceClip(
       'Convert track to keyframes',
       clip,

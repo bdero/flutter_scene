@@ -69,6 +69,7 @@ export 'package:scene/scene.dart'
         BoneMapResource,
         DiscreteCurveLane,
         DiscreteKey,
+        FrameRate,
         KeyframedTrackData,
         KeyTangent,
         MachineCondition,

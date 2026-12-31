@@ -225,8 +225,8 @@ void cameraTests() {
             'track': 0,
             'lane': 'v',
             'keys': [
-              {'t': 0.0, 'v': true},
-              {'t': 0.5, 'v': false},
+              {'f': 0, 'v': true},
+              {'f': 30, 'v': false},
             ],
           },
         });
@@ -234,6 +234,7 @@ void cameraTests() {
         final list = await surface.dispatch('list_animation_clips', {});
         final entry = (list['clips'] as List).single as Map;
         expect(entry['name'], 'wave');
+        expect(entry['frameRate'], [60, 1]);
         expect(entry['tracks'], 1);
 
         final detail = await surface.dispatch('describe_animation_clip', {
@@ -247,6 +248,13 @@ void cameraTests() {
         final lane = (data['lanes'] as List).single as Map;
         expect(lane['lane'], 'v');
         expect((lane['keys'] as List), hasLength(2));
+        // Keys read back as the frames they were written with.
+        expect(detail['frameRate'], [60, 1]);
+        expect(detail['secondsPerFrame'], 1 / 60);
+        expect(
+          [for (final k in lane['keys'] as List) (k as Map)['f']],
+          [0, 30],
+        );
       },
     );
 

@@ -4,13 +4,15 @@
 // committing one channel must resample the others rather than drop them.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene/scene.dart';
 import 'package:flutter_scene/scene.dart'
     show ColorGradient, ColorStop, ParticleCurve, ParticleKeyframe;
 import 'package:vector_math/vector_math.dart';
 
 // ignore: implementation_imports
 import 'package:flutter_scene_editor/src/inspector/particle_value_editors.dart';
+// ignore: implementation_imports
+import 'package:flutter_scene_editor/src/panels/curve_editor.dart'
+    show CurveKey;
 
 void main() {
   test('a particle curve round-trips through the graph source', () {
@@ -25,7 +27,7 @@ void main() {
     expect(source.lanes().keys, ['']);
     expect(source.lanes()['']!.map((k) => k.t), [0, 1]);
 
-    source.commit('', [ScalarKey(1, 1), ScalarKey(0.5, 0.25), ScalarKey(0, 0)]);
+    source.commit('', [CurveKey(1, 1), CurveKey(0.5, 0.25), CurveKey(0, 0)]);
     expect(source.curve.keyframes.map((k) => k.t), [0, 0.5, 1]);
     expect((emitted! as Map)['keys'], [
       {'t': 0.0, 'v': 0.0},
@@ -58,7 +60,7 @@ void main() {
     // Vector4 is float32-backed, hence the loose tolerances.
     // Add a red key halfway; every other channel must gain a stop there at
     // its interpolated value, not lose its endpoints.
-    source.commit('r', [ScalarKey(0, 0), ScalarKey(0.5, 0.9), ScalarKey(1, 1)]);
+    source.commit('r', [CurveKey(0, 0), CurveKey(0.5, 0.9), CurveKey(1, 1)]);
 
     final stops = source.gradient.stops;
     expect(stops.map((s) => s.t), [0, 0.5, 1]);

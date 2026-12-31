@@ -29,39 +29,68 @@ const _laneColors = <String, Color>{
   'a': Color(0xFFB0BEC5),
 };
 
+/// A bezier handle on a [CurveKey], as an offset from the key in the
+/// source's own time units.
+class CurveHandle {
+  /// Creates a handle offset.
+  const CurveHandle(this.dt, this.dv);
+
+  /// Time offset from the key.
+  final double dt;
+
+  /// Value offset from the key.
+  final double dv;
+}
+
+/// One key as the graph editor sees it. [t] is in the source's own time
+/// units, seconds for a clip track and 0 to 1 for a particle curve, so the
+/// editor never depends on how a source stores its keys.
+class CurveKey {
+  /// Creates a key at [t].
+  const CurveKey(
+    this.t,
+    this.v, {
+    this.interp = AnimationKeyInterp.autoClamped,
+    this.inTangent,
+    this.outTangent,
+  });
+
+  /// The key's time.
+  final double t;
+
+  /// The key's value.
+  final double v;
+
+  /// How the segment leaving this key interpolates.
+  final AnimationKeyInterp interp;
+
+  /// The incoming bezier handle.
+  final CurveHandle? inTangent;
+
+  /// The outgoing bezier handle.
+  final CurveHandle? outTangent;
+}
+
 /// A mutable working copy of one scalar lane's keys during editing.
 class _WorkingKey {
   _WorkingKey(this.t, this.v, this.interp, this.inTangent, this.outTangent);
 
-  _WorkingKey.of(ScalarKey key)
+  _WorkingKey.of(CurveKey key)
     : this(key.t, key.v, key.interp, key.inTangent, key.outTangent);
 
   double t;
   double v;
   AnimationKeyInterp interp;
-  KeyTangent? inTangent;
-  KeyTangent? outTangent;
+  CurveHandle? inTangent;
+  CurveHandle? outTangent;
 
-  ScalarKey toKey() => ScalarKey(
+  CurveKey toKey() => CurveKey(
     t,
     v,
     interp: interp,
     inTangent: inTangent,
     outTangent: outTangent,
   );
-
-  Map<String, Object?> toParam() => {
-    't': t,
-    'v': v,
-    'i': switch (interp) {
-      AnimationKeyInterp.autoClamped => 'auto',
-      AnimationKeyInterp.linear => 'linear',
-      AnimationKeyInterp.constant => 'constant',
-      AnimationKeyInterp.bezier => 'bezier',
-    },
-    if (inTangent != null) 'tin': [inTangent!.dt, inTangent!.dv],
-    if (outTangent != null) 'tout': [outTangent!.dt, outTangent!.dv],
-  };
 }
 
 enum _DragKind { none, pan, key, inHandle, outHandle, playhead }
@@ -73,7 +102,11 @@ enum _DragKind { none, pan, key, inHandle, outHandle, playhead }
 /// editor serve animation clip tracks and particle curves alike.
 abstract class CurveGraphSource {
   /// The committed lanes, lane name to keys, sorted by time.
-  Map<String, List<ScalarKey>> lanes();
+  Map<String, List<CurveKey>> lanes();
+
+  /// The time step keys sit on, or null when a key may sit anywhere. A key
+  /// drag snaps to it.
+  double? get gridStep;
 
   /// Whether edits are allowed (a locked or read-only source refuses them).
   bool get editable;
@@ -82,7 +115,7 @@ abstract class CurveGraphSource {
   String? get unavailableReason;
 
   /// Commits one lane's keys as a single undoable edit.
-  Future<void> commit(String lane, List<ScalarKey> keys);
+  Future<void> commit(String lane, List<CurveKey> keys);
 }
 
 /// A [CurveGraphSource] over one track of the active animation clip.
@@ -156,80 +189,114 @@ class ClipCurveSource implements CurveGraphSource {
     return null;
   }
 
+  FrameRate get _rate => _clip?.frameRate ?? FrameRate.fps60;
+
   @override
-  Map<String, List<ScalarKey>> lanes() {
+  double? get gridStep => _rate.secondsAt(1);
+
+  @override
+  Map<String, List<CurveKey>> lanes() {
+    final rate = _rate;
     // Rotation is stored as quaternions but edited as euler XYZ degrees, the
     // same representation the inspector shows. Successive keys are unwrapped
     // to the nearest equivalent angle so a curve does not jump 360 between
     // keys that are actually adjacent.
     final rotation = _rotationLane;
     if (rotation != null) {
-      final x = <ScalarKey>[], y = <ScalarKey>[], z = <ScalarKey>[];
+      final x = <CurveKey>[], y = <CurveKey>[], z = <CurveKey>[];
       Vector3? previous;
       for (final key in rotation.keys) {
         var euler = quaternionToEulerXyzDegrees(key.q);
         if (previous != null) euler = _unwrap(previous, euler);
         previous = euler;
-        x.add(ScalarKey(key.t, euler.x, interp: key.interp));
-        y.add(ScalarKey(key.t, euler.y, interp: key.interp));
-        z.add(ScalarKey(key.t, euler.z, interp: key.interp));
+        final t = rate.secondsAt(key.frame);
+        x.add(CurveKey(t, euler.x, interp: key.interp));
+        y.add(CurveKey(t, euler.y, interp: key.interp));
+        z.add(CurveKey(t, euler.z, interp: key.interp));
       }
       return {'x': x, 'y': y, 'z': z};
     }
-    final out = <String, List<ScalarKey>>{};
+    CurveHandle? handle(KeyTangent? t) =>
+        t == null ? null : CurveHandle(rate.secondsAt(t.df), t.dv);
+    final out = <String, List<CurveKey>>{};
     if (_track?.data case KeyframedTrackData(:final lanes)) {
       for (final lane in lanes) {
-        if (lane is ScalarCurveLane) out[lane.lane] = lane.keys;
+        if (lane is! ScalarCurveLane) continue;
+        out[lane.lane] = [
+          for (final key in lane.keys)
+            CurveKey(
+              rate.secondsAt(key.frame),
+              key.v,
+              interp: key.interp,
+              inTangent: handle(key.inTangent),
+              outTangent: handle(key.outTangent),
+            ),
+        ];
       }
     }
     return out;
   }
 
   @override
-  Future<void> commit(String lane, List<ScalarKey> keys) {
+  Future<void> commit(String lane, List<CurveKey> keys) {
     if (_rotationLane != null) return _commitRotation(lane, keys);
+    final rate = _rate;
+    // Keys sit one to a frame, so of two that land together the later wins.
+    final byFrame = <int, Map<String, Object?>>{};
+    for (final key in keys) {
+      final frame = rate.nearestFrame(key.t);
+      byFrame[frame] = {
+        'f': frame,
+        'v': key.v,
+        'i': _interpParam(key.interp),
+        if (key.inTangent case final h?) 'tin': [rate.frameAt(h.dt), h.dv],
+        if (key.outTangent case final h?) 'tout': [rate.frameAt(h.dt), h.dv],
+      };
+    }
     return controller.run('setAnimationKeys', {
       'clipId': editing.clipId!.toToken(),
       'track': trackIndex,
       'lane': lane,
-      'keys': [for (final key in keys) _WorkingKey.of(key).toParam()],
+      'keys': [
+        for (final frame in byFrame.keys.toList()..sort()) byFrame[frame],
+      ],
     });
   }
 
   /// Rebuilds the quaternion keys from the three euler lanes. Rotation keys
   /// share one time axis, so an edit to one axis resamples the other two at
   /// the union of key times rather than dropping them.
-  Future<void> _commitRotation(String lane, List<ScalarKey> keys) {
+  Future<void> _commitRotation(String lane, List<CurveKey> keys) {
+    final rate = _rate;
     final current = lanes();
     current[lane] = List.of(keys)..sort((a, b) => a.t.compareTo(b.t));
-    final times = <double>{
+    final frames = <int>{
       for (final entry in current.values)
-        for (final key in entry) key.t,
+        for (final key in entry) rate.nearestFrame(key.t),
     }.toList()..sort();
-    final interpAt = {for (final key in current[lane]!) key.t: key.interp};
+    final interpAt = {
+      for (final key in current[lane]!) rate.nearestFrame(key.t): key.interp,
+    };
     return controller.run('setAnimationKeys', {
       'clipId': editing.clipId!.toToken(),
       'track': trackIndex,
       'lane': 'q',
       'keys': [
-        for (final t in times)
+        for (final frame in frames)
           {
-            't': t,
+            'f': frame,
             'q': _quatParam(
               eulerXyzDegreesToQuaternion(
                 Vector3(
-                  _sampleLane(current['x']!, t),
-                  _sampleLane(current['y']!, t),
-                  _sampleLane(current['z']!, t),
+                  _sampleLane(current['x']!, rate.secondsAt(frame)),
+                  _sampleLane(current['y']!, rate.secondsAt(frame)),
+                  _sampleLane(current['z']!, rate.secondsAt(frame)),
                 ),
               ),
             ),
-            'i': switch (interpAt[t] ?? AnimationKeyInterp.autoClamped) {
-              AnimationKeyInterp.autoClamped => 'auto',
-              AnimationKeyInterp.linear => 'linear',
-              AnimationKeyInterp.constant => 'constant',
-              AnimationKeyInterp.bezier => 'bezier',
-            },
+            'i': _interpParam(
+              interpAt[frame] ?? AnimationKeyInterp.autoClamped,
+            ),
           },
       ],
     });
@@ -237,6 +304,13 @@ class ClipCurveSource implements CurveGraphSource {
 }
 
 List<double> _quatParam(Quaternion q) => [q.x, q.y, q.z, q.w];
+
+String _interpParam(AnimationKeyInterp interp) => switch (interp) {
+  AnimationKeyInterp.autoClamped => 'auto',
+  AnimationKeyInterp.linear => 'linear',
+  AnimationKeyInterp.constant => 'constant',
+  AnimationKeyInterp.bezier => 'bezier',
+};
 
 /// Shifts [next] by whole turns per axis to sit nearest [previous], so an
 /// euler curve stays continuous across the +/-180 seam.
@@ -260,7 +334,7 @@ Vector3 _unwrap(Vector3 previous, Vector3 next) {
 }
 
 /// Linear sample of [keys] at [t], clamped at both ends.
-double _sampleLane(List<ScalarKey> keys, double t) {
+double _sampleLane(List<CurveKey> keys, double t) {
   if (keys.isEmpty) return 0;
   if (t <= keys.first.t) return keys.first.v;
   if (t >= keys.last.t) return keys.last.v;
@@ -280,16 +354,12 @@ class AnimationCurveEditor extends StatefulWidget {
   const AnimationCurveEditor({
     super.key,
     required this.source,
-    required this.snapFps,
     this.playhead,
     this.onScrub,
   });
 
   /// Where keys come from and go.
   final CurveGraphSource source;
-
-  /// Frame grid key drags snap to; zero disables snapping.
-  final int snapFps;
 
   /// The playhead time to draw, or null for a source with no timeline.
   final double? playhead;
@@ -383,8 +453,8 @@ class _AnimationCurveEditorState extends State<AnimationCurveEditor> {
       if (keys != null && selected.$2 < keys.length) {
         final key = keys[selected.$2];
         for (final (kind, tangent) in [
-          (_DragKind.inHandle, key.inTangent ?? const KeyTangent(-0.2, 0)),
-          (_DragKind.outHandle, key.outTangent ?? const KeyTangent(0.2, 0)),
+          (_DragKind.inHandle, key.inTangent ?? const CurveHandle(-0.2, 0)),
+          (_DragKind.outHandle, key.outTangent ?? const CurveHandle(0.2, 0)),
         ]) {
           final handle = Offset(
             _toX(key.t + tangent.dt),
@@ -505,12 +575,12 @@ class _AnimationCurveEditorState extends State<AnimationCurveEditor> {
         setState(() {
           key.interp = AnimationKeyInterp.bezier;
           if (_drag == _DragKind.inHandle) {
-            key.inTangent = KeyTangent(math.min(dt, 0.0), dv);
+            key.inTangent = CurveHandle(math.min(dt, 0.0), dv);
             // Unbroken handles mirror by default (hold nothing to break).
-            key.outTangent ??= KeyTangent(-math.min(dt, 0.0), -dv);
+            key.outTangent ??= CurveHandle(-math.min(dt, 0.0), -dv);
           } else {
-            key.outTangent = KeyTangent(math.max(dt, 0.0), dv);
-            key.inTangent ??= KeyTangent(-math.max(dt, 0.0), -dv);
+            key.outTangent = CurveHandle(math.max(dt, 0.0), dv);
+            key.inTangent ??= CurveHandle(-math.max(dt, 0.0), -dv);
           }
         });
     }
@@ -531,11 +601,10 @@ class _AnimationCurveEditorState extends State<AnimationCurveEditor> {
     final selected = _selected;
     if (selected == null) return;
     var keys = working[selected.$1] ?? [];
-    if (drag == _DragKind.key && widget.snapFps > 0) {
+    final step = widget.source.gridStep;
+    if (drag == _DragKind.key && step != null && step > 0) {
       final key = selected.$2 < keys.length ? keys[selected.$2] : null;
-      if (key != null) {
-        key.t = (key.t * widget.snapFps).roundToDouble() / widget.snapFps;
-      }
+      if (key != null) key.t = (key.t / step).roundToDouble() * step;
     }
     keys = List.of(keys)..sort((a, b) => a.t.compareTo(b.t));
     await widget.source.commit(selected.$1, [
@@ -801,7 +870,7 @@ class _CompiledLane {
   }
 
   // The overshoot-clamped monotone auto tangent, matching the engine.
-  KeyTangent _autoTangent(int index, {required bool out}) {
+  CurveHandle _autoTangent(int index, {required bool out}) {
     final n = keys.length;
     final prevDt = index > 0 ? keys[index].t - keys[index - 1].t : 0.0;
     final nextDt = index < n - 1 ? keys[index + 1].t - keys[index].t : 0.0;
@@ -820,8 +889,8 @@ class _CompiledLane {
       if (m.abs() > limit) m = m.isNegative ? -limit : limit;
     }
     return out
-        ? KeyTangent(nextDt / 3, m * nextDt / 3)
-        : KeyTangent(-prevDt / 3, -m * prevDt / 3);
+        ? CurveHandle(nextDt / 3, m * nextDt / 3)
+        : CurveHandle(-prevDt / 3, -m * prevDt / 3);
   }
 
   static double _bezier(double u, double a, double b, double c, double d) {

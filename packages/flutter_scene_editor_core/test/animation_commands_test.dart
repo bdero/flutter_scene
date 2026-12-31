@@ -68,11 +68,12 @@ void main() {
     session.run('setAnimationClipMetadata', {
       'clipId': id.toToken(),
       'name': 'run',
-      'duration': 2.0,
+      'duration': 120,
       'loop': 'pingPong',
     });
     expect(clip(session, id).name, 'run');
-    expect(clip(session, id).duration, 2.0);
+    expect(clip(session, id).duration, 120);
+    expect(clip(session, id).durationSeconds, 2.0);
     expect(clip(session, id).loop, AnimationLoopMode.pingPong);
 
     session.run('setAnimationClipMetadata', {
@@ -82,7 +83,7 @@ void main() {
     expect(clip(session, id).duration, isNull);
 
     session.undo();
-    expect(clip(session, id).duration, 2.0);
+    expect(clip(session, id).duration, 120);
     session.undo();
     expect(clip(session, id).name, 'walk');
     session.undo();
@@ -176,16 +177,16 @@ void main() {
     session.run('insertAnimationKey', {
       'clipId': id.toToken(),
       'track': 0,
-      'key': {'t': 0.0, 'v': 1.0},
+      'key': {'f': 0, 'v': 1.0},
     });
     session.run('insertAnimationKey', {
       'clipId': id.toToken(),
       'track': 0,
       'key': {
-        't': 1.0,
+        'f': 60,
         'v': 3.0,
         'i': 'bezier',
-        'tout': [0.2, 0.1],
+        'tout': [12.0, 0.1],
       },
     });
     ScalarCurveLane lane() =>
@@ -193,15 +194,15 @@ void main() {
                 .lanes
                 .single
             as ScalarCurveLane;
-    expect(lane().keys.map((k) => k.t), [0.0, 1.0]);
+    expect(lane().keys.map((k) => k.frame), [0, 60]);
     expect(lane().keys[1].interp, AnimationKeyInterp.bezier);
-    expect(lane().keys[1].outTangent!.dt, 0.2);
+    expect(lane().keys[1].outTangent!.df, 12.0);
 
-    // Replacing a key at an existing time keeps one key.
+    // Replacing a key on an existing frame keeps one key.
     session.run('insertAnimationKey', {
       'clipId': id.toToken(),
       'track': 0,
-      'key': {'t': 1.0, 'v': 5.0},
+      'key': {'f': 60, 'v': 5.0},
     });
     expect(lane().keys, hasLength(2));
     expect(lane().keys[1].v, 5.0);
@@ -211,19 +212,19 @@ void main() {
       'clipId': id.toToken(),
       'track': 0,
       'keys': [
-        {'t': 2.0, 'v': 8.0},
-        {'t': 0.5, 'v': 2.0, 'i': 'constant'},
+        {'f': 120, 'v': 8.0},
+        {'f': 30, 'v': 2.0, 'i': 'constant'},
       ],
     });
-    expect(lane().keys.map((k) => k.t), [0.5, 2.0]);
+    expect(lane().keys.map((k) => k.frame), [30, 120]);
     expect(lane().keys[0].interp, AnimationKeyInterp.constant);
 
     session.run('deleteAnimationKeys', {
       'clipId': id.toToken(),
       'track': 0,
-      'times': [0.5],
+      'frames': [30],
     });
-    expect(lane().keys.map((k) => k.t), [2.0]);
+    expect(lane().keys.map((k) => k.frame), [120]);
 
     session.undo();
     expect(lane().keys, hasLength(2));
@@ -242,11 +243,11 @@ void main() {
       'lane': 'q',
       'keys': [
         {
-          't': 0.0,
+          'f': 0,
           'q': [0.0, 0.0, 0.0, 1.0],
         },
         {
-          't': 1.0,
+          'f': 60,
           'q': [0.0, 0.7071, 0.0, 0.7071],
           'i': 'linear',
         },
@@ -267,8 +268,8 @@ void main() {
       'track': 1,
       'lane': 'v',
       'keys': [
-        {'t': 0.0, 'v': true},
-        {'t': 0.5, 'v': false},
+        {'f': 0, 'v': true},
+        {'f': 30, 'v': false},
       ],
     });
     final discrete =
@@ -294,7 +295,7 @@ void main() {
         'clipId': id.toToken(),
         'track': 0,
         'lane': 'v',
-        'key': {'t': 0.0, 'v': true},
+        'key': {'f': 0, 'v': true},
       }),
       throwsA(isA<CommandException>()),
     );
@@ -310,7 +311,7 @@ void main() {
     session.run('keyAnimationValue', {
       'clipId': id.toToken(),
       'track': 0,
-      't': 0.5,
+      'frame': 30,
       'value': {'x': 1.0, 'y': 2.0, 'z': 3.0},
     });
     KeyframedTrackData data() =>
@@ -328,7 +329,7 @@ void main() {
     session.run('keyAnimationValue', {
       'clipId': id.toToken(),
       'track': 1,
-      't': 0.0,
+      'frame': 0,
       'value': {'x': 0.0, 'y': 0.0, 'z': 0.0, 'w': 1.0},
     });
     final rotation =
@@ -353,26 +354,46 @@ void main() {
     session.run('keyAnimationValue', {
       'clipId': id.toToken(),
       'track': 0,
-      't': 0.5,
+      'frame': 30,
       'value': {'x': 1.0, 'y': 2.0, 'z': 3.0},
     });
     session.run('keyAnimationValue', {
       'clipId': id.toToken(),
       'track': 0,
-      't': 1.0,
+      'frame': 60,
       'value': {'x': 4.0, 'y': 5.0, 'z': 6.0},
     });
     session.run('moveAnimationKeys', {
       'clipId': id.toToken(),
       'track': 0,
-      'times': [0.5],
-      'delta': 0.25,
+      'frames': [30],
+      'delta': 15,
     });
     final x =
         (clip(session, id).tracks.single.data as KeyframedTrackData).lanes[0]
             as ScalarCurveLane;
-    expect(x.keys.map((k) => k.t), [0.75, 1.0]);
+    expect(x.keys.map((k) => k.frame), [45, 60]);
     expect(x.keys[0].v, 1.0);
+
+    // A move past the start stops at frame 0, and a key moved onto another
+    // replaces it.
+    session.run('moveAnimationKeys', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'frames': [45],
+      'delta': -100,
+    });
+    session.run('moveAnimationKeys', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'frames': [0],
+      'delta': 60,
+    });
+    final moved =
+        (clip(session, id).tracks.single.data as KeyframedTrackData).lanes[0]
+            as ScalarCurveLane;
+    expect(moved.keys.map((k) => k.frame), [60]);
+    expect(moved.keys.single.v, 1.0);
   });
 
   test('state machines create, validate, and replace wholesale', () {
@@ -456,8 +477,8 @@ void main() {
     session.run('setAnimationEvents', {
       'clipId': id.toToken(),
       'events': [
-        {'t': 1.5, 'name': 'land'},
-        {'t': 0.5, 'name': 'jump', 'payload': 'high'},
+        {'f': 90, 'name': 'land'},
+        {'f': 30, 'name': 'jump', 'payload': 'high'},
       ],
     });
     final events = clip(session, id).events;
@@ -496,11 +517,7 @@ void main() {
   }) {
     final existing = clip(session, clipId);
     session.document.addResource(
-      AnimationClipResource(
-        clipId,
-        name: existing.name,
-        duration: existing.duration,
-        loop: existing.loop,
+      existing.copyWith(
         tracks: [
           AnimationTrackSpec(
             targetPath: 'joint',
@@ -552,8 +569,8 @@ void main() {
     expect(lanes.map((l) => l.lane), ['x', 'y', 'z']);
     for (final lane in lanes) {
       expect(lane.keys.length, 2, reason: 'lane ${lane.lane} should decimate');
-      expect(lane.keys.first.t, 0);
-      expect(lane.keys.last.t, 4);
+      expect(lane.keys.first.frame, 0);
+      expect(lane.keys.last.frame, 240);
     }
     expect(lanes[0].keys.last.v, 4);
     expect(lanes[1].keys.first.v, 5);
@@ -578,8 +595,8 @@ void main() {
     final data = clip(session, id).tracks.single.data as KeyframedTrackData;
     final lane = data.lanes.single as ScalarCurveLane;
     expect(lane.lane, '');
-    expect(lane.keys.map((k) => k.t), containsAll(<double>[0, 2, 4]));
-    expect(lane.keys.firstWhere((k) => k.t == 2).v, 10);
+    expect(lane.keys.map((k) => k.frame), containsAll(<int>[0, 120, 240]));
+    expect(lane.keys.firstWhere((k) => k.frame == 120).v, 10);
   });
 
   test('a zero tolerance keeps every sample, and undo restores the track', () {
@@ -674,8 +691,8 @@ void main() {
     final data = clip(session, id).tracks.single.data as KeyframedTrackData;
     final lane = data.lanes.single as RotationCurveLane;
     expect(lane.keys.length, 2);
-    expect(lane.keys.first.t, 0);
-    expect(lane.keys.last.t, 4);
+    expect(lane.keys.first.frame, 0);
+    expect(lane.keys.last.frame, 240);
   });
 
   test('a rotation track keeps a sample the slerp path misses', () {
@@ -734,5 +751,190 @@ void main() {
       }),
       throwsA(isA<CommandException>()),
     );
+  });
+
+  test('samples between frames convert only on request', () {
+    final session = EditorSession.empty();
+    final id = createClip(session);
+    // 24 a second, which a 60 a second grid cannot hold.
+    seedSampledTrack(
+      session,
+      id,
+      property: 'components.pointLight.intensity',
+      times: [0, 1 / 24, 2 / 24],
+      values: [0, 10, 0],
+    );
+    Object? convert(Map<String, Object?> extra) => session.run(
+      'convertAnimationTrackToKeyframed',
+      {'clipId': id.toToken(), 'track': 0, 'tolerance': 0, ...extra},
+    );
+    expect(
+      () => convert(const {}),
+      throwsA(
+        isA<CommandException>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('between frames'), contains('frame rate to 24')),
+        ),
+      ),
+    );
+    expect(clip(session, id).tracks.single.data, isA<SampledTrackData>());
+
+    // On the rate the samples were made at, every key lands on a frame.
+    session.run('setAnimationClipMetadata', {
+      'clipId': id.toToken(),
+      'frameRate': 24,
+    });
+    convert(const {});
+    final lane =
+        (clip(session, id).tracks.single.data as KeyframedTrackData)
+                .lanes
+                .single
+            as ScalarCurveLane;
+    expect(lane.keys.map((k) => k.frame), [0, 1, 2]);
+
+    session.undo();
+    session.undo();
+    convert(const {'snap': true});
+    final snapped =
+        (clip(session, id).tracks.single.data as KeyframedTrackData)
+                .lanes
+                .single
+            as ScalarCurveLane;
+    // 2.5 and 5 frames at 60 a second.
+    expect(snapped.keys.map((k) => k.frame), [0, 3, 5]);
+  });
+
+  test('a new frame rate keeps keys where they are in time', () {
+    final session = EditorSession.empty();
+    final id = createClip(session);
+    session.run('addAnimationTrack', {
+      'clipId': id.toToken(),
+      'property': 'components.pointLight.intensity',
+    });
+    session.run('setAnimationKeys', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'keys': [
+        {'f': 0, 'v': 0.0},
+        {
+          'f': 30,
+          'v': 1.0,
+          'i': 'bezier',
+          'tout': [6.0, 0.5],
+        },
+      ],
+    });
+    session.run('setAnimationEvents', {
+      'clipId': id.toToken(),
+      'events': [
+        {'f': 60, 'name': 'end'},
+      ],
+    });
+    session.run('setAnimationClipMetadata', {
+      'clipId': id.toToken(),
+      'duration': 120,
+    });
+
+    session.run('setAnimationClipMetadata', {
+      'clipId': id.toToken(),
+      'frameRate': 120,
+    });
+    var edited = clip(session, id);
+    var lane =
+        (edited.tracks.single.data as KeyframedTrackData).lanes.single
+            as ScalarCurveLane;
+    expect(edited.frameRate, const FrameRate(120));
+    expect(lane.keys.map((k) => k.frame), [0, 60]);
+    expect(lane.keys[1].outTangent!.df, 12.0);
+    expect(edited.events.single.frame, 120);
+    expect(edited.duration, 240);
+    expect(edited.durationSeconds, 2.0);
+
+    // 30 a second still holds every key.
+    session.run('setAnimationClipMetadata', {
+      'clipId': id.toToken(),
+      'frameRate': 30,
+    });
+    edited = clip(session, id);
+    lane =
+        (edited.tracks.single.data as KeyframedTrackData).lanes.single
+            as ScalarCurveLane;
+    expect(lane.keys.map((k) => k.frame), [0, 15]);
+    session.run('insertAnimationKey', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'key': {'f': 1, 'v': 2.0},
+    });
+    expect(
+      () => session.run('setAnimationClipMetadata', {
+        'clipId': id.toToken(),
+        'frameRate': 24,
+      }),
+      throwsA(
+        isA<CommandException>().having(
+          (e) => e.message,
+          'message',
+          contains('falls between frames'),
+        ),
+      ),
+    );
+    expect(clip(session, id).frameRate, const FrameRate(30));
+  });
+
+  test('a fractional frame rate is created and kept', () {
+    final session = EditorSession.empty();
+    final id = session
+        .run('createAnimationClip', {
+          'name': 'ntsc',
+          'frameRate': 30000,
+          'frameRateDenominator': 1001,
+          'duration': 30,
+        })
+        .records
+        .single
+        .targetId;
+    expect(clip(session, id).frameRate, const FrameRate(30000, 1001));
+    expect(clip(session, id).durationSeconds, closeTo(1.001, 1e-12));
+    expect(
+      () => session.run('createAnimationClip', {'name': 'bad', 'frameRate': 0}),
+      throwsA(isA<CommandException>()),
+    );
+  });
+
+  test('a key between frames or before frame 0 is refused', () {
+    final session = EditorSession.empty();
+    final id = createClip(session);
+    session.run('addAnimationTrack', {
+      'clipId': id.toToken(),
+      'property': 'components.pointLight.intensity',
+    });
+    for (final key in [
+      {'f': 0.5, 'v': 1.0},
+      {'f': -1, 'v': 1.0},
+      {'t': 0.5, 'v': 1.0},
+    ]) {
+      expect(
+        () => session.run('insertAnimationKey', {
+          'clipId': id.toToken(),
+          'track': 0,
+          'key': key,
+        }),
+        throwsA(isA<CommandException>()),
+        reason: '$key',
+      );
+    }
+    // A whole number sent as a double is still a frame.
+    session.run('insertAnimationKey', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'key': {'f': 12.0, 'v': 1.0},
+    });
+    final lane =
+        (clip(session, id).tracks.single.data as KeyframedTrackData)
+                .lanes
+                .single
+            as ScalarCurveLane;
+    expect(lane.keys.single.frame, 12);
   });
 }

@@ -100,7 +100,12 @@ engine.Animation? buildAnimationClip(
       _ => null,
     };
     if (transformProperty != null) {
-      final resolver = _transformResolver(document, track, transformProperty);
+      final resolver = _transformResolver(
+        document,
+        track,
+        transformProperty,
+        clip.frameRate,
+      );
       if (resolver == null) continue;
       channels.add(
         engine.AnimationChannel(
@@ -118,7 +123,12 @@ engine.Animation? buildAnimationClip(
       channels.add(pathChannel);
       continue;
     }
-    final propertyTrack = _propertyTrack(document, track, resolveNode);
+    final propertyTrack = _propertyTrack(
+      document,
+      track,
+      resolveNode,
+      clip.frameRate,
+    );
     if (propertyTrack != null) propertyTracks.add(propertyTrack);
   }
   if (channels.isEmpty && propertyTracks.isEmpty && clip.events.isEmpty) {
@@ -128,17 +138,18 @@ engine.Animation? buildAnimationClip(
     name: clip.name,
     channels: channels,
     propertyTracks: propertyTracks,
-    duration: clip.duration,
+    duration: clip.durationSeconds,
     events: [
       for (final event in clip.events)
         engine.AnimationEventMarker(
-          event.t,
+          clip.frameRate.secondsAt(event.frame),
           event.name,
           payload: event.payload,
         ),
     ],
   );
   _clipSources[animation] = clip.id;
+  _clipFrameRates[animation] = clip.frameRate;
   return animation;
 }
 
@@ -192,6 +203,12 @@ engine.AnimationChannel? _pathChannel(
 // per clip for the root's parsed animations and another per player, so
 // identity alone would serialize a clip once per copy.
 final Expando<LocalId> _clipSources = Expando('clipSource');
+final Expando<FrameRate> _clipFrameRates = Expando('clipFrameRate');
+
+/// The frame grid [animation] was authored on, or 60 a second for one built
+/// in code.
+FrameRate animationFrameRate(engine.Animation animation) =>
+    _clipFrameRates[animation] ?? FrameRate.fps60;
 
 /// The key serialization dedupes [animation] by: the clip resource it was
 /// built from, or the animation itself when it wasn't built from one.
@@ -258,6 +275,7 @@ engine.PropertyResolver? _transformResolver(
   SceneDocument document,
   AnimationTrackSpec track,
   engine.AnimationProperty property,
+  FrameRate rate,
 ) {
   switch (track.data) {
     case final SampledTrackData data:
@@ -318,7 +336,7 @@ engine.PropertyResolver? _transformResolver(
           engine.ScalarCurve? x, y, z;
           for (final lane in lanes) {
             if (lane is! ScalarCurveLane) continue;
-            final curve = compileScalarLane(lane);
+            final curve = compileScalarLane(lane, rate);
             switch (lane.lane) {
               case 'x':
                 x = curve;
@@ -340,7 +358,9 @@ engine.PropertyResolver? _transformResolver(
         case engine.AnimationProperty.rotation:
           for (final lane in lanes) {
             if (lane is RotationCurveLane) {
-              return engine.CurveRotationResolver(compileRotationLane(lane));
+              return engine.CurveRotationResolver(
+                compileRotationLane(lane, rate),
+              );
             }
           }
           return null;
@@ -348,7 +368,7 @@ engine.PropertyResolver? _transformResolver(
           engine.ScalarCurve? laneAt(int index) {
             for (final lane in lanes) {
               if (lane is ScalarCurveLane && lane.lane == '$index') {
-                return compileScalarLane(lane);
+                return compileScalarLane(lane, rate);
               }
             }
             return null;
@@ -374,6 +394,7 @@ engine.PropertyTrack? _propertyTrack(
   SceneDocument document,
   AnimationTrackSpec track,
   Node? Function(LocalId id) resolveNode,
+  FrameRate rate,
 ) {
   // Property tracks bind by path at player bind time; a resolvable target id
   // collapses to the live node's name (single-segment, retarget-friendly).
@@ -393,7 +414,9 @@ engine.PropertyTrack? _propertyTrack(
             targetPath: path,
             property: track.property,
             kind: engine.TrackValueKind.quaternion,
-            evaluator: engine.QuaternionEvaluator(compileRotationLane(lane)),
+            evaluator: engine.QuaternionEvaluator(
+              compileRotationLane(lane, rate),
+            ),
           );
         }
         if (lane is DiscreteCurveLane) {
@@ -401,7 +424,9 @@ engine.PropertyTrack? _propertyTrack(
             targetPath: path,
             property: track.property,
             kind: engine.TrackValueKind.discrete,
-            evaluator: engine.DiscreteEvaluator(compileDiscreteLane(lane)),
+            evaluator: engine.DiscreteEvaluator(
+              compileDiscreteLane(lane, rate),
+            ),
           );
         }
       }
@@ -411,7 +436,7 @@ engine.PropertyTrack? _propertyTrack(
       final (kind, order) = _laneShape(names);
       engine.ScalarCurve? named(String name) {
         for (final lane in scalarLanes) {
-          if (lane.lane == name) return compileScalarLane(lane);
+          if (lane.lane == name) return compileScalarLane(lane, rate);
         }
         return null;
       }
@@ -521,23 +546,24 @@ engine.CurveKeyMode _modeOf(AnimationKeyInterp interp) => switch (interp) {
 };
 
 /// Compiles an authored scalar lane into an engine curve (auto-clamped
-/// tangents resolved from neighbors).
-engine.ScalarCurve compileScalarLane(ScalarCurveLane lane) {
+/// tangents resolved from neighbors). [rate] turns the lane's frames into
+/// the seconds the engine evaluates.
+engine.ScalarCurve compileScalarLane(ScalarCurveLane lane, FrameRate rate) {
   final keys = lane.keys;
   final tangents = Float32List(keys.length * 4);
   for (var i = 0; i < keys.length; i++) {
     final key = keys[i];
     if (key.inTangent != null) {
-      tangents[i * 4] = key.inTangent!.dt;
+      tangents[i * 4] = rate.secondsAt(key.inTangent!.df);
       tangents[i * 4 + 1] = key.inTangent!.dv;
     }
     if (key.outTangent != null) {
-      tangents[i * 4 + 2] = key.outTangent!.dt;
+      tangents[i * 4 + 2] = rate.secondsAt(key.outTangent!.df);
       tangents[i * 4 + 3] = key.outTangent!.dv;
     }
   }
   return engine.ScalarCurve.fromKeys(
-    times: [for (final key in keys) key.t],
+    times: [for (final key in keys) rate.secondsAt(key.frame)],
     values: [for (final key in keys) key.v],
     modes: [for (final key in keys) _modeOf(key.interp)],
     autoModes: [
@@ -549,22 +575,25 @@ engine.ScalarCurve compileScalarLane(ScalarCurveLane lane) {
 
 /// Compiles an authored rotation lane into an engine curve. Auto-clamped
 /// keys slerp linearly (easing only applies when explicitly beziered).
-engine.RotationCurve compileRotationLane(RotationCurveLane lane) {
+engine.RotationCurve compileRotationLane(
+  RotationCurveLane lane,
+  FrameRate rate,
+) {
   final keys = lane.keys;
   final tangents = Float32List(keys.length * 4);
   for (var i = 0; i < keys.length; i++) {
     final key = keys[i];
     if (key.inTangent != null) {
-      tangents[i * 4] = key.inTangent!.dt;
+      tangents[i * 4] = rate.secondsAt(key.inTangent!.df);
       tangents[i * 4 + 1] = key.inTangent!.dv;
     }
     if (key.outTangent != null) {
-      tangents[i * 4 + 2] = key.outTangent!.dt;
+      tangents[i * 4 + 2] = rate.secondsAt(key.outTangent!.df);
       tangents[i * 4 + 3] = key.outTangent!.dv;
     }
   }
   return engine.RotationCurve(
-    [for (final key in keys) key.t],
+    [for (final key in keys) rate.secondsAt(key.frame)],
     [for (final key in keys) Quaternion.copy(key.q)],
     [
       for (final key in keys)
@@ -578,7 +607,10 @@ engine.RotationCurve compileRotationLane(RotationCurveLane lane) {
 
 /// Compiles an authored discrete lane, unwrapping primitive property values
 /// to the raw payloads the engine's stepped curves carry.
-engine.DiscreteCurve compileDiscreteLane(DiscreteCurveLane lane) {
+engine.DiscreteCurve compileDiscreteLane(
+  DiscreteCurveLane lane,
+  FrameRate rate,
+) {
   Object unwrap(PropertyValue value) => switch (value) {
     BoolValue(:final value) => value,
     IntValue(:final value) => value,
@@ -587,7 +619,7 @@ engine.DiscreteCurve compileDiscreteLane(DiscreteCurveLane lane) {
     _ => value,
   };
   return engine.DiscreteCurve(
-    [for (final key in lane.keys) key.t],
+    [for (final key in lane.keys) rate.secondsAt(key.frame)],
     [for (final key in lane.keys) unwrap(key.value)],
   );
 }

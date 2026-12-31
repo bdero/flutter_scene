@@ -318,15 +318,18 @@ class ParticleCurveSource implements CurveGraphSource {
   String? get unavailableReason => null;
 
   @override
-  Map<String, List<ScalarKey>> lanes() => {
+  double? get gridStep => null;
+
+  @override
+  Map<String, List<CurveKey>> lanes() => {
     '': [
       for (final key in curve.keyframes)
-        ScalarKey(key.t, key.value, interp: AnimationKeyInterp.linear),
+        CurveKey(key.t, key.value, interp: AnimationKeyInterp.linear),
     ],
   };
 
   @override
-  Future<void> commit(String lane, List<ScalarKey> keys) async {
+  Future<void> commit(String lane, List<CurveKey> keys) async {
     final sorted = List.of(keys)..sort((a, b) => a.t.compareTo(b.t));
     curve = ParticleCurve([
       for (final key in sorted) ParticleKeyframe(key.t, key.v),
@@ -352,8 +355,7 @@ Future<void> showParticleCurveGraph(
         height: 360,
         // Normalized time has no frame grid, so snapping is off.
         child: StatefulBuilder(
-          builder: (context, setState) =>
-              AnimationCurveEditor(source: source, snapFps: 0),
+          builder: (context, setState) => AnimationCurveEditor(source: source),
         ),
       ),
       actions: [
@@ -528,11 +530,14 @@ class GradientCurveSource implements CurveGraphSource {
       gradient.stops.isEmpty ? 'This gradient has no stops.' : null;
 
   @override
-  Map<String, List<ScalarKey>> lanes() => {
+  double? get gridStep => null;
+
+  @override
+  Map<String, List<CurveKey>> lanes() => {
     for (final lane in _channels)
       lane: [
         for (final stop in gradient.stops)
-          ScalarKey(
+          CurveKey(
             stop.t,
             _channel(stop, lane),
             interp: AnimationKeyInterp.linear,
@@ -541,7 +546,7 @@ class GradientCurveSource implements CurveGraphSource {
   };
 
   /// Linear sample of [keys] at [t], clamped at both ends.
-  double _sample(List<ScalarKey> keys, double t) {
+  double _sample(List<CurveKey> keys, double t) {
     if (keys.isEmpty) return 0;
     if (t <= keys.first.t) return keys.first.v;
     if (t >= keys.last.t) return keys.last.v;
@@ -557,7 +562,7 @@ class GradientCurveSource implements CurveGraphSource {
   }
 
   @override
-  Future<void> commit(String lane, List<ScalarKey> keys) async {
+  Future<void> commit(String lane, List<CurveKey> keys) async {
     final current = lanes();
     current[lane] = List.of(keys)..sort((a, b) => a.t.compareTo(b.t));
     final times = <double>{
@@ -595,7 +600,7 @@ Future<void> showGradientGraph(
       content: SizedBox(
         width: 560,
         height: 360,
-        child: AnimationCurveEditor(source: source, snapFps: 0),
+        child: AnimationCurveEditor(source: source),
       ),
       actions: [
         TextButton(

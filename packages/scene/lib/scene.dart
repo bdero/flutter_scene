@@ -35,6 +35,7 @@ export 'src/specs.dart'
         EnvironmentSkySpec,
         EnvironmentSpec,
         FmatSkySpec,
+        FrameRate,
         GeometryResource,
         GradientSkySpec,
         IcosphereGeometrySpec,

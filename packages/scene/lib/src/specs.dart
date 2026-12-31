@@ -1334,15 +1334,99 @@ enum AnimationKeyInterp {
   bezier,
 }
 
-/// A bezier handle on an authored key, as a (dt, dv) offset from the key.
-/// In-handles point backward in time (negative dt), out-handles forward.
+/// A frame rate as a ratio of whole numbers, so a rate such as 30000/1001
+/// stays exact.
+///
+/// A clip's rate is its authoring grid, the finest step a key or an event
+/// can sit on. It is not a playback rate, since playback samples the curves
+/// at whatever rate the display runs.
+/// {@category Documents}
+class FrameRate {
+  /// Creates a rate of [numerator]/[denominator] frames a second.
+  const FrameRate(this.numerator, [this.denominator = 1])
+    : assert(numerator > 0),
+      assert(denominator > 0);
+
+  /// 60 frames a second, the default grid.
+  static const FrameRate fps60 = FrameRate(60);
+
+  /// Frames per [denominator] seconds.
+  final int numerator;
+
+  /// Seconds per [numerator] frames.
+  final int denominator;
+
+  /// The rate as a number of frames a second.
+  double get framesPerSecond => numerator / denominator;
+
+  /// The time of [frame] in seconds. A fractional frame is allowed.
+  double secondsAt(num frame) => frame * denominator / numerator;
+
+  /// The position of [seconds] in frames, fractional between frames.
+  double frameAt(double seconds) => seconds * numerator / denominator;
+
+  /// The whole frame nearest to [seconds].
+  int nearestFrame(double seconds) => frameAt(seconds).round();
+
+  /// Whether [seconds] sits on a whole frame, within [tolerance] frames.
+  bool isOnGrid(double seconds, {double tolerance = 0.01}) {
+    final frame = frameAt(seconds);
+    return (frame - frame.roundToDouble()).abs() <= tolerance;
+  }
+
+  /// The rates [fitting] tries, the default first.
+  static const List<FrameRate> common = [
+    fps60,
+    FrameRate(24),
+    FrameRate(25),
+    FrameRate(48),
+    FrameRate(50),
+    FrameRate(120),
+    FrameRate(240),
+    FrameRate(24000, 1001),
+    FrameRate(30000, 1001),
+    FrameRate(60000, 1001),
+  ];
+
+  /// The first of [common] whose grid holds every one of [seconds], or null
+  /// when none does or there are no times to go by.
+  static FrameRate? fitting(
+    Iterable<double> seconds, {
+    double tolerance = 0.01,
+  }) {
+    if (seconds.isEmpty) return null;
+    for (final rate in common) {
+      if (seconds.every((t) => rate.isOnGrid(t, tolerance: tolerance))) {
+        return rate;
+      }
+    }
+    return null;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is FrameRate &&
+      other.numerator == numerator &&
+      other.denominator == denominator;
+
+  @override
+  int get hashCode => Object.hash(numerator, denominator);
+
+  @override
+  String toString() =>
+      denominator == 1 ? '$numerator' : '$numerator/$denominator';
+}
+
+/// A bezier handle on an authored key, as a (df, dv) offset from the key.
+/// In-handles point backward in time (negative df), out-handles forward.
 /// {@category Documents}
 class KeyTangent {
   /// Creates a tangent handle offset.
-  const KeyTangent(this.dt, this.dv);
+  const KeyTangent(this.df, this.dv);
 
-  /// Time offset from the key, in seconds.
-  final double dt;
+  /// Time offset from the key in frames. A handle shapes the curve and is
+  /// not a position on the grid, so it may be fractional.
+  final double df;
 
   /// Value offset from the key.
   final double dv;
@@ -1351,17 +1435,17 @@ class KeyTangent {
 /// One authored key on a scalar curve lane.
 /// {@category Documents}
 class ScalarKey {
-  /// Creates a scalar key at time [t].
+  /// Creates a scalar key at [frame].
   ScalarKey(
-    this.t,
+    this.frame,
     this.v, {
     this.interp = AnimationKeyInterp.autoClamped,
     this.inTangent,
     this.outTangent,
   });
 
-  /// Key time in seconds.
-  final double t;
+  /// The key's frame on the clip's grid.
+  final int frame;
 
   /// The key's value.
   final double v;
@@ -1382,17 +1466,17 @@ class ScalarKey {
 /// (0..1), not per-component curves.
 /// {@category Documents}
 class RotationKey {
-  /// Creates a rotation key at time [t].
+  /// Creates a rotation key at [frame].
   RotationKey(
-    this.t,
+    this.frame,
     this.q, {
     this.interp = AnimationKeyInterp.autoClamped,
     this.inTangent,
     this.outTangent,
   });
 
-  /// Key time in seconds.
-  final double t;
+  /// The key's frame on the clip's grid.
+  final int frame;
 
   /// The key's rotation.
   final Quaternion q;
@@ -1411,13 +1495,13 @@ class RotationKey {
 /// integers, strings, enums, resource references).
 /// {@category Documents}
 class DiscreteKey {
-  /// Creates a discrete key at time [t].
-  DiscreteKey(this.t, this.value);
+  /// Creates a discrete key at [frame].
+  DiscreteKey(this.frame, this.value);
 
-  /// Key time in seconds.
-  final double t;
+  /// The key's frame on the clip's grid.
+  final int frame;
 
-  /// The value that takes effect at [t].
+  /// The value that takes effect at [frame].
   final PropertyValue value;
 }
 
@@ -1554,17 +1638,36 @@ class AnimationTrackSpec {
 
   /// Whether the editor refuses key edits on this track (authoring flag).
   final bool locked;
+
+  /// A copy with the given fields replaced. [clearTarget] drops the id
+  /// binding, leaving the name path.
+  AnimationTrackSpec copyWith({
+    LocalId? target,
+    bool clearTarget = false,
+    String? targetPath,
+    String? property,
+    AnimationTrackData? data,
+    bool? muted,
+    bool? locked,
+  }) => AnimationTrackSpec(
+    target: clearTarget ? null : (target ?? this.target),
+    targetPath: targetPath ?? this.targetPath,
+    property: property ?? this.property,
+    data: data ?? this.data,
+    muted: muted ?? this.muted,
+    locked: locked ?? this.locked,
+  );
 }
 
 /// A named event marker on a clip's timeline. Runtime players surface these
 /// as data events by [name]; nothing is ever invoked by the document.
 /// {@category Documents}
 class AnimationEventKey {
-  /// Creates an event marker at time [t].
-  AnimationEventKey(this.t, this.name, {this.payload});
+  /// Creates an event marker at [frame].
+  AnimationEventKey(this.frame, this.name, {this.payload});
 
-  /// Event time in seconds.
-  final double t;
+  /// The event's frame on the clip's grid.
+  final int frame;
 
   /// The event name.
   final String name;
@@ -1596,6 +1699,7 @@ class AnimationClipResource extends ResourceSpec {
   AnimationClipResource(
     super.id, {
     this.name = '',
+    this.frameRate = FrameRate.fps60,
     this.duration,
     this.loop = AnimationLoopMode.loop,
     List<AnimationTrackSpec>? tracks,
@@ -1606,8 +1710,16 @@ class AnimationClipResource extends ResourceSpec {
   /// The clip's display name (also its sub-asset address in a library file).
   final String name;
 
-  /// Authored length in seconds; null derives the length from the last key.
-  final double? duration;
+  /// The grid authored keys, events and [duration] are counted on. Sampled
+  /// tracks keep their own times in seconds.
+  final FrameRate frameRate;
+
+  /// Authored length in frames; null derives the length from the last key.
+  final int? duration;
+
+  /// [duration] in seconds, or null when the length is derived.
+  double? get durationSeconds =>
+      duration == null ? null : frameRate.secondsAt(duration!);
 
   /// The clip's default loop mode.
   final AnimationLoopMode loop;
@@ -1617,6 +1729,27 @@ class AnimationClipResource extends ResourceSpec {
 
   /// Named event markers, sorted by time.
   final List<AnimationEventKey> events;
+
+  /// A copy with the given fields replaced. [clearDuration] returns the
+  /// length to being derived from the last key.
+  AnimationClipResource copyWith({
+    LocalId? id,
+    String? name,
+    FrameRate? frameRate,
+    int? duration,
+    bool clearDuration = false,
+    AnimationLoopMode? loop,
+    List<AnimationTrackSpec>? tracks,
+    List<AnimationEventKey>? events,
+  }) => AnimationClipResource(
+    id ?? this.id,
+    name: name ?? this.name,
+    frameRate: frameRate ?? this.frameRate,
+    duration: clearDuration ? null : (duration ?? this.duration),
+    loop: loop ?? this.loop,
+    tracks: tracks ?? List.of(this.tracks),
+    events: events ?? List.of(this.events),
+  );
 }
 
 /// A typed input of an animation state machine.
@@ -1807,11 +1940,12 @@ AnimationClipResource remapAnimationClip(
   return AnimationClipResource(
     remap(clip.id),
     name: clip.name,
+    frameRate: clip.frameRate,
     duration: clip.duration,
     loop: clip.loop,
     events: [
       for (final e in clip.events)
-        AnimationEventKey(e.t, e.name, payload: e.payload),
+        AnimationEventKey(e.frame, e.name, payload: e.payload),
     ],
     tracks: [
       for (final t in clip.tracks)
@@ -1850,7 +1984,7 @@ AnimationClipResource remapAnimationClip(
                     DiscreteCurveLane(:final keys) => DiscreteCurveLane(
                       keys: [
                         for (final k in keys)
-                          DiscreteKey(k.t, remapValue(k.value)),
+                          DiscreteKey(k.frame, remapValue(k.value)),
                       ],
                     ),
                   },
