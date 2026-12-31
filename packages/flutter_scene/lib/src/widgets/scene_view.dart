@@ -18,8 +18,8 @@ import 'package:scene3d/src/canvas/canvas_shaders.dart'
     show retryFailedCanvasShaderLibrary;
 import 'package:scene3d/src/material/physical_material_variant.dart'
     show retryFailedPhysicalMaterialResources;
-import 'package:scene3d/src/material/parallax_shaders.dart'
-    show retryFailedParallaxShaderLibrary;
+import 'package:scene3d/src/material/on_demand_shader_bundle.dart'
+    show OnDemandShaderBundle;
 import 'package:scene3d/src/node.dart';
 import 'package:scene3d/src/tone_mapping.dart';
 import 'package:flutter_scene/src/widgets/declarative.dart';
@@ -939,7 +939,7 @@ class _SceneViewState extends State<SceneView>
     if (!mounted || _loadError == null) return;
     setState(() => _loadError = null);
     retryFailedPhysicalMaterialResources();
-    retryFailedParallaxShaderLibrary();
+    OnDemandShaderBundle.retryFailed();
     retryFailedCanvasShaderLibrary();
     _startRevealWatch();
   }
