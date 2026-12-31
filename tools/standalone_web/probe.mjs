@@ -9,6 +9,7 @@
 //       [--runs <count>] [--exclude <regex>] [--include <regex>] [--summary]
 //       [--without-webgpu api|adapter] [--status <text>]
 //       [--profile <out.cpuprofile>] [--startup-profile <out.cpuprofile>]
+//       [--cpu <slowdown factor>]
 //       [--chrome <binary>] [--flag=--some-chrome-flag ...]
 //
 // The page reports progress through `data-scene` on its root element. The
@@ -521,6 +522,8 @@ try {
     await session.send('Emulation.setDeviceMetricsOverride', {
       width: +args.width, height: +args.height, deviceScaleFactor: +(args.scale ?? 1), mobile: false,
     });
+    // --cpu <rate> slows the main thread by that factor, for a phone's pace.
+    if (args.cpu) await session.send('Emulation.setCPUThrottlingRate', { rate: +args.cpu });
     if (args.throttle) {
       // --throttle <megabits per second>:<latency ms>
       const [megabits, latency] = args.throttle.split(':').map(Number);

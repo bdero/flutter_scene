@@ -16,6 +16,7 @@ import 'package:scene_core/src/base/foundation.dart';
 
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/texture/basisu/basis_ktx2.dart';
+import 'package:scene3d/src/texture/basisu/basis_ktx2_task.dart';
 import 'package:scene3d/src/texture/basisu/etc1s_targets.dart';
 import 'package:scene3d/src/texture/compressed_texture.dart';
 import 'package:scene3d/src/texture/ktx2/dfd.dart';
@@ -24,6 +25,7 @@ import 'package:scene3d/src/texture/ktx2_image.dart';
 import 'package:scene3d/src/texture/mipmap.dart';
 import 'package:scene3d/src/texture/texture2d.dart';
 import 'package:scene3d/src/texture/web_time_slicer.dart';
+import 'package:scene3d/src/workers/decode_task.dart';
 
 /// One decode request: a standard KTX2 file plus the mip downsample content
 /// for a base-only file whose chain the engine generates.
@@ -125,7 +127,19 @@ Future<List<Texture2D?>> loadStandardKtx2Batch(
   final mips = uploadableMipChains;
   final support = currentCompressionSupport();
   final List<StandardKtx2Decoded> decoded;
-  if (kIsWeb) {
+  if (kIsWeb && decodeWorkersEnabled) {
+    // One task a file, so the batch spreads across the workers.
+    decoded = await Future.wait([
+      for (final request in requests)
+        runDecodeTask(const StandardKtx2Task(), (
+          request: request,
+          mips: mips,
+          support: support,
+          maxSize: maxSize,
+          maxMipLevels: null,
+        )),
+    ]);
+  } else if (kIsWeb) {
     decoded = [
       for (final request in requests)
         await webTimeSlicer.run(

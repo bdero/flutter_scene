@@ -24,6 +24,7 @@ import '../material/material.dart';
 import '../material/unlit_material.dart';
 import '../mesh.dart';
 import '../node.dart';
+import '../workers/decode_task.dart';
 import '../skin.dart';
 import '../texture/texture2d.dart';
 import 'animation_builder.dart';
@@ -78,6 +79,12 @@ Future<Node> importGlb(
   return _importNormalized(
     normalized,
     resolveUri,
+    // A file whose one buffer is its own binary chunk reads the same from
+    // its stored JSON as from the normalized document.
+    storedJson:
+        doc.buffers.length <= 1 && doc.buffers.every((b) => b.uri == null)
+        ? container.jsonBytes
+        : null,
     resolveTexture: resolveTexture,
     onWarning: onWarning,
     maxTextureSize: maxTextureSize,
@@ -91,6 +98,7 @@ Future<Node> importGlb(
 Future<Node> _importNormalized(
   ({GltfDocument doc, Uint8List bufferData}) normalized,
   GltfResourceResolver? resolveUri, {
+  Uint8List? storedJson,
   required GltfTextureResolver? resolveTexture,
   required GltfWarningCallback? onWarning,
   required int? maxTextureSize,
@@ -99,8 +107,33 @@ Future<Node> _importNormalized(
 }) async {
   token?.throwIfCancelled();
   progress?.call(const LoadProgress(LoadStage.geometry));
-  final gltf = decodeMeshoptBufferViews(normalized.doc, normalized.bufferData);
-  final packed = await _packPrimitives(gltf.doc, gltf.bufferData);
+  final ({GltfDocument doc, Uint8List bufferData}) gltf;
+  final PackedGltfDocument packed;
+  if (storedJson != null) {
+    // Parsing again, meshopt, Draco and packing all happen off this thread.
+    final result = await runDecodeTask(const GltfPackTask(), (
+      json: storedJson,
+      bufferData: normalized.bufferData,
+    ), debugLabel: 'gltfPack');
+    packed = result.packed;
+    final decoded = result.decoded;
+    gltf = decoded == null
+        ? normalized
+        : (
+            doc: normalized.doc.copyWith(bufferViews: decoded.bufferViews),
+            bufferData: decoded.bufferData,
+          );
+  } else {
+    // TODO(decode-worker-multibuffer): a document with external buffers
+    // packs through a plain compute call, which is this thread on the web.
+    // Send the rebased buffer views with the request so it can use the
+    // worker pool too.
+    gltf = decodeMeshoptBufferViews(normalized.doc, normalized.bufferData);
+    packed = await compute(_packDocument, (
+      doc: gltf.doc,
+      bufferData: gltf.bufferData,
+    ));
+  }
   token?.throwIfCancelled();
   final root = await _buildScene(
     gltf.doc,
@@ -187,94 +220,17 @@ void _deliverWarnings(GltfDocument doc, GltfWarningCallback? onWarning) {
   }
 }
 
-/// Packs every mesh primitive's vertex/index data on a background isolate,
-/// off the UI thread, so a large model does not stall the app while it loads.
-///
-/// Returns the packed primitives indexed `[meshIndex][primitiveIndex]`, with a
-/// null entry for each non-triangle primitive (skipped, see [_populateNode]),
-/// and the pose bounds of each skinned node's primitives
-/// ([skinnedPoseBounds]).
-/// The GPU upload of these buffers still happens on the raster thread, in
-/// [geometryFromPacked]; only the pure-data packing moves off it. On the web,
-/// where [compute] runs inline, this is a no-op indirection.
-///
-/// TODO(runtime-import-offload): the JSON parse and the skin/animation accessor
-/// decode still run on the calling thread. They are small next to vertex
-/// packing, but could also move onto the isolate (parse from raw bytes there,
-/// return the packed skins/animations too) to fully offload a heavy import.
-typedef _PackedPrimitiveVariants = ({
-  PackedPrimitive unskinned,
-  PackedPrimitive skinned,
-});
-
-typedef _PackedDocument = ({
-  List<List<_PackedPrimitiveVariants?>> primitives,
-  Map<int, List<Aabb3?>> skinnedBounds,
-});
-
-Future<_PackedDocument> _packPrimitives(
-  GltfDocument doc,
-  Uint8List bufferData,
-) => compute(_packPrimitivesIsolate, (doc: doc, bufferData: bufferData));
-
-// Top-level so it can run on a background isolate. Packs each primitive with
-// the shared [packGltfPrimitive]; non-triangle topologies pack to null.
-_PackedDocument _packPrimitivesIsolate(
+// Top-level so it can run on a background isolate.
+PackedGltfDocument _packDocument(
   ({GltfDocument doc, Uint8List bufferData}) input,
-) {
-  final doc = input.doc;
-  final skinnedMeshes = <int>{};
-  final unskinnedMeshes = <int>{};
-  for (final node in doc.nodes) {
-    final mesh = node.mesh;
-    if (mesh == null) continue;
-    final unskinned = node.skin == null || node.instancing != null;
-    (unskinned ? unskinnedMeshes : skinnedMeshes).add(mesh);
-  }
-
-  _PackedPrimitiveVariants pack(int meshIndex, GltfMeshPrimitive primitive) {
-    PackedPrimitive run(bool includeSkinning) => packGltfPrimitive(
-      primitive: primitive,
-      accessors: doc.accessors,
-      bufferViews: doc.bufferViews,
-      bufferData: input.bufferData,
-      includeSkinning: includeSkinning,
-    );
-    final carriesSkinning =
-        primitive.attributes.containsKey('JOINTS_0') &&
-        primitive.attributes.containsKey('WEIGHTS_0');
-    if (carriesSkinning && skinnedMeshes.contains(meshIndex)) {
-      final skinned = run(true);
-      if (!unskinnedMeshes.contains(meshIndex)) {
-        return (unskinned: skinned, skinned: skinned);
-      }
-      return (unskinned: run(false), skinned: skinned);
-    }
-    final unskinned = run(false);
-    return (unskinned: unskinned, skinned: unskinned);
-  }
-
-  for (final mesh in doc.meshes) {
-    validateMorphTargetConsistency(mesh);
-  }
-  return (
-    primitives: [
-      for (var meshIndex = 0; meshIndex < doc.meshes.length; meshIndex++)
-        [
-          for (final p in doc.meshes[meshIndex].primitives)
-            if (p.mode != 4) null else pack(meshIndex, p),
-        ],
-    ],
-    skinnedBounds: skinnedPoseBounds(doc, input.bufferData),
-  );
-}
+) => packGltfDocument(input.doc, input.bufferData);
 
 /// Builds the [Node] tree from a parsed document, its resolved buffer, and its
 /// pre-packed primitives. Shared by the GLB and multi-file glTF entry points.
 Future<Node> _buildScene(
   GltfDocument doc,
   Uint8List bufferData,
-  _PackedDocument packed,
+  PackedGltfDocument packed,
   GltfResourceResolver? resolveUri, {
   GltfTextureResolver? resolveTexture,
   GltfWarningCallback? onWarning,
@@ -428,7 +384,7 @@ void _populateNode({
   required GltfNode gltfNode,
   required Float32List? instances,
   required GltfDocument doc,
-  required _PackedDocument packed,
+  required PackedGltfDocument packed,
   required _SharedGeometries geometries,
   required List<Node> engineNodes,
   required List<Material> materials,
@@ -555,7 +511,7 @@ class _SharedGeometries {
   _SharedGeometries(this._doc, this._packed);
 
   final GltfDocument _doc;
-  final _PackedDocument _packed;
+  final PackedGltfDocument _packed;
   final Map<PackedPrimitive, Geometry> _geometries = Map.identity();
   Map<int, List<int>>? _skinnedUsers;
 
@@ -729,6 +685,13 @@ Future<({GltfDocument doc, Uint8List bufferData})> _normalizeBuffers(
   if (doc.buffers.isEmpty) {
     return (doc: doc, bufferData: glbBinaryChunk);
   }
+  // A file whose one buffer is its own binary chunk needs no rebasing, and
+  // skipping it saves two copies of the buffer.
+  if (doc.buffers.length == 1 &&
+      doc.buffers.single.uri == null &&
+      glbBinaryChunk.isNotEmpty) {
+    return (doc: doc, bufferData: glbBinaryChunk);
+  }
 
   final blob = BytesBuilder();
   void padTo4() {
@@ -764,24 +727,7 @@ Future<({GltfDocument doc, Uint8List bufferData})> _normalizeBuffers(
       ),
   ];
 
-  final normalized = GltfDocument(
-    scene: doc.scene,
-    scenes: doc.scenes,
-    nodes: doc.nodes,
-    meshes: doc.meshes,
-    accessors: doc.accessors,
-    bufferViews: bufferViews,
-    buffers: doc.buffers,
-    materials: doc.materials,
-    textures: doc.textures,
-    images: doc.images,
-    samplers: doc.samplers,
-    skins: doc.skins,
-    animations: doc.animations,
-    lights: doc.lights,
-    materialsVariants: doc.materialsVariants,
-    warnings: doc.warnings,
-  );
+  final normalized = doc.copyWith(bufferViews: bufferViews);
   return (doc: normalized, bufferData: blob.toBytes());
 }
 

@@ -11,3 +11,4 @@ web/*.dart.js*
 web/*.wasm*
 web/*.mjs
 web/*.support.js
+web/*.glb

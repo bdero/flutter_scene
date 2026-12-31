@@ -416,6 +416,22 @@ jobs:
           --gzip --runs 3 --throttle 10:40
           --exclude 'flutter_logo|scene\.'
           ${{ matrix.chrome }}
+      # A model imported at run time with its decode work in web workers. The
+      # page fails when the pool does not start, so this covers the worker
+      # script, its messages, and the import that reads its results.
+      - name: Compile the decode worker and the loading page
+        if: matrix.backend == 'webgl2'
+        working-directory: examples/web_standalone
+        run: |
+          dart run scene3d:decode_worker --output web/decode_worker.dart.js
+          dart compile js -O2 -Ddart.vm.product=true -o web/load.dart.js web/load.dart
+          cp assets_src/dash.glb web/dash.glb
+      - name: Load a model through the decode workers
+        if: matrix.backend == 'webgl2'
+        run: >-
+          node tools/standalone_web/probe.mjs --summary
+          --root examples/web_standalone/web --path '/load.html?workers=1'
+          --min-colors 200 ${{ matrix.chrome }}
       - name: Upload the frames
         if: always()
         uses: actions/upload-artifact@v7
