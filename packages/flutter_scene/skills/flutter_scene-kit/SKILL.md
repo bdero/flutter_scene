@@ -1,7 +1,7 @@
 ---
 name: flutter_scene-kit
-version: 9
-description: Build interactive 3D gameplay, character controllers, camera rigs, dynamic day/night cycles, water surfaces, audio, pooling, and debug overlays in flutter_scene. Use when creating game mechanics, camera controls, NPC behaviors, atmospheric environments, or diagnostic HUDs.
+version: 10
+description: Build interactive 3D gameplay, character controllers, camera rigs, dynamic day/night cycles, water surfaces, audio, pooling, motion (easing, springs, timelines), and debug overlays in flutter_scene. Use when creating game mechanics, animating titles, scores or hits, camera controls, NPC behaviors, atmospheric environments, or diagnostic HUDs.
 ---
 
 # Gameplay, camera, and atmosphere kit in flutter_scene
@@ -62,6 +62,91 @@ shake.addTrauma(0.6);
 // Inside game loop
 final offset = shake.update(deltaSeconds);
 cameraNode.localTransform = baseTransform * offset.toMatrix4();
+```
+
+## Motion
+
+Easing, springs and choreography that advance from the delta you pass them, so they follow scene time, slow motion and the debug clock. Do not write an ease function, a decay timer or a list of timestamps by hand. Pick by what drives the motion:
+
+- A reaction to something that can change at any time (squash, camera follow, a score pop) is a `Spring`.
+- A move with a known length is an `Ease` curve over its progress.
+- Several moves in order (title reveals, combos, level intros) are a `Timeline`.
+- Idle imperfection (sway, flicker, breathing) is a `Wiggle`.
+
+### Springs
+
+Move `target` whenever you like and the value follows without losing its velocity. `response` is roughly the seconds it takes to arrive. A `dampingRatio` of 1 never overshoots, and 0.3 to 0.6 is lively. `Spring2`, `Spring3` and `SpringRotation` work the same way and reuse their own vectors, so copy `value` to keep it.
+
+```dart
+final squash = Spring.withResponse(response: 0.3, dampingRatio: 0.4, value: 1);
+final follow = Spring3.withResponse(response: 0.6);
+
+// On landing, a kick the spring absorbs.
+squash.impulse(-6);
+
+// Per frame.
+final y = squash.update(deltaSeconds);
+hero.scale = vm.Vector3(2 - y, y, 2 - y);
+follow.target.setFrom(hero.position);
+cameraRig.position = follow.update(deltaSeconds);
+```
+
+### Timelines
+
+Build with a cascade. A `start` counts from the beginning of the timeline, and a piece with no `start` is appended after everything so far. Everything is posed at its start on the first update, so staggered letters stay hidden until their turn.
+
+```dart
+final intro = Timeline()
+  ..stagger(
+    letters.length,
+    0.05,
+    (i, t) => letters[i].scale = vm.Vector3.all(t),
+    duration: 0.5,
+    ease: Ease.outBack,
+  )
+  ..tweenVector3(
+    start: 0.2,
+    duration: 1.2,
+    from: vm.Vector3(0, 6, 12),
+    to: vm.Vector3(0, 2, 6),
+    ease: Ease.inOutCubic,
+    onUpdate: (position) => cameraRig.position = position,
+  )
+  ..wait(0.3)
+  ..then(startGame);
+
+final motion = TimelineComponent([intro]);
+scene.root.addComponent(motion);
+intro.play();
+
+// One-shots are dropped once they complete.
+motion.play(
+  Timeline()..tweenDouble(
+    duration: 0.4,
+    from: 3,
+    to: 1,
+    ease: Ease.outExpo,
+    onUpdate: (glow) => bloomBoost = glow,
+  ),
+);
+```
+
+`at(time, callback)` fires a sound or effect on a beat, `label` and `timeOf` name one, and `add` nests a whole timeline. `replay()` retriggers, `seek(time)` jumps either way without firing callbacks, and pausing inside a callback holds there until `play()`.
+
+### Curves and helpers
+
+`Ease` has `in`, `out` and `inOut` forms of `Quad`, `Cubic`, `Quart`, `Quint`, `Expo`, `Sine`, `Circ` and `Back`, plus `linear`, `smooth`, `outElastic` and `outBounce`. `Ease.outBackBy`, `Ease.cubicBezier`, `Ease.steps`, `Ease.reversed`, `Ease.mirrored` and `Ease.chain` build new ones, so keep the result in a field rather than building it each frame.
+
+```dart
+final sway = Wiggle(seed: 3, frequency: 0.6, amplitude: 0.05);
+final roll = sway.update(deltaSeconds);
+
+// Halves the distance every 0.2 seconds at any frame rate.
+zoom = damp(zoom, targetZoom, 0.2, deltaSeconds);
+heading = dampAngle(heading, targetHeading, 0.1, deltaSeconds);
+
+final heat = remap(speed, 8, 20, 0, 1, clamp: true);
+final fog = smoothstep(10, 40, distance);
 ```
 
 ## Character movement and steering

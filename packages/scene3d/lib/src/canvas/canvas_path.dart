@@ -109,6 +109,90 @@ final class CanvasPath {
     _to(x3, y3);
   }
 
+  /// Adds the arc of the ellipse inside [oval] that begins at [startAngle] and
+  /// turns by [sweepAngle], in radians clockwise on screen from the positive x
+  /// axis.
+  ///
+  /// The arc is exact, built from conics. A negative sweep turns the other
+  /// way, and one past a full turn traces the ellipse again. A line first joins
+  /// the current point to the arc's start, unless the path is empty or the two
+  /// already meet. With [forceMoveTo] the arc begins a new contour instead.
+  void arcTo(
+    Rect2D oval,
+    double startAngle,
+    double sweepAngle, {
+    bool forceMoveTo = false,
+  }) {
+    final cx = (oval.left + oval.right) / 2, cy = (oval.top + oval.bottom) / 2;
+    final rx = oval.width / 2, ry = oval.height / 2;
+    final x = cx + rx * math.cos(startAngle);
+    final y = cy + ry * math.sin(startAngle);
+    if (forceMoveTo || (!_open && isEmpty)) {
+      moveTo(x, y);
+    } else {
+      final near = 1e-6 * math.max(rx.abs(), ry.abs());
+      final meets = (x - _x).abs() <= near && (y - _y).abs() <= near;
+      if (!meets) lineTo(x, y);
+    }
+    if (sweepAngle == 0 || (rx == 0 && ry == 0)) return;
+
+    // Quarter turns at most, forgiving the rounding of a sum of angles.
+    final turns = sweepAngle.abs() / (math.pi / 2);
+    final count = math.max(1, (turns - 1e-9).ceil());
+    final half = sweepAngle / count / 2;
+    final weight = math.cos(half);
+    for (var i = 0; i < count; i++) {
+      final middle = startAngle + (2 * i + 1) * half;
+      final last = i == count - 1;
+      final end = startAngle + (last ? sweepAngle : (2 * i + 2) * half);
+      // A whole number of turns ends on the very point it began at.
+      final whole = last && sweepAngle % (2 * math.pi) == 0;
+      conicTo(
+        cx + rx * math.cos(middle) / weight,
+        cy + ry * math.sin(middle) / weight,
+        whole ? x : cx + rx * math.cos(end),
+        whole ? y : cy + ry * math.sin(end),
+        weight,
+      );
+    }
+  }
+
+  /// Adds the arc [arcTo] describes as a contour of its own, open for a stroke
+  /// to cap.
+  ///
+  /// A full turn or more adds the whole ellipse once, closed, so a progress
+  /// ring joins up without a seam. No sweep adds nothing.
+  void addArc(Rect2D oval, double startAngle, double sweepAngle) {
+    if (sweepAngle == 0) return;
+    const turn = 2 * math.pi;
+    final full = sweepAngle.abs() >= turn;
+    arcTo(
+      oval,
+      startAngle,
+      full ? turn * sweepAngle.sign : sweepAngle,
+      forceMoveTo: true,
+    );
+    if (full) close();
+  }
+
+  /// Adds the ellipse inside [oval] as a closed contour, clockwise from its
+  /// rightmost point.
+  void addOval(Rect2D oval) {
+    final cx = (oval.left + oval.right) / 2, cy = (oval.top + oval.bottom) / 2;
+    const w = math.sqrt1_2;
+    moveTo(oval.right, cy);
+    conicTo(oval.right, oval.bottom, cx, oval.bottom, w);
+    conicTo(oval.left, oval.bottom, oval.left, cy, w);
+    conicTo(oval.left, oval.top, cx, oval.top, w);
+    conicTo(oval.right, oval.top, oval.right, cy, w);
+    close();
+  }
+
+  /// Adds a circle of [radius] around ([x], [y]) as a closed contour,
+  /// clockwise from its rightmost point.
+  void addCircle(double x, double y, double radius) =>
+      addOval(Rect2D.fromLTRB(x - radius, y - radius, x + radius, y + radius));
+
   /// Closes the current contour with a line back to its start.
   void close() {
     if (!_open) return;
