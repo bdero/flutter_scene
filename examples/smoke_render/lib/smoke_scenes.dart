@@ -277,6 +277,81 @@ GaussianSplats _splatCloud() {
   return GaussianSplats.fromData(data);
 }
 
+/// A sphere shell of points, hue turning with height, sorted into chunks
+/// small enough that the scene draws several.
+PointCloud _pointShell() {
+  const count = 6000;
+  final rng = math.Random(20261231);
+  final positions = Float32List(count * 3);
+  final colors = Uint8List(count * 3);
+  for (var i = 0; i < count; i++) {
+    final theta = rng.nextDouble() * 2 * math.pi;
+    final phi = math.acos(2 * rng.nextDouble() - 1);
+    final p = i * 3;
+    positions[p] = 0.9 * math.sin(phi) * math.cos(theta);
+    positions[p + 1] = 0.9 * math.cos(phi);
+    positions[p + 2] = 0.9 * math.sin(phi) * math.sin(theta);
+    final h = (positions[p + 1] + 0.9) / 1.8;
+    colors[p] = (255 * (0.5 + 0.5 * math.cos(6.28318 * h))).round();
+    colors[p + 1] = (255 * (0.5 + 0.5 * math.cos(6.28318 * (h + 0.33))))
+        .round();
+    colors[p + 2] = (255 * (0.5 + 0.5 * math.cos(6.28318 * (h + 0.66))))
+        .round();
+  }
+  return PointCloud.organized(
+    positions: positions,
+    colors: colors,
+    chunkSize: 1024,
+  );
+}
+
+/// Points on a circle of [radius] at height [y], with no colors of their
+/// own.
+PointCloud _pointRing(int count, double radius, double y) {
+  final positions = Float32List(count * 3);
+  for (var i = 0; i < count; i++) {
+    final a = i / count * 2 * math.pi;
+    positions[i * 3] = radius * math.cos(a);
+    positions[i * 3 + 1] = y;
+    positions[i * 3 + 2] = radius * math.sin(a);
+  }
+  return PointCloud.fromArrays(positions: positions);
+}
+
+/// A plus sign on a clear ground, for a sprite that cuts out.
+Texture2D _plusSprite() {
+  const size = 16;
+  final pixels = Uint8List(size * size * 4);
+  for (var y = 0; y < size; y++) {
+    for (var x = 0; x < size; x++) {
+      final arm = (x >= 6 && x < 10) || (y >= 6 && y < 10);
+      final o = (y * size + x) * 4;
+      pixels[o] = 255;
+      pixels[o + 1] = 255;
+      pixels[o + 2] = 255;
+      pixels[o + 3] = arm ? 255 : 0;
+    }
+  }
+  return Texture2D.fromPixels(pixels, size, size);
+}
+
+/// The same splat shell in each format `assets_gen/make_splat_formats.py`
+/// writes, loaded by [loadSmokeSplatFormats].
+List<GaussianSplats>? _splatFormats;
+
+/// Loads the splat_formats scene's files. Call before pumping it.
+Future<void> loadSmokeSplatFormats() async {
+  _splatFormats ??= await Future.wait([
+    for (final name in const [
+      'shell.spz',
+      'shell.compressed.ply',
+      'shell.sog',
+      'shell.glb',
+    ])
+      GaussianSplats.fromAsset('assets/splats/$name'),
+  ]);
+}
+
 /// Custom-material assets pre-loaded by [loadSmokeMaterials], so the
 /// synchronous [SmokeScene] setup closures can build a [FmatMaterial].
 gpu.ShaderLibrary? _materialsLibrary;
@@ -3295,6 +3370,76 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
     scene.add(Node()..addComponent(splats));
     return (scene: scene, camera: _camera());
   }),
+  // The same shell of splats loaded from SPZ, compressed PLY, SOG and glTF
+  // files, one in each quarter of the frame around a cuboid that sorts
+  // against them. The four should look alike; a decoder that misreads its
+  // format draws the odd one out.
+  SmokeScene('splat_formats', () {
+    final scene = Scene();
+    scene.add(
+      _cuboid(vm.Vector4(0.85, 0.75, 0.20, 1.0), 0.1, 0.5)
+        ..localTransform = vm.Matrix4.diagonal3Values(0.45, 0.45, 0.45),
+    );
+    const offsets = [
+      (-0.85, 0.75),
+      (0.85, 0.75),
+      (-0.85, -0.75),
+      (0.85, -0.75),
+    ];
+    // Laid out across the camera's view plane, so no shell hides another.
+    final camera = _camera();
+    final forward = (camera.target - camera.position).normalized();
+    final right = forward.cross(vm.Vector3(0, 1, 0))..normalize();
+    final up = right.cross(forward);
+    for (var i = 0; i < offsets.length; i++) {
+      final (x, y) = offsets[i];
+      scene.add(
+        Node(localTransform: vm.Matrix4.translation(right * x + up * y))
+          ..addComponent(SplatComponent(_splatFormats![i])),
+      );
+    }
+    return (scene: scene, camera: camera);
+  }, preload: loadSmokeSplatFormats),
+  // Point clouds drawn as instanced quads: a shell of colored discs sized in
+  // pixels and cut into several chunks, a ring of squares sized in world
+  // units, and a ring of sprites cut out by their image, around a cuboid
+  // they sort against through the depth buffer. Eye-dome lighting shades the
+  // lot from the depth the points write, so the scene also covers the points
+  // depth fragments and a post effect that reads depth.
+  SmokeScene('points', () {
+    final scene = Scene();
+    scene.add(
+      _cuboid(vm.Vector4(0.85, 0.75, 0.20, 1.0), 0.1, 0.5)
+        ..localTransform = vm.Matrix4.diagonal3Values(0.7, 0.7, 0.7),
+    );
+    scene.add(Node()..addComponent(PointsComponent(_pointShell())..size = 6.0));
+    scene.add(
+      Node()..addComponent(
+        PointsComponent(
+            _pointRing(220, 1.35, -0.2),
+            material: PointsMaterial(shape: PointShape.square),
+          )
+          ..size = 0.07
+          ..sizeUnit = PointSizeUnit.world
+          ..color = vm.Vector4(1.0, 0.45, 0.1, 1.0),
+      ),
+    );
+    scene.add(
+      Node()..addComponent(
+        PointsComponent(
+            _pointRing(18, 1.15, 0.75),
+            material: PointsMaterial(
+              sprite: _plusSprite(),
+              shape: PointShape.square,
+            ),
+          )
+          ..size = 26.0
+          ..color = vm.Vector4(0.2, 0.8, 1.0, 1.0),
+      ),
+    );
+    scene.postProcess.customEffects.add(EyeDomeLighting());
+    return (scene: scene, camera: _camera());
+  }, preload: () => Scene.preload(points: true)),
   // A skinned mesh (two bone-driven triangles) posed by seeking a paused
   // animation clip to a fixed mid-swing time, so the deformation is
   // deterministic. The only scene that draws through the skinned vertex

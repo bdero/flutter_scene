@@ -298,7 +298,7 @@ def webp(pixels):
     return out.getvalue()
 
 
-def write_sog(name, t, version):
+def write_sog(name, t, version, palette_from_splats=False):
     n = t["count"]
     width = math.ceil(math.sqrt(n) / 4) * 4
     height = math.ceil(n / width / 4) * 4
@@ -404,6 +404,10 @@ def write_sog(name, t, version):
         # More palette entries than one row holds, so the second row is read.
         palette = 70
         centroid_values = rng.uniform(-0.8, 0.8, size=(palette, rest, 3))
+        if palette_from_splats:
+            # The palette a real writer would cluster, here the harmonics of
+            # the first splats, each splat labeled with the nearest.
+            centroid_values = t["sh"][np.arange(palette) % n]
         sh_book = np.linspace(-1.0, 1.0, 256)
         centroid_index = np.abs(centroid_values[..., None] -
                                 sh_book).argmin(axis=-1).astype(np.uint8)
@@ -415,6 +419,10 @@ def write_sog(name, t, version):
             centroids[row, column * rest:(column + 1) * rest, :3] = (
                 centroid_index[entry])
         label_values = rng.integers(0, palette, size=n)
+        if palette_from_splats:
+            distance = ((t["sh"][:, None] - centroid_values[None]) ** 2).sum(
+                axis=(2, 3))
+            label_values = distance.argmin(axis=1)
         labels = image()
         labels[:n, 0] = label_values & 255
         labels[:n, 1] = (label_values >> 8) & 255
@@ -452,7 +460,7 @@ def glb(document, binary):
     return struct.pack("<4sII", b"glTF", 2, 12 + len(body)) + body
 
 
-def write_gltf(name, t):
+def write_gltf(name, t, color_space="lin_rec709_display"):
     n = t["count"]
     binary = bytearray()
     views = []
@@ -509,7 +517,7 @@ def write_gltf(name, t):
             "attributes": attributes,
             "extensions": {"KHR_gaussian_splatting": {
                 "kernel": "ellipse",
-                "colorSpace": "lin_rec709_display",
+                "colorSpace": color_space,
             }},
         }]}],
         "accessors": accessors,

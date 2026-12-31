@@ -53,6 +53,9 @@ flutter:
     # every block format the device samples by the ETC1S upload test.
     - assets/etc1s_srgb_mips_64.ktx2
     - assets/etc1s_features_rgba_64.ktx2
+    # One splat shell as SPZ, compressed PLY, SOG and glTF, for the
+    # splat_formats scene. Rebuilt by assets_gen/make_splat_formats.py.
+    - assets/splats/
     # Everything hook/build.dart generates, loaded by source path. Added by
     # `dart run flutter_scene:init`.
     - flutter_scene_generated/
