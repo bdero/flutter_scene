@@ -28,6 +28,12 @@ const int _maxBands = 16;
 const int _maxManyBands = 64;
 const int _curvesPerBand = 64;
 
+/// A window list holds the curves of this many adjacent bands, one starting
+/// at every [_windowStep] of them, so a footprint across up to
+/// `_windowBands - _windowStep + 1` bands lies inside one window.
+const int _windowBands = 6;
+const int _windowStep = 2;
+
 /// Band membership is widened by this many band heights, so the shader's
 /// float32 band index cannot disagree with the encoder's at a boundary.
 const double _bandEpsilon = 1.0 / 1024;
@@ -47,8 +53,8 @@ const double kCubicToleranceEm = 1 / 16000;
 /// | texel | contents |
 /// | --- | --- |
 /// | 0 | the extents (x min, y min, x max, y max) |
-/// | 1 | the row band count `b` |
-/// | 2 .. 2 + b | one per row band, then one for every curve: curve count, first slot of the descending list, first slot of the ascending list, split |
+/// | 1 | the row band count `b`, the window count `w` |
+/// | 2 .. 2 + b + w | one per row band, then one for every curve, then one per window of bands: curve count, first slot of the descending list, first slot of the ascending list, split |
 /// | then | curve indices, four per texel, each the texel offset of a curve |
 /// | then | curves, a contour of n quadratics in n + 1 texels with shared ends: (p1, p2) then (p3, next p2) |
 ///
@@ -256,10 +262,14 @@ EncodedGlyph? encodeGlyphCurves(GlyphOutline outline, {int unitsPerEm = 1000}) {
         );
   final bandSize = height > 0 ? height / bands : 1.0;
 
-  // Curves per row band, plus a last band holding every curve for samples
-  // whose footprint spans many bands. Horizontal curves enclose no area
-  // across a row, so they are left out.
-  final lists = List.generate(bands + 1, (_) => <int>[]);
+  // Curves per row band, then a list of every curve for samples whose
+  // footprint spans many bands, then windows of adjacent bands for those
+  // whose footprint spans a few, as small text's does. Horizontal curves
+  // enclose no area across a row, so they are left out.
+  final windows = bands > _windowBands
+      ? (bands + _windowStep - 1) ~/ _windowStep
+      : 0;
+  final lists = List.generate(bands + 1 + windows, (_) => <int>[]);
   for (var i = 0; i < n; i++) {
     final c = curves[i];
     if (c.horizontal) continue;
@@ -269,6 +279,10 @@ EncodedGlyph? encodeGlyphCurves(GlyphOutline outline, {int unitsPerEm = 1000}) {
       lists[b].add(i);
     }
     lists[bands].add(i);
+    for (var w = 0; w < windows; w++) {
+      final first = w * _windowStep;
+      if (hi >= first && lo < first + _windowBands) lists[bands + 1 + w].add(i);
+    }
   }
 
   var totalIndices = 0;
@@ -290,6 +304,7 @@ EncodedGlyph? encodeGlyphCurves(GlyphOutline outline, {int unitsPerEm = 1000}) {
   out[2] = maxX;
   out[3] = maxY;
   out[4] = bands.toDouble();
+  out[5] = windows.toDouble();
 
   // Curves, each contour's n curves in n + 1 texels.
   final curveTexel = Int32List(n);
@@ -349,6 +364,9 @@ EncodedGlyph? encodeGlyphCurves(GlyphOutline outline, {int unitsPerEm = 1000}) {
         split = candidate;
       }
     }
+    // A window splits where the every-curve list does, so a sample sums the
+    // same terms in the same order from either.
+    if (b > bands) split = out[(2 + bands) * 4 + 3];
     out[header * 4] = list.length.toDouble();
     out[header * 4 + 1] = slot.toDouble();
     for (final i in desc) {

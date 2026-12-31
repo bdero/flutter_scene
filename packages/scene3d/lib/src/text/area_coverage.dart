@@ -33,6 +33,7 @@ double areaCoverage(
 ) {
   final minY = texels[1], maxY = texels[3];
   final bands = texels[4].round();
+  final windows = texels[5].round();
   final bandSize = math.max((maxY - minY) / bands, 1e-6);
   final y0 = py - boxH / 2, y1 = py + boxH / 2;
   final b0 = ((y0 - minY) / bandSize).floor().clamp(0, bands - 1);
@@ -40,9 +41,10 @@ double areaCoverage(
 
   var total = 0.0;
   // The rows the box spans: up to two bands, each clipped to its range, or
-  // the every-curve list clipped to the box.
+  // the window of bands around it or the every-curve list clipped to the box.
+  final windowed = b1 - b0 < 5 && windows > 0;
   final visits = b1 - b0 > 1
-      ? [(bands, y0, y1)]
+      ? [(windowed ? bands + 1 + (b0 >> 1) : bands, y0, y1)]
       : [
           for (var b = b0; b <= b1; b++)
             (
