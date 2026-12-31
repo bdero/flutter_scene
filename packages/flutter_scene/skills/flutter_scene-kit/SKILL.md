@@ -1,6 +1,6 @@
 ---
 name: flutter_scene-kit
-version: 10
+version: 11
 description: Build interactive 3D gameplay, character controllers, camera rigs, dynamic day/night cycles, water surfaces, audio, pooling, motion (easing, springs, timelines), and debug overlays in flutter_scene. Use when creating game mechanics, animating titles, scores or hits, camera controls, NPC behaviors, atmospheric environments, or diagnostic HUDs.
 ---
 
@@ -132,6 +132,8 @@ motion.play(
 ```
 
 `at(time, callback)` fires a sound or effect on a beat, `label` and `timeOf` name one, and `add` nests a whole timeline. `replay()` retriggers, `seek(time)` jumps either way without firing callbacks, and pausing inside a callback holds there until `play()`.
+
+A mounted `TimelineComponent` ticks with the scene, which is while the view paints, so a callback there must not call `setState`. Move scene nodes freely, and reach a widget through a post-frame callback, or advance the component yourself from the widget's own update (`motion.update(dt)`) and leave it unmounted.
 
 ### Curves and helpers
 

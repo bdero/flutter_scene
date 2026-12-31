@@ -369,6 +369,19 @@ final class GradientRamps {
     _dirty = true;
   }
 
+  // A byte store keeps the low bits, so a channel over 1 would wrap to
+  // another hue.
+  // TODO(canvas): Bake ramps to a float texture so stops brighter than 1
+  // survive on a scene-referred layer.
+  static int _byte(double channel) => (channel * 255).round().clamp(0, 255);
+
+  /// The baked texel at column [x] of [row], as four bytes.
+  @visibleForTesting
+  List<int> debugTexel(int row, int x) {
+    final o = (row * width + x) * 4;
+    return _pixels.sublist(o, o + 4);
+  }
+
   void _bake(int row, CanvasGradient gradient) {
     _owners[row] = gradient;
     _byRamp[gradient] = row;
@@ -377,10 +390,10 @@ final class GradientRamps {
       // Texel centers span the ends exactly, as the shader samples them.
       final color = gradient.colorAt(x / (width - 1));
       final o = (row * width + x) * 4;
-      _pixels[o] = (color.r * 255).round();
-      _pixels[o + 1] = (color.g * 255).round();
-      _pixels[o + 2] = (color.b * 255).round();
-      _pixels[o + 3] = (color.a * 255).round();
+      _pixels[o] = _byte(color.r);
+      _pixels[o + 1] = _byte(color.g);
+      _pixels[o + 2] = _byte(color.b);
+      _pixels[o + 3] = _byte(color.a);
     }
     _dirty = true;
   }

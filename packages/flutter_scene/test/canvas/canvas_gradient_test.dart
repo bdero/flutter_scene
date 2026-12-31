@@ -194,6 +194,15 @@ void main() {
     expect(copy.data[25], row);
   });
 
+  test('a stop brighter than 1 bakes as full, not wrapped', () {
+    final ramps = GradientRamps.instance;
+    final hot = CanvasGradient.linear(Vector2.zero(), Vector2(5, 0), [
+      const Rgba(4, 1.5, 0.25, 1),
+      const Rgba(4, 1.5, 0.25, 1),
+    ]);
+    expect(ramps.debugTexel(ramps.rowOf(hot), 0), [255, 255, 64, 255]);
+  });
+
   test('a shape without a gradient writes none', () {
     final list = DrawList2D()
       ..drawCircle(Vector2(5, 5), 3, const Rgba.fromArgb32(0xFFFFFFFF));
