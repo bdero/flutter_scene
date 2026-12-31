@@ -574,20 +574,38 @@ base class Scene implements SceneGraph {
       effectShadersLoadOnFirstUse = !effects;
       litShadersLoadOnFirstUse = !shaderVariants;
     }
-    await Future.wait([
-      initializeStaticResources(),
-      if (physicalMaterials) initializePhysicalMaterialResources(),
-      if (parallaxOcclusion) initializeParallaxShaderLibrary(),
-      if (triplanar) triplanarShaderBundle.initialize(),
-      if (canvas) initializeCanvasShaderLibrary(),
-      if (points) initializePointsShaderLibrary(),
-      if (terrain) TerrainMaterial.preload(),
-      if (smaa) SmaaPass.initializeStaticResources(),
-      if (compute) EngineComputeShaders.whenLoaded(),
-      if (areaLights) Material.loadAreaLightTables(),
-      ?stageInterfacesLoad,
-    ]);
+    _preloadsRunning++;
+    try {
+      await Future.wait([
+        initializeStaticResources(),
+        if (physicalMaterials) initializePhysicalMaterialResources(),
+        if (parallaxOcclusion) initializeParallaxShaderLibrary(),
+        if (triplanar) triplanarShaderBundle.initialize(),
+        if (canvas) initializeCanvasShaderLibrary(),
+        if (points) initializePointsShaderLibrary(),
+        if (terrain) TerrainMaterial.preload(),
+        if (smaa) SmaaPass.initializeStaticResources(),
+        if (compute) EngineComputeShaders.whenLoaded(),
+        if (areaLights) Material.loadAreaLightTables(),
+        ?stageInterfacesLoad,
+      ]);
+    } finally {
+      _preloadsRunning--;
+    }
   }
+
+  static int _preloadsRunning = 0;
+
+  // Whether shaders are loading for anything in the app. A scene that does
+  // not need them still shares this thread with their arrival.
+  static bool get _shadersLoading =>
+      _preloadsRunning > 0 ||
+      physicalMaterialResourcesPending ||
+      OnDemandShaderBundle.anyPending ||
+      pointsShaderLibraryPending ||
+      canvasShaderLibraryPending ||
+      fmatMaterialLoadsPending ||
+      stageInterfacesPending;
 
   // The on-demand loads this scene already repaints for, so a frame that asks
   // again does not chain another listener.
@@ -2565,6 +2583,7 @@ base class Scene implements SceneGraph {
   // nothing to measure from.
   int? _lastFrameMicros;
   int _warmUpsRunning = 0;
+  int _lastPipelineBuilds = 0;
 
   /// Replaces the clock frame periods are measured with, for tests.
   @visibleForTesting
@@ -2586,9 +2605,15 @@ base class Scene implements SceneGraph {
   void _tickAdaptiveQuality() {
     final giSteps = _irradianceAdaptiveSteps;
     _irradianceAdaptiveSteps = 0;
-    // Compiling pipelines, and frames a tool holds or steps, say nothing
-    // about what the scene costs.
-    if (_warmUpsRunning > 0 || (kSceneDevService && devClock.isHeld)) {
+    // The count is process wide, and so is the stall.
+    final builds = activeRenderCounters.pipelineBuilds;
+    final builtPipelines = builds != _lastPipelineBuilds;
+    _lastPipelineBuilds = builds;
+    // Loading shaders, compiling pipelines, and frames a tool holds or steps
+    // say nothing about what the scene costs.
+    if (_warmUpsRunning > 0 ||
+        _shadersLoading ||
+        (kSceneDevService && devClock.isHeld)) {
       discardFrameTiming();
       return;
     }
@@ -2598,6 +2623,7 @@ base class Scene implements SceneGraph {
     renderQuality.frameRendered(
       last == null ? null : (now - last) / 1e6,
       globalIlluminationSteps: giSteps,
+      builtPipelines: builtPipelines,
     );
   }
 
@@ -2610,12 +2636,12 @@ base class Scene implements SceneGraph {
   @internal
   void breakFrameTiming() => _lastFrameMicros = null;
 
-  /// Drops the adaptive controller's current window, and with [skipNext]
-  /// leaves one more out while the app settles.
+  /// Drops the adaptive controller's current window and restarts its grace
+  /// period.
   @internal
-  void discardFrameTiming({bool skipNext = false}) {
+  void discardFrameTiming() {
     breakFrameTiming();
-    renderQuality.discardWindow(skipNext: skipNext);
+    renderQuality.restartMeasurement();
   }
 
   /// Temporal anti-aliasing settings. Active when [antiAliasingMode] is
@@ -3237,6 +3263,7 @@ base class Scene implements SceneGraph {
       );
     } finally {
       _warmUpsRunning--;
+      discardFrameTiming();
     }
   }
 

@@ -97,6 +97,7 @@ void main() {
 
   test('a synthetic load raises the measured period', () async {
     await dev.call('quality', {'tier': 'high', 'adaptive': true, 'load': 40});
+    scene.renderQuality.debugEndGrace();
     // Two windows, and one frame to measure the first from.
     for (var i = 0; i < 61; i++) {
       scene.debugTickFrame();
