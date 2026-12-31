@@ -75,6 +75,10 @@ final class WebGlRenderPass extends RenderPass {
   IndexType _indexType = IndexType.int32;
 
   web.WebGLFramebuffer? _fbo;
+
+  // TODO(gpu-validation-ended-pass): refuse a call on a finished pass, as
+  // WebGPU and the native backend do. Here it draws into whichever
+  // framebuffer the next pass bound.
   bool _finished = false;
 
   bool _blendEnabled = false;
@@ -96,10 +100,6 @@ final class WebGlRenderPass extends RenderPass {
   void _bindFramebuffer() {
     final gl = _gpuContext._gl;
     final colorAttachments = _target.colorAttachments;
-
-    if (colorAttachments.isEmpty) {
-      throw Exception('RenderTarget must have at least one color attachment');
-    }
     final depth = _target.depthStencilAttachment?.texture;
     if ((_target.depthStencilAttachment?.slice ?? 0) != 0) {
       throw UnsupportedError(
@@ -417,6 +417,15 @@ final class WebGlRenderPass extends RenderPass {
         'Slots other than 0 need an explicit pipeline VertexLayout',
       );
     }
+    assert(() {
+      GpuValidation.bindVertexBuffer(
+        slot: slot,
+        offsetInBytes: bufferView.offsetInBytes,
+        lengthInBytes: bufferView.lengthInBytes,
+        bufferSizeInBytes: bufferView.buffer.sizeInBytes,
+      );
+      return true;
+    }());
 
     if (layout == null && pipeline.vertexShader.vertexInputs.isEmpty) {
       // Inline pipeline (no reflected attributes): configured at draw time
@@ -618,6 +627,15 @@ final class WebGlRenderPass extends RenderPass {
 
   @override
   void bindIndexBuffer(BufferView bufferView, IndexType indexType) {
+    assert(() {
+      GpuValidation.bindIndexBuffer(
+        offsetInBytes: bufferView.offsetInBytes,
+        lengthInBytes: bufferView.lengthInBytes,
+        bufferSizeInBytes: bufferView.buffer.sizeInBytes,
+        indexSizeInBytes: indexType == IndexType.int16 ? 2 : 4,
+      );
+      return true;
+    }());
     // Deferred: ELEMENT_ARRAY_BUFFER binding is VAO state, applied (through
     // the VAO cache) when the draw is issued.
     _indexBufferView = bufferView;
@@ -644,6 +662,23 @@ final class WebGlRenderPass extends RenderPass {
         'out by the compiler and reflects as absent. $_staleBundleHint',
       );
     }
+
+    assert(() {
+      // A block the linker dropped binds nothing, so its size is not held.
+      final locations = pipeline._structLocations[struct.name];
+      final live =
+          pipeline._structBlockBindings.containsKey(struct.name) ||
+          (locations != null && locations.any((l) => l != null));
+      GpuValidation.bindUniform(
+        name: slot.uniformName,
+        offsetInBytes: bufferView.offsetInBytes,
+        lengthInBytes: bufferView.lengthInBytes,
+        bufferSizeInBytes: bufferView.buffer.sizeInBytes,
+        offsetAlignment: _gpuContext.minimumUniformByteAlignment,
+        blockSizeInBytes: live ? struct.sizeInBytes : 0,
+      );
+      return true;
+    }());
 
     final gl = _gpuContext._gl;
 
@@ -779,6 +814,15 @@ final class WebGlRenderPass extends RenderPass {
         'compiler and reflects as absent. $_staleBundleHint',
       );
     }
+    assert(() {
+      GpuValidation.bindTexture(
+        name: slot.uniformName,
+        sampleCount: texture.sampleCount,
+        shaderReadable: texture.enableShaderReadUsage,
+        passAttachment: isRenderTargetAttachment(_target, texture),
+      );
+      return true;
+    }());
 
     final gl = _gpuContext._gl;
     final target = texture.webGl.glTarget;
@@ -1215,6 +1259,15 @@ final class WebGlRenderPass extends RenderPass {
 
   @override
   void setScissor(Scissor scissor) {
+    assert(() {
+      GpuValidation.setScissor(
+        x: scissor.x,
+        y: scissor.y,
+        width: scissor.width,
+        height: scissor.height,
+      );
+      return true;
+    }());
     final gl = _gpuContext._gl;
     gl.enable(web.WebGL2RenderingContext.SCISSOR_TEST);
     gl.scissor(
@@ -1227,6 +1280,15 @@ final class WebGlRenderPass extends RenderPass {
 
   @override
   void setViewport(Viewport viewport) {
+    assert(() {
+      GpuValidation.setViewport(
+        x: viewport.x,
+        y: viewport.y,
+        width: viewport.width,
+        height: viewport.height,
+      );
+      return true;
+    }());
     final gl = _gpuContext._gl;
     gl.viewport(
       viewport.x,
@@ -1271,6 +1333,50 @@ final class WebGlRenderPass extends RenderPass {
     );
   }
 
+  /// Checks what the draw reads from each bound vertex buffer. An indexed
+  /// draw passes no [vertexCount], since its indices decide the vertices.
+  bool _debugValidateVertexRanges(int? vertexCount, int instanceCount) {
+    // An inline stream takes its stride from the vertex count.
+    if (_inlineVertexBufferView != null) return true;
+    final pipeline = _boundPipeline!;
+    final layout = pipeline.vertexLayout;
+    for (var i = 0; i < _pendingVertexBindings.length; i++) {
+      final (view, slot, instanceRate) = _pendingVertexBindings[i];
+      final count = instanceRate ? instanceCount : vertexCount;
+      if (count == null) continue;
+      var stride = 0;
+      var elementSize = 0;
+      if (layout == null) {
+        // The reflected layout reads slot 0 alone.
+        if (slot != 0) continue;
+        stride = pipeline.vertexShader.vertexStride;
+        for (final input in pipeline.vertexShader.vertexInputs) {
+          final end = input.offsetInBytes + input.componentCount * 4;
+          if (end > elementSize) elementSize = end;
+        }
+      } else {
+        // A stream left over from another pipeline's layout.
+        if (slot >= layout.buffers.length) continue;
+        final buffer = layout.buffers[slot];
+        stride = buffer.strideInBytes;
+        for (final attribute in buffer.attributes) {
+          final end =
+              attribute.offsetInBytes + attribute.format.bytesPerElement;
+          if (end > elementSize) elementSize = end;
+        }
+      }
+      GpuValidation.drawVertexRange(
+        slot: slot,
+        count: count,
+        perInstance: instanceRate,
+        strideInBytes: stride,
+        elementSizeInBytes: elementSize,
+        availableBytes: view.buffer.sizeInBytes - view.offsetInBytes,
+      );
+    }
+    return true;
+  }
+
   @override
   void draw(int vertexCount, {int instanceCount = 1}) {
     final gl = _gpuContext._gl;
@@ -1280,7 +1386,15 @@ final class WebGlRenderPass extends RenderPass {
     }
     final linkError = pipeline._linkError;
     if (linkError != null) throw linkError;
+    assert(() {
+      GpuValidation.draw(
+        vertexCount: vertexCount,
+        instanceCount: instanceCount,
+      );
+      return true;
+    }());
     if (vertexCount == 0 || instanceCount == 0) return;
+    assert(_debugValidateVertexRanges(vertexCount, instanceCount));
     _applyVertexState(needsIndex: false);
     _configureInlineVertexBuffer(vertexCount);
     if (instanceCount != 1) {
@@ -1307,11 +1421,26 @@ final class WebGlRenderPass extends RenderPass {
     if (_inlineVertexBufferView != null) {
       throw StateError('Indexed inline pipelines require reflected attributes');
     }
+    assert(() {
+      GpuValidation.drawIndexed(
+        indexCount: indexCount,
+        instanceCount: instanceCount,
+      );
+      return true;
+    }());
     if (indexCount == 0 || instanceCount == 0) return;
     final indexView = _indexBufferView;
     if (indexView == null) {
       throw StateError('drawIndexed called before bindIndexBuffer');
     }
+    assert(() {
+      GpuValidation.drawIndexRange(
+        indexCount: indexCount,
+        indexSizeInBytes: _indexType == IndexType.int16 ? 2 : 4,
+        availableBytes: indexView.buffer.sizeInBytes - indexView.offsetInBytes,
+      );
+      return _debugValidateVertexRanges(null, instanceCount);
+    }());
     _applyVertexState(needsIndex: true);
     final glIndexType = _indexType == IndexType.int16
         ? web.WebGL2RenderingContext.UNSIGNED_SHORT

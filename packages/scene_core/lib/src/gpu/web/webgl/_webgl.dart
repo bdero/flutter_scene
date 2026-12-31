@@ -18,6 +18,8 @@ import '../../shared/encoded_image_types.dart';
 import '../../shared/glsl_transpile.dart';
 import '../../shared/external_target.dart';
 import '../../shared/gpu_capabilities.dart';
+import '../../shared/gpu_validation.dart';
+import '../../shared/gpu_validation_targets.dart';
 import '../../shared/live_objects.dart';
 import '../../shared/shader_library_sources.dart';
 import '../../api/_gpu.dart';

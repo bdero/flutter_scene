@@ -22,6 +22,8 @@ import '../shared/gpu_capabilities.dart';
 import '../shared/gpu_compute_limits.dart';
 import '../shared/gpu_pass_cache.dart';
 import '../shared/gpu_sample_types.dart';
+import '../shared/gpu_validation.dart';
+import '../shared/gpu_validation_targets.dart';
 import '../shared/shader_library_sources.dart';
 import '../shared/wgsl_bindings.dart'
     show WgslBindingMap, parseWgslDeclarations;

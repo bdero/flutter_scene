@@ -6,23 +6,13 @@ Future<Uint8List> webGpuReadBuffer(
   int offset = 0,
   required int length,
 }) async {
-  if (offset < 0 || (offset & 3) != 0) {
-    throw ArgumentError.value(
-      offset,
-      'offset',
-      'must be non-negative and 4-byte aligned',
-    );
-  }
-  if (length <= 0) {
-    throw ArgumentError.value(length, 'length', 'must be positive');
-  }
   final source = buffer as _WebGpuDeviceBuffer;
-  if (offset + length > source.sizeInBytes) {
-    throw RangeError(
-      'Read [$offset, ${offset + length}) exceeds buffer size '
-      '${source.sizeInBytes}.',
-    );
-  }
+  GpuValidation.readBuffer(
+    offsetInBytes: offset,
+    lengthInBytes: length,
+    bufferSizeInBytes: source.sizeInBytes,
+  );
+  GpuValidation.readBufferOffset(offset);
   final context = source._context;
   final device = context.device.device;
   final staging = context.acquireReadbackStaging(length);
@@ -46,9 +36,17 @@ Future<Uint8List> webGpuReadTexture(
   int slice = 0,
 }) async {
   final source = texture as _WebGpuTexture;
+  final format = source._format;
+  GpuValidation.readTexture(
+    mipLevel: mipLevel,
+    mipLevelCount: source.mipLevelCount,
+    slice: slice,
+    sliceCount: source.sliceCount,
+    sampleCount: source.sampleCount,
+    depth: format.depth,
+  );
   final context = source._context;
   final device = context.device.device;
-  final format = source._format;
   final block = format.blockSize;
   final blocksX =
       (source._mipExtent(source.width, mipLevel) + block - 1) ~/ block;

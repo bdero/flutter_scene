@@ -41,7 +41,7 @@ final class _WebGpuDeviceBuffer extends DeviceBuffer {
     required bool shadowed,
   }) : buffer = _context.device.device.createBuffer(
          GPUBufferDescriptor(
-           size: _align4(sizeInBytes < 4 ? 4 : sizeInBytes),
+           size: _allocatedSize(storageMode, sizeInBytes),
            usage: _bufferUsage,
          ),
        ) {
@@ -69,6 +69,15 @@ final class _WebGpuDeviceBuffer extends DeviceBuffer {
     StorageMode storageMode,
     int sizeInBytes,
   ) : this._(context, storageMode, sizeInBytes, shadowed: false);
+
+  /// The GPU buffer's size for a request of [sizeInBytes], checked first.
+  static int _allocatedSize(StorageMode storageMode, int sizeInBytes) {
+    GpuValidation.createDeviceBuffer(
+      sizeInBytes: sizeInBytes,
+      transient: storageMode == StorageMode.deviceTransient,
+    );
+    return _align4(sizeInBytes < 4 ? 4 : sizeInBytes);
+  }
 
   static int _nextId = 1;
 
@@ -106,19 +115,18 @@ final class _WebGpuDeviceBuffer extends DeviceBuffer {
 
   @override
   bool overwrite(ByteData sourceBytes, {int destinationOffsetInBytes = 0}) {
-    if (storageMode != StorageMode.hostVisible) {
-      throw Exception(
-        'DeviceBuffer.overwrite can only be used with DeviceBuffers that are '
-        'host visible',
-      );
-    }
+    GpuValidation.writeBuffer(
+      destinationOffsetInBytes: destinationOffsetInBytes,
+      hostVisible: storageMode == StorageMode.hostVisible,
+    );
     return _write(sourceBytes, destinationOffsetInBytes);
   }
 
   bool _write(TypedData source, int offset) {
-    if (offset < 0) {
-      throw Exception('destinationOffsetInBytes must be positive');
-    }
+    GpuValidation.writeBuffer(
+      destinationOffsetInBytes: offset,
+      hostVisible: true,
+    );
     final length = source.lengthInBytes;
     if (offset + length > sizeInBytes) return false;
     if (length == 0) return true;
