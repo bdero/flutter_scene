@@ -605,6 +605,7 @@ void main() {
           targetPeriod: const Duration(microseconds: 16667),
           measuredVsyncInterval: const Duration(microseconds: 8333),
           sawSkippedVsync: true,
+          midpointWake: true,
         ),
         const Duration(microseconds: 12499),
       );
@@ -613,8 +614,31 @@ void main() {
           targetPeriod: const Duration(microseconds: 33333),
           measuredVsyncInterval: const Duration(microseconds: 16667),
           sawSkippedVsync: true,
+          midpointWake: true,
         ),
         const Duration(milliseconds: 25),
+      );
+    });
+
+    test('stays awake at half rate without the midpoint wake', () {
+      for (final (period, vsync) in [(16667, 8333), (33333, 16667)]) {
+        expect(
+          computePacedTickerSleep(
+            targetPeriod: Duration(microseconds: period),
+            measuredVsyncInterval: Duration(microseconds: vsync),
+            sawSkippedVsync: true,
+          ),
+          isNull,
+        );
+      }
+      // Three refreshes a frame still leave the whole margin.
+      expect(
+        computePacedTickerSleep(
+          targetPeriod: const Duration(microseconds: 33333),
+          measuredVsyncInterval: const Duration(microseconds: 11111),
+          sawSkippedVsync: true,
+        ),
+        const Duration(microseconds: 19444),
       );
     });
 
@@ -623,6 +647,7 @@ void main() {
         targetPeriod: const Duration(microseconds: 16667),
         measuredVsyncInterval: const Duration(microseconds: 6944),
         sawSkippedVsync: true,
+        midpointWake: true,
       );
       expect(sleep144!.inMicroseconds, inInclusiveRange(6945, 13887));
 
@@ -664,6 +689,7 @@ void main() {
         sawSkippedVsync: true,
         remaining: const Duration(microseconds: 11067),
         frameWork: const Duration(microseconds: 1200),
+        midpointWake: true,
       );
       expect(sleep, const Duration(microseconds: 5050));
 
@@ -674,6 +700,7 @@ void main() {
           sawSkippedVsync: true,
           remaining: const Duration(microseconds: 11067),
           frameWork: const Duration(milliseconds: 5),
+          midpointWake: true,
         ),
         isNull,
       );

@@ -672,12 +672,18 @@ class _SceneViewState extends State<SceneView>
     final tickElapsed = _clock.now().difference(frameStartNow);
     // Skip sleeping if the wall clock stepped backward mid-tick.
     if (tickElapsed.isNegative) return;
+    // TODO(paced-ticker-margins): Native platforms stay awake when a frame
+    // skips one refresh (30 on 60 Hz, 60 on 120 Hz), where the midpoint wake
+    // leaves a late timer half a refresh. Measure on each platform how late
+    // the wake timer fires (p99 and max) and the delay from vsync to tick,
+    // then turn the midpoint wake on, or shrink the margin, where both fit.
     final sleep = computePacedTickerSleep(
       targetPeriod: period,
       measuredVsyncInterval: _pace.vsyncInterval,
       sawSkippedVsync: _pace.sawSkippedVsync,
       remaining: due - frameTimeStamp,
       frameWork: tickElapsed,
+      midpointWake: kIsWeb,
     );
     if (sleep == null) return;
     assert(!_pace.isSleeping);
