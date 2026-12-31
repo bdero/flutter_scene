@@ -1,0 +1,257 @@
+// The web runner cannot read a file outside test/, and the simulation is
+// plain Dart, so the VM covers it.
+@TestOn('vm')
+library;
+
+import 'dart:math' as math;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:vector_math/vector_math.dart';
+
+// The template is copied into apps, so no package holds it.
+// ignore: avoid_relative_lib_imports
+import '../../templates/arena/lib/game.dart';
+
+const double _step = 1 / 60;
+
+/// Runs [game] until [done] or [seconds] of play, steering with [steer].
+void _run(
+  Game game, {
+  double seconds = 600,
+  bool Function()? done,
+  void Function()? steer,
+}) {
+  for (var i = 0; i < seconds * 60; i++) {
+    if (done?.call() ?? false) return;
+    steer?.call();
+    game.step(_step);
+  }
+}
+
+void _runToOver(Game game) => _run(game, done: () => game.phase == Phase.over);
+
+/// Walks a circle around the middle of the clearing.
+void _circle(Game game) {
+  final at = game.keeper.position;
+  final angle = math.atan2(at.y, at.x) + 0.75;
+  game.move
+    ..setValues(math.cos(angle) * 4.8, math.sin(angle) * 4.8)
+    ..sub(at)
+    ..normalize();
+}
+
+List<Object> _snapshot(Game game) => [
+  game.phase,
+  game.score,
+  game.time,
+  game.flames,
+  game.growths,
+  game.keeper.position.x,
+  game.keeper.position.y,
+  for (final shade in game.shades) ...[shade.position.x, shade.position.y],
+  for (final ember in game.embers) ...[ember.position.x, ember.position.y],
+];
+
+void main() {
+  test('the title waits, a run plays, the light dies and relights', () {
+    final events = <GameEvent>[];
+    final game = Game(seed: 1)..onEvent = (event, _) => events.add(event);
+    expect(game.phase, Phase.title);
+    expect(game.shades, isNotEmpty);
+
+    _run(game, seconds: 5);
+    expect(game.phase, Phase.title);
+    expect(game.time, 0);
+
+    game.start();
+    expect(game.phase, Phase.playing);
+    expect(events, [GameEvent.began]);
+    _runToOver(game);
+    expect(game.phase, Phase.over);
+    expect(events.last, GameEvent.lightDied);
+
+    final score = game.score;
+    expect(game.canRestart, isFalse);
+    _run(game, seconds: Game.dyingTime + 0.1);
+    expect(game.score, score);
+    expect(game.best, score);
+    expect(game.canRestart, isTrue);
+
+    game.start();
+    expect(game.phase, Phase.playing);
+    expect(game.score, 0);
+    expect(game.flames, Game.maxFlames);
+    expect(game.time, 0);
+    expect(game.growths, 0);
+    expect(game.embers, isEmpty);
+  });
+
+  test('banishing a shade scores one and leaves an ember', () {
+    final game = Game(seed: 2)..start();
+    _run(game, done: () => game.score == 1);
+    expect(game.score, 1);
+    expect(game.embers, hasLength(1));
+    expect(game.time, greaterThan(1));
+  });
+
+  test('the best score survives a worse run', () {
+    final game = Game(seed: 3)..start();
+    _run(
+      game,
+      done: () => game.phase == Phase.over,
+      steer: () => _circle(game),
+    );
+    final first = game.score;
+    expect(first, greaterThan(0));
+    expect(game.best, first);
+
+    // The same seed and no steering at all banishes a different number.
+    game.start();
+    _runToOver(game);
+    expect(game.best, math.max(first, game.score));
+  });
+
+  test('each touch costs a flame and buys a second of safety', () {
+    final game = Game(seed: 4)..start();
+    final losses = <double>[];
+    var flames = game.flames;
+    _run(
+      game,
+      done: () {
+        if (game.flames < flames) losses.add(game.time);
+        flames = game.flames;
+        return game.phase == Phase.over;
+      },
+    );
+    expect(losses, hasLength(Game.maxFlames));
+    expect(losses[1] - losses[0], greaterThanOrEqualTo(0.99));
+    expect(losses[2] - losses[1], greaterThanOrEqualTo(0.99));
+  });
+
+  test('losing a flame draws the light in', () {
+    final game = Game(seed: 4)..start();
+    final full = game.lightReach;
+    _run(game, done: () => game.flames == 2);
+    expect(game.growths, 0);
+    expect(game.lightReach, lessThan(full));
+  });
+
+  test('five embers grow the lantern in a repeating order', () {
+    final game = Game(seed: 5)..start();
+    final interval = game.boltInterval;
+    final reach = game.lightReach;
+    final order = <Growth>[];
+
+    void collectFive() {
+      final before = game.growths;
+      for (var i = 0; i < Game.embersPerGrowth; i++) {
+        final at = game.keeper.position;
+        game.embers.add(Mover(at.x, at.y));
+      }
+      game.step(_step);
+      expect(game.growths, before + 1);
+      order.add(game.lastGrowth);
+    }
+
+    collectFive();
+    expect(game.boltInterval, lessThan(interval));
+    expect(game.boltsPerShot, 1);
+    collectFive();
+    expect(game.boltsPerShot, 2);
+    expect(game.lightReach, reach);
+    collectFive();
+    expect(game.lightReach, greaterThan(reach));
+    collectFive();
+    expect(order, [...Growth.values, Growth.values.first]);
+  });
+
+  test('later waves bring more, faster and larger shades', () {
+    final game = Game(seed: 6)..start();
+    final seen = <Shade>{};
+    final arrivals = <int, List<Shade>>{};
+    final largeHealth = <int>[];
+    _run(
+      game,
+      seconds: Game.waveLength * 5,
+      steer: () {
+        // Safety for the whole run keeps every wave comparable.
+        game.safeTime = 1;
+        for (final shade in game.shades) {
+          if (shade.fading || !seen.add(shade)) continue;
+          arrivals.putIfAbsent(game.wave, () => []).add(shade);
+          if (shade.big) largeHealth.add(shade.health);
+        }
+      },
+    );
+    double pace(int wave) {
+      final small = arrivals[wave]!.where((shade) => !shade.big);
+      return small.map((shade) => shade.speed).reduce((a, b) => a + b) /
+          small.length;
+    }
+
+    expect(arrivals[5]!.length, greaterThan(arrivals[1]!.length * 1.5));
+    expect(pace(5), greaterThan(pace(1) * 1.2));
+    expect(arrivals[1]!.any((shade) => shade.big), isFalse);
+    final large = arrivals[5]!.firstWhere((shade) => shade.big);
+    expect(largeHealth, everyElement(greaterThan(2)));
+    expect(large.speed, lessThan(pace(5)));
+  });
+
+  test('the crowd stays within its cap and the keeper within the stones', () {
+    final game = Game(seed: 7)..start();
+    var most = 0;
+    _run(
+      game,
+      seconds: 240,
+      steer: () {
+        game.safeTime = 1;
+        game.move.setValues(1, 0.4);
+        most = math.max(most, game.shades.length);
+      },
+    );
+    expect(most, lessThanOrEqualTo(Game.maxShades));
+    expect(game.bolts.length, lessThanOrEqualTo(Game.maxBolts));
+    expect(game.embers.length, lessThanOrEqualTo(Game.maxEmbers));
+    expect(
+      game.keeper.position.length,
+      lessThanOrEqualTo(Game.arenaRadius + 1e-3),
+    );
+  });
+
+  test('the keeper follows the movement vector and stops with it', () {
+    final game = Game(seed: 8)..start();
+    game.move.setFrom(Vector2(3, 0));
+    _run(game, seconds: 1);
+    expect(game.keeper.position.x, greaterThan(3));
+    expect(game.keeper.position.x, lessThan(Game.keeperSpeed + 0.01));
+    expect(game.keeper.position.y, 0);
+    game.move.setZero();
+    _run(game, seconds: 0.5);
+    expect(game.keeper.velocity.length, lessThan(0.05));
+  });
+
+  test('the same seed and inputs replay to the same state', () {
+    Game play(int seed) {
+      final game = Game(seed: seed)..start();
+      _run(game, seconds: 45, steer: () => _circle(game));
+      return game;
+    }
+
+    expect(_snapshot(play(9)), _snapshot(play(9)));
+    expect(_snapshot(play(9)), isNot(_snapshot(play(10))));
+  });
+
+  test('advance runs fixed steps and drops a long stall', () {
+    final whole = Game(seed: 11)..start();
+    final split = Game(seed: 11)..start();
+    whole.advance(4.5 * _step);
+    split
+      ..advance(2.25 * _step)
+      ..advance(2.25 * _step);
+    expect(split.time, closeTo(whole.time, 1e-9));
+    expect(split.time, closeTo(4 * _step, 1e-9));
+
+    whole.advance(30);
+    expect(whole.time, lessThan(0.2));
+  });
+}

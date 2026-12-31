@@ -29,7 +29,7 @@ dart run flutter_scene:init      # installs the build hook, sets up assets
 flutter run --enable-flutter-gpu # native; add -d chrome for web
 ```
 
-For a new game, `dart run flutter_scene:init --template game` also writes a small working game to `lib/main.dart`. `dart run flutter_scene:dev run` runs the app so the other `flutter_scene:dev` commands can capture and drive it (see the verification loop skill).
+For a new game, `dart run flutter_scene:init --template <name>` also writes a small complete game under `lib/` to start from: `stacker` (one-tap timing), `runner` (three-lane runner) or `arena` (top-down survival). Each keeps its simulation in `lib/game.dart` with no Flutter in it, builds the scene in `lib/world.dart`, and puts the widget, input and overlays in `lib/main.dart`. `dart run flutter_scene:dev run` runs the app so the other `flutter_scene:dev` commands can capture and drive it (see the verification loop skill).
 
 `flutter_scene:init` is required setup, not optional. Rendering is gated on `Scene.initializeStaticResources()`; until it completes the engine prints "Flutter Scene is not ready to render. Skipping frame." If that load fails (a web build that could not fetch its shader bundle, say), a `SceneView` with an `errorBuilder: (context, error, retry)` shows it and calls `retry()` when the app chooses; nothing retries on its own, and without an `errorBuilder` the view reports the error and stays on its loading widget.
 
