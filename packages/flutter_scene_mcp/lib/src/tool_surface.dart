@@ -350,6 +350,8 @@ class EditorToolSurface {
     this.previewAnimation,
     this.endAnimationPreview,
     this.setAnimationParameter,
+    this.previewSequence,
+    this.endSequencePreview,
     this.hostTools = const [],
   }) : _sessionProvider = sessionProvider;
 
@@ -440,6 +442,15 @@ class EditorToolSurface {
   /// that parameter is live there. Null headless.
   final bool Function(LocalId node, String param, Object? value)?
   setAnimationParameter;
+
+  /// Poses the live scene at a time of a sequence on a director node (a
+  /// transient preview; the document never changes), or null headless.
+  /// Returns false when no director there holds that sequence.
+  final bool Function(LocalId directorNode, String sequence, double seconds)?
+  previewSequence;
+
+  /// Ends a sequence preview on a director node, restoring the rest pose.
+  final void Function(LocalId directorNode)? endSequencePreview;
 
   /// Imports a model file as a linked prefab; null when the host has no
   /// filesystem import pipeline.
@@ -602,6 +613,53 @@ class EditorToolSurface {
             'ref': {
               'type': 'string',
               'description': 'The player node (slash path or id token).',
+            },
+          },
+          'required': ['ref'],
+        },
+      ),
+    if (previewSequence != null)
+      const ToolDefinition(
+        name: 'preview_sequence_time',
+        description:
+            'Pose the live scene at a frame or a time of a sequence on a '
+            'director node, with every track, block and camera cut as the '
+            'sequence has it there (transient; the document never changes). '
+            'Combine with screenshot_viewport to see the pose. End with '
+            'end_sequence_preview to restore the rest pose.',
+        inputSchema: {
+          'type': 'object',
+          'properties': {
+            'ref': {
+              'type': 'string',
+              'description': 'The director node (slash path or id token).',
+            },
+            'sequence': {'type': 'string', 'description': 'The sequence name.'},
+            'frame': {
+              'type': 'number',
+              'description':
+                  'A frame on the sequence\'s frame rate. May be fractional.',
+            },
+            't': {
+              'type': 'number',
+              'description': 'Time in seconds, when frame is not given.',
+            },
+          },
+          'required': ['ref', 'sequence'],
+        },
+      ),
+    if (endSequencePreview != null)
+      const ToolDefinition(
+        name: 'end_sequence_preview',
+        description:
+            'End a sequence preview on a director node, restoring the rest '
+            'pose and the view.',
+        inputSchema: {
+          'type': 'object',
+          'properties': {
+            'ref': {
+              'type': 'string',
+              'description': 'The director node (slash path or id token).',
             },
           },
           'required': ['ref'],
@@ -1490,6 +1548,35 @@ class EditorToolSurface {
       },
     ),
     ToolDefinition(
+      name: 'list_sequences',
+      description:
+          'List every sequence resource with its id token, name, frame '
+          'rate, length in frames, role, track and marker counts, and the '
+          'directors that play it.',
+      inputSchema: {'type': 'object', 'properties': {}},
+    ),
+    ToolDefinition(
+      name: 'describe_sequence',
+      description:
+          'The full structure of one sequence, in the shape createSequence '
+          'and setSequenceData take: roles with the nodes they are bound '
+          'to, tracks (keys on a curve track, blocks on the others), '
+          'markers, parameters, transcript and outputs. Times are frames on '
+          'its frame rate, and an anchored time is {at, offset, f} with f '
+          'the frame it resolves to. Also gives the length in frames, '
+          'anything wrong with it, and the directors that play it.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'sequence': {
+            'type': 'string',
+            'description': 'The sequence, by id token or by name.',
+          },
+        },
+        'required': ['sequence'],
+      },
+    ),
+    ToolDefinition(
       name: 'undo',
       description: 'Undo the last edit.',
       inputSchema: {'type': 'object', 'properties': {}},
@@ -1815,6 +1902,33 @@ class EditorToolSurface {
         return {'posed': true, 't': seconds, if (frame is num) 'frame': frame};
       case 'end_animation_preview':
         endAnimationPreview!(_resolve(_requireRef(args)).id);
+        return {'restored': true};
+      case 'list_sequences':
+        return _listSequences();
+      case 'describe_sequence':
+        return _describeSequence(args);
+      case 'preview_sequence_time':
+        final node = _resolve(_requireRef(args));
+        final name = args['sequence'];
+        final frame = args['frame'];
+        var t = args['t'];
+        if (name is! String || (frame is! num && t is! num)) {
+          throw const ToolError(
+            'sequence (string) and one of frame or t (numbers) are required',
+          );
+        }
+        if (frame is num) {
+          t = _requireSequence(name).frameRate.secondsAt(frame);
+        }
+        final seconds = (t! as num).toDouble();
+        if (!previewSequence!(node.id, name, seconds)) {
+          throw ToolError(
+            'No sequence named "$name" on a director at "${args['ref']}"',
+          );
+        }
+        return {'posed': true, 't': seconds, if (frame is num) 'frame': frame};
+      case 'end_sequence_preview':
+        endSequencePreview!(_resolve(_requireRef(args)).id);
         return {'restored': true};
       case 'set_animation_parameter':
         final node = _resolve(_requireRef(args));
@@ -2408,6 +2522,81 @@ class EditorToolSurface {
             'usedBy': users[clip.id] ?? const [],
           },
       ],
+    };
+  }
+
+  // The nodes whose director components play each sequence.
+  Map<LocalId, List<String>> _sequenceDirectors() {
+    final users = <LocalId, List<String>>{};
+    for (final node in session.document.nodes.values) {
+      for (final component in node.components) {
+        if (component.type != 'sequenceDirector') continue;
+        final sequences = component.properties['sequences'];
+        if (sequences is! ListValue) continue;
+        for (final value in sequences.values) {
+          if (value is ResourceRefValue) {
+            users.putIfAbsent(value.id, () => []).add(node.id.toToken());
+          }
+        }
+      }
+    }
+    return users;
+  }
+
+  // A sequence by id token or by name.
+  SequenceResource _requireSequence(Object? ref) {
+    if (ref is! String || ref.isEmpty) {
+      throw const ToolError('sequence is required');
+    }
+    try {
+      final resource = session.document.resource(LocalId.parse(ref));
+      if (resource is SequenceResource) return resource;
+    } on FormatException {
+      // Not an id token, so a name.
+    }
+    final named = [
+      for (final resource in session.document.resources.values)
+        if (resource is SequenceResource && resource.name == ref) resource,
+    ];
+    if (named.length > 1) {
+      throw ToolError(
+        '${named.length} sequences are named "$ref". Pass one by id: '
+        '${[for (final r in named) r.id.toToken()].join(', ')}',
+      );
+    }
+    if (named.isEmpty) throw ToolError('No sequence matches "$ref"');
+    return named.single;
+  }
+
+  Map<String, Object?> _listSequences() {
+    final users = _sequenceDirectors();
+    return {
+      'sequences': [
+        for (final sequence
+            in session.document.resources.values.whereType<SequenceResource>())
+          {
+            'id': sequence.id.toToken(),
+            'name': sequence.name,
+            'frameRate': _frameRateJson(sequence.frameRate),
+            'durationFrames': sequenceDuration(sequence),
+            'roles': [for (final role in sequence.roles) role.name],
+            'tracks': sequence.tracks.length,
+            'markers': sequence.markers.length,
+            'usedBy': users[sequence.id] ?? const [],
+          },
+      ],
+    };
+  }
+
+  Map<String, Object?> _describeSequence(Map<String, Object?> args) {
+    final sequence = _requireSequence(args['sequence']);
+    final problems = validateSequence(sequence, document: session.document);
+    return {
+      'id': sequence.id.toToken(),
+      ...encodeSequence(sequence, (id) => id.toToken()),
+      'durationFrames': sequenceDuration(sequence),
+      if (problems.isNotEmpty) 'problems': problems,
+      'usedBy': _sequenceDirectors()[sequence.id] ?? const [],
     };
   }
 

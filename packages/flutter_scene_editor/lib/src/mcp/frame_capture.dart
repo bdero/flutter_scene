@@ -63,6 +63,10 @@ class FrameCaptureResult {
 /// first frame, the place to start whatever the frames should show from its
 /// beginning. Started any earlier, a view on screen would run it ahead.
 ///
+/// With [followCameraCuts] a frame is drawn through whatever camera the
+/// scene has cut to, as a sequence's camera blocks do, and through [camera]
+/// where it has cut to none.
+///
 /// With [stripTiles] above zero a `strip.png` is written too, at most that
 /// many frames spread evenly over the run and laid out [stripColumns] to a
 /// row, so the whole run can be read in one picture.
@@ -78,6 +82,7 @@ Future<FrameCaptureResult> captureFramesToDirectory(
   int subframes = 1,
   double shutter = 0.5,
   void Function()? onStart,
+  bool followCameraCuts = false,
   int stripTiles = 0,
   int stripColumns = 8,
   int stripTileWidth = 240,
@@ -91,6 +96,7 @@ Future<FrameCaptureResult> captureFramesToDirectory(
     framesPerSecond: framesPerSecond,
     subframes: subframes,
     shutter: shutter,
+    followCameraCuts: followCameraCuts,
   );
   final files = <String>[];
   final hashes = <String>[];

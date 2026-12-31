@@ -1610,8 +1610,23 @@ class EditorController extends ChangeNotifier {
     if (preview != null) {
       livePlayerComponent(preview.playerNode)?.player.restoreRestPose();
     }
+    // A sequence preview is put down for the edit and picked up after, on
+    // whatever director the edit left there.
+    final sequencePreview = _sequencePreview;
+    if (sequencePreview != null) {
+      liveDirectorComponent(sequencePreview.directorNode)?.endPose();
+    }
     await _reflectTransaction(transaction);
     _quietPlayers();
+    if (sequencePreview != null &&
+        identical(_sequencePreview, sequencePreview) &&
+        !previewSequenceTime(
+          sequencePreview.directorNode,
+          sequencePreview.sequence,
+          sequencePreview.time,
+        )) {
+      _sequencePreview = null;
+    }
     if (preview == null || !identical(_preview, preview)) return;
     final component = livePlayerComponent(preview.playerNode);
     if (component == null) {
@@ -2192,6 +2207,48 @@ class EditorController extends ChangeNotifier {
 
   // The preview posing the scene, re-applied after each edit.
   ({LocalId playerNode, String clipName, double time})? _preview;
+
+  /// The live sequence director realized for the node with [nodeId], or
+  /// null.
+  SequenceDirectorComponent? liveDirectorComponent(LocalId nodeId) =>
+      _liveById[nodeId]?.getComponent<SequenceDirectorComponent>();
+
+  // The sequence preview posing the scene, re-applied after each edit.
+  ({LocalId directorNode, String sequence, double time})? _sequencePreview;
+
+  /// Poses the live scene [seconds] into the sequence named [sequence] on
+  /// the director at [directorNode]. Transient: the document never changes;
+  /// end with [endSequencePreview]. Returns false when no director there
+  /// holds that sequence.
+  bool previewSequenceTime(
+    LocalId directorNode,
+    String sequence,
+    double seconds,
+  ) {
+    final director = liveDirectorComponent(directorNode);
+    if (director == null || !director.poseAt(sequence, seconds)) return false;
+    _sequencePreview = (
+      directorNode: directorNode,
+      sequence: sequence,
+      time: seconds,
+    );
+    notifyListeners();
+    return true;
+  }
+
+  /// Ends a sequence preview on [directorNode], returning the nodes it
+  /// drove to rest and the view to what it was.
+  void endSequencePreview(LocalId directorNode) {
+    if (_sequencePreview?.directorNode == directorNode) {
+      _sequencePreview = null;
+    }
+    liveDirectorComponent(directorNode)?.endPose();
+    for (final entry in _liveById.entries) {
+      final spec = displayDocument.nodes[entry.key];
+      if (spec != null) entry.value.visible = spec.visible;
+    }
+    notifyListeners();
+  }
 
   /// Poses the live scene at time [t] of [clipName] on the player at
   /// [playerNode] (pausing playback and muting the player's other clips).
@@ -2903,6 +2960,13 @@ class EditorController extends ChangeNotifier {
     void walk(Node node) {
       for (final player in node.getComponents<AnimationPlayerComponent>()) {
         player.enabled = false;
+      }
+      // A director would start its autoplay sequence and move the cast.
+      for (final director in node.getComponents<SequenceDirectorComponent>()) {
+        if (!director.enabled) continue;
+        director
+          ..endPose()
+          ..enabled = false;
       }
       node.children.forEach(walk);
     }

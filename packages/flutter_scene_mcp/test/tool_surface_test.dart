@@ -258,6 +258,128 @@ void cameraTests() {
       },
     );
 
+    test(
+      'sequences list, describe and write back through the surface',
+      () async {
+        final surface = _surface();
+        final batch = await surface.dispatch('run_commands', {
+          'name': 'Build an intro',
+          'commands': [
+            {
+              'command': 'createNode',
+              'params': {'name': 'hero'},
+              'as': 'hero',
+            },
+            {
+              'command': 'createAnimationClip',
+              'params': {'name': 'wave', 'duration': 30},
+              'as': 'wave',
+            },
+            {
+              'command': 'createSequence',
+              'params': {'name': 'intro'},
+              'as': 'seq',
+            },
+            {
+              'command': 'addSequenceRole',
+              'params': {
+                'sequenceId': r'$seq',
+                'name': 'hero',
+                'node': r'$hero',
+              },
+            },
+            {
+              'command': 'addSequenceTrack',
+              'params': {'sequenceId': r'$seq', 'role': 'hero', 'kind': 'clip'},
+            },
+            {
+              'command': 'insertSequenceBlock',
+              'params': {
+                'sequenceId': r'$seq',
+                'track': 0,
+                'id': 'hello',
+                'start': 12,
+                'resource': r'$wave',
+              },
+            },
+            {
+              'command': 'setSequenceMarker',
+              'params': {
+                'sequenceId': r'$seq',
+                'name': 'done',
+                'at': 'block:hello.end',
+              },
+            },
+            {
+              'command': 'addComponent',
+              'params': {
+                'nodeId': r'$hero',
+                'componentType': 'sequenceDirector',
+                'properties': {
+                  'sequences': [
+                    {r'$resource': r'$seq'},
+                  ],
+                },
+              },
+            },
+          ],
+        });
+        final bindings = batch['bindings'] as Map;
+        final id = bindings['seq'] as String;
+
+        final list = await surface.dispatch('list_sequences', {});
+        final entry = (list['sequences'] as List).single as Map;
+        expect(entry['id'], id);
+        expect(entry['name'], 'intro');
+        expect(entry['frameRate'], [60, 1]);
+        expect(entry['durationFrames'], 42);
+        expect(entry['roles'], ['hero']);
+        expect(entry['tracks'], 1);
+        expect(entry['markers'], 1);
+        expect(entry['usedBy'], [bindings['hero']]);
+
+        // By name as well as by id.
+        final detail = await surface.dispatch('describe_sequence', {
+          'sequence': 'intro',
+        });
+        expect(detail['id'], id);
+        expect(detail['durationFrames'], 42);
+        expect(detail.containsKey('problems'), isFalse);
+        final marker = (detail['markers'] as List).single as Map;
+        expect(marker['time'], {'at': 'block:hello.end', 'f': 42});
+        final block =
+            (((detail['tracks'] as List).single as Map)['blocks'] as List)
+                    .single
+                as Map;
+        expect(block['resource'], bindings['wave']);
+
+        // What was described goes straight back in, changed.
+        block['start'] = 20;
+        await surface.dispatch('run_command', {
+          'command': 'setSequenceData',
+          'params': {'sequenceId': id, 'sequence': detail},
+        });
+        final after = await surface.dispatch('describe_sequence', {
+          'sequence': id,
+        });
+        expect(((after['markers'] as List).single as Map)['time'], {
+          'at': 'block:hello.end',
+          'f': 50,
+        });
+        expect(after.keys, isNot(contains('unknown')));
+        expect(after['durationFrames'], 50);
+
+        await expectLater(
+          surface.dispatch('describe_sequence', {'sequence': 'nope'}),
+          throwsA(isA<ToolError>()),
+        );
+        // A headless surface offers no preview.
+        final names = [for (final tool in surface.bootstrapTools()) tool.name];
+        expect(names, containsAll(['list_sequences', 'describe_sequence']));
+        expect(names, isNot(contains('preview_sequence_time')));
+      },
+    );
+
     test('state machines describe through the agent surface', () async {
       final surface = _surface();
       final created = await surface.dispatch('run_command', {

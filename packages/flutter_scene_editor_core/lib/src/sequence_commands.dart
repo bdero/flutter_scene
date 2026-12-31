@@ -50,6 +50,11 @@ Transaction _commitSequence(
   );
 }
 
+// What a reader is told about a sequence beside its own data. Left out of
+// what is written back, or each would be kept as a key the engine does not
+// know.
+const _readOnlySequenceKeys = {'id', 'durationFrames', 'problems', 'usedBy'};
+
 // Reads a sequence in the document's own shape from a command param.
 SequenceResource _parseSequence(LocalId id, Object? raw, String param) {
   if (raw is! Map) {
@@ -59,7 +64,9 @@ SequenceResource _parseSequence(LocalId id, Object? raw, String param) {
   }
   try {
     return decodeSequence(id, {
-      for (final entry in raw.entries) '${entry.key}': entry.value,
+      for (final entry in raw.entries)
+        if (!_readOnlySequenceKeys.contains(entry.key))
+          '${entry.key}': entry.value,
     });
   } on FsceneFormatException catch (e) {
     throw CommandException(e.message);
