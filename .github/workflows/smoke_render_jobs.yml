@@ -45,7 +45,8 @@ jobs:
   linux:
     name: ${{ inputs.argos_prefix }}linux (${{ inputs.label }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # A cold build alone has taken 29 minutes on a slow runner.
+    timeout-minutes: 45
     env:
       # No GPU on the runner; force Mesa's software rasterizers (GL llvmpipe,
       # Vulkan lavapipe) so Impeller has a backend under Xvfb.
@@ -74,6 +75,19 @@ jobs:
       # generated tree. The Apple shards keep the data-assets opt-in covered.
       - run: flutter config --enable-linux-desktop --enable-native-assets
       - run: flutter pub get
+      # The hook compiles the engine's shaders before the app builds. It
+      # checks its inputs by content, so a stale restore only rebuilds.
+      - name: Pick the hook cache day
+        run: echo "HOOK_CACHE_DAY=$(date -u +%Y%m%d)" >> "$GITHUB_ENV"
+      - name: Cache flutter_scene's hook outputs
+        uses: actions/cache@v6
+        with:
+          path: |
+            .dart_tool/hooks_runner/flutter_scene
+            .dart_tool/hooks_runner/shared/flutter_scene
+            packages/flutter_scene/flutter_scene_generated
+          key: flutter-scene-hook-smoke-linux-${{ inputs.flutter_channel }}-${{ env.HOOK_CACHE_DAY }}-${{ hashFiles('packages/flutter_scene/hook/**', 'packages/scene3d/hook/**', 'packages/scene3d/lib/**', 'packages/scene_core/lib/**', 'packages/scene3d/shaders/**', 'packages/scene3d/assets/**') }}
+          restore-keys: flutter-scene-hook-smoke-linux-${{ inputs.flutter_channel }}-${{ env.HOOK_CACHE_DAY }}-
       - name: Render smoke scenes
         working-directory: examples/smoke_render
         run: >
