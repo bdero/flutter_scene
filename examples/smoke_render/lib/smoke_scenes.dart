@@ -879,6 +879,47 @@ class _ViewEdgesPass extends CustomRenderPass {
   }
 }
 
+/// Paints a color ramp over what the velocity buffer says moved right.
+class _ViewVelocityPass extends CustomRenderPass {
+  @override
+  String get name => 'view_velocity';
+
+  @override
+  RenderStage get stage => RenderStage.afterScene;
+
+  @override
+  Set<RenderInput> get inputs => const {RenderInput.velocity};
+
+  @override
+  void execute(RenderPassContext context) {
+    final velocity = context.velocityTexture;
+    if (velocity == null) return;
+    context.applyShader(
+      _rawPairLibrary!['ViewVelocityFragment']!,
+      textures: {'input_velocity': velocity},
+      samplers: {
+        'input_velocity': gpu.SamplerOptions(
+          minFilter: gpu.MinMagFilter.nearest,
+          magFilter: gpu.MinMagFilter.nearest,
+        ),
+      },
+    );
+  }
+}
+
+/// Moves [material]'s `slide` parameter on by a fixed step each tick.
+class _SlideEachTick extends Component {
+  _SlideEachTick(this.material);
+
+  final FmatMaterial material;
+  double _slide = 0;
+
+  @override
+  void update(double deltaSeconds) {
+    material.parameters.setFloat('slide', _slide += 0.02);
+  }
+}
+
 class _NormalsProbePass extends CustomRenderPass {
   @override
   String get name => 'normals_probe';
@@ -1936,6 +1977,36 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
     warmupFrames: 16,
     fullCoverage: true,
     maxHueOutliers: 0,
+  ),
+  // A wall that fills the view slides along x in its material's vertex hook
+  // while its node stands still, under TAA. The pass paints a color ramp
+  // where the velocity buffer holds its motion, which only the material's
+  // velocity vertex variant writes. A backend that drops that draw shows the
+  // gray wall instead. The wall has no edge in view and the ramp does not
+  // follow the slide, so the frame is the same whichever one is captured.
+  SmokeScene(
+    'taa_vertex_hook_motion',
+    () {
+      final scene = Scene();
+      scene.antiAliasingMode = AntiAliasingMode.taa;
+      final material = _fmatMaterial('VelocityHook');
+      scene.add(
+        Node(mesh: Mesh(CuboidGeometry(vm.Vector3(40, 40, 0.2)), material)),
+      );
+      scene.root.addComponent(_SlideEachTick(material));
+      scene.addRenderPass(_ViewVelocityPass());
+      return (
+        scene: scene,
+        camera: PerspectiveCamera(
+          position: vm.Vector3(0, 0, 5),
+          target: vm.Vector3(0, 0, 0),
+        ),
+      );
+    },
+    preload: loadSmokeMaterials,
+    // The first frame has no last frame to move from.
+    requiredFrames: 3,
+    fullCoverage: true,
   ),
   SmokeScene('area_light', () {
     final scene = Scene();
