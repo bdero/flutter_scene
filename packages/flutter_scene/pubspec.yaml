@@ -36,9 +36,10 @@ resolution: workspace
 environment:
   sdk: ^3.10.0
   # 3.47 is the first stable carrying the Flutter GPU support the renderer
-  # needs, and 3.47.6 the first with the Dart 3.13.5 that scene_text resolves
-  # on. Master builds numbered 3.47.0-1.0.pre.N sort below it and are
+  # needs. Master builds numbered 3.47.0-1.0.pre.N sort below it and are
   # excluded.
+  # TODO(sdk-floor): 3.47.6 was the first release a dependency since removed
+  # resolved on. Lower this once an older 3.47 release is built and run.
   flutter: ">=3.47.6"
 
 dependencies:
