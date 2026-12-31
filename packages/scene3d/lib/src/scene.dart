@@ -115,6 +115,7 @@ import 'render/sky_bake.dart'
         cubeFaceOverscan;
 import 'render/smaa_pass.dart';
 import 'render/post_effect_pass.dart';
+import 'render/scene_pick.dart' show ScenePickHit, ScenePicker;
 import 'render/irradiance_field.dart';
 import 'render/irradiance_pass.dart';
 import 'render/irradiance_trace.dart';
@@ -1314,6 +1315,7 @@ base class Scene implements SceneGraph {
       return;
     }
     _disposed = true;
+    _picker.dispose();
     removeMaterialMutationListener(_materialListener);
     EngineLightingUniforms.forgetLighting();
     _releasePace(notify: false);
@@ -5101,6 +5103,58 @@ base class Scene implements SceneGraph {
       transients: uniformTransients,
       layerMask: layerMask,
       minPixels: minPixels,
+    );
+  }
+
+  final ScenePicker _picker = ScenePicker();
+
+  /// Finds what this scene draws under [position] in a view, including
+  /// geometry a ray cannot hit, the points of a `PointsComponent` and the
+  /// splats of a `SplatComponent`.
+  ///
+  /// [position] is in logical pixels from the top left of a view [viewSize]
+  /// logical pixels large, drawn through [camera] (what `SceneView` passes to
+  /// `Camera.screenPointToRay`). The result is the nearest surface within
+  /// [radius] logical pixels of it, or null when nothing is there. For a
+  /// point or a splat it names the element and where its center is; for a
+  /// mesh it names the node, and [raycast] places the hit.
+  ///
+  /// The pick draws the pixels around [position] offscreen, as the view last
+  /// drew them, and reads them back without blocking, so the answer arrives
+  /// a frame or so later. It is cheap enough to ask for on every pointer
+  /// move. No more than three picks wait on the GPU at once; one asked for
+  /// past that completes with the newest of them.
+  ///
+  /// [pixelRatio] is the view's physical pixels per logical pixel, by
+  /// default the display's. It matters to sprites sized in pixels.
+  /// {@category Picking and input}
+  Future<ScenePickHit?> pick(
+    Camera camera,
+    Vector2 position,
+    Size2D viewSize, {
+    double radius = 2.0,
+    double? pixelRatio,
+    int layerMask = kRenderLayerAll,
+  }) async {
+    await preload(physicalMaterials: false, points: true);
+    if (_disposed || viewSize.width <= 0 || viewSize.height <= 0) return null;
+    renderScene.rebuildIfDirty();
+    final ratio =
+        pixelRatio ?? (isSceneHostInstalled ? sceneHost.devicePixelRatio : 1.0);
+    final size = Size2D(viewSize.width * ratio, viewSize.height * ratio);
+    final view = RenderView(camera: camera, layerMask: layerMask);
+    return _picker.pick(
+      renderScene: renderScene,
+      camera: ViewportBoundCamera(
+        view.camera,
+        size,
+        raster: _depthRasterFor(view, size, -1),
+      ),
+      viewSize: viewSize,
+      position: position,
+      radius: radius,
+      transients: uniformTransients,
+      layerMask: layerMask,
     );
   }
 

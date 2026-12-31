@@ -395,6 +395,9 @@ class PointsGeometry extends Geometry {
         continue;
       }
       frameInfo[40] = size * scales[c];
+      // TODO(points-pick): an id image holds 24 bits of index, so a cloud
+      // past 16.7 million points picks the wrong point above that. Give each
+      // chunk a pick slot of its own and write the index within the chunk.
       frameInfo[56] = chunks[c].start.toDouble();
       _drawChunks.add(c);
       _drawCounts.add(n);

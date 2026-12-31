@@ -173,6 +173,14 @@ class SplatGeometry extends Geometry {
   @override
   bool get isDoubleSided => true;
 
+  @override
+  vm.Vector3? elementPosition(int index) {
+    if (index < 0 || index >= splats.count) return null;
+    final positions = splats.data.positions;
+    final o = index * 3;
+    return vm.Vector3(positions[o], positions[o + 1], positions[o + 2]);
+  }
+
   // The footprint expansion runs in the engine's own vertex shader, so a
   // custom material's vertex shader does not apply to this geometry.
   @override
