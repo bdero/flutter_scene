@@ -355,10 +355,10 @@ A few things about those inputs and `applyShader`:
 - **A chain pass binds `input_color` on its own.** A shader that reads no
   `input_color` still replaces the chain's color with what it draws.
 - **`velocity` is there every frame** once declared, cleared where nothing
-  moved, and includes skinned meshes and unskinned `.fmat` materials that move
-  geometry in their `vertex { }` hook, even from a static node whose material
-  parameters animate. A skinned mesh's material vertex hook reports its bone
-  motion only.
+  moved, and includes skinned meshes and what an unskinned `.fmat` material's
+  `vertex { }` hook moves through its parameters, even on a node that stands
+  still. A hook on a skinned or instanced mesh reports only the bone or node
+  motion.
 
 ### What a view draws behind the scene
 

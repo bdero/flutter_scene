@@ -425,7 +425,7 @@ void main() {
     });
   });
 
-  group('velocity parameter packing', () {
+  group('velocity parameter block', () {
     MaterialParameters mixed() => MaterialParameters.withLayout(
       blockName: 'MaterialParams',
       blockSizeBytes: 96,
@@ -436,43 +436,31 @@ void main() {
       },
     );
 
-    test('snapshots are defensive copies', () {
+    // Where a variant reading phase and bone would hold them.
+    const offsets = {
+      'current_phase': 0,
+      'current_bone': 16,
+      'previous_phase': 80,
+      'previous_bone': 96,
+    };
+    VelocityParameterBlock? block(MaterialParameters p, List<String> names) =>
+        p.velocityBlock(
+          names,
+          sizeInBytes: 160,
+          offsetOf: (member) => offsets[member],
+        );
+
+    test('a snapshot is a copy, written into the buffer given', () {
       final p = mixed()..setFloat('phase', 1.5);
       final snapshot = p.snapshotBlock()!;
       p.setFloat('phase', 2.5);
       expect(snapshot.getFloat32(0, Endian.host), 1.5);
-      expect(p.snapshotBlock()!.getFloat32(0, Endian.host), 2.5);
+      expect(identical(p.snapshotBlock(reuse: snapshot), snapshot), isTrue);
+      expect(snapshot.getFloat32(0, Endian.host), 2.5);
+      expect(identical(p.snapshotBlock(reuse: ByteData(4)), snapshot), isFalse);
     });
 
-    test('packs current and previous values in std140 order', () {
-      final p = mixed()
-        ..setFloat('phase', 1.5)
-        ..setVec3('sway', Vector3(2, 3, 4))
-        ..setMat4('bone', Matrix4.translationValues(5, 6, 7));
-      final previous = p.snapshotBlock();
-      p
-        ..setFloat('phase', 2.5)
-        ..setVec3('sway', Vector3(8, 9, 10))
-        ..setMat4('bone', Matrix4.translationValues(11, 12, 13));
-
-      final packed = p.packVelocityBlock(previous)!;
-      // Current: phase at 0, sway at 16, bone at 32.
-      // Previous: phase at 96, sway at 112, bone at 128 (block = 192 bytes).
-      expect(packed.lengthInBytes, 192);
-      expect(packed.getFloat32(0, Endian.host), 2.5);
-      expect(packed.getFloat32(16, Endian.host), 8);
-      expect(packed.getFloat32(24, Endian.host), 10);
-      // Matrix4.translationValues puts the translation in column 3.
-      expect(packed.getFloat32(32 + 48, Endian.host), 11);
-      expect(packed.getFloat32(32 + 56, Endian.host), 13);
-      expect(packed.getFloat32(96, Endian.host), 1.5);
-      expect(packed.getFloat32(112, Endian.host), 2);
-      expect(packed.getFloat32(120, Endian.host), 4);
-      expect(packed.getFloat32(128 + 48, Endian.host), 5);
-      expect(packed.getFloat32(128 + 56, Endian.host), 7);
-    });
-
-    test('packs only the requested vertex-hook subset', () {
+    test('packs each carried parameter now and as it was', () {
       final p = mixed()
         ..setFloat('phase', 1.5)
         ..setVec3('sway', Vector3(2, 3, 4))
@@ -482,28 +470,38 @@ void main() {
         ..setFloat('phase', 2.5)
         ..setMat4('bone', Matrix4.translationValues(11, 12, 13));
 
-      final packed = p.packVelocityBlock(
-        previous,
-        parameterNames: const ['phase', 'bone'],
-      )!;
-      // Current phase at 0, bone at 16; previous phase at 80, bone at 96.
+      final packed = block(p, const ['phase', 'bone'])!.pack(previous);
       expect(packed.lengthInBytes, 160);
       expect(packed.getFloat32(0, Endian.host), 2.5);
+      // Matrix4.translationValues puts the translation in column 3.
       expect(packed.getFloat32(16 + 48, Endian.host), 11);
       expect(packed.getFloat32(80, Endian.host), 1.5);
       expect(packed.getFloat32(96 + 48, Endian.host), 5);
     });
 
-    test('a null previous block repeats the current values', () {
+    test('without an earlier block both halves hold the values now', () {
       final p = mixed()..setFloat('phase', 0.75);
-      final packed = p.packVelocityBlock(null)!;
+      final packed = block(p, const ['phase', 'bone'])!.pack(null);
       expect(packed.getFloat32(0, Endian.host), 0.75);
-      expect(packed.getFloat32(96, Endian.host), 0.75);
+      expect(packed.getFloat32(80, Endian.host), 0.75);
     });
 
-    test('returns null when no parameter is packed', () {
+    test('only a carried parameter counts as a change', () {
       final p = mixed()..setFloat('phase', 1.0);
-      expect(p.packVelocityBlock(null, parameterNames: const []), isNull);
+      final carried = block(p, const ['phase', 'bone'])!;
+      final previous = p.snapshotBlock()!;
+      expect(carried.differsFrom(previous), isFalse);
+      p.setVec3('sway', Vector3(1, 2, 3));
+      expect(carried.differsFrom(previous), isFalse);
+      p.setFloat('phase', 2.0);
+      expect(carried.differsFrom(previous), isTrue);
+    });
+
+    test('there is no block when the variant holds no parameter', () {
+      final p = mixed();
+      expect(block(p, const []), isNull);
+      // Neither declared by the material nor present in the variant.
+      expect(block(p, const ['missing', 'sway']), isNull);
     });
   });
 

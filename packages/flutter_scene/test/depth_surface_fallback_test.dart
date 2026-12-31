@@ -64,6 +64,42 @@ void main() {
     );
   });
 
+  test('names a velocity vertex variant that is all that fails', () {
+    const droppable = {'LitCutoutShadowSurface', 'OtherVelocityVertex'};
+    const entries = {..._entries, 'OtherVelocityVertex'};
+    const error =
+        'Compilation failed for bundled shader "OtherVelocityVertex".\n'
+        '"OtherVelocityVertex": GLSL to SPIRV failed; Compilation error.';
+    expect(entriesFailingOnlyIn(error, droppable, entries), {
+      'OtherVelocityVertex',
+    });
+    expect(
+      entriesFailingOnlyIn(
+        '$error\nCompilation failed for bundled shader "Other".',
+        droppable,
+        entries,
+      ),
+      isNull,
+    );
+  });
+
+  test('drops only the velocity variant from a sidecar', () {
+    final sidecar = {
+      'shading_model': 'lit',
+      'vertex': {'unskinned': 'OtherUnskinnedVertex', 'velocity': 'OtherV'},
+      'velocity_parameters': ['sway'],
+      'vertex_reads_camera_position': true,
+    };
+    expect(velocityVertexEntryName(sidecar), 'OtherV');
+    final without = withoutVelocityVertex(sidecar);
+    expect(without, {
+      'shading_model': 'lit',
+      'vertex': {'unskinned': 'OtherUnskinnedVertex'},
+    });
+    expect(velocityVertexEntryName(without), isNull);
+    expect(sidecar['vertex'], contains('velocity'));
+  });
+
   test('drops only the depth_surface map from a sidecar', () {
     final sidecar = {
       'shading_model': 'lit',

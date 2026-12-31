@@ -634,10 +634,10 @@ enum RenderInput {
   /// full camera + dynamic-object motion reprojection even when TAA is off.
   /// Implies [depth].
   ///
-  /// Covers moving nodes, skinned meshes, and unskinned `.fmat` materials whose
-  /// `vertex { }` hook displaces geometry (including static nodes animated
-  /// through material parameters), whatever the TAA settings say. A skinned
-  /// mesh's material vertex hook reports its bone motion only.
+  /// Covers moving nodes, skinned meshes, and what an unskinned `.fmat`
+  /// material's `vertex { }` hook moves through its parameters (on a node
+  /// that stands still too), whatever the TAA settings say. A hook on a
+  /// skinned or instanced mesh reports only the bone or node motion.
   velocity,
 }
 

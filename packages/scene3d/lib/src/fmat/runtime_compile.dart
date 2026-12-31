@@ -240,6 +240,10 @@ final class FmatRuntimeCompiler {
         depthSurfaceEntryName(compiled.material, kind): entryName,
     };
     var withoutDepthPasses = false;
+    // The velocity vertex variant is dropped the same way, leaving the
+    // engine's motion vectors.
+    var velocityEntry = velocityVertexEntryName(compiled.sidecar);
+    var withoutVelocity = false;
     while (true) {
       final args = shaderBundleImpellercArguments(
         outputBundleFilePath: bundleFile.uri,
@@ -261,21 +265,31 @@ final class FmatRuntimeCompiler {
                 if (value case {'file': final String file})
                   key: File(file).readAsStringSync(),
             });
-        problems.removeWhere(
-          (entry, _) => !depthSurfaceOwners.containsKey(entry),
-        );
-        if (problems.isEmpty || withoutDepthPasses) break;
+        problems.removeWhere((entry, _) {
+          if (entry == velocityEntry) return false;
+          return withoutDepthPasses || !depthSurfaceOwners.containsKey(entry);
+        });
+        if (problems.isEmpty) break;
         log = describeLintProblems(problems);
       }
-      if (withoutDepthPasses ||
-          materialsFailingOnlyInDepthPasses(
-                log,
-                depthSurfaceOwners,
-                manifest.keys.toSet(),
-              ) ==
-              null) {
+      final blamed = entriesFailingOnlyIn(log, {
+        if (!withoutDepthPasses) ...depthSurfaceOwners.keys,
+        if (velocityEntry != null) velocityEntry,
+      }, manifest.keys.toSet());
+      if (blamed == null) {
         throw FmatCompileException('impellerc failed for "$entryName":\n$log');
       }
+      if (velocityEntry != null && blamed.contains(velocityEntry)) {
+        manifest.remove(velocityEntry);
+        velocityEntry = null;
+        withoutVelocity = true;
+        stderr.writeln(
+          'flutter_scene: material "$entryName" draws without its velocity '
+          'vertex variant, so its motion vectors follow its node and not its '
+          'vertex stage. The variant failed to build:\n$log',
+        );
+      }
+      if (!blamed.any(depthSurfaceOwners.containsKey)) continue;
       depthSurfaceOwners.keys.forEach(manifest.remove);
       withoutDepthPasses = true;
       final fallbackBehavior = compiled.material.writesDepthOverride
@@ -304,11 +318,10 @@ final class FmatRuntimeCompiler {
     final bundleBytes = bundleFile.readAsBytesSync();
     // The combined sidecar shape: the fragment entry's metadata under its
     // entry name (vertex variants are referenced through its `vertex` map).
-    final sidecar = <String, Object?>{
-      entryName: withoutDepthPasses
-          ? withoutDepthSurfaces(compiled.sidecar)
-          : compiled.sidecar,
-    };
+    var entrySidecar = compiled.sidecar;
+    if (withoutDepthPasses) entrySidecar = withoutDepthSurfaces(entrySidecar);
+    if (withoutVelocity) entrySidecar = withoutVelocityVertex(entrySidecar);
+    final sidecar = <String, Object?>{entryName: entrySidecar};
 
     File(
       '${entryDir.path}/sidecar.json',

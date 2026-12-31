@@ -30,4 +30,17 @@ void main() {
       expect(fragment, members(vertex), reason: vertex);
     }
   });
+
+  test('a material velocity variant takes the color variant inputs', () {
+    // More inputs than the color variant could pass the 16 a GLES 3.0 device
+    // must offer in a material that fits them in color.
+    List<String> inputs(String path) => [
+      for (final line in File(path).readAsLinesSync())
+        if (line.startsWith('in ')) line,
+    ];
+    expect(
+      inputs('shaders/flutter_scene_velocity_fmat_body.glsl'),
+      inputs('shaders/flutter_scene_unskinned_body.glsl'),
+    );
+  });
 }

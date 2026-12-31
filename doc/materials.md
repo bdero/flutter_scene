@@ -479,15 +479,14 @@ The `material_params.*` values are available in `Vertex()` just as in
 
 **Motion vectors.** When a view renders velocity (TAA with `objectMotion`, or a
 custom pass declaring `RenderInput.velocity`), an unskinned mesh's hook runs at
-both the current and previous frame's material parameters, model transform, and
-camera position. A static node whose hook is animated through parameter values
-therefore writes motion vectors like a moving node. The velocity variant carries
-only the uniform parameters `Vertex()` reads (plus feature switches it reads),
-so a wide vertex-stage parameter block does not exceed the stage budget. Skinned
-meshes keep their bone deformation vectors; a material `vertex { }` hook on a
-skinned mesh is not evaluated in the velocity pass. Per-vertex and per-instance
-attributes and vertex-stage texture samplers are read at their current-frame
-values for both poses.
+this frame's and the last frame's material parameters, model transform, and
+camera position, so a displacement animated through a parameter writes motion
+vectors even from a node that stands still. A still node costs that extra draw
+only on a frame where a parameter the hook reads changed, or where the camera
+moved and the hook reads `camera_position`. Vertex attributes, per-instance
+attributes, and vertex-stage textures read this frame's values for both, so
+animate displacement through a parameter. Instanced meshes report their node's
+motion only, and skinned meshes their bones'.
 
 ```glsl
 // A world curve: bend geometry down with distance from the camera.

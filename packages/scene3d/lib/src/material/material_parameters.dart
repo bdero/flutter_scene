@@ -809,113 +809,61 @@ class MaterialParameters {
     }
   }
 
-  // std140 alignment and byte size for a scalar/vector/matrix parameter.
-  static (int, int) _std140Shape(FmatType type) => switch (type) {
-    FmatType.float_ || FmatType.int_ => (4, 4),
-    FmatType.vec2 => (8, 8),
-    FmatType.vec3 => (16, 12),
-    FmatType.vec4 => (16, 16),
-    FmatType.mat4 => (16, 64),
-    _ => throw StateError('Sampler parameters have no uniform-block shape.'),
-  };
-
-  /// Packs this block for a generated velocity vertex variant: each parameter's
-  /// current value followed by its value in [previousBlock], in the flat
-  /// `VelocityMaterialParams` layout the emitter declares. Returns null when
-  /// [parameterNames] names no uniform parameters (or the material has none).
+  /// Where a velocity vertex variant's block holds [names], the parameters
+  /// its hook reads, or null when it holds none of this material's.
   ///
-  /// [parameterNames] is the subset of parameters the material's `Vertex()`
-  /// hook reads, in the order the emitter declares its velocity block. When
-  /// null, every uniform parameter is packed.
+  /// [offsetOf] gives the byte offset of a block member (`current_<name>`
+  /// and `previous_<name>`) and [sizeInBytes] the block's size, both from the
+  /// variant's reflection.
   @internal
-  ByteData? packVelocityBlock(
-    ByteData? previousBlock, {
-    Iterable<String>? parameterNames,
+  VelocityParameterBlock? velocityBlock(
+    Iterable<String> names, {
+    required int sizeInBytes,
+    required int? Function(String member) offsetOf,
   }) {
-    if (_block.lengthInBytes == 0) return null;
-    final entries = <_ParamSlot>[];
-    if (parameterNames == null) {
-      entries.addAll(_layout.values);
-    } else {
-      for (final name in parameterNames) {
-        final slot = _layout[name];
-        if (slot != null) entries.add(slot);
+    final ranges = <int>[];
+    for (final name in names) {
+      final slot = _layout[name];
+      final current = offsetOf('current_$name');
+      final previous = offsetOf('previous_$name');
+      if (slot == null || current == null || previous == null) continue;
+      final size = switch (slot.type) {
+        FmatType.float_ || FmatType.int_ => 4,
+        FmatType.vec2 => 8,
+        FmatType.vec3 => 12,
+        FmatType.vec4 => 16,
+        FmatType.mat4 => 64,
+        _ => 0,
+      };
+      if (size == 0 ||
+          slot.offsetBytes + size > _block.lengthInBytes ||
+          current + size > sizeInBytes ||
+          previous + size > sizeInBytes) {
+        continue;
       }
+      ranges
+        ..add(slot.offsetBytes)
+        ..add(size)
+        ..add(current)
+        ..add(previous);
     }
-    if (entries.isEmpty) return null;
-    var offset = 0;
-    final currentOffsets = <int>[];
-    final sizes = <int>[];
-    for (final entry in entries) {
-      final (align, size) = _std140Shape(entry.type);
-      offset = (offset + align - 1) ~/ align * align;
-      currentOffsets.add(offset);
-      sizes.add(size);
-      offset += size;
-    }
-    final previousOffsets = <int>[];
-    for (final entry in entries) {
-      final (align, size) = _std140Shape(entry.type);
-      offset = (offset + align - 1) ~/ align * align;
-      previousOffsets.add(offset);
-      offset += size;
-    }
-    final total = (offset + 15) ~/ 16 * 16;
-    final packed = ByteData(total);
-    final source = _block.buffer.asUint8List(
-      _block.offsetInBytes,
-      _block.lengthInBytes,
-    );
-    final previous = previousBlock == null
-        ? source
-        : previousBlock.buffer.asUint8List(
-            previousBlock.offsetInBytes,
-            previousBlock.lengthInBytes,
-          );
-    final destination = packed.buffer.asUint8List();
-    for (var i = 0; i < entries.length; i++) {
-      final entry = entries[i];
-      final size = sizes[i];
-      final sourceOffset = entry.offsetBytes;
-      final currentOffset = currentOffsets[i];
-      final previousOffset = previousOffsets[i];
-      // Current and previous blocks share the same original layout; a caller
-      // passes a snapshot of the same block from an earlier frame.
-      if (sourceOffset + size > source.length) continue;
-      destination.setRange(
-        currentOffset,
-        currentOffset + size,
-        source,
-        sourceOffset,
-      );
-      if (sourceOffset + size <= previous.length) {
-        destination.setRange(
-          previousOffset,
-          previousOffset + size,
-          previous,
-          sourceOffset,
-        );
-      } else {
-        destination.setRange(
-          previousOffset,
-          previousOffset + size,
-          source,
-          sourceOffset,
-        );
-      }
-    }
-    return packed;
+    if (ranges.isEmpty) return null;
+    return VelocityParameterBlock._(this, ranges, sizeInBytes);
   }
 
-  /// A defensive copy of the raw uniform block, for snapshotting a frame's
-  /// parameter values.
+  /// A copy of the uniform block as it is now, written into [reuse] when
+  /// that has the block's size. Null without a block.
   @internal
-  ByteData? snapshotBlock() {
-    if (_block.lengthInBytes == 0) return null;
-    final bytes = Uint8List.fromList(
-      _block.buffer.asUint8List(_block.offsetInBytes, _block.lengthInBytes),
-    );
-    return ByteData.sublistView(bytes);
+  ByteData? snapshotBlock({ByteData? reuse}) {
+    final length = _block.lengthInBytes;
+    if (length == 0) return null;
+    final into = reuse != null && reuse.lengthInBytes == length
+        ? reuse
+        : ByteData(length);
+    into.buffer
+        .asUint8List(into.offsetInBytes, length)
+        .setAll(0, _block.buffer.asUint8List(_block.offsetInBytes, length));
+    return into;
   }
 
   /// Binds the `stage: vertex` samplers on the material's vertex [shader].
@@ -1154,3 +1102,54 @@ FmatHintKind? _hintKind(String? kind) => switch (kind) {
   'default_transparent' => FmatHintKind.defaultTransparent,
   _ => null,
 };
+
+/// The parameters a velocity vertex variant reads, and where its uniform
+/// block holds each at this frame's value and at the last frame's.
+@internal
+class VelocityParameterBlock {
+  VelocityParameterBlock._(this._parameters, this._ranges, int sizeInBytes)
+    : _packed = ByteData(sizeInBytes);
+
+  final MaterialParameters _parameters;
+
+  // Four ints per parameter, its offset in the material's block, its byte
+  // size, then its current and previous offsets in the velocity block.
+  final List<int> _ranges;
+  final ByteData _packed;
+
+  /// Whether a parameter the hook reads differs from its value in
+  /// [previous], an earlier [MaterialParameters.snapshotBlock].
+  bool differsFrom(ByteData previous) {
+    final block = _parameters._block;
+    if (previous.lengthInBytes != block.lengthInBytes) return false;
+    for (var i = 0; i < _ranges.length; i += 4) {
+      final offset = _ranges[i];
+      final end = offset + _ranges[i + 1];
+      for (var b = offset; b < end; b++) {
+        if (block.getUint8(b) != previous.getUint8(b)) return true;
+      }
+    }
+    return false;
+  }
+
+  /// The block's bytes, with each parameter's value now and its value in
+  /// [previous], or now twice when that is null. The returned buffer is
+  /// reused by the next call.
+  ByteData pack(ByteData? previous) {
+    final block = _parameters._block;
+    final from =
+        previous != null && previous.lengthInBytes == block.lengthInBytes
+        ? previous
+        : block;
+    for (var i = 0; i < _ranges.length; i += 4) {
+      final offset = _ranges[i];
+      final current = _ranges[i + 2];
+      final last = _ranges[i + 3];
+      for (var b = 0; b < _ranges[i + 1]; b++) {
+        _packed.setUint8(current + b, block.getUint8(offset + b));
+        _packed.setUint8(last + b, from.getUint8(offset + b));
+      }
+    }
+    return _packed;
+  }
+}

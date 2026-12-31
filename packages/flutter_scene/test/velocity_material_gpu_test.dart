@@ -1,8 +1,9 @@
-// A `.fmat` vertex hook on a static node renders motion vectors: the
+// A `.fmat` vertex hook on a static node renders motion vectors. The
 // generated velocity variant evaluates Vertex() at the current and previous
 // frame's parameters, so animating a material parameter moves the object in
-// the velocity buffer without moving the node. Needs Flutter GPU and
-// impellerc; skips otherwise.
+// the velocity buffer without moving the node. The node is drawn there only
+// on a frame the hook's inputs changed. Needs Flutter GPU and impellerc, and
+// skips otherwise.
 @TestOn('vm')
 library;
 
@@ -43,6 +44,58 @@ material {
 vertex {
   void Vertex(inout VertexInputs vertex) {
     vertex.world_position.x += material_params.shift;
+  }
+}
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = vec4(1.0, 0.0, 0.0, 1.0);
+    PrepareMaterial(material);
+  }
+}
+''';
+
+// Bends toward the camera, so the camera's motion moves the mesh.
+const _cameraSource = '''
+material {
+  name: "VelocityCameraHook",
+  shading_model: unlit,
+}
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    vertex.world_position.x += 0.2 * vertex.camera_position.x;
+  }
+}
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = vec4(1.0, 0.0, 0.0, 1.0);
+    PrepareMaterial(material);
+  }
+}
+''';
+
+// As many custom inputs as the color variant has room for beside the
+// engine's own.
+const _wideSource = '''
+material {
+  name: "VelocityWideHook",
+  shading_model: unlit,
+  parameters: [
+    { type: float, name: shift, default: 0.0 },
+  ],
+  attributes: [
+    { type: float, name: a0 },
+    { type: float, name: a1 },
+    { type: float, name: a2 },
+  ],
+  instance_attributes: [
+    { type: float, name: i0 },
+    { type: float, name: i1 },
+  ],
+}
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    vertex.world_position.x +=
+        material_params.shift + a0 + a1 + a2 + instance_i0 + instance_i1;
   }
 }
 fragment {
@@ -118,6 +171,12 @@ class _VelocityProbe extends CustomRenderPass {
   }
 }
 
+// How many draws the velocity pass made in the last frame.
+int _velocityDraws(Scene scene) => scene.renderStats.latest!.views.first.passes
+    .firstWhere((pass) => pass.name == 'VelocityPass')
+    .counters
+    .draws;
+
 Future<int> _renderVelocity(
   Scene scene,
   PerspectiveCamera camera,
@@ -157,45 +216,116 @@ void main() async {
     if (skip == false) await Scene.initializeStaticResources();
   });
 
-  test('a static node with an animated vertex hook writes motion', () async {
-    final cacheDir = Directory.systemTemp.createTempSync('velocity_fmat_');
-    addTearDown(() => cacheDir.deleteSync(recursive: true));
+  late Directory cacheDir;
+  setUp(() => cacheDir = Directory.systemTemp.createTempSync('velocity_fmat_'));
+  tearDown(() => cacheDir.deleteSync(recursive: true));
+
+  Future<FmatMaterial> load(String source) async {
     final compiler = FmatRuntimeCompiler(
       impellerc: impellerc!,
       includeDirectories: [Directory('shaders').absolute.uri],
       cacheDirectory: cacheDir,
     );
-    final compiled = await compiler.compile(_source, fileName: 'hook.fmat');
+    final compiled = await compiler.compile(source, fileName: 'hook.fmat');
     final library = await FmatBytesLibrary.load(
       compiled.shaderBundle,
       compiled.sidecar,
     );
-    final material = library.createMaterial(compiled.entryName);
+    return library.createMaterial(compiled.entryName);
+  }
 
+  (Scene, Node, _VelocityProbe) sceneWith(
+    Material material, {
+    double width = 0.8,
+  }) {
     final scene = Scene();
-    scene.add(
-      Node(mesh: Mesh(CuboidGeometry(Vector3(0.8, 0.8, 0.1)), material)),
+    final node = Node(
+      mesh: Mesh(CuboidGeometry(Vector3(width, 0.8, 0.1)), material),
     );
+    scene.add(node);
     final probe = _VelocityProbe();
     scene.addRenderPass(probe);
-    final camera = PerspectiveCamera(
-      position: Vector3(0, 0, 3),
-      target: Vector3.zero(),
-    );
+    return (scene, node, probe);
+  }
+
+  PerspectiveCamera cameraAt(double x) =>
+      PerspectiveCamera(position: Vector3(x, 0, 3), target: Vector3(x, 0, 0));
+
+  test('a static node with an animated vertex hook writes motion', () async {
+    final material = await load(_source);
+    final (scene, _, probe) = sceneWith(material);
+    final camera = cameraAt(0);
 
     // The first frame has no previous parameter value, so it reports no
-    // motion.
+    // motion. It still draws the node, which is new and so counts as moved.
     material.parameters.setFloat('shift', 0.0);
     final first = await _renderVelocity(scene, camera, probe);
-    // Moving the hook's parameter moves the static mesh to the right: the
+    // Moving the hook's parameter moves the static mesh to the right, so the
     // velocity buffer's red channel carries a positive UV delta.
     material.parameters.setFloat('shift', 0.3);
     final moved = await _renderVelocity(scene, camera, probe);
-    // Holding the parameter still reproduces zero motion.
+    expect(_velocityDraws(scene), 1);
+    // Holding the parameter still reproduces zero motion, without a draw.
     final still = await _renderVelocity(scene, camera, probe);
+    expect(_velocityDraws(scene), 0);
 
     expect(first, lessThan(3));
     expect(moved, greaterThan(10));
     expect(still, lessThan(3));
+  }, skip: skip);
+
+  test('a frame the node sat out leaves no stale motion', () async {
+    final material = await load(_source);
+    final (scene, node, probe) = sceneWith(material);
+    final camera = cameraAt(0);
+
+    await _renderVelocity(scene, camera, probe);
+    node.visible = false;
+    material.parameters.setFloat('shift', 0.3);
+    await _renderVelocity(scene, camera, probe);
+    // The parameter last changed while the node was hidden, a frame ago.
+    node.visible = true;
+    final back = await _renderVelocity(scene, camera, probe);
+    expect(_velocityDraws(scene), 0);
+    expect(back, lessThan(3));
+  }, skip: skip);
+
+  test('a hook reading the camera position moves with the camera', () async {
+    final material = await load(_cameraSource);
+    // Wide enough to stay under the probe as the camera steps aside.
+    final (scene, _, probe) = sceneWith(material, width: 3);
+
+    await _renderVelocity(scene, cameraAt(0), probe);
+    await _renderVelocity(scene, cameraAt(0), probe);
+    expect(_velocityDraws(scene), 0);
+    // The camera steps right and the mesh bends right with it, which the
+    // camera's own motion does not explain.
+    final moved = await _renderVelocity(scene, cameraAt(0.5), probe);
+    expect(_velocityDraws(scene), 1);
+    expect(moved, greaterThan(3));
+    await _renderVelocity(scene, cameraAt(0.5), probe);
+    expect(_velocityDraws(scene), 0);
+  }, skip: skip);
+
+  test('a camera move alone leaves a parameter hook out of the pass', () async {
+    final material = await load(_source);
+    final (scene, _, probe) = sceneWith(material);
+
+    await _renderVelocity(scene, cameraAt(0), probe);
+    await _renderVelocity(scene, cameraAt(0), probe);
+    await _renderVelocity(scene, cameraAt(0.5), probe);
+    expect(_velocityDraws(scene), 0);
+  }, skip: skip);
+
+  test('a hook with custom vertex and instance inputs writes motion', () async {
+    final material = await load(_wideSource);
+    final (scene, _, probe) = sceneWith(material);
+    final camera = cameraAt(0);
+
+    await _renderVelocity(scene, camera, probe);
+    material.parameters.setFloat('shift', 0.3);
+    final moved = await _renderVelocity(scene, camera, probe);
+    expect(_velocityDraws(scene), 1);
+    expect(moved, greaterThan(10));
   }, skip: skip);
 }

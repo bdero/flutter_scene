@@ -20,6 +20,7 @@
 * Fix a node that casts double-sided shadows merging with one that does not.
 * Blended and unlit draws encode faster, with repeated depth state, winding, material binds and shader variant lookups skipped.
 * A custom pass that declares `RenderInput.velocity` gets `velocityTexture` on every frame, with skinned meshes in it.
+* A `.fmat` `vertex { }` hook animated through a material parameter writes motion vectors, so TAA follows it on a node that stands still.
 * `RenderTexture(captureDepth: true)` publishes its view's linear depth as `depthTexture` and `depthSource`, for a material or custom pass to compare against.
 * Fix a `RenderTexture` with `generateMipmaps` throwing on native backends.
 * `RenderTexture.mipLevelCount` reports the levels a target really has, and a target that could not build its mip chain is sampled as one level.
