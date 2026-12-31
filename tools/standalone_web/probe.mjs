@@ -540,8 +540,9 @@ try {
     await session.send('Page.navigate', { url: report.url });
     const deadline = started + args.timeout * 1000;
     while (Date.now() < deadline) {
+      // A page still navigating has no root element yet.
       report.state = await session.evaluate(
-        'document.documentElement.getAttribute("data-scene")');
+        'document.documentElement?.getAttribute("data-scene") ?? null');
       if (report.state === args.wait || report.state === 'failed') break;
       await new Promise((done) => setTimeout(done, 100));
     }

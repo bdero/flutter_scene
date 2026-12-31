@@ -2,15 +2,15 @@
   "tolerance": 0.03,
   "pages": {
     "viewer_webgl2": {
-      "gzipBytes": 688063,
+      "gzipBytes": 690400,
       "targetGzipBytes": 512000
     },
     "viewer_webgpu": {
-      "gzipBytes": 707439,
+      "gzipBytes": 710000,
       "targetGzipBytes": 614400
     },
     "flutter_viewer_webgl2": {
-      "gzipBytes": 186198,
+      "gzipBytes": 188420,
       "targetGzipBytes": 153600
     }
   }

@@ -397,6 +397,7 @@ jobs:
       # Informational. The runner draws in software, so this says how the
       # download paces the first frame and not how fast a GPU compiles.
       - name: Time the first frame at 10 Mbps
+        continue-on-error: true
         run: >-
           node tools/standalone_web/probe.mjs --summary
           --root examples/web_standalone/web
