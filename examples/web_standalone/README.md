@@ -49,7 +49,7 @@ dart compile js -O4 -Ddart.vm.product=true -o web/viewer.dart.js web/viewer.dart
 
 `tools/standalone_web/probe.mjs --gzip --summary --exclude 'scene\.'` lists what the page downloads before its first frame, file by file, with the model left out of the total.
 
-Two more pages sit beside it to show where a page's bytes go. `web/minimal.dart` is one lit mesh with nothing loaded from a file, the engine's fixed cost, and `web/stage.dart` is the viewer with no model to load. `page.html?page=<name>` opens any compiled page, with `&backend=webgpu` for its WebGPU build.
+Two more pages sit beside it to show where a page's bytes go. `web/minimal.dart` is one lit mesh with nothing loaded from a file, the engine's fixed cost, and `web/stage.dart` is the viewer with no model to load. `page.html?page=<name>` opens any compiled page, with `&backend=webgpu` for its WebGPU build. It also reads the build's `scene_assets.json` and adds a preload hint for each file the page is sure to fetch (the asset manifest, the core shaders, the lit shader it draws with, its model), so they download beside the script and not after it. That takes about a fifth off the first frame on a slow connection.
 
 The three are compiled with `-Dflutter_scene.component_codecs=core`, which keeps the code for meshes, lights and cameras and leaves the other components a scene file can hold out of the script.
 

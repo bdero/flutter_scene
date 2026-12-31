@@ -21,11 +21,41 @@
       // ?backend=auto its build for that backend.
       const query = new URLSearchParams(location.search);
       const backend = query.get('backend');
+      const page = query.get('page') ?? 'viewer';
       const script = document.createElement('script');
-      script.src = (query.get('page') ?? 'viewer')
+      script.src = page
           + (backend === 'webgpu' ? '_webgpu' : backend === 'auto' ? '_auto' : '')
           + '.dart.js';
       document.body.append(script);
+
+      // What the page is sure to fetch starts downloading beside the script
+      // and not after it: the asset manifest, the shaders every scene draws
+      // with, the lookup table, and this page's model. The build lists what
+      // it published in scene_assets.json.
+      const shaders = backend === 'webgpu' ? '\\.shaderbundle\\.wgsl\\.json$' : '\\.shaderbundle$';
+      const wanted = [
+        'manifest\\.json$',
+        'shaderbundle\\.base\\.[0-9a-f]+' + shaders,
+        // The lit shader and the anti-aliasing these pages draw with.
+        'shaderbundle\\.base_(' + (page === 'minimal' ? 'StandardLeanNoShadowCubeFragment' : 'StandardLeanCubeFragment')
+            + '|fxaa)\\.[0-9a-f]+' + shaders,
+        'assets/dfg\\.bin$',
+        ...(page === 'minimal' ? [] : ['material\\.physical\\.[0-9a-f]+(' + shaders.slice(0, -1) + '|\\.fmat\\.json)$']),
+        ...(page === 'viewer' ? ['scene\\.flutter_logo_baked\\.'] : []),
+      ].map((pattern) => new RegExp(pattern));
+      if (backend !== 'auto' && query.get('preload') !== 'off') {
+        fetch('scene_assets.json').then((response) => response.json()).then((files) => {
+          for (const file of files) {
+            if (!wanted.some((pattern) => pattern.test(file))) continue;
+            const link = document.createElement('link');
+            link.rel = 'preload';
+            link.as = 'fetch';
+            link.crossOrigin = 'anonymous';
+            link.href = file;
+            document.head.append(link);
+          }
+        });
+      }
     </script>
   </body>
 </html>
