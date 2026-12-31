@@ -906,6 +906,14 @@ class PhysicallyBasedMaterial extends Material {
     _markMaterialDataDirty();
   }
 
+  /// Whether the material casts a shadow while it is not opaque.
+  ///
+  /// A blended material casts none by default. Set this on one that fades in
+  /// or out, so its shadow stays for as long as it is drawn. The shadow is the
+  /// whole shape's, whatever the alpha.
+  @override
+  bool castsShadowWhenTranslucent = false;
+
   /// Alpha-test threshold used when [alphaMode] is [AlphaMode.mask]:
   /// fragments whose alpha falls below this are discarded.
   double get alphaCutoff => _alphaCutoff;
