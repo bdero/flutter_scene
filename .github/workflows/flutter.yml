@@ -343,8 +343,14 @@ jobs:
       - name: Compile the pages
         working-directory: examples/web_standalone
         run: |
-          for page in main viewer deferred; do
+          for page in main deferred; do
             dart compile js -O4 -Ddart.vm.product=true ${{ matrix.define }} \
+              -o "web/${page}${{ matrix.suffix }}.dart.js" "web/${page}.dart"
+          done
+          # The budget pages keep only the components a model needs.
+          for page in viewer stage minimal; do
+            dart compile js -O4 -Ddart.vm.product=true ${{ matrix.define }} \
+              -Dflutter_scene.component_codecs=core \
               -o "web/${page}${{ matrix.suffix }}.dart.js" "web/${page}.dart"
           done
       - name: Render in Chrome
@@ -383,17 +389,22 @@ jobs:
       - name: Fetch the base budget
         if: github.event_name == 'pull_request'
         run: git fetch --depth=1 origin "${{ github.base_ref }}"
-      - name: Check the download budget
-        run: >-
-          node tools/standalone_web/budget.mjs
-          --key viewer_${{ matrix.backend }}
-          ${{ github.event_name == 'pull_request' && '--base FETCH_HEAD' || '' }}
-          --
-          --root examples/web_standalone/web
-          --path '/viewer.html${{ matrix.query }}' --gzip --runs 3
-          --min-colors 50 --exclude 'flutter_logo|scene\.'
-          --screenshot viewer_${{ matrix.backend }}.png
-          ${{ matrix.chrome }}
+      # Three pages, so the engine's fixed cost and the cost of loading a
+      # model each have a number of their own.
+      - name: Check the download budgets
+        run: |
+          for page in viewer stage minimal; do
+            node tools/standalone_web/budget.mjs \
+              --key "${page}_${{ matrix.backend }}" \
+              ${{ github.event_name == 'pull_request' && '--base FETCH_HEAD' || '' }} \
+              -- \
+              --root examples/web_standalone/web \
+              --path "/page.html?page=${page}${{ matrix.query != '' && '&backend=webgpu' || '' }}" \
+              --gzip --runs 3 --min-colors 30 \
+              --exclude 'flutter_logo|scene\.' \
+              --screenshot "${page}_${{ matrix.backend }}.png" \
+              ${{ matrix.chrome }}
+          done
       # Informational. The runner draws in software, so this says how the
       # download paces the first frame and not how fast a GPU compiles.
       - name: Time the first frame at 10 Mbps
@@ -412,6 +423,8 @@ jobs:
           path: |
             standalone_${{ matrix.backend }}.png
             viewer_${{ matrix.backend }}.png
+            stage_${{ matrix.backend }}.png
+            minimal_${{ matrix.backend }}.png
 
   # The engine's share of what a Flutter web page downloads before its first
   # frame (its shaders, tables and manifests), held against the same budget

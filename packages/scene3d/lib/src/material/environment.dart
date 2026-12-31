@@ -6,6 +6,8 @@ import 'package:scene_core/src/base/assets.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/asset_helpers.dart';
 import 'package:scene3d/src/material/diffuse_sh.dart';
+import 'package:scene3d/src/material/equirect_hdr_decode.dart'
+    deferred as hdr_decode;
 import 'package:scene3d/src/material/equirect_image.dart';
 import 'package:scene3d/src/material/ibl_ktx2.dart';
 import 'package:scene3d/src/material/material.dart';
@@ -544,8 +546,11 @@ base class EnvironmentMap {
         gpu.gpuHost.disposeImage(image);
       }
     }
+    // The HDR and EXR decoders are a deferred library, so a web page fetches
+    // them the first time it loads such an image.
+    await hdr_decode.loadLibrary();
     final (pixels, width, height, shFlat) = await compute(
-      _decodeEquirectHdrOnIsolate,
+      hdr_decode.decodeEquirectHdrOnIsolate,
       (bytes, maxWidth, diffuseSphericalHarmonics == null),
     );
     return fromEquirectHdr(
@@ -866,6 +871,15 @@ base class EnvironmentMap {
       );
     });
   }
+
+  /// [_projectLinearEquirectToSphericalHarmonics], for the decode that runs
+  /// off the main isolate in a library of its own.
+  @internal
+  static List<Vector3> projectLinearEquirectToSphericalHarmonics(
+    Float32List pixels,
+    int width,
+    int height,
+  ) => _projectLinearEquirectToSphericalHarmonics(pixels, width, height);
 
   /// SH-9 projection over linear-radiance RGBA float equirect [pixels].
   static List<Vector3> _projectLinearEquirectToSphericalHarmonics(
@@ -1194,34 +1208,6 @@ Object _decodeKtx2EnvironmentOnIsolate((Uint8List, bool) message) {
   return cubeLayout
       ? decodeKtx2RadianceCube(bytes)
       : decodeKtx2RadianceAtlas(bytes);
-}
-
-// Isolate entry point for EnvironmentMap.fromEquirectImageBytes. Decodes an
-// HDR/EXR equirect off the platform thread and, when projectSh is set, also
-// projects its diffuse SH there (so the main isolate does not re-scan the
-// pixels). Returns the linear pixels, dimensions, and the flattened SH (or
-// null). The caller only reaches here after detecting a non-LDR source.
-(Float32List, int, int, Float32List?) _decodeEquirectHdrOnIsolate(
-  (Uint8List, int, bool) message,
-) {
-  final (bytes, maxWidth, projectSh) = message;
-  final decoded = decodeEquirectHdrImage(bytes, maxWidth: maxWidth)!;
-  Float32List? sh;
-  if (projectSh) {
-    final coefficients =
-        EnvironmentMap._projectLinearEquirectToSphericalHarmonics(
-          decoded.pixels,
-          decoded.width,
-          decoded.height,
-        );
-    sh = Float32List(coefficients.length * 3);
-    for (var i = 0; i < coefficients.length; i++) {
-      sh[i * 3] = coefficients[i].x;
-      sh[i * 3 + 1] = coefficients[i].y;
-      sh[i * 3 + 2] = coefficients[i].z;
-    }
-  }
-  return (decoded.pixels, decoded.width, decoded.height, sh);
 }
 
 /// Radiance asset paths recorded for [EnvironmentMap.fromEquirectImageAsset]

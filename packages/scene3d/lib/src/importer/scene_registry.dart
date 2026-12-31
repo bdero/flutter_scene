@@ -405,52 +405,54 @@ final class SceneRegistry {
           ? null
           : WeakReference(applyStageTo);
       if (onReload != null) _reloadCallbacks[root] = onReload;
-      HotReloadCoordinator.instance.registerScene(
-        root,
-        assetKey: key,
-        dependencies: dependencies,
-        bundle: assetBundle,
-        onReload: () async {
-          final liveRoot = weakRoot.target;
-          if (liveRoot == null) return;
-          // The cached template no longer matches the edited assets; drop it
-          // so future loads re-read them.
-          _sceneTemplates.remove(key);
-          final seen = <String>{key};
-          final next = await readComposed(seen);
-          dependencies
-            ..clear()
-            ..addAll(seen);
-          // Seed the new realizer from the live one so only changed
-          // resources rebuild (a full re-realize costs seconds at scale),
-          // and cache the result as the template for future instance loads.
-          final nextResources = ResourceRealizer(next, bundle: assetBundle)
-            ..adoptUnchanged(currentResources);
-          final diff = await reloadScene(
-            liveRoot,
-            current,
-            next,
-            registry: registry,
-            bundle: assetBundle,
-            resources: nextResources,
-          );
-          current = next;
-          currentResources = nextResources;
-          // Re-cache only while a claim exists; a template released
-          // mid-reload would otherwise be re-inserted with no holder left
-          // to ever evict it.
-          if (_sceneTemplateHolders.containsKey(key)) {
-            _sceneTemplates[key] = Future.value(
-              _SceneTemplate(next, nextResources, {...seen}),
+      if (kDebugMode) {
+        HotReloadCoordinator.instance.registerScene(
+          root,
+          assetKey: key,
+          dependencies: dependencies,
+          bundle: assetBundle,
+          onReload: () async {
+            final liveRoot = weakRoot.target;
+            if (liveRoot == null) return;
+            // The cached template no longer matches the edited assets; drop it
+            // so future loads re-read them.
+            _sceneTemplates.remove(key);
+            final seen = <String>{key};
+            final next = await readComposed(seen);
+            dependencies
+              ..clear()
+              ..addAll(seen);
+            // Seed the new realizer from the live one so only changed
+            // resources rebuild (a full re-realize costs seconds at scale),
+            // and cache the result as the template for future instance loads.
+            final nextResources = ResourceRealizer(next, bundle: assetBundle)
+              ..adoptUnchanged(currentResources);
+            final diff = await reloadScene(
+              liveRoot,
+              current,
+              next,
+              registry: registry,
+              bundle: assetBundle,
+              resources: nextResources,
             );
-          }
-          final stageScene = weakStageScene?.target;
-          if (diff.stageChanged && stageScene != null) {
-            await realizeStage(next, stageScene, bundle: assetBundle);
-          }
-          _reloadCallbacks[liveRoot]?.call(liveRoot);
-        },
-      );
+            current = next;
+            currentResources = nextResources;
+            // Re-cache only while a claim exists; a template released
+            // mid-reload would otherwise be re-inserted with no holder left
+            // to ever evict it.
+            if (_sceneTemplateHolders.containsKey(key)) {
+              _sceneTemplates[key] = Future.value(
+                _SceneTemplate(next, nextResources, {...seen}),
+              );
+            }
+            final stageScene = weakStageScene?.target;
+            if (diff.stageChanged && stageScene != null) {
+              await realizeStage(next, stageScene, bundle: assetBundle);
+            }
+            _reloadCallbacks[liveRoot]?.call(liveRoot);
+          },
+        );
+      }
       return root;
     } catch (_) {
       // The caller has no Node to pair with releaseScene after a failed
@@ -518,26 +520,28 @@ final class SceneRegistry {
     final dependencies = {...seen};
     _streamedDependencies[node] = dependencies;
     final weakNode = WeakReference(node);
-    HotReloadCoordinator.instance.registerScene(
-      node,
-      assetKey: seen.first,
-      dependencies: dependencies,
-      bundle: assetBundle,
-      onReload: () async {
-        // Re-stream in place only while loaded; an unloaded placeholder
-        // streams the fresh content on its next load. Held weakly so a
-        // discarded placeholder's registration can be pruned.
-        final placeholder = weakNode.target;
-        if (placeholder == null || !stream.isSubtreeLoaded(placeholder)) {
-          return;
-        }
-        stream.unloadSubtree(placeholder);
-        final refreshed = await streamIn(placeholder);
-        dependencies
-          ..clear()
-          ..addAll(refreshed);
-      },
-    );
+    if (kDebugMode) {
+      HotReloadCoordinator.instance.registerScene(
+        node,
+        assetKey: seen.first,
+        dependencies: dependencies,
+        bundle: assetBundle,
+        onReload: () async {
+          // Re-stream in place only while loaded; an unloaded placeholder
+          // streams the fresh content on its next load. Held weakly so a
+          // discarded placeholder's registration can be pruned.
+          final placeholder = weakNode.target;
+          if (placeholder == null || !stream.isSubtreeLoaded(placeholder)) {
+            return;
+          }
+          stream.unloadSubtree(placeholder);
+          final refreshed = await streamIn(placeholder);
+          dependencies
+            ..clear()
+            ..addAll(refreshed);
+        },
+      );
+    }
   }
 
   Future<SceneDocument> _readDocument(String key, AssetSource bundle) async {

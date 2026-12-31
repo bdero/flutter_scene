@@ -300,12 +300,14 @@ final class FmatMaterialRegistry {
     );
     // Track for in-place hot reload: a `.fmat` edit refreshes this material
     // from its regenerated sidecar without rebuilding the scene. Debug-only.
-    HotReloadCoordinator.instance.registerFmat(
-      material,
-      sidecarAssetKey: index.sidecarAssetKey,
-      shaderBundleAssetKey: index.shaderBundleAssetKey,
-      entryName: resolution.entry.entryName,
-    );
+    if (kDebugMode) {
+      HotReloadCoordinator.instance.registerFmat(
+        material,
+        sidecarAssetKey: index.sidecarAssetKey,
+        shaderBundleAssetKey: index.shaderBundleAssetKey,
+        entryName: resolution.entry.entryName,
+      );
+    }
     return material;
   }
 
@@ -338,12 +340,14 @@ final class FmatMaterialRegistry {
     )..followShaderBundle((entry) => shaderLibrary[entry]);
     _fmatSourcePaths[material] = sourcePath;
     // A `.fmat` edit refreshes this material in place. Debug-only.
-    HotReloadCoordinator.instance.registerFmat(
-      material,
-      sidecarAssetKey: index.sidecarAssetKey,
-      shaderBundleAssetKey: index.shaderBundleAssetKey,
-      entryName: resolution.entry.entryName,
-    );
+    if (kDebugMode) {
+      HotReloadCoordinator.instance.registerFmat(
+        material,
+        sidecarAssetKey: index.sidecarAssetKey,
+        shaderBundleAssetKey: index.shaderBundleAssetKey,
+        entryName: resolution.entry.entryName,
+      );
+    }
     return material;
   }
 
@@ -423,12 +427,14 @@ final class FmatMaterialRegistry {
       sky.radianceCubeFragmentShader = cubeShader;
     }
     _fmatSourcePaths[sky] = sourcePath;
-    HotReloadCoordinator.instance.registerFmat(
-      sky,
-      sidecarAssetKey: index.sidecarAssetKey,
-      shaderBundleAssetKey: index.shaderBundleAssetKey,
-      entryName: resolution.entry.entryName,
-    );
+    if (kDebugMode) {
+      HotReloadCoordinator.instance.registerFmat(
+        sky,
+        sidecarAssetKey: index.sidecarAssetKey,
+        shaderBundleAssetKey: index.shaderBundleAssetKey,
+        entryName: resolution.entry.entryName,
+      );
+    }
     return sky;
   }
 

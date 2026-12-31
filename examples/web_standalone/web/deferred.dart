@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
@@ -21,6 +22,22 @@ Future<void> main() async {
     rethrow;
   }
 }
+
+// A 20 by 14 KTX2 texture and a 4 by 2 Radiance image, small enough to carry
+// in the page. Decoding each needs code the page fetches on first use.
+const String _ktx2Texture =
+    'q0tUWCAyMLsNChoKAAAAAAEAAAAUAAAADgAAAAAAAAAAAAAAAQAAAAEAAAABAAAAaAAAAC'
+    'wAAACUAAAAMAAAAMgAAAAAAAAA2AAAAAAAAACgAQAAAAAAAA4AAAAAAAAAAAAAAAAAAAAs'
+    'AAAAAAAAAAIAKACjAQEAAwMAAAgAAAAAAAAAAAA/AAAAAAAAAAAA/////ywAAABLVFh3cm'
+    'l0ZXIAa3R4IGNyZWF0ZSB2NC40LjIgLyBsaWJrdHggdjQuNC4yAAAAAAAUAAsAUQAAAC0A'
+    'AAAyAAAAAAAAAAAAAAAAAAAADgAAAAAAAAAAAAAAIEDcgAEAAEEYLG30CSiAOAAEAAwBse'
+    '/QhM0BArwNEAAAEGQhZItdECIAEwAEAAAEAZBMndu7WRkRonX4ZkBgjHJld5YI/fnUm80e'
+    'IME3fEQA/Lq6uvq6uqqEoizPB4Ikz4ciTdeHJE3XpyxN14ckz/eHJicnL01VUVFVU9MCAc'
+    'FEAAAAAAAA8l+NADABAAAAAACAAAO8cRAAYBBYBIITC+3EF3hgADABAAAAAACAAAL8W3yR'
+    'Y8+oY/fS0jttAQ==';
+const String _hdrImage =
+    'Iz9SQURJQU5DRQpGT1JNQVQ9MzItYml0X3JsZV9yZ2JlCgotWSAyICtYIDQKgCAQggAAAA'
+    'CAgICBgICAgAAAAACgAACEAKAAhAAAoIQ=';
 
 // The draws of the pass that draws the scene's meshes.
 int _meshDraws(Scene scene) {
@@ -71,6 +88,14 @@ Future<void> _run(web.Element root) async {
     );
   }
 
+  // Decoders that are parts of their own load when first asked for.
+  final texture = await Texture2D.fromEncodedBytes(base64Decode(_ktx2Texture));
+  final sky = await EnvironmentMap.fromEquirectImageBytes(
+    bytes: base64Decode(_hdrImage),
+  );
+  final decodersLoaded =
+      texture.gpuTexture.width == 20 && sky.usesCubeRadianceLayout;
+
   // Each step turns something on whose shaders have yet to be fetched.
   final steps = <void Function()>[
     () => scene.ambientOcclusion.enabled = true,
@@ -117,7 +142,7 @@ Future<void> _run(web.Element root) async {
         return;
       }
       done = true;
-      final passed = baseline > 0 && short == 0 && held > 0;
+      final passed = baseline > 0 && short == 0 && held > 0 && decodersLoaded;
       web.window.setProperty(
         '__scene'.toJS,
         {

@@ -175,7 +175,13 @@ Node _realizeWith(
       final component = reg.realize(componentSpec, context);
       if (component == null) {
         debugPrint(
-          'fscene: no codec for component "${componentSpec.type}"; skipping',
+          coreComponentCodecsOnly &&
+                  componentTypesBeyondCore.contains(componentSpec.type)
+              ? 'fscene: this build leaves the "${componentSpec.type}" '
+                    'component out (flutter_scene.component_codecs=core); '
+                    'skipping'
+              : 'fscene: no codec for component "${componentSpec.type}"; '
+                    'skipping',
         );
         continue;
       }
