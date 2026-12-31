@@ -7,20 +7,45 @@ tool table (what exists where), the settle details, and the symptom to action ma
 
 ## Two tooling tiers
 
-### Baseline (any project, no MCP)
+### The dev tools (any project)
 
-This always works and needs nothing installed beyond the package setup.
+A debug build of any flutter_scene app answers `dart run flutter_scene:dev`, run from the project
+directory. Nothing is added to the app. Start it once and keep it running, then use the other
+commands from a second terminal. Every command takes `--json` and fails with a nonzero exit code
+and an error that says what to do next.
 
-- Launch: `flutter run --enable-flutter-gpu` (native; add `-d chrome` for web). The flag is mandatory.
-- Console: read the run log. The readiness line, `debugPrint` output, asserts, and the 0.22.0
-  blank-frame diagnostic all land here.
-- Frame: take a screenshot of the running app after it settles.
+| Command | What it does | Reach for it when |
+| --- | --- | --- |
+| `run -d <device>` | Runs the app (a managed `flutter run`) and stays in the foreground. | Starting a session. Keep it running. |
+| `status`, `stop` | Whether an app is running and answering, and stopping it. | Before anything else, and at the end. |
+| `reload`, `restart` | Hot reload or hot restart. | After an edit. Restart when state or startup changed. |
+| `logs` | The tail of the app's log. `--follow`, `--grep`. | EVERY iteration, paired with a snapshot. |
+| `snapshot` | The frame the view showed, as a PNG, after the engine's readiness gates. `--annotate` draws each node's box and id, `--settle` freezes time and waits for the image to stop changing, `--app` takes the whole window with its Flutter UI, `--max-size` caps the long edge. | EVERY iteration, paired with the log. |
+| `tree`, `inspect <node>` | The live scene graph with ids and component types, and one node in full. | Confirming a node is in the scene, and reading its transform, bounds and components. |
+| `set <node> <property> <value>` | Sets a node property or, with `--component`, a component property. | Trying a value before editing code. |
+| `pause`, `resume`, `step`, `timescale` | Freezes scene time, advances it by fixed frames, or scales it. | Looking at one moment, or checking motion frame by frame. |
+| `tap`, `drag`, `scroll`, `key`, `pick` | Sends input to the app, at a point or at a node, and reports what is under a pixel. | Playing the app, and checking a mechanic responds. |
+| `wait node`, `gone`, `property`, `frames`, `log` | Blocks until a condition holds, with a timeout. | In place of sleeping. |
+| `stats`, `memory` | Per-frame draw counts and CPU time, and what the engine holds. | A frame that is slow or heavier than expected. |
+| `audit` | Coplanar overlaps and inverted meshes, and with `depth_conflicts` the surfaces trading pixels. | Flicker, or faces that look inside out. |
+| `debug-view [id]` | Lists the debug views or switches to one. | Looking at normals, depth or a material channel, paired with `snapshot`. |
+| `commands`, `call <name>` | Lists and calls the commands the app registered. | Jumping to a moment or state the app exposes. |
+| `diff a.png b.png` | The fraction of pixels that changed and where. | Checking a change did something, and only what you meant. |
+| `mcp` | Serves the commands above as MCP tools. | An agent that speaks MCP. |
 
-That is the whole loop when there is no editor. Run, settle, screenshot, read the log, correct.
+A node is named by its id from `tree` (`#12`), its name path (`/Root/Player`), or its index path
+(`@0/3`). Without the wrapper, run the app any way you like and pass its VM service URI with
+`--uri`.
+
+An app exposes its own moments and probes with `SceneDevCommands.register(SceneDevCommand('game.goto',
+handler: ...))`. Registration does nothing outside debug builds, so it can stay in the code.
+
+Pause and step hold the scene's own time, so animation, physics, particles, components and
+`SceneView.onTick` follow. Game code that keeps its own clock does not.
 
 ### Editor MCP (`flutter_scene_mcp`, when connected)
 
-The editor exposes richer observation. Tool names below are exact. Do not assume they exist unless
+The editor adds deeper render inspection on top of the dev tools. Tool names below are exact. Do not assume they exist unless
 the MCP is actually connected for the current project.
 
 | Tool | What it does | Reach for it when |

@@ -67,6 +67,8 @@
 ## 0.25.2
 
 * Fix a disposed `Scene` keeping its last frame's lighting, environment maps and render target alive until another scene draws.
+* `dart run flutter_scene:dev` observes and drives a running debug app from a terminal. It captures frames (`snapshot`, with node boxes and ids under `--annotate`), prints and edits the live scene graph (`tree`, `inspect`, `set`), pauses, scales and steps time, sends taps, drags and keys, waits on conditions, and reads render stats and audits. Every command takes `--json`, and `mcp` serves them as MCP tools. See [dev_tools.md](https://github.com/bdero/flutter_scene/blob/master/doc/dev_tools.md).
+* `SceneDevCommands.register` exposes an app's own commands to those tools, and `SceneDevTools.enabled` turns the debug service off. Release and profile builds carry none of it.
 * `TerrainComponent` draws sculptable ground over a sparse grid of `TerrainData` regions, with level of detail, physics colliders, and holes that cut rendering, shadows and collision alike. See [terrain.md](https://github.com/bdero/flutter_scene/blob/master/doc/terrain.md).
 * `TerrainPalette` shades it with up to 32 `TerrainLayer`s of albedo, normal, and occlusion and roughness textures, blended by height, projected from the side on cliffs, and placed by slope until painted.
 * `sculptTerrain`, `paintTerrainLayer` and `paintTerrainHole` edit terrain live with a `TerrainBrush`, and `TerrainFoliageRecipe` grows instanced meshes on a layer around the camera.
