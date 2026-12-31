@@ -512,6 +512,9 @@ class Shell {
       ...[_tunerAt, _knobAt, _rockerAt, ..._lamps, ..._sway],
     ]) {
       spring.update(dt);
+      // The last of the way is too short to see, and moving would keep
+      // anything drawn with it from being reused.
+      if (spring.isSettled(epsilon: 1e-4)) spring.snap(spring.target);
     }
     final up = controls;
     for (final control in _all) {
@@ -522,20 +525,34 @@ class Shell {
         held: control == _held,
       );
     }
+    world.showOverlay(shown: _showing);
   }
+
+  bool get _wiping => _wipe < 1 || _next != null;
+
+  /// Whether anything here would draw.
+  bool get _showing =>
+      _wiping ||
+      _journey != null && _ticketTime >= _printFrom ||
+      [
+        ...[_again, _pod, _medalIn, _signs, _board],
+        if (world.shine >= 0.01) _dim,
+      ].any((spring) => spring.value > 0.004) ||
+      _flying.isNotEmpty;
 
   // --- Drawing, in logical pixels from the top left of the view ---
 
   void draw(DrawList2D list) {
+    final plain = world.fidelity.plain;
     _p
       ..list = list
       ..time = world.calm ? 0 : _clock
-      ..night = _night
-      ..shine = world.shine;
-    list
-      ..save()
-      ..translate(-_w / 2, -_h / 2);
-    final wiping = _wipe < 1 || _next != null;
+      // Kept pixels last as long as their colors, so the evening comes in steps
+      // too small to see.
+      ..night = plain ? (_night * 64).round() / 64 : _night
+      ..plain = plain
+      ..shine = world.shine < 0.01 ? 0 : world.shine;
+    final wiping = _wiping;
     if (wiping) {
       _drawSparks();
       _drawWipe();
@@ -557,7 +574,6 @@ class Shell {
     if (_medalIn.value > 0.004) _drawMedal();
     if (_signs.value > 0.004) _drawSigns();
     if (_board.value > 0.004) _drawBoard();
-    list.restore();
   }
 
   // Bands that shut over a cut and open again, like the slits in the sun.
@@ -600,15 +616,13 @@ class Shell {
   void _drawPod() => _onPod(() {
     final p = _p;
     p
-      ..at(0, 5, () => p.fill(_podShape.path, p.paint(Enamel.plum)))
-      ..fill(
-        _podShape.path,
-        p.paint(Enamel.teal),
-        gradient: p.gloss(Enamel.teal, 0, 92),
+      ..still(
+        _drawPodFace,
+        settled:
+            _pod.isSettled(epsilon: 1e-4) && _podX.isSettled(epsilon: 1e-4),
+        // Only what hangs into the view.
+        bounds: Rect2D.fromLTRB(-196, -safe.top / _podScale, 196, 100),
       )
-      ..stroke(_podShape.inset(6).path, p.paint(Enamel.cream), 2.4)
-      ..bolt(-104, 14)
-      ..bolt(90, 14)
       ..drums(
         math.max(0, _odometer + _rewind),
         4,
@@ -632,6 +646,19 @@ class Shell {
     _drawGem(100, 44, 11 * (1 + _jewel.value * 0.5), _jewel.value * 0.9);
   });
 
+  void _drawPodFace() => _p
+    ..at(0, 5, () => _p.fill(_podShape.path, _p.paint(Enamel.plum)))
+    ..fill(
+      _podShape.path,
+      _p.paint(Enamel.teal),
+      gradient: _p.gloss(Enamel.teal, 0, 92),
+    )
+    ..stroke(_podShape.inset(6).path, _p.paint(Enamel.cream), 2.4)
+    ..bolt(-104, 14)
+    ..bolt(90, 14)
+    ..disc(-138, 43, 36, _p.paint(Enamel.cream))
+    ..disc(-138, 43, 33, _p.paint(Enamel.plum));
+
   static final Outline _gem = Outline.regular(4, 1, 0.06);
   static final CanvasPath _facet = CanvasPath()
     ..moveTo(0, -1)
@@ -652,18 +679,15 @@ class Shell {
     const sweep = 1.5 * math.pi, from = -0.75 * math.pi;
     final value = _needle.value;
     final hot = smoothstep(0.86, 1, value);
-    _p
-      ..disc(x, y, 36, _p.paint(Enamel.cream))
-      ..disc(x, y, 33, _p.paint(Enamel.plum))
-      ..ring(
-        x,
-        y,
-        31,
-        from + sweep * 0.77 - math.pi / 2,
-        sweep * 0.23,
-        _p.light(Enamel.tomato),
-        3.4,
-      );
+    _p.ring(
+      x,
+      y,
+      31,
+      from + sweep * 0.77 - math.pi / 2,
+      sweep * 0.23,
+      _p.light(Enamel.tomato),
+      3.4,
+    );
     for (var i = 0; i < 12; i++) {
       final angle = from + sweep * i / 11;
       final chase = 0.5 + 0.5 * math.sin(_p.time * 22 - i * 1.6);
@@ -909,6 +933,10 @@ class Shell {
       p.at(x, y, draw);
     }
 
+    final still = _board.isSettled(epsilon: 1e-4);
+    void legend(String text, double x, double y) =>
+        p.still(() => _drawLegend(text, x, y), settled: still);
+
     p.at(_w / 2, top, () {
       p.list.scale(scale);
       final face = shape.inset(17);
@@ -923,14 +951,16 @@ class Shell {
         ..stroke(_stitches(shape), p.paint(Enamel.rose), 1.8)
         ..stroke(face.inset(6).path, p.paint(Enamel.cream), 2.6)
         ..stroke(face.inset(11).path, p.paint(Enamel.mustard), 1.2)
-        ..at(0, wide ? 52 : 54, () => _drawBadge(wide ? 250 : 0));
+        ..at(0, wide ? 52 : 54, () {
+          p.still(() => _drawBadge(wide ? 250 : 0), settled: still);
+        });
       control(_tuner, wide ? (-190, 144) : (0, 138), (158, 46), _drawTuner);
       control(_knob, wide ? (62, 150) : (-84, 288), (62, 58), _drawKnob);
       control(_rocker, wide ? (196, 146) : (84, 284), (44, 52), _drawRocker);
       control(_done, wide ? (310, 156) : (0, 434), (44, 44), _drawDone);
-      _drawLegend('Picture quality', wide ? -190 : 0, wide ? 217 : 208);
-      _drawLegend('Frame rate', wide ? 62 : -84, wide ? 217 : 356);
-      _drawLegend('Vibration', wide ? 196 : 84, wide ? 217 : 356);
+      legend('Picture quality', wide ? -190 : 0, wide ? 217 : 208);
+      legend('Frame rate', wide ? 62 : -84, wide ? 217 : 356);
+      legend('Vibration', wide ? 196 : 84, wide ? 217 : 356);
     });
   }
 
@@ -991,6 +1021,15 @@ class Shell {
   });
 
   static final CanvasPath _globe = CanvasPath()..addCircle(0, 0, 26);
+  static final CanvasPath _rim = CanvasPath()..addCircle(0, 0, 30.25);
+  static final CanvasPath _bead = CanvasPath()..addCircle(0, 0, 27.25);
+
+  // The shine on the glass as a shape, since a translucent stroke costs the
+  // view a depth buffer too.
+  static final CanvasPath _glint = CanvasPath()
+    ..arcTo(const Rect2D.fromLTRB(-22.3, -22.3, 22.3, 22.3), -2.7, 0.9)
+    ..arcTo(const Rect2D.fromLTRB(-19.7, -19.7, 19.7, 19.7), -1.8, -0.9)
+    ..close();
 
   // A compass ball on the cowl. Its card floats, so it swings after every
   // jolt and never quite rests.
@@ -1005,13 +1044,15 @@ class Shell {
       ..box(-24, 18, 48, 22, p.paint(Enamel.plum), 6)
       ..disc(0, 0, 32, p.paint(Enamel.plum))
       ..disc(0, 0, 28.5, p.paint(Enamel.cream));
-    list
-      ..save()
-      ..clipCanvasPath(_globe);
+    // The rim painted over it trims the card where no clip does. A clip would
+    // cost the whole view a depth buffer.
+    list.save();
+    if (!p.plain) list.clipCanvasPath(_globe);
     p
       ..disc(0, 0, 27, p.paint(p.blend(Enamel.teal, Enamel.plum, 0.7)))
       ..at(0, 3, turn: tilt, () {
-        p.box(-34, -11, 68, 22, p.light(Enamel.amber));
+        final reach = p.plain ? 27.0 : 34.0;
+        p.box(-reach, -11, reach * 2, 22, p.light(Enamel.amber));
         for (var i = 0; i < 16; i++) {
           final angle = heading + i * math.pi / 8;
           final near = math.cos(angle);
@@ -1029,9 +1070,15 @@ class Shell {
         }
       });
     list.restore();
-    p
-      ..line(0, -24, 0, -8, p.light(Enamel.tomato), 2)
-      ..ring(0, 0, 21, -2.7, 0.9, p.paint(Enamel.cream, 0.75), 2.6);
+    if (p.plain) {
+      p
+        ..stroke(_rim, p.paint(Enamel.plum), 3.5)
+        ..stroke(_bead, p.paint(Enamel.cream), 2.5);
+    }
+    p.line(0, -24, 0, -8, p.light(Enamel.tomato), 2);
+    p.plain
+        ? p.fill(_glint, p.paint(Enamel.cream, 0.75))
+        : p.ring(0, 0, 21, -2.7, 0.9, p.paint(Enamel.cream, 0.75), 2.6);
   }
 
   static final Outline _tunerShape = Outline.box(312, 88, 16);
@@ -1254,16 +1301,14 @@ class Shell {
       list
         ..scale(scale)
         ..translate(-_paperWide / 2, -_paperTall / 2);
-      final lift = saturate(tear);
-      p
-        ..at(5 + 3 * lift, 7 + 5 * lift, () {
-          p.fill(_paper, p.paint(Enamel.plum, 0.4));
-        })
-        ..fill(_paper, p.paint(Enamel.cream));
-      _printTicket(journey, stop, punch);
-      _inkRoute(reach * Ease.inOutCubic((t - _tearAt - 0.1) / 0.75), punch);
-      if (t > _stampAt - 0.12) _stampHour(journey, t);
-      if (journey.newBest && t > _bestAt - 0.12) _stampBest(t);
+      p.still(
+        () => _drawPaper(journey, stop, reach, punch),
+        settled:
+            _drop == 0 &&
+            t > _bestAt + 0.1 &&
+            _tear.isSettled(epsilon: 1e-4) &&
+            _jolt.isSettled(epsilon: 1e-4),
+      );
     });
     // The punched disc flutters down.
     final age = t - _punchAt;
@@ -1277,6 +1322,20 @@ class Shell {
     }
     list.restore();
     p.night = night;
+  }
+
+  void _drawPaper(Journey journey, Vector2 stop, double reach, double punch) {
+    final p = _p;
+    final t = _ticketTime, lift = saturate(_tear.value);
+    p
+      ..at(5 + 3 * lift, 7 + 5 * lift, () {
+        p.fill(_paper, p.paint(Enamel.plum, 0.4));
+      })
+      ..fill(_paper, p.paint(Enamel.cream));
+    _printTicket(journey, stop, punch);
+    _inkRoute(reach * Ease.inOutCubic((t - _tearAt - 0.1) / 0.75), punch);
+    if (t > _stampAt - 0.12) _stampHour(journey, t);
+    if (journey.newBest && t > _bestAt - 0.12) _stampBest(t);
   }
 
   static final CanvasPath _dashes = CanvasPath()
@@ -1397,8 +1456,8 @@ class Shell {
       p.list.scale(size);
       p
         ..fill(_bestShape.path, paper)
-        ..stroke(_bestShape.path, ink, 3.4)
-        ..stroke(_bestShape.inset(5).path, ink, 1.4);
+        ..frame(_bestShape, ink, 3.4)
+        ..frame(_bestShape.inset(5), ink, 1.4);
       _bareSpots(150, 42, paper);
       p.letter(Face.solid, 'New best', 0, 0.5, 24, ink);
     });

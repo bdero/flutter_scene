@@ -60,6 +60,10 @@ class Fidelity {
   /// Whether to draw with baked shading in place of lights and shadow maps.
   late final bool printed = tier == RenderQualityTier.low;
 
+  /// Whether type and large thin or faint circles are drawn as plain paths,
+  /// which cost only the pixels they cover but have rougher edges in the scene.
+  late final bool plain = tier.pick(low: true, medium: false, high: false);
+
   // Every cascade draws the casters again, so their number matters most. Low
   // has no shadow map, and the lights only wait there for a better tier.
   late final int cascades = tier.pick(low: 1, medium: 2, high: 3);
@@ -346,8 +350,11 @@ class World {
   /// How much gloss the signs carry, from 0 for a flat print to 1.
   double shine = 1;
 
-  /// Draws over the finished frame, in logical pixels from its middle.
+  /// Draws over the finished frame, in logical pixels from its top left.
   void Function(DrawList2D list)? overlay;
+
+  /// Says whether [overlay] has anything to draw this frame.
+  void showOverlay({required bool shown}) => _art.showScreen(shown: shown);
 
   /// The best distance before this run, marked by a line across the track.
   double bestLine = 0;
@@ -1299,10 +1306,19 @@ class CanvasArt {
     for (final x in const [-_bannerHalf, _bannerHalf]) {
       _bannerNode.add(Node(mesh: pole)..position = Vector3(x, 4.3, 0));
     }
-    final screen = DrawList2DComponent(onDraw: _drawScreen);
+    _screen.addComponent(DrawList2DComponent(onDraw: _drawScreen));
     world.scene
       ..add(Node2D(name: 'Screen camera')..addComponent(Camera2D()))
-      ..add(Node2D(name: 'Screen art')..addComponent(screen));
+      ..add(_screen);
+  }
+
+  // Drawing over the frame takes a pass of its own, however little there is to
+  // draw, so the layer leaves the scene while it is empty.
+  void showScreen({required bool shown}) {
+    final wanted = shown || _rush > 0;
+    if (wanted == _screenShown) return;
+    _screenShown = wanted;
+    wanted ? world.scene.add(_screen) : world.scene.remove(_screen);
   }
 
   static const double _bannerHalf = 7.4;
@@ -1313,6 +1329,8 @@ class CanvasArt {
   final Node _roadNode = Node(name: 'Road art');
   final Node _bannerNode = Node(name: 'Banner');
   final Node _frontNode = Node(name: 'Runner art');
+  final Node2D _screen = Node2D(name: 'Screen art');
+  bool _screenShown = true;
   final SignPainter _painter = SignPainter();
   final List<_Hint> _hints = [for (var i = 0; i < 3; i++) _Hint()];
   final List<_Puff> _puffs = [];
@@ -1368,6 +1386,14 @@ class CanvasArt {
     if (under.abs() < 0.4) _flap.impulse(800 * dt);
     _flap.update(dt);
 
+    _painter
+      ..plain = world.fidelity.plain
+      ..soft = world.fidelity.antiAliasing == AntiAliasingMode.none;
+    // Pixels kept for the overlay line up with the view from its corner.
+    _screen.position2D = Vector2(
+      -world.viewSize.width / 200,
+      world.viewSize.height / 200,
+    );
     _skyNode.position = Vector3(0, 0, z - _skyDistance);
     _roadNode.position = Vector3(0, 0.025, z);
     _frontNode.position = Vector3(0, 0, z + 0.32);
@@ -1413,7 +1439,7 @@ class CanvasArt {
       (1.3, 0.13),
     ]) {
       final breath = 1 + 0.012 * math.sin(_time * 0.8 + size * 2);
-      list.disc(x, y, radius * size * breath, _paint(halo, alpha));
+      _wash(list, x, y, radius * size * breath, _paint(halo, alpha));
     }
     void band(double from, double to) {
       if (to <= from) return;
@@ -1440,9 +1466,9 @@ class CanvasArt {
 
   void _drawMoon(DrawList2D list, double x, double y) {
     const pale = Color(0xFFE6F0FF), sea = Color(0xFFC4D6F4);
+    _wash(list, x, y, 110, _paint(pale, 0.04));
+    _wash(list, x, y, 78, _paint(pale, 0.07));
     list
-      ..disc(x, y, 110, _paint(pale, 0.04))
-      ..disc(x, y, 78, _paint(pale, 0.07))
       ..disc(x, y, 46, _paint(pale, 1, 1.5))
       ..disc(x - 13, y - 9, 9, _paint(sea))
       ..disc(x + 15, y + 8, 13, _paint(sea))
@@ -1477,6 +1503,28 @@ class CanvasArt {
         ..line(x, y, x + 6, wing, color, 1.3)
         ..line(x, y, x - 6, wing, color, 1.3);
     }
+  }
+
+  static final CanvasPath _circle = CanvasPath()..addCircle(0, 0, 1);
+
+  // A large circle, faint or a thin ring. Drawn as a circle it would shade the
+  // whole square around it.
+  void _wash(
+    DrawList2D list,
+    double x,
+    double y,
+    double radius,
+    Rgba color, [
+    double? stroke,
+  ]) {
+    if (!world.fidelity.plain) return list.disc(x, y, radius, color, stroke);
+    final width = stroke == null ? null : stroke / radius;
+    list
+      ..save()
+      ..translate(x, y)
+      ..scale(radius)
+      ..drawCanvasPath(_circle, color, strokeWidth: width)
+      ..restore();
   }
 
   // --- The road ---
@@ -1575,15 +1623,14 @@ class CanvasArt {
     if (_landAge < 0.5) {
       final t = Ease.outCubic(_landAge / 0.5);
       final paint = _paint(Palette.cream, 0.5 * (1 - t));
-      list.disc(x, 0, 0.3 + 1.2 * t, paint, 0.13 - 0.12 * t);
+      _wash(list, x, 0, 0.3 + 1.2 * t, paint, 0.13 - 0.12 * t);
     }
     if (_streak.value < 0.02) return;
     final full = _run.streak >= 12;
     final radius = 0.78 + (full ? 0.04 * math.sin(_time * 9) : 0);
     final gold = _paint(Palette.gold, 0.95, full ? 2.6 : 1.7);
-    list
-      ..disc(x, 0, radius, _paint(Palette.cream, 0.22), 0.05)
-      ..arc(x, 0, radius, 0.25, _streak.value, gold, 0.11);
+    _wash(list, x, 0, radius, _paint(Palette.cream, 0.22), 0.05);
+    list.arc(x, 0, radius, 0.25, _streak.value, gold, 0.11);
   }
 
   // --- Upright pieces ---
@@ -1644,11 +1691,11 @@ class CanvasArt {
   SignPainter _paintSign(DrawList2D list) => _painter
     ..list = (list..scale(0.01))
     ..time = world.calm ? 0 : _time
-    ..night = _night
+    // The evening comes in steps too small to see, so kept pixels last.
+    ..night = world.fidelity.plain ? (_night * 64).round() / 64 : _night
     ..shine = world.shine
     ..tone = world.tone
     ..halo = 0.2
-    ..soft = world.fidelity.antiAliasing == AntiAliasingMode.none
     ..gain = _mix(1, 1.35, world.shine);
 
   /// Takes the hints down for a new track.
@@ -1736,7 +1783,9 @@ class CanvasArt {
       ..at(0, -118, () {
         p
           ..plate(_caption, Enamel.cream, border: Enamel.plum, margin: 6)
-          ..letter(Face.road, text, 0, 0, 42, ink);
+          ..still(settled: true, () {
+            p.letter(Face.road, text, 0, 0, 42, ink);
+          });
       });
   }
 
@@ -1876,8 +1925,8 @@ class CanvasArt {
     // The sun sets behind the board, in a ring of bulbs.
     p.at(0, -158, () {
       p
-        ..disc(0, 6, 206, p.paint(Enamel.plum))
-        ..disc(0, 0, 200, p.paint(Enamel.rose))
+        ..at(0, 6, () => _wash(list, 0, 0, 206, p.paint(Enamel.plum)))
+        ..at(0, 0, () => _wash(list, 0, 0, 200, p.paint(Enamel.rose)))
         ..setting(172);
       for (var i = 0; i <= 14; i++) {
         final angle = (i / 14 - 0.5) * 2.86;
@@ -1932,7 +1981,9 @@ class CanvasArt {
       ..at(0, -60, () {
         p
           ..plate(_board, Enamel.teal, thick: 8, margin: 13, stripe: 5)
-          ..letter(Face.shade, 'Sundown', 0, 0, 134, p.paint(Enamel.plum));
+          ..still(settled: true, () {
+            p.letter(Face.shade, 'Sundown', 0, 0, 134, p.paint(Enamel.plum));
+          });
         for (final x in const [-328.0, 328.0]) {
           p
             ..bolt(x, -72, 7)
@@ -1946,9 +1997,11 @@ class CanvasArt {
 
   void _drawLetters(DrawList2D list) {
     final p = _paintSign(list);
-    p
-      ..letter(Face.solid, 'Sundown', 0, -60, 134, p.paint(Enamel.tomato))
-      ..letter(Face.inline, 'Sundown', 0, -60, 134, p.paint(Enamel.cream));
+    p.still(settled: true, () {
+      p
+        ..letter(Face.solid, 'Sundown', 0, -60, 134, p.paint(Enamel.tomato))
+        ..letter(Face.inline, 'Sundown', 0, -60, 134, p.paint(Enamel.cream));
+    });
     final layout = Lettering.of(Face.solid, 'Run');
     p.at(-100 * _way, 125, () {
       list
@@ -1974,16 +2027,20 @@ class CanvasArt {
 
   // --- Over the finished frame ---
 
-  // Drawn in logical pixels from the middle of the view.
+  // Drawn in logical pixels from the top left of the view.
   void _drawScreen(DrawList2D list) {
-    if (_run.phase == Phase.playing) _drawRush(list);
+    if (_rush > 0) _drawRush(list, _rush);
     world.overlay?.call(list);
   }
 
-  void _drawRush(DrawList2D list) {
+  // How strongly the speed of the run streaks past the edges of the view.
+  double get _rush => world.calm || _run.phase != Phase.playing
+      ? 0
+      : smoothstep(0.35, 1, _run.difficulty);
+
+  void _drawRush(DrawList2D list, double rush) {
     final half = Vector2(world.viewSize.width / 2, world.viewSize.height / 2);
-    final rush = world.calm ? 0.0 : smoothstep(0.35, 1, _run.difficulty);
-    for (var i = 0; rush > 0 && i < world.fidelity.streaks; i++) {
+    for (var i = 0; i < world.fidelity.streaks; i++) {
       final angle = i * 0.618 % 1 * 2 * math.pi;
       final travel = (_time * (0.9 + i % 4 * 0.25) + i * 0.37) % 1;
       final way = Vector2(math.cos(angle), math.sin(angle));
@@ -1993,7 +2050,7 @@ class CanvasArt {
       final to = from + math.max(half.x, half.y) * 0.22 * rush * travel;
       final alpha = 0.3 * rush * math.sin(travel * math.pi);
       final paint = _paint(Palette.cream, alpha);
-      list.drawLine(way * from, way * to, paint, width: 1.6);
+      list.drawLine(half + way * from, half + way * to, paint, width: 1.6);
     }
   }
 }
