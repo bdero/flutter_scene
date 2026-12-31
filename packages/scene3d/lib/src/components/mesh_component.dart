@@ -216,34 +216,7 @@ class MeshComponent extends Component {
       item.debugView = debugView;
     }
     final worldTransformVersion = node.worldTransformVersion;
-    var staticStateUnchanged =
-        node.skin == null &&
-        node.internalMorphWeights == null &&
-        worldTransformVersion == _worldTransformVersion;
-    for (
-      var index = 0;
-      staticStateUnchanged && index < _renderItems.length;
-      index++
-    ) {
-      final item = _renderItems[index];
-      final primitive = _mesh.primitives[index];
-      staticStateUnchanged =
-          item.jointsTexture == null &&
-          item.morphWeights == null &&
-          item.visible == !item.material.drawsNothing &&
-          item.primitiveVisible == primitive.visible &&
-          item.frustumCulled == node.frustumCulled &&
-          item.layers == node.layers &&
-          item.renderOrder == node.renderOrder &&
-          item.lightChannelMask == node.lightChannelMask &&
-          item.shadowStatic == node.shadowStatic &&
-          item.shadowCastingMode == node.shadowCastingMode &&
-          item.receivesShadows == node.receivesShadows &&
-          item.primitiveCastsShadow == primitive.castsShadow &&
-          identical(item.highlightColor, node.highlightColor) &&
-          _boundsVersions[index] == item.geometry.localBoundsVersion;
-    }
-    if (staticStateUnchanged) {
+    if (_staticStateUnchanged(worldTransformVersion)) {
       var settled = true;
       // Likewise its primitive list, edited in place without a setter.
       if (_plain) {
@@ -377,6 +350,56 @@ class MeshComponent extends Component {
     }
     _worldTransformVersion = worldTransformVersion;
     return false;
+  }
+
+  // Whether every item already holds what a refresh would give it.
+  bool _staticStateUnchanged(int worldTransformVersion) {
+    var unchanged =
+        node.skin == null &&
+        node.internalMorphWeights == null &&
+        worldTransformVersion == _worldTransformVersion;
+    for (var index = 0; unchanged && index < _renderItems.length; index++) {
+      final item = _renderItems[index];
+      final primitive = _mesh.primitives[index];
+      unchanged =
+          item.jointsTexture == null &&
+          item.morphWeights == null &&
+          item.visible == !item.material.drawsNothing &&
+          item.primitiveVisible == primitive.visible &&
+          item.frustumCulled == node.frustumCulled &&
+          item.layers == node.layers &&
+          item.renderOrder == node.renderOrder &&
+          item.lightChannelMask == node.lightChannelMask &&
+          item.shadowStatic == node.shadowStatic &&
+          item.shadowCastingMode == node.shadowCastingMode &&
+          item.receivesShadows == node.receivesShadows &&
+          item.primitiveCastsShadow == primitive.castsShadow &&
+          identical(item.highlightColor, node.highlightColor) &&
+          _boundsVersions[index] == item.geometry.localBoundsVersion;
+    }
+    return unchanged;
+  }
+
+  /// Whether the pre-pass would leave this component's items as they are,
+  /// with the node shown or hidden as [visible] says. Debug builds ask this
+  /// of every node the pre-pass skips.
+  @internal
+  bool debugItemsCurrent(bool visible) {
+    if (_renderItems.isEmpty) return true;
+    if (!visible) return _renderItems.every((item) => !item.visible);
+    final primitives = _mesh.primitives;
+    if (_renderItems.length != primitives.length) return false;
+    for (var index = 0; index < _renderItems.length; index++) {
+      final item = _renderItems[index];
+      final primitive = primitives[index];
+      if (!identical(item.geometry, primitive.geometry) ||
+          !identical(item.material, primitive.material) ||
+          item.debugView != null ||
+          item.isMoving) {
+        return false;
+      }
+    }
+    return _staticStateUnchanged(node.worldTransformVersion);
   }
 
   /// Keeps this component's render items out of the render passes.
