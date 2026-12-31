@@ -5,3 +5,4 @@ dartdoc:
     - "STL"
     - "PLY"
     - "USDZ"
+    - "Point clouds"
