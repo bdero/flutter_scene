@@ -2358,6 +2358,12 @@ final class SceneCanvas implements ui.Canvas {
       _pathCaches[path] = shared;
       return shared;
     }
+    // A rect, an oval or a round rect is read at once.
+    final quick = _quickShape(path, fingerprint);
+    if (quick != null) {
+      stats.pathsRecovered++;
+      return _pathCaches[path] = quick;
+    }
     if (_pathBudgetFrame != _frame) {
       _pathBudgetFrame = _frame;
       _pathMicros = 0;
@@ -2502,6 +2508,100 @@ final class SceneCanvas implements ui.Canvas {
 
   // Bounds, fill type, and per contour its length, closedness and one point,
   // which change when a mutable path is rebuilt.
+  // The rect, oval or round rect with circular corners [path] is, or null
+  // for any other path, which is recovered segment by segment.
+  //
+  // Those shapes are most of what widgets paint as paths (clips, cards,
+  // shadows), and recovering one costs hundreds of metric queries for its
+  // corners. Here each candidate is built the way the framework builds it and
+  // taken when its fingerprint and a few more points along it are the
+  // path's, bit for bit. A round rect's radii come from where the path
+  // starts to hold a point moved in from each corner of its bounds.
+  static _PathCache? _quickShape(ui.Path path, Float64List fingerprint) {
+    final bounds = _fingerprintBounds;
+    // One closed contour.
+    if (fingerprint.length != 9 ||
+        fingerprint[6] != 1 ||
+        bounds.isEmpty ||
+        !bounds.isFinite) {
+      return null;
+    }
+    final metric = _fingerprintMetrics.single;
+    bool isIt(ui.Path candidate) {
+      candidate.fillType = path.fillType;
+      final metrics = candidate.computeMetrics().toList();
+      if (metrics.length != 1) return false;
+      final other = metrics.single;
+      if (other.length != metric.length || !other.isClosed) return false;
+      for (final at in const [0.3719, 0.113, 0.627, 0.871]) {
+        final a = metric.getTangentForOffset(metric.length * at);
+        final b = other.getTangentForOffset(other.length * at);
+        if (a == null || b == null || a.position != b.position) return false;
+      }
+      return candidate.getBounds() == bounds;
+    }
+
+    final shape = _rect2D(bounds);
+    if (isIt(ui.Path()..addRect(bounds))) {
+      return _PathCache(fingerprint, [
+        PathContour(
+          Float64List.fromList([
+            bounds.left, bounds.top, bounds.right, bounds.top, //
+            bounds.right, bounds.bottom, bounds.left, bounds.bottom, //
+          ]),
+          const [PathVerb.line, PathVerb.line, PathVerb.line],
+          Float64List(3),
+          closed: true,
+        ),
+      ], rect: bounds);
+    }
+    if (isIt(ui.Path()..addOval(bounds))) {
+      return _PathCache(fingerprint, [ellipseContour(shape)], oval: bounds);
+    }
+    // The radius of the corner at ([x], [y]), going in by ([dx], [dy]): a
+    // point a little way in along the diagonal is outside the path until
+    // it passes the corner's arc.
+    final most = bounds.shortestSide / 2;
+    double radius(double x, double y, double dx, double dy) {
+      bool holds(double d) => path.contains(ui.Offset(x + dx * d, y + dy * d));
+      if (holds(most * 1e-6)) return 0;
+      if (!holds(most)) return -1;
+      var outside = 0.0, inside = most;
+      for (var i = 0; i < 24; i++) {
+        final middle = (outside + inside) / 2;
+        if (holds(middle)) {
+          inside = middle;
+        } else {
+          outside = middle;
+        }
+      }
+      // The arc crosses the diagonal at r (1 - sqrt(1/2)) from the corner.
+      final r = inside / (1 - math.sqrt1_2);
+      // Radii are mostly round numbers.
+      final rounded = (r * 8).roundToDouble() / 8;
+      return (rounded - r).abs() <= 1e-3 * math.max(1, r) ? rounded : r;
+    }
+
+    final topLeft = radius(bounds.left, bounds.top, 1, 1);
+    final topRight = radius(bounds.right, bounds.top, -1, 1);
+    final bottomRight = radius(bounds.right, bounds.bottom, -1, -1);
+    final bottomLeft = radius(bounds.left, bounds.bottom, 1, -1);
+    if (topLeft < 0 || topRight < 0 || bottomRight < 0 || bottomLeft < 0) {
+      return null;
+    }
+    final rrect = ui.RRect.fromRectAndCorners(
+      bounds,
+      topLeft: ui.Radius.circular(topLeft),
+      topRight: ui.Radius.circular(topRight),
+      bottomRight: ui.Radius.circular(bottomRight),
+      bottomLeft: ui.Radius.circular(bottomLeft),
+    );
+    if (!isIt(ui.Path()..addRRect(rrect))) return null;
+    return _PathCache(fingerprint, [
+      roundRectContour(_rrect2D(rrect)),
+    ], roundRect: rrect);
+  }
+
   static Float64List _pathFingerprint(ui.Path path) {
     final bounds = _fingerprintBounds = path.getBounds();
     final values = <double>[

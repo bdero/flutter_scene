@@ -5,6 +5,7 @@
 * `SceneCanvas` rasterizes a paragraph only as wide as its lines, so text laid out to fill a wide column draws on the GPU and takes less texture memory.
 * `SceneCanvas` draws fills with a normal blur mask, as a `BoxShadow` paints, on the GPU for a rect, a round rect with one corner radius and a circle.
 * `SceneCanvas` rasterizes a line of text up to 8192 pixels long where the device's textures allow, bounded by area.
+* `SceneCanvas` reads a path that is a rect, an oval or a round rect with circular corners at once, so its fill, clip or shadow draws on the GPU from the first frame.
 * Fix `SceneCanvas` filling a stroked rect given upside down or backward.
 
 ## 0.25.2

@@ -215,30 +215,33 @@ void main() {
 
   test('fills drawn over shadow fallbacks keep their order', () async {
     final card = ui.Paint()..color = const ui.Color(0xFFFFFFFF);
-    final first = ui.RRect.fromLTRBXY(10, 10, 86, 44, 6, 6);
-    final second = ui.RRect.fromLTRBXY(10, 52, 86, 86, 6, 6);
+    // Ovals, whose shadows the engine keeps.
+    const first = ui.Rect.fromLTRB(10, 10, 86, 44);
+    const second = ui.Rect.fromLTRB(10, 52, 86, 86);
     void script(ui.Canvas canvas) {
       canvas.drawRect(
         const ui.Rect.fromLTWH(0, 0, 96, 96),
         ui.Paint()..color = const ui.Color(0xFFE0E0F0),
       );
-      for (final rrect in [first, second]) {
+      for (final oval in [first, second]) {
         canvas
           ..drawShadow(
-            ui.Path()..addRRect(rrect),
+            ui.Path()..addOval(oval),
             const ui.Color(0xFF000000),
             6,
             false,
           )
-          ..drawRRect(rrect, card);
+          ..drawOval(oval, card);
       }
     }
 
     final adapter = SceneCanvas(maxSegments: 64);
     final actual = await _throughAdapter(adapter, script);
     final reference = await _pixels(script);
+    expect(adapter.stats.fallbacksByCall, {'drawShadow': 2});
     expect(adapter.stats.gpuCalls, 3);
-    expect(_differing(actual, reference), lessThanOrEqualTo(64));
+    // Order, not edges: an oval's edge can differ by a sample of coverage.
+    expect(_areaApart(actual, reference), 0);
   }, skip: noGpu);
 
   test('shadows of rects, round rects and circles draw on the GPU as the '
@@ -274,8 +277,8 @@ void main() {
     }
 
     final adapter = SceneCanvas(maxSegments: 64);
-    // Paths are recovered over a few frames.
-    final actual = await _throughAdapter(adapter, script, frames: 8);
+    // On the first frame, since these paths are read at once.
+    final actual = await _throughAdapter(adapter, script);
     final reference = await _pixels(script);
     expect(adapter.stats.fallbacksByCall, isEmpty);
     expect(adapter.stats.gpuCalls, 9);
