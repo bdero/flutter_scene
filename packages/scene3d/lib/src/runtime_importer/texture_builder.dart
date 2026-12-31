@@ -4,6 +4,7 @@ import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/importer/gltf.dart';
 
 import '../importer/texture_roles.dart';
+import '../load_control.dart';
 import '../texture/basisu/basis_ktx2.dart';
 import '../texture/basisu/basis_ktx2_loader.dart';
 import '../texture/compressed_texture.dart';
@@ -78,6 +79,8 @@ Future<List<Texture2D>> buildTextures(
   GltfTextureResolver? resolveTexture,
   GltfWarningCallback? onWarning,
   int? maxTextureSize,
+  LoadCancelToken? cancelToken,
+  LoadProgressCallback? onProgress,
 }) async {
   void warn(String message) {
     if (onWarning != null) {
@@ -86,6 +89,14 @@ Future<List<Texture2D>> buildTextures(
       debugPrint(message);
     }
   }
+
+  // Counts a texture whether it decoded or fell back, so the stage ends.
+  final total = doc.textures.length;
+  var finished = 0;
+  void report() => onProgress?.call(
+    LoadProgress(LoadStage.textures, completed: finished, total: total),
+  );
+  report();
 
   final results = List<Texture2D?>.filled(doc.textures.length, null);
   final contents = gltfTextureContents(doc);
@@ -99,6 +110,13 @@ Future<List<Texture2D>> buildTextures(
   // Textures sharing an image and content role ask the resolver once.
   final resolved = <(int, TextureContent), Future<Texture2D?>>{};
   for (int i = 0; i < doc.textures.length; i++) {
+    // Each texture is a decode and an upload, so this is where a cancelled
+    // import saves the most.
+    cancelToken?.throwIfCancelled();
+    if (i > 0) {
+      finished = i - standardIndices.length - internalIndices.length;
+      report();
+    }
     final tex = doc.textures[i];
     final imageIdx = tex.imageSource;
     if (imageIdx == null || imageIdx < 0 || imageIdx >= doc.images.length) {
@@ -167,6 +185,9 @@ Future<List<Texture2D>> buildTextures(
     }
   }
 
+  cancelToken?.throwIfCancelled();
+  finished = total - standardIndices.length - internalIndices.length;
+  report();
   if (standardRequests.isNotEmpty) {
     final decoded = await loadStandardKtx2Batch(
       standardRequests,
@@ -176,7 +197,10 @@ Future<List<Texture2D>> buildTextures(
       results[standardIndices[j]] = decoded[j];
     }
   }
+  finished += standardIndices.length;
+  report();
   for (int j = 0; j < internalIndices.length; j++) {
+    cancelToken?.throwIfCancelled();
     try {
       results[internalIndices[j]] = Texture2D.fromGpuTexture(
         await gpuTextureFromKtx2Async(
@@ -187,6 +211,8 @@ Future<List<Texture2D>> buildTextures(
     } catch (e) {
       warn('Failed to load glTF KTX2 texture: $e');
     }
+    finished++;
+    report();
   }
   return [
     for (int i = 0; i < results.length; i++)

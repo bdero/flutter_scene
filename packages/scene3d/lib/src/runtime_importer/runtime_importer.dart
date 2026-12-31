@@ -19,6 +19,7 @@ import '../components/spot_light_component.dart';
 import '../geometry/geometry.dart';
 import '../instanced_mesh.dart';
 import '../light.dart';
+import '../load_control.dart';
 import '../material/material.dart';
 import '../material/unlit_material.dart';
 import '../mesh.dart';
@@ -49,13 +50,23 @@ export 'gltf_resources.dart' show GltfResourceResolver, GltfTextureResolver;
 /// image; [resolveUri] fetches the bytes of any other external resource (and
 /// of external images when [resolveTexture] is absent). Without either, an
 /// external image falls back to a placeholder and an external buffer throws.
+///
+/// [cancelToken] stops the import at its next step, completing with a
+/// [LoadCancelledException], and [onProgress] hears each stage and each
+/// texture as it finishes. Both default to those of an enclosing
+/// [runWithLoadControl].
 Future<Node> importGlb(
   Uint8List bytes, {
   GltfResourceResolver? resolveUri,
   GltfTextureResolver? resolveTexture,
   GltfWarningCallback? onWarning,
   int? maxTextureSize,
+  LoadCancelToken? cancelToken,
+  LoadProgressCallback? onProgress,
 }) async {
+  final control = resolveLoadControl(cancelToken, onProgress);
+  control.token?.throwIfCancelled();
+  control.progress?.call(const LoadProgress(LoadStage.reading));
   final container = parseGlb(bytes);
   final doc = parseGltfJson(container.json);
   _deliverWarnings(doc, onWarning);
@@ -64,9 +75,34 @@ Future<Node> importGlb(
     glbBinaryChunk: container.binaryChunk,
     resolveUri: resolveUri,
   );
+  return _importNormalized(
+    normalized,
+    resolveUri,
+    resolveTexture: resolveTexture,
+    onWarning: onWarning,
+    maxTextureSize: maxTextureSize,
+    token: control.token,
+    progress: control.progress,
+  );
+}
+
+// The steps the GLB and multi-file entry points share once every buffer is
+// in memory.
+Future<Node> _importNormalized(
+  ({GltfDocument doc, Uint8List bufferData}) normalized,
+  GltfResourceResolver? resolveUri, {
+  required GltfTextureResolver? resolveTexture,
+  required GltfWarningCallback? onWarning,
+  required int? maxTextureSize,
+  required LoadCancelToken? token,
+  required LoadProgressCallback? progress,
+}) async {
+  token?.throwIfCancelled();
+  progress?.call(const LoadProgress(LoadStage.geometry));
   final gltf = decodeMeshoptBufferViews(normalized.doc, normalized.bufferData);
   final packed = await _packPrimitives(gltf.doc, gltf.bufferData);
-  return _buildScene(
+  token?.throwIfCancelled();
+  final root = await _buildScene(
     gltf.doc,
     gltf.bufferData,
     packed,
@@ -74,7 +110,11 @@ Future<Node> importGlb(
     resolveTexture: resolveTexture,
     onWarning: onWarning,
     maxTextureSize: maxTextureSize,
+    token: token,
+    progress: progress,
   );
+  progress?.call(const LoadProgress.done());
+  return root;
 }
 
 /// Parse a multi-file glTF document into a [Node] tree.
@@ -88,13 +128,19 @@ Future<Node> importGlb(
 /// [resolveTexture], when given, supplies the texture for each external image
 /// in place of fetching its bytes through [resolveUri]. [onWarning], when
 /// given, receives non-fatal import issues; without it they print instead.
+/// [cancelToken] and [onProgress] work as they do for [importGlb].
 Future<Node> importGltf(
   Uint8List gltfJson, {
   required GltfResourceResolver resolveUri,
   GltfTextureResolver? resolveTexture,
   GltfWarningCallback? onWarning,
   int? maxTextureSize,
+  LoadCancelToken? cancelToken,
+  LoadProgressCallback? onProgress,
 }) async {
+  final control = resolveLoadControl(cancelToken, onProgress);
+  control.token?.throwIfCancelled();
+  control.progress?.call(const LoadProgress(LoadStage.reading));
   final json = jsonDecode(utf8.decode(gltfJson)) as Map<String, Object?>;
   final doc = parseGltfJson(json);
   _deliverWarnings(doc, onWarning);
@@ -103,16 +149,14 @@ Future<Node> importGltf(
     glbBinaryChunk: Uint8List(0),
     resolveUri: resolveUri,
   );
-  final gltf = decodeMeshoptBufferViews(normalized.doc, normalized.bufferData);
-  final packed = await _packPrimitives(gltf.doc, gltf.bufferData);
-  return _buildScene(
-    gltf.doc,
-    gltf.bufferData,
-    packed,
+  return _importNormalized(
+    normalized,
     resolveUri,
     resolveTexture: resolveTexture,
     onWarning: onWarning,
     maxTextureSize: maxTextureSize,
+    token: control.token,
+    progress: control.progress,
   );
 }
 
@@ -235,6 +279,8 @@ Future<Node> _buildScene(
   GltfTextureResolver? resolveTexture,
   GltfWarningCallback? onWarning,
   int? maxTextureSize,
+  LoadCancelToken? token,
+  LoadProgressCallback? progress,
 }) async {
   // Decode all textures up front so material construction can reference
   // them by index without per-material async work.
@@ -245,7 +291,11 @@ Future<Node> _buildScene(
     resolveTexture: resolveTexture,
     onWarning: onWarning,
     maxTextureSize: maxTextureSize,
+    cancelToken: token,
+    onProgress: progress,
   );
+  token?.throwIfCancelled();
+  progress?.call(const LoadProgress(LoadStage.materials));
   final glossinessRoughness = doc.materials.any((m) => m.glossiness != null)
       ? await buildGlossinessRoughnessTextures(
           doc,
@@ -263,6 +313,9 @@ Future<Node> _buildScene(
         glossinessRoughness: glossinessRoughness[i],
       ),
   ]);
+
+  token?.throwIfCancelled();
+  progress?.call(const LoadProgress(LoadStage.building));
 
   // Pre-allocate engine Node placeholders 1:1 with glTF nodes so children
   // can refer to them by index regardless of the order we visit them in.
