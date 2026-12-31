@@ -425,9 +425,8 @@ final class CanvasEncoder {
       fragment.cachedUniformSlot('FragmentKeepAlive'),
       uniforms.emplace(_zeroKeepAlive),
     );
-    // The clock surface materials read, wrapped to keep float precision.
-    _materialInfoScratch[0] =
-        DateTime.now().millisecondsSinceEpoch.remainder(100000) / 1000.0;
+    // The clock surface materials read.
+    _materialInfoScratch[0] = materialTime;
     pass.bindUniform(
       fragment.cachedUniformSlot('CanvasMaterialInfo'),
       uniforms.emplace(scratchBytesOf(_materialInfoScratch)),
@@ -515,6 +514,10 @@ final class CanvasEncoder {
   /// call. Call before opening the render pass that encodes records drawing
   /// them, since an upload can submit work of its own. [newFrame] false
   /// uploads without counting a frame of use, for work within a frame.
+  /// The time canvas materials read, in seconds wrapped to keep float
+  /// precision. A scene sets it from its own clock before it draws.
+  static double materialTime = 0;
+
   static void prepare({bool newFrame = true}) {
     GradientRamps.instance.flush(newFrame: newFrame);
     PathAtlas.instance.flush(newFrame: newFrame);

@@ -6,6 +6,8 @@
 * `AnimationClip.loopBehavior` adds ping-pong playback, and `AnimationClip.addEventListener` reports each `AnimationEventMarker` the playhead crosses.
 * BREAKING: `fscene.dart` drops `AnimationSpec`, `AnimationChannelSpec`, `AnimationPathChannelSpec` and `AnimationProperty` for the clip resources of `.fscene` version 7. Version 6 files migrate on read.
 * Animation sources that drive the same node are blended, where the last to run used to win. `layer` and `weight` on `AnimationPlayerComponent` and `AnimationStateMachineComponent` let one take nodes over from another and hand them back.
+* `SceneCapture` renders a scene frame by frame on a fixed step and returns each frame's pixels, the same every run, with `subframes` and `shutter` for motion blur.
+* `Scene.elapsedSeconds` is the scene's own clock, the sum of its ticks. Shader time, film grain, auto exposure and sky and render texture refresh follow it, so a scene stepped with `Scene.update` is drawn the same whatever the wall clock says.
 
 ## 0.25.3
 

@@ -45,6 +45,10 @@ final class CanvasRenderer {
   final Surface _surface = Surface()..shedsSwapchainColors = true;
   final Set<int> _ringsThisFrame = {};
   final CanvasEncoder _encoder = CanvasEncoder();
+
+  /// The time this canvas's materials read, in seconds. Null (the default)
+  /// follows the wall clock. Set it to step a canvas frame by frame.
+  double? materialTime;
   final vm.Matrix4 _view = vm.Matrix4.zero();
   final List<gpu.HostImage> _presented = [];
   // Every segment of a frame presents an image, so keep a few frames' worth.
@@ -289,6 +293,11 @@ final class CanvasRenderer {
       );
     }
     records.refreshGradients();
+    // A canvas on its own has no scene clock, so its materials run on the
+    // wall clock unless a host supplies [materialTime].
+    CanvasEncoder.materialTime =
+        materialTime ??
+        DateTime.now().millisecondsSinceEpoch.remainder(100000) / 1000.0;
     CanvasEncoder.prepare();
     final commandBuffer = _liveImages
         ? _frameCommands ??= gpu.gpuContext.createCommandBuffer()
