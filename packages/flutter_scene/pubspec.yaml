@@ -13,6 +13,16 @@ topics:
 screenshots:
   - description: The Flutter Scene logo.
     path: screenshots/flutter_scene_logo.png
+  - description: A mountain inn in the rain, with waterfalls, wet stone, and lantern light.
+    path: screenshots/inn.webp
+  - description: A library courtyard at dusk, with sunlight on the arches and reflections in the pool.
+    path: screenshots/courtyard.webp
+  - description: A stained glass disc casting its colors across paper.
+    path: screenshots/stained_glass.webp
+  - description: Metallic car paint, brushed metal, and carbon fiber.
+    path: screenshots/car_paint.webp
+  - description: Lighting a street scene in the Flutter Scene Editor.
+    path: screenshots/editor.webp
 platforms:
   macos:
   ios:
