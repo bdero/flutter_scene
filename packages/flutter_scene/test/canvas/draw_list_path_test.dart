@@ -106,10 +106,11 @@ void main() {
         ui.Offset(0, 5),
       ], true);
     final list = DrawList2D()..drawPath(path, color, smoothEdges: true);
-    // Two fill triangles, then a ramp per edge.
-    expect(list.length, 6);
+    // A ramp per edge for the depth pass, another for the color pass, then
+    // the two fill triangles.
+    expect(list.length, 10);
     final d = list.records.data;
-    for (var r = 2; r < 6; r++) {
+    for (var r = 0; r < 8; r++) {
       final o = r * kQuadRecordFloats;
       expect(d[o + 6].toInt() & kQuadFlagEdgeRamp, kQuadFlagEdgeRamp);
       // Each edge's mitered normals point away from the diamond's middle.

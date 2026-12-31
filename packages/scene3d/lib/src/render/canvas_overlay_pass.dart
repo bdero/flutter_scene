@@ -32,13 +32,16 @@ class CanvasOverlayPass extends RenderGraphPass {
     required gpu.Texture output,
     required RenderScene renderScene,
     required Size2D viewportSize,
+    bool multisampled = true,
   }) : _output = output,
        _renderScene = renderScene,
-       _viewportSize = viewportSize;
+       _viewportSize = viewportSize,
+       _multisampled = multisampled;
 
   final gpu.Texture _output;
   final RenderScene _renderScene;
   final Size2D _viewportSize;
+  final bool _multisampled;
 
   static final CanvasEncoder _encoder = CanvasEncoder();
   static final Matrix4 _view = Matrix4.zero();
@@ -87,7 +90,8 @@ class CanvasOverlayPass extends RenderGraphPass {
     }
     CanvasEncoder.prepare();
 
-    final multisampled = gpu.gpuContext.doesSupportOffscreenMSAA;
+    final multisampled =
+        _multisampled && gpu.gpuContext.doesSupportOffscreenMSAA;
     final sampleCount = multisampled ? 4 : 1;
     final attachment = gpu.ColorAttachment(texture: _output);
     if (multisampled) {

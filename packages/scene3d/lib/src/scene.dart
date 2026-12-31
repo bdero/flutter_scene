@@ -795,6 +795,16 @@ base class Scene implements SceneGraph {
     return _antiAliasingMode;
   }
 
+  /// Whether overlay canvas layers draw with 4x multisampling where the
+  /// backend offers it offscreen, which smooths every edge the 2D content
+  /// has. On by default.
+  ///
+  /// Multisampling costs more on some mobile GPUs than everything it
+  /// smooths. With it off, sprites and tiles on the pixel grid, analytic
+  /// shapes and text draw as before, a path smooths its own edges when drawn
+  /// with `smoothEdges`, and rotated sprite edges are left hard.
+  bool canvasMultisampling = true;
+
   /// The anti-aliasing technique that actually runs when this [Scene]
   /// renders.
   ///
@@ -6883,6 +6893,7 @@ base class Scene implements SceneGraph {
           output: output,
           renderScene: renderScene,
           viewportSize: logicalSize,
+          multisampled: canvasMultisampling,
         ),
       );
     }

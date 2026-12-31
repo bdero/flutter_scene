@@ -1217,12 +1217,18 @@ final class DrawList2D {
   /// resamples between the scales it was rasterized at, and a path too large
   /// for an atlas page, or drawn with a gradient, tessellates instead.
   ///
-  /// [smoothEdges] adds a ramp one device pixel wide outside a fill's edges,
-  /// fading out, for a target without multisampling (a world layer in a
-  /// scene without MSAA); edges then sit about half a pixel out.
-  // TODO(draw-list-path-aa): ramp strokes' edges too, and gradient fills',
-  // and inset fills by half a pixel so smoothed edges sit where the path's
-  // do.
+  /// [smoothEdges] antialiases the path's edges without multisampling, for
+  /// a target that has none: a ramp a device pixel wide straddles each edge
+  /// of a fill, and a stroke narrows by a pixel and ramps out from both
+  /// sides, so edges sit where the path's do. Where ramps overlap, each
+  /// sample takes the one covering it most and blends once. It needs the
+  /// source-over blend mode, no material, and one of the list's
+  /// overdraw-prevented draws (see [canPreventOverdraw]); otherwise a fill
+  /// falls back to ramps outside its edges, about half a pixel out, and a
+  /// stroke draws unsmoothed.
+  // TODO(draw-list-path-aa): smooth a gradient's edges too, whose shape
+  // records take no overdraw depth yet, and fade a fill thinner than a
+  // pixel as a thin stroke fades.
   bool drawCanvasPath(
     CanvasPath path,
     Rgba color, {
@@ -1352,10 +1358,25 @@ final class DrawList2D {
     final basis =
         math.sqrt(math.max(ta * ta + tb * tb, tc * tc + td * td)) * curveScale;
     if (basis == 0) return true;
+    // Source-over leaves the target as it is under a clear color, and a
+    // transform that flattens the plane leaves a fill no area.
+    if (_blendMode == BlendMode2D.srcOver &&
+        _material == null &&
+        gradient == null &&
+        (color.a * s[o + 13] == 0 ||
+            (strokeWidth == null && ta * td - tb * tc == 0))) {
+      return true;
+    }
     // The scale rounded up to a power of two.
     final bucket = math
         .pow(2, (math.log(basis) / math.ln2).ceilToDouble())
         .toDouble();
+    final resolveEdges =
+        smoothEdges &&
+        gradient == null &&
+        _blendMode == BlendMode2D.srcOver &&
+        _material == null &&
+        canPreventOverdraw;
     if (raster &&
         gradient == null &&
         _drawRasterPath(
@@ -1383,6 +1404,18 @@ final class DrawList2D {
       }
       final fill = drawn.fill;
       if (fill == null) return false;
+      // Ramps first, at the levels of their coverage, then the interior
+      // beneath them all, so it draws only where no ramp did.
+      var depth = 0.0;
+      if (resolveEdges) {
+        depth = ++_overdrawDepths * kOverdrawDepthStep;
+        _rampCount = 0;
+        for (var i = 0; i < fill.vertices.length; i++) {
+          _ringRamps(fill.vertices[i], fill.rings[i], fill.resolved);
+        }
+        _addRamps(color, kQuadFlagCenteredRamp | kQuadFlagRampDepthPass, depth);
+        _addRamps(color, kQuadFlagCenteredRamp, depth);
+      }
       for (var i = 0; i < fill.vertices.length; i++) {
         if (gradient != null) {
           _gradientTriangles(
@@ -1404,14 +1437,24 @@ final class DrawList2D {
           color.g,
           color.b,
           color.a,
+          depth: depth,
         );
-        if (smoothEdges) {
-          _edgeRamps(fill.vertices[i], fill.rings[i], fill.resolved, color);
+        if (smoothEdges && !resolveEdges) {
+          _rampCount = 0;
+          _ringRamps(fill.vertices[i], fill.rings[i], fill.resolved);
+          _addRamps(color, 0, 0);
         }
       }
       return true;
     }
-    final width = math.max(strokeWidth, kMinStrokePixels / basis);
+    // A smoothed stroke is a pixel narrower, and its ramps restore the
+    // width. One thinner than a pixel keeps a sliver for them to leave.
+    final width = resolveEdges
+        ? math.max(
+            math.max(strokeWidth, kMinStrokePixels / basis) - 1 / basis,
+            _kSmoothedStrokeSliver / basis,
+          )
+        : math.max(strokeWidth, kMinStrokePixels / basis);
     final key = (width, join, cap, miterLimit, bucket);
     if (drawn.strokeKey != key) {
       drawn
@@ -1442,6 +1485,25 @@ final class DrawList2D {
       );
       return true;
     }
+    if (resolveEdges) {
+      // The stroke first, above every level a ramp takes, so ramps along
+      // edges inside it never show.
+      final depth = ++_overdrawDepths * kOverdrawDepthStep;
+      final stroke = Rgba(color.r, color.g, color.b, alpha);
+      _addTriangleStrip(
+        drawn.stroke!,
+        color.r,
+        color.g,
+        color.b,
+        alpha,
+        depth + kOverdrawTopLevel * kOverdrawDepthLevel,
+      );
+      _rampCount = 0;
+      _stripRamps(drawn.stroke!);
+      _addRamps(stroke, kQuadFlagRampDepthPass, depth);
+      _addRamps(stroke, 0, depth);
+      return true;
+    }
     final preventOverdraw = alpha < 1 && canPreventOverdraw;
     drawTriangleStripComponents(
       drawn.stroke!,
@@ -1453,6 +1515,10 @@ final class DrawList2D {
     );
     return true;
   }
+
+  // The width in device pixels a smoothed stroke keeps when its own is a
+  // pixel or less.
+  static const double _kSmoothedStrokeSliver = 1 / 16;
 
   // Writes gradient triangle records for the (x, y) pairs [xy] in list
   // coordinates: the index triples [triangles], or a triangle strip of
@@ -1542,9 +1608,78 @@ final class DrawList2D {
     }
   }
 
-  // Adds ramps outside each ring of [xy] starting at [starts]. Resolved rings
-  // have the fill on their left (y up); other rings fill their inside.
-  void _edgeRamps(Float64List xy, List<int> starts, bool resolved, Rgba color) {
+  // Ramps collected for a draw, eight doubles each in layer space: the
+  // edge's start, its vector, and the normals at its two ends.
+  Float64List _ramps = Float64List(512);
+  int _rampCount = 0;
+
+  void _ramp(
+    double x,
+    double y,
+    double ex,
+    double ey,
+    double n0x,
+    double n0y,
+    double n1x,
+    double n1y,
+  ) {
+    if ((_rampCount + 1) * 8 > _ramps.length) {
+      _ramps = Float64List(_ramps.length * 2)..setAll(0, _ramps);
+    }
+    final w = _rampCount++ * 8;
+    _ramps[w] = x;
+    _ramps[w + 1] = y;
+    _ramps[w + 2] = ex;
+    _ramps[w + 3] = ey;
+    _ramps[w + 4] = n0x;
+    _ramps[w + 5] = n0y;
+    _ramps[w + 6] = n1x;
+    _ramps[w + 7] = n1y;
+  }
+
+  // Writes the collected ramps as edge ramp records with [flags] at
+  // [depth].
+  void _addRamps(Rgba color, int flags, double depth) {
+    final s = _stack;
+    final o = _o;
+    final hasScissor = s[o + 6] <= s[o + 8];
+    final r = color.r * s[o + 10], g = color.g * s[o + 11];
+    final b = color.b * s[o + 12], a = color.a * s[o + 13];
+    for (var i = 0; i < _rampCount; i++) {
+      final w = i * 8;
+      _target.add(
+        texture: null,
+        filter: CanvasFilter.linear,
+        blendMode: _blendMode,
+        hasScissor: hasScissor,
+        scissorLeft: s[o + 6],
+        scissorTop: s[o + 7],
+        scissorRight: s[o + 8],
+        scissorBottom: s[o + 9],
+        axX: _ramps[w + 2],
+        axY: _ramps[w + 3],
+        ayX: 0,
+        ayY: 0,
+        originX: _ramps[w],
+        originY: _ramps[w + 1],
+        u0: _ramps[w + 4],
+        v0: _ramps[w + 5],
+        u1: _ramps[w + 6],
+        v1: _ramps[w + 7],
+        r: r,
+        g: g,
+        b: b,
+        a: a,
+        flags: kQuadFlagSolid | kQuadFlagEdgeRamp | flags,
+        depth: depth,
+      );
+    }
+  }
+
+  // Collects a ramp along each edge of the rings of [xy] starting at
+  // [starts], normals pointing out of the fill. Resolved rings have the
+  // fill on their left (y up); other rings fill their inside.
+  void _ringRamps(Float64List xy, List<int> starts, bool resolved) {
     final s = _stack;
     final o = _o;
     final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
@@ -1612,34 +1747,165 @@ final class DrawList2D {
       }
       for (var i = 0; i < points; i++) {
         final j = (i + 1) % points;
-        _target.add(
-          texture: null,
-          filter: CanvasFilter.linear,
-          blendMode: _blendMode,
-          hasScissor: s[o + 6] <= s[o + 8],
-          scissorLeft: s[o + 6],
-          scissorTop: s[o + 7],
-          scissorRight: s[o + 8],
-          scissorBottom: s[o + 9],
-          axX: ring[j * 2] - ring[i * 2],
-          axY: ring[j * 2 + 1] - ring[i * 2 + 1],
-          ayX: 0,
-          ayY: 0,
-          originX: ring[i * 2],
-          originY: ring[i * 2 + 1],
-          u0: miters[i * 2],
-          v0: miters[i * 2 + 1],
-          u1: miters[j * 2],
-          v1: miters[j * 2 + 1],
-          r: color.r * s[o + 10],
-          g: color.g * s[o + 11],
-          b: color.b * s[o + 12],
-          a: color.a * s[o + 13],
-          flags: kQuadFlagSolid | kQuadFlagEdgeRamp,
+        _ramp(
+          ring[i * 2],
+          ring[i * 2 + 1],
+          ring[j * 2] - ring[i * 2],
+          ring[j * 2 + 1] - ring[i * 2 + 1],
+          miters[i * 2],
+          miters[i * 2 + 1],
+          miters[j * 2],
+          miters[j * 2 + 1],
         );
       }
     }
   }
+
+  // Collects a ramp along each edge of the triangle strip [xy] that may lie
+  // on its outline, normals pointing out of the strip: an edge only one
+  // triangle has, and an edge two triangles share from the same side, where
+  // the strip folds over itself (a miter's point). Ramps miter where two
+  // such edges meet turning outward, so a corner keeps its point, and
+  // overlap where they turn inward. An edge inside the strip can get a ramp
+  // too, which the strip drawn above it hides.
+  void _stripRamps(Float64List xy) {
+    final s = _stack;
+    final o = _o;
+    final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
+    final tx = s[o + 4], ty = s[o + 5];
+    final count = xy.length ~/ 2;
+    if (count < 3) return;
+    if (_transformed.length < count * 2) {
+      _transformed = Float64List(count * 2);
+    }
+    final t = _transformed;
+    for (var i = 0; i < count; i++) {
+      final x = xy[i * 2], y = xy[i * 2 + 1];
+      t[i * 2] = ta * x + tc * y + tx;
+      t[i * 2 + 1] = tb * x + td * y + ty;
+    }
+    // Vertices at one point share an id, so edges meet across the points a
+    // stroke repeats at its joins.
+    if (_stripIds.length < count) {
+      _stripIds = Int32List(count * 2);
+      _stripHeads = Int32List(count * 2);
+    }
+    final ids = _stripIds;
+    var idCount = 0;
+    for (var i = 0; i < count; i++) {
+      var id = -1;
+      for (var j = i - 1; j >= 0 && j >= i - 6; j--) {
+        if (t[j * 2] == t[i * 2] && t[j * 2 + 1] == t[i * 2 + 1]) {
+          id = ids[j];
+          break;
+        }
+      }
+      ids[i] = id < 0 ? idCount++ : id;
+    }
+    // The unit normal out of the edge from vertex [a] to [b], away from
+    // vertex [c], or NaN when the three enclose no area.
+    (double, double) outOf(int a, int b, int c) {
+      final ex = t[b * 2] - t[a * 2], ey = t[b * 2 + 1] - t[a * 2 + 1];
+      final cross =
+          ex * (t[c * 2 + 1] - t[a * 2 + 1]) - ey * (t[c * 2] - t[a * 2]);
+      final length = math.sqrt(ex * ex + ey * ey);
+      if (cross == 0 || length == 0) return (double.nan, 0);
+      // The third vertex is left of the edge when the cross is positive.
+      final sign = cross > 0 ? 1.0 : -1.0;
+      return (sign * ey / length, -sign * ex / length);
+    }
+
+    final triangles = count - 2;
+    bool hasArea(int i) =>
+        i >= 0 && i < triangles && !outOf(i, i + 1, i + 2).$1.isNaN;
+    // Outline edges, four values each: its two vertices and its normal.
+    final edges = _stripEdges..clear();
+    void edge(int a, int b, double nx, double ny) => edges
+      ..add(a.toDouble())
+      ..add(b.toDouble())
+      ..add(nx)
+      ..add(ny);
+    for (var i = 0; i < triangles; i++) {
+      if (!hasArea(i)) continue;
+      final (nx, ny) = outOf(i, i + 2, i + 1);
+      edge(i, i + 2, nx, ny);
+      if (!hasArea(i - 1)) {
+        final (cx, cy) = outOf(i, i + 1, i + 2);
+        edge(i, i + 1, cx, cy);
+      }
+      final (cx, cy) = outOf(i + 1, i + 2, i);
+      if (!hasArea(i + 1)) {
+        edge(i + 1, i + 2, cx, cy);
+        continue;
+      }
+      // Shared with the next triangle, which lies across it unless the
+      // strip folds there.
+      final (fx, fy) = outOf(i + 1, i + 2, i + 3);
+      if (cx * fx + cy * fy > 0) edge(i + 1, i + 2, cx, cy);
+    }
+    // Each point's edge ends, chained through [_stripNext].
+    final edgeCount = edges.length ~/ 4;
+    if (_stripNext.length < edgeCount * 2) {
+      _stripNext = Int32List(edgeCount * 4);
+    }
+    final heads = _stripHeads..fillRange(0, idCount, -1);
+    final next = _stripNext;
+    for (var e = 0; e < edgeCount; e++) {
+      for (var end = 0; end < 2; end++) {
+        final id = ids[edges[e * 4 + end].toInt()];
+        next[e * 2 + end] = heads[id];
+        heads[id] = e * 2 + end;
+      }
+    }
+    // The normal edge [e]'s ramp takes at its [end]: its miter with an
+    // edge it meets there turning outward, at most four times as long, or
+    // its own. Of several such edges the gentlest turn is the outline's,
+    // the others crossing the strip.
+    (double, double) normalAt(int e, int end) {
+      final v = edges[e * 4 + end].toInt();
+      final w = edges[e * 4 + 1 - end].toInt();
+      final nx = edges[e * 4 + 2], ny = edges[e * 4 + 3];
+      final dx = t[w * 2] - t[v * 2], dy = t[w * 2 + 1] - t[v * 2 + 1];
+      var best = 0.0, bx = nx, by = ny;
+      for (var k = heads[ids[v]]; k >= 0; k = next[k]) {
+        final f = k >> 1;
+        if (f == e) continue;
+        final u = edges[f * 4 + 1 - (k & 1)].toInt();
+        final mx = edges[f * 4 + 2], my = edges[f * 4 + 3];
+        final fx = t[u * 2] - t[v * 2], fy = t[u * 2 + 1] - t[v * 2 + 1];
+        // Each edge heads away from the other's outside.
+        if (nx * fx + ny * fy >= 0 || mx * dx + my * dy >= 0) continue;
+        final d = 1 + nx * mx + ny * my;
+        if (d < 1e-6 || d <= best) continue;
+        best = d;
+        final scale = 1 / math.max(d, 0.125);
+        bx = (nx + mx) * scale;
+        by = (ny + my) * scale;
+      }
+      return (bx, by);
+    }
+
+    for (var e = 0; e < edgeCount; e++) {
+      final a = edges[e * 4].toInt(), b = edges[e * 4 + 1].toInt();
+      final (n0x, n0y) = normalAt(e, 0);
+      final (n1x, n1y) = normalAt(e, 1);
+      _ramp(
+        t[a * 2],
+        t[a * 2 + 1],
+        t[b * 2] - t[a * 2],
+        t[b * 2 + 1] - t[a * 2 + 1],
+        n0x,
+        n0y,
+        n1x,
+        n1y,
+      );
+    }
+  }
+
+  Int32List _stripIds = Int32List(64);
+  Int32List _stripHeads = Int32List(64);
+  Int32List _stripNext = Int32List(64);
+  final List<double> _stripEdges = [];
 
   // Draws [drawn]'s path from the raster atlas at [bucket], filled or
   // stroked. Returns false when it does not fit a page.
@@ -1757,8 +2023,9 @@ final class DrawList2D {
     double r,
     double g,
     double b,
-    double a,
-  ) {
+    double a, {
+    double depth = 0,
+  }) {
     final s = _stack;
     final o = _o;
     final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
@@ -1802,6 +2069,7 @@ final class DrawList2D {
         b: b * s[o + 12],
         a: a * s[o + 13],
         flags: kQuadFlagSolid | kQuadFlagTriangle,
+        depth: depth,
       );
     }
   }
@@ -1822,17 +2090,30 @@ final class DrawList2D {
     double a, {
     bool preventOverdraw = false,
   }) {
+    if (xy.length < 6) return 0;
+    var depth = 0.0;
+    if (preventOverdraw) {
+      assert(canPreventOverdraw);
+      depth = ++_overdrawDepths * kOverdrawDepthStep;
+    }
+    return _addTriangleStrip(xy, r, g, b, a, depth);
+  }
+
+  // Writes the strip's triangles at [depth], zero for no depth test.
+  int _addTriangleStrip(
+    Float64List xy,
+    double r,
+    double g,
+    double b,
+    double a,
+    double depth,
+  ) {
     final s = _stack;
     final o = _o;
     final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
     final tx = s[o + 4], ty = s[o + 5];
     final count = xy.length ~/ 2;
     if (count < 3) return 0;
-    var depth = 0.0;
-    if (preventOverdraw) {
-      assert(canPreventOverdraw);
-      depth = ++_overdrawDepths * kOverdrawDepthStep;
-    }
     if (_transformed.length < count * 2) {
       _transformed = Float64List(count * 2);
     }

@@ -3808,6 +3808,175 @@ void main() {
     expect(softHalf.abs(), lessThan(1.5));
   });
 
+  // Paths drawn with smooth edges in an overlay without multisampling land
+  // close to their exact area coverage (the raster lane's): fills keep
+  // their area instead of growing by the ramp, strokes are smoothed too, and
+  // a translucent stroke crossing itself blends each sample once. Runs
+  // alone with SMOKE_ONLY=canvas_edge_coverage.
+  testWidgets('smooth edges match exact coverage in an overlay', (
+    tester,
+  ) async {
+    if (_onlyScenes.isNotEmpty &&
+        !_onlyScenes.contains('canvas_edge_coverage')) {
+      return;
+    }
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+    await Scene.preload(canvas: true);
+
+    const white = Rgba.fromArgb32(0xFFFFFFFF);
+    // A disc, and a star with a hole in it (even-odd).
+    final fills = CanvasPath();
+    {
+      // A circle of radius 40.5 as four cubics.
+      const cx = -149.8, cy = -150.2, r = 40.5, k = 0.5522847498 * r;
+      fills
+        ..moveTo(cx + r, cy)
+        ..cubicTo(cx + r, cy + k, cx + k, cy + r, cx, cy + r)
+        ..cubicTo(cx - k, cy + r, cx - r, cy + k, cx - r, cy)
+        ..cubicTo(cx - r, cy - k, cx - k, cy - r, cx, cy - r)
+        ..cubicTo(cx + k, cy - r, cx + r, cy - k, cx + r, cy)
+        ..close();
+    }
+    final star = CanvasPath(fillType: PathFillType2D.evenOdd);
+    for (var i = 0; i < 10; i++) {
+      final radius = i.isEven ? 62.0 : 26.0;
+      final angle = i * math.pi / 5 + 0.2;
+      final x = 20.4 + radius * math.cos(angle);
+      final y = -148.6 + radius * math.sin(angle);
+      i == 0 ? star.moveTo(x, y) : star.lineTo(x, y);
+    }
+    star
+      ..close()
+      ..moveTo(8, -160)
+      ..lineTo(34, -156)
+      ..lineTo(24, -134)
+      ..close();
+    // An open polyline with sharp and gentle turns, and a curve.
+    final lines = CanvasPath()
+      ..moveTo(-200.5, 40.25)
+      ..lineTo(-120, 150)
+      ..lineTo(-95, 35)
+      ..lineTo(-20, 120)
+      ..cubicTo(40, 190, 90, -10, 190, 110);
+    // A loop that crosses itself.
+    final loop = CanvasPath()
+      ..moveTo(-60, 200)
+      ..lineTo(60, 240)
+      ..lineTo(60, 200)
+      ..lineTo(-60, 240);
+
+    Future<Float64List> coverage(void Function(DrawList2D list) draw) async {
+      final scene = Scene()
+        ..environment = EnvironmentMap.empty()
+        ..toneMapping = ToneMappingMode.linear
+        ..antiAliasingMode = AntiAliasingMode.none
+        ..canvasMultisampling = false;
+      scene.add(Node2D()..addComponent(Camera2D()));
+      scene.add(
+        Node2D()..addComponent(
+          DrawList2DComponent(
+            pixelsPerUnit: 100,
+            onDraw: (list) {
+              list.drawRect(
+                const Rect2D.fromLTWH(-400, -400, 800, 800),
+                const Rgba.fromArgb32(0xFF000000),
+              );
+              draw(list);
+            },
+          ),
+        ),
+      );
+      final (rgba, width, height) = await _captureView(tester, scene);
+      final out = Float64List(width * height);
+      for (var i = 0; i < out.length; i++) {
+        out[i] = rgba.getUint8(i * 4) / 255;
+      }
+      return out;
+    }
+
+    void shapes(DrawList2D list, {required bool smooth, bool raster = false}) {
+      list
+        ..drawCanvasPath(fills, white, smoothEdges: smooth, raster: raster)
+        ..drawCanvasPath(star, white, smoothEdges: smooth, raster: raster)
+        ..drawCanvasPath(
+          lines,
+          white,
+          strokeWidth: 9,
+          join: StrokeJoin2D.miter,
+          cap: StrokeCap2D.round,
+          smoothEdges: smooth,
+          raster: raster,
+        )
+        ..drawCanvasPath(
+          lines,
+          white,
+          strokeWidth: 1.5,
+          join: StrokeJoin2D.round,
+          smoothEdges: smooth,
+          raster: raster,
+        );
+    }
+
+    final hard = await coverage((list) => shapes(list, smooth: false));
+    final soft = await coverage((list) => shapes(list, smooth: true));
+    final exact = await coverage(
+      (list) => shapes(list, smooth: false, raster: true),
+    );
+    double sum(Float64List a) => a.fold(0.0, (t, v) => t + v);
+    double error(Float64List a) {
+      var total = 0.0;
+      for (var i = 0; i < a.length; i++) {
+        total += (a[i] - exact[i]).abs();
+      }
+      return total;
+    }
+
+    var partial = 0, hardPartial = 0;
+    for (var i = 0; i < soft.length; i++) {
+      if (soft[i] > 0.03 && soft[i] < 0.97) partial++;
+      if (hard[i] > 0.03 && hard[i] < 0.97) hardPartial++;
+    }
+    final area = sum(soft) / sum(exact);
+    final hardError = error(hard), softError = error(soft);
+
+    // The crossing of a half transparent stroke against a stretch of it
+    // away from the crossing.
+    final crossed = await coverage(
+      (list) => list.drawCanvasPath(
+        loop,
+        const Rgba.fromArgb32(0x80FFFFFF),
+        strokeWidth: 14,
+        smoothEdges: true,
+      ),
+    );
+    final size = math.sqrt(crossed.length).round();
+    double at(double x, double y) =>
+        crossed[(size ~/ 2 + y.floor()) * size + size ~/ 2 + x.floor()];
+    // The loop's diagonals cross at (0, 220), in list pixels, y down.
+    final crossing = at(0, 220), single = at(-30, 210);
+
+    debugPrint(
+      'SMOKE canvas_edge_coverage: partial pixels hard $hardPartial soft '
+      '$partial, error against exact coverage hard '
+      '${hardError.toStringAsFixed(1)} soft ${softError.toStringAsFixed(1)}, '
+      'area ratio ${area.toStringAsFixed(4)}, crossing '
+      '${crossing.toStringAsFixed(3)} single ${single.toStringAsFixed(3)}',
+    );
+    // A capture finer than the render (a Retina Mac) averages even hard
+    // edges, so compare by ratio.
+    expect(partial, greaterThan(hardPartial * 1.3));
+    expect(softError, lessThan(hardError * 0.75));
+    expect((area - 1).abs(), lessThan(0.02));
+    expect(single, closeTo(0.5, 0.03));
+    expect(crossing, closeTo(single, 0.02));
+  });
+
   // A sliced warm-up reports its progress between slices and ends on a done
   // report with everything it found prepared. Runs alone with
   // SMOKE_ONLY=warm_up_progress, where the pipeline cache starts empty.
