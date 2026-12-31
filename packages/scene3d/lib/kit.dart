@@ -17,5 +17,12 @@ export 'src/kit/environment/floating_motion_component.dart'
     show FloatingMotionComponent;
 export 'src/kit/environment/water_surface_component.dart'
     show GerstnerWave, WaterSurfaceComponent;
+export 'src/kit/motion/ease.dart' show Ease, EaseCurve;
+export 'src/kit/motion/motion_math.dart'
+    show damp, dampAngle, pingPong, remap, saturate, smoothstep;
+export 'src/kit/motion/spring.dart'
+    show Spring, Spring2, Spring3, SpringRotation;
+export 'src/kit/motion/timeline.dart' show Timeline, TimelineComponent;
+export 'src/kit/motion/wiggle.dart' show Wiggle;
 export 'src/kit/pooling/node_pool.dart' show NodePool;
 export 'src/kit/pooling/volume_spawner.dart' show PoissonDiscSampler;

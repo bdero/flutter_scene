@@ -67,6 +67,8 @@
 
 ## 0.25.2
 
+* The game kit gains a motion toolkit that runs on scene time. `Ease` has the standard easing curves plus cubic Bezier, steps and combinators, `Spring`, `Spring2`, `Spring3` and `SpringRotation` are exact damped springs set by a response time and damping ratio, `Timeline` sequences callbacks, tweens and staggers and can seek, and `Wiggle`, `damp`, `remap`, `smoothstep` and `pingPong` cover the small things.
+* `CanvasPath.arcTo`, `addArc`, `addOval` and `addCircle` draw exact arcs, for rings and radial shapes.
 * Fix a disposed `Scene` keeping its last frame's lighting, environment maps and render target alive until another scene draws.
 * `ModelViewer` shows one model with no setup. `ModelViewer.asset`, `.network` and `.memory` load it, and it frames the model once, orbits it, draws only when something changes, and leaves a scrolling page its scroll. `ModelHotspot` pins widgets to the model, `ModelViewerController` moves the camera to a `ModelView`, picks variants and clips, and captures a still, and `groundShadow` adds a soft shadow. See [model_viewer.md](https://github.com/bdero/flutter_scene/blob/master/doc/model_viewer.md).
 * `OrbitCameraController` gains goal accessors, `moveTo` and `jumpTo`, azimuth limits, `frameToFit` (which honors field of view and aspect), auto-rotate, keyboard orbit, and a `changes` listenable. It keeps an on-demand view ticking until it settles, and stops rewriting its node once it has.
