@@ -57,6 +57,16 @@ The three are compiled with `-Dflutter_scene.component_codecs=core`, which keeps
 
 The viewer calls `Scene.preload(effects: false, shaderVariants: false)`, so it fetches the shaders it draws with and leaves the rest for first use. `web/deferred.dart` is the page test for that: it turns effects on while the scene is showing and fails if a frame it shows is missing a draw, and it loads a KTX2 texture and an HDR image, whose decoders are parts of the script fetched on first use.
 
+## WebAssembly
+
+`wasm.html?page=<name>` opens a page compiled with `dart compile wasm`:
+
+```sh
+dart compile wasm -O4 --minify --enable-deferred-loading -Ddart.vm.product=true -o web/viewer.wasm web/viewer.dart
+```
+
+Leave `--enable-deferred-loading` off for a page that loads no deferred part. With it the main module is about a quarter larger, so the JavaScript build is the smaller download for a page like the viewer.
+
 ## Benchmark page
 
 `web/bench.dart` fills the page with one stress scene from `examples/stress_scenes`, the same scenes `examples/stress_bench/lib/web_compare.dart` runs inside Flutter. `tools/standalone_web/probe.mjs --bench <seconds>` loads either one in headless Chrome and reports startup, download size, frame times, CPU and memory.

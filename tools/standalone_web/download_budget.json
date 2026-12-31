@@ -2,32 +2,32 @@
   "tolerance": 0.03,
   "pages": {
     "viewer_webgl2": {
-      "gzipBytes": 540000,
-      "targetGzipBytes": 512000
+      "gzipBytes": 477593,
+      "targetGzipBytes": 409600
     },
     "viewer_webgpu": {
-      "gzipBytes": 560000,
-      "targetGzipBytes": 614400
+      "gzipBytes": 494597,
+      "targetGzipBytes": 409600
     },
     "stage_webgl2": {
-      "gzipBytes": 395000,
-      "targetGzipBytes": 358400
+      "gzipBytes": 331005,
+      "targetGzipBytes": 286720
     },
     "stage_webgpu": {
-      "gzipBytes": 415000,
-      "targetGzipBytes": 358400
+      "gzipBytes": 349754,
+      "targetGzipBytes": 286720
     },
     "minimal_webgl2": {
-      "gzipBytes": 362000,
-      "targetGzipBytes": 307200
+      "gzipBytes": 297818,
+      "targetGzipBytes": 256000
     },
     "minimal_webgpu": {
-      "gzipBytes": 381000,
-      "targetGzipBytes": 307200
+      "gzipBytes": 314949,
+      "targetGzipBytes": 256000
     },
     "flutter_viewer_webgl2": {
-      "gzipBytes": 188420,
-      "targetGzipBytes": 153600
+      "gzipBytes": 135000,
+      "targetGzipBytes": 102400
     }
   }
 }

@@ -343,7 +343,7 @@ Future<void> _buildEngineShaderBundle({
       'lighting_off=${describeCompiledOutLightingFeatures(lightingOff)} '
       'material_off=${describeCompiledOutMaterialFeatures(materialOff)}'
       '${genericVariantsMarker ? ' generic_variants' : ''}'
-      '${chunked ? ' chunks=2' : ''}',
+      '${chunked ? ' chunks=3' : ''}',
     ),
   );
   for (final file in sources) {

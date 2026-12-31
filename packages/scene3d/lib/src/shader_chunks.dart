@@ -26,6 +26,16 @@ abstract final class ShaderChunk {
   static const smaa = 'smaa';
   static const taa = 'taa';
 
+  /// Bloom and its lens flare.
+  static const bloom = 'bloom';
+
+  /// The temporal and spatial denoiser ambient occlusion and reflections
+  /// share.
+  static const denoise = 'denoise';
+
+  /// The surface debug views and the depth conflict overlay.
+  static const debug = 'debug';
+
   /// Every effect chunk, the ones `Scene.preload` loads up front unless told
   /// not to.
   static const List<String> effects = [
@@ -36,6 +46,9 @@ abstract final class ShaderChunk {
     fxaa,
     smaa,
     taa,
+    bloom,
+    denoise,
+    debug,
   ];
 }
 
@@ -63,6 +76,13 @@ const Map<String, String> _baseEffectEntries = {
   'SmaaWeightsFragment': ShaderChunk.smaa,
   'SmaaBlendFragment': ShaderChunk.smaa,
   'TaaFragment': ShaderChunk.taa,
+  'BloomThresholdFragment': ShaderChunk.bloom,
+  'BloomUpsampleFragment': ShaderChunk.bloom,
+  'LensFlareFragment': ShaderChunk.bloom,
+  'SvgfTemporalFragment': ShaderChunk.denoise,
+  'SvgfAtrousFragment': ShaderChunk.denoise,
+  'DebugSurfaceFragment': ShaderChunk.debug,
+  'DepthConflictOverlayFragment': ShaderChunk.debug,
 };
 
 /// Whether the engine splits the bundle [bundle] into chunks.

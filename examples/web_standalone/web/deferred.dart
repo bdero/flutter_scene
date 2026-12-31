@@ -101,6 +101,9 @@ Future<void> _run(web.Element root) async {
     () => scene.ambientOcclusion.enabled = true,
     () => scene.antiAliasingMode = AntiAliasingMode.smaa,
     () => scene.depthOfField.enabled = true,
+    () => scene.postProcess.bloom.enabled = true,
+    // The denoiser is a part of its own, shared with reflections.
+    () => scene.ambientOcclusion.temporalDenoise = true,
     // An area light is shaded with tables the page has yet to fetch.
     () => scene.add(
       Node()

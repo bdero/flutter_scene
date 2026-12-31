@@ -716,6 +716,21 @@ abstract class RenderGraphPass {
   List<String> get shaderChunks => const [];
 }
 
+/// A pass that draws nothing and names shader chunks a frame needs, for
+/// shaders more than one pass draws with (the debug views, a denoiser).
+class ShaderChunkGate extends RenderGraphPass {
+  ShaderChunkGate(this.shaderChunks);
+
+  @override
+  final List<String> shaderChunks;
+
+  @override
+  String get name => 'ShaderChunkGate';
+
+  @override
+  void execute(RenderGraphContext context) {}
+}
+
 /// An ordered list of [RenderGraphPass]es executed once per frame.
 ///
 /// This is the deliberately-minimal "render graph": passes are run in

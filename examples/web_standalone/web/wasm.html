@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Scene page, compiled to WebAssembly</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #e9ebee; }
+      #scene { display: block; width: 100vw; height: 100vh; touch-action: none; }
+      #status {
+        position: fixed; left: 12px; top: 10px; margin: 0;
+        font: 12px/1.4 ui-monospace, monospace; color: #3b4047;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <pre id="status"></pre>
+    <script type="module">
+      // ?page=<name> picks the page, compiled with `dart compile wasm`, and
+      // ?backend=webgpu its build for that backend.
+      const query = new URLSearchParams(location.search);
+      const name = (query.get('page') ?? 'viewer')
+          + (query.get('backend') === 'webgpu' ? '_webgpu' : '');
+      const { compileStreaming } = await import(`./${name}.mjs`);
+      const app = await compileStreaming(fetch(`${name}.wasm`));
+      const instance = await app.instantiate({});
+      instance.invokeMain();
+    </script>
+  </body>
+</html>

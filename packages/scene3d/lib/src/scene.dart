@@ -155,6 +155,7 @@ import 'render_texture.dart';
 import 'render_view.dart';
 import 'warm_up_progress.dart';
 import 'screen_distortion.dart';
+import 'shader_chunks.dart' show ShaderChunk;
 import 'shaders.dart';
 import 'sky_environment.dart';
 import 'skybox.dart';
@@ -5617,6 +5618,12 @@ base class Scene implements SceneGraph {
     }
 
     final graph = RenderGraph();
+    // Shaders several passes draw with are asked for once, here, where the
+    // bundle is one a page fetches in parts.
+    final gatesShaderChunks = chunkedBaseShaderLibrary != null;
+    if (gatesShaderChunks && debugActive) {
+      graph.addPass(ShaderChunkGate(const [ShaderChunk.debug]));
+    }
     final postTime =
         DateTime.now().millisecondsSinceEpoch.remainder(100000) / 1000.0;
 
@@ -5907,6 +5914,9 @@ base class Scene implements SceneGraph {
         ambientOcclusion.temporalDenoise;
     final wantSsrSvgf =
         canDenoise && wantSsr && screenSpaceReflections.temporalDenoise;
+    if (gatesShaderChunks && (wantAoSvgf || wantSsrSvgf)) {
+      graph.addPass(ShaderChunkGate(const [ShaderChunk.denoise]));
+    }
     final wantVelocity =
         (enableTaa && temporalAntiAliasing.objectMotion) ||
         wantCustomVelocity ||
