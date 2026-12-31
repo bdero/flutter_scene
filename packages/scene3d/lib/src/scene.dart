@@ -2845,6 +2845,9 @@ base class Scene implements SceneGraph {
     _lastTickSeconds = deltaSeconds;
     _tickListeners.beforeTick(deltaSeconds);
     _stepPhysics(deltaSeconds);
+    // Before the walk, so a pose reaches the descendants of the nodes it
+    // moves this frame.
+    renderScene.animationResolver?.update(deltaSeconds);
     root.scenePrePass(deltaSeconds);
     _syncAudio(deltaSeconds);
   }

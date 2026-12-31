@@ -37,6 +37,7 @@ part 'animation/animation.dart';
 part 'animation/animation_clip.dart';
 part 'animation/animation_curves.dart';
 part 'animation/animation_player.dart';
+part 'animation/animation_resolver.dart';
 part 'animation/animation_transform.dart';
 part 'animation/property_resolver.dart';
 part 'animation/property_track.dart';
