@@ -1039,6 +1039,10 @@ final class SceneCanvas implements ui.Canvas {
 
   @override
   void clipRRect(ui.RRect rrect, {bool doAntiAlias = true}) {
+    final sorted = _sortedRRect(rrect);
+    if (!identical(sorted, rrect)) {
+      return clipRRect(sorted, doAntiAlias: doAntiAlias);
+    }
     _recordClip(_ClipKind.rrect, rrect, ui.ClipOp.intersect, doAntiAlias);
     if (_clipsOnGpu) {
       // DlDispatcherBase::clipRoundRect: a rect, an oval, the engine's
@@ -2898,8 +2902,27 @@ final class SceneCanvas implements ui.Canvas {
     _wrappedCanvas.drawLine(p1, p2, paint);
   }
 
+  // [rrect] with its edges in order, the radii staying at their named
+  // corners, which is how the engine reads one given backward or upside down.
+  // ui.RRect.scaleRadii needs it, since it scales by a negative side.
+  static ui.RRect _sortedRRect(ui.RRect rrect) {
+    if (!(rrect.left > rrect.right || rrect.top > rrect.bottom)) return rrect;
+    return ui.RRect.fromLTRBAndCorners(
+      math.min(rrect.left, rrect.right),
+      math.min(rrect.top, rrect.bottom),
+      math.max(rrect.left, rrect.right),
+      math.max(rrect.top, rrect.bottom),
+      topLeft: rrect.tlRadius,
+      topRight: rrect.trRadius,
+      bottomRight: rrect.brRadius,
+      bottomLeft: rrect.blRadius,
+    );
+  }
+
   @override
   void drawRRect(ui.RRect rrect, ui.Paint paint) {
+    final sorted = _sortedRRect(rrect);
+    if (!identical(sorted, rrect)) return drawRRect(sorted, paint);
     // Flutter's display list draws these as a rect and an oval, judged after
     // the radii are scaled to fit (RoundRect::IsRect and IsOval).
     final scaled = rrect.scaleRadii();
@@ -3635,11 +3658,15 @@ final class SceneCanvas implements ui.Canvas {
 
   @override
   void drawParagraph(ui.Paragraph paragraph, ui.Offset offset) {
+    // Empty text draws nothing, and reports the lowest float as its longest
+    // line, which is no width to size a box by.
+    final longestLine = paragraph.longestLine;
+    if (longestLine < -1e30) return;
     // Glyphs can overhang the line box, so pad by half a line.
     final pad = (paragraph.height / 2).ceilToDouble();
     final width = paragraph.width.isFinite
         ? paragraph.width
-        : paragraph.longestLine;
+        : math.max(0.0, longestLine);
     if (_gpuBlocker(null) == null &&
         !_top.emptyClip &&
         _drawCachedText(
@@ -3713,11 +3740,13 @@ final class SceneCanvas implements ui.Canvas {
     // Quantized so float noise does not read as movement.
     final phaseX = ((minX - originX) * 64).round() / 64;
     final phaseY = ((minY - originY) * 64).round() / 64;
-    final pixelWidth = (maxX - originX).ceil() + 1;
-    final pixelHeight = (maxY - originY).ceil() + 1;
-    if (pixelWidth > _maxTextPixels || pixelHeight > _maxTextPixels) {
+    // Also turns away a box that is not finite, which has no whole size.
+    final spanX = maxX - originX, spanY = maxY - originY;
+    if (!(spanX <= _maxTextPixels - 1 && spanY <= _maxTextPixels - 1)) {
       return false;
     }
+    final pixelWidth = spanX.ceil() + 1;
+    final pixelHeight = spanY.ceil() + 1;
 
     var cache = _paragraphCaches[paragraph];
     if (cache == null ||

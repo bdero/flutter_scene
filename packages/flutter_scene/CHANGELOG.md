@@ -55,6 +55,8 @@
 * `MeshGeometry.sharingVertices` draws another mesh's vertices with indices of its own, without a copy of the vertices.
 * `MeshGeometry.setIndexData` replaces a mesh's indices without uploading its vertices again.
 * `buildMaterials(includeDirectories: ...)` lets `.fmat` materials share the app's own GLSL through `#include`.
+* Fix `SceneCanvas` throwing on an empty paragraph laid out without a width, as an empty text field draws one.
+* Fix `SceneCanvas` failing an assertion on a rounded rect, or a clip to one, whose edges are given out of order.
 
 ## 0.25.1
 
