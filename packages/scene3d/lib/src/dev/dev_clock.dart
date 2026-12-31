@@ -1,7 +1,7 @@
 import 'package:scene_core/src/base/foundation.dart';
 
-/// Pauses, scales and single-steps the time a scene ticks with. Debug builds
-/// only.
+/// Pauses, scales and single-steps the time a scene ticks with, in builds
+/// that carry the dev service.
 ///
 /// A scene asks [takeFrameDelta] for each implicit tick's delta, so
 /// animation, physics, particles and tick listeners all follow. An explicit
@@ -27,6 +27,9 @@ final class SceneDevClock {
   /// Frames still to advance by the fixed step delta.
   int get pendingSteps => _pendingSteps;
 
+  /// Whether ticks are held or stepped, so frames do not follow wall time.
+  bool get isHeld => paused || _pendingSteps > 0;
+
   /// Whether wall time passes through unchanged.
   bool get isIdle => !paused && _scale == 1.0 && _pendingSteps == 0;
 
@@ -48,22 +51,10 @@ final class SceneDevClock {
   /// The delta this frame's tick advances by, given [wallDelta] seconds of
   /// wall time. Takes one pending step.
   double takeFrameDelta(double wallDelta) {
-    final double delta;
-    if (_pendingSteps > 0) {
-      _pendingSteps--;
-      delta = _stepDelta;
-    } else {
-      delta = _running(wallDelta);
-    }
-    _lagSeconds += wallDelta - delta;
-    return delta;
+    if (_pendingSteps == 0) return _running(wallDelta);
+    _pendingSteps--;
+    return _stepDelta;
   }
-
-  /// How far the time this clock has handed out trails wall time, in
-  /// seconds. Negative when it has run ahead. Zero while it has only ever
-  /// passed wall time through.
-  double get lagSeconds => _lagSeconds;
-  double _lagSeconds = 0.0;
 
   /// What [takeFrameDelta] would return, without taking a step. For code
   /// that runs ahead of the scene tick in the same frame.

@@ -21,8 +21,8 @@ List<SceneDevMethod> observeMethods(SceneDevService service) => [
   SceneDevMethod(
     'stats',
     summary:
-        'The last rendered frame, per view and per pass, and CPU frame time '
-        'over the retained history.',
+        'The last rendered frame, per view and per pass, and the frame rate, '
+        'frame period and CPU frame time over the retained history.',
     arguments: const [sceneArgument],
     handler: (args) async => _stats(service.sceneOf(args)),
   ),
@@ -80,17 +80,26 @@ Map<String, Object?> _stats(Scene scene) {
     total += frame.cpuMicros;
     if (frame.cpuMicros > worst) worst = frame.cpuMicros;
   }
+  final periods = stats.framePeriods()..sort();
   return {
     'frameCount': stats.frameCount,
     'pacedFrameCount': scene.pacedFrameCount,
+    'framesPerSecond': stats.framesPerSecond,
     'latest': stats.latest?.toJson(),
     'history': {
       'frames': history.length,
       'meanCpuMicros': history.isEmpty ? null : total / history.length,
       'worstCpuMicros': history.isEmpty ? null : worst,
+      'medianPeriodMicros': _percentile(periods, 0.5),
+      'p95PeriodMicros': _percentile(periods, 0.95),
     },
   };
 }
+
+// The smallest of [sorted] that [fraction] of them do not exceed.
+int? _percentile(List<int> sorted, double fraction) => sorted.isEmpty
+    ? null
+    : sorted[(sorted.length * fraction).ceil().clamp(1, sorted.length) - 1];
 
 Map<String, Object?> _memory() {
   final report = takeMemoryReport();

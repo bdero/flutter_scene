@@ -21,21 +21,16 @@ void main() {
       }
     });
 
-    test('lag stays zero while idle and tracks time held back', () {
+    test('is held while paused or stepping', () {
       final clock = SceneDevClock();
-      clock.takeFrameDelta(0.25);
-      expect(clock.lagSeconds, 0.0);
-      clock.paused = true;
-      clock.takeFrameDelta(0.5);
-      clock.takeFrameDelta(0.25);
-      expect(clock.lagSeconds, 0.75);
-      clock.queueSteps(1, 0.1);
-      clock.takeFrameDelta(0.5);
-      expect(clock.lagSeconds, closeTo(1.15, 1e-9));
-      clock.paused = false;
+      expect(clock.isHeld, isFalse);
       clock.scale = 2;
-      clock.takeFrameDelta(0.5);
-      expect(clock.lagSeconds, closeTo(0.65, 1e-9));
+      expect(clock.isHeld, isFalse);
+      clock.paused = true;
+      expect(clock.isHeld, isTrue);
+      clock.paused = false;
+      clock.queueSteps(1, 0.1);
+      expect(clock.isHeld, isTrue);
     });
 
     test('paused gives zero', () {
@@ -123,6 +118,18 @@ void main() {
       final before = Node.debugPrePassVisits;
       scene.debugTickFrame();
       expect(Node.debugPrePassVisits, greaterThan(before));
+    });
+
+    test('the scene clock holds while paused and moves by a step', () async {
+      scene.debugTickFrame();
+      scene.devClock.paused = true;
+      final held = scene.elapsedSeconds;
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      scene.debugTickFrame();
+      expect(scene.elapsedSeconds, held);
+      scene.devClock.queueSteps(1, 0.125);
+      scene.debugTickFrame();
+      expect(scene.elapsedSeconds, closeTo(held + 0.125, 1e-9));
     });
 
     test('scales wall time', () async {

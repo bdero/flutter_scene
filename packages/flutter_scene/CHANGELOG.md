@@ -67,6 +67,11 @@
 
 ## 0.25.2
 
+* `Scene.renderQuality` scales to the device more fully. With `adaptive` on and no `tier` set, the governor now moves in both directions, steps in proportion to the overrun, and lowers the tier once render scale reaches `tierStepRenderScale`, so effects go before resolution bottoms out. `changes` notifies when the effective tier or scale moves, `tier.pick(low:, medium:, high:)` reads a per-tier value, `maxPixelRatio` caps a dense display, and `lastDecision` and `RenderStats.framesPerSecond` say what happened.
+* Fix adaptive quality reading a `SceneView.maxFrameRate` cap as a permanent overrun, and measuring during warm-up, loading, the first window after a resume and on-demand idle gaps.
+* `Scene.timeScale` slows or stops the scene's own tick, for slow motion and hit stop, and `Scene.maxTickDelta` (0.25 s) bounds one step after a hitch.
+* `SceneView` stops ticking while the app is in the background and resumes without a time jump. `pauseWhenBackgrounded: false` keeps it running.
+* `dart run flutter_scene:dev quality` reads and sets the quality state, and the dev service also runs in a profile build made with `--dart-define=flutter_scene.dev_service=true`.
 * The game kit gains a motion toolkit that runs on scene time. `Ease` has the standard easing curves plus cubic Bezier, steps and combinators, `Spring`, `Spring2`, `Spring3` and `SpringRotation` are exact damped springs set by a response time and damping ratio, `Timeline` sequences callbacks, tweens and staggers and can seek, and `Wiggle`, `damp`, `remap`, `smoothstep` and `pingPong` cover the small things.
 * `CanvasPath.arcTo`, `addArc`, `addOval` and `addCircle` draw exact arcs, for rings and radial shapes.
 * Fix a disposed `Scene` keeping its last frame's lighting, environment maps and render target alive until another scene draws.

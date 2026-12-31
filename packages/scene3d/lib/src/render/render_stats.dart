@@ -195,6 +195,11 @@ class RenderFrameStats {
   /// Pipelines held in the cache at the end of the frame.
   int pipelineCacheSize = 0;
 
+  /// Whether the frame drew the scene for display. False for one that held
+  /// the previous image, waited on shaders, or warmed pipelines up.
+  @internal
+  bool drewScene = false;
+
   final List<RenderViewStats> views = [];
 
   /// Totals over the whole frame, including work outside any view's graph.
@@ -279,6 +284,53 @@ class RenderStats {
     while (_history.length > historyLength) {
       _history.removeAt(0);
     }
+  }
+
+  /// A gap between frames this long means the scene stopped drawing, not that
+  /// it is slow.
+  static const int _pauseMicros = 500000;
+
+  /// Fewer periods than this do not make a rate.
+  static const int _minPeriods = 5;
+
+  /// Frames the scene drew per second over [history], from when they
+  /// started. Pauses of half a second or more are left out. Null until there
+  /// are enough frames.
+  double? get framesPerSecond {
+    final periods = framePeriods();
+    if (periods.length < _minPeriods) return null;
+    var total = 0;
+    for (final micros in periods) {
+      total += micros;
+    }
+    return periods.length * 1e6 / total;
+  }
+
+  /// The times between the starts of consecutive drawn frames in [history],
+  /// in microseconds, oldest first and without pauses.
+  @internal
+  List<int> framePeriods() {
+    final periods = <int>[];
+    int? last;
+    for (final frame in _history) {
+      if (!frame.drewScene) continue;
+      final start = frame.timestampMicros;
+      if (last != null && start > last && start - last < _pauseMicros) {
+        periods.add(start - last);
+      }
+      last = start;
+    }
+    return periods;
+  }
+
+  /// Records a drawn frame that started at [timestampMicros], for tests.
+  @visibleForTesting
+  void debugRecordFrame(int timestampMicros, {bool drewScene = true}) {
+    _active = RenderFrameStats(
+      frameIndex: _frameCount,
+      timestampMicros: timestampMicros,
+    )..drewScene = drewScene;
+    endFrame(pipelineCacheSize: 0);
   }
 
   /// Opens a view scope inside the active frame, or returns null when no

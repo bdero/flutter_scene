@@ -269,6 +269,24 @@ class DevClient {
 
   Future<Map<String, Object?>> stats() => invoke('stats', {'scene': scene});
 
+  /// Reads how the scene scales its quality, and sets what is given. [tier]
+  /// is low, medium, high or auto. A [maxPixelRatio] of 0 removes the cap.
+  /// [load] is milliseconds of synthetic CPU work added to every frame.
+  Future<Map<String, Object?>> quality({
+    String? tier,
+    bool? adaptive,
+    double? maxPixelRatio,
+    double? targetFrameRate,
+    double? load,
+  }) => invoke('quality', {
+    'scene': scene,
+    'tier': tier,
+    'adaptive': adaptive,
+    'maxPixelRatio': maxPixelRatio,
+    'targetFrameRate': targetFrameRate,
+    'load': load,
+  });
+
   Future<Map<String, Object?>> memory() => invoke('memory');
 
   Future<Map<String, Object?>> audit({

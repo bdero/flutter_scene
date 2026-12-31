@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:scene_core/src/base/foundation.dart';
+import 'package:scene_core/src/base/listenable.dart';
 
 /// A coarse rendering budget the scene resolves its automatic settings
 /// against: which anti-aliasing `auto` picks, how many scene color captures
@@ -16,7 +18,73 @@ enum RenderQualityTier {
   medium,
 
   /// MSAA where the backend supports it and the full capture budget.
-  high,
+  high;
+
+  /// The value given for this tier, so an app can write its own budgets as a
+  /// table (`tier.pick(low: 40, medium: 120, high: 400)`).
+  T pick<T>({required T low, required T medium, required T high}) =>
+      switch (this) {
+        RenderQualityTier.low => low,
+        RenderQualityTier.medium => medium,
+        RenderQualityTier.high => high,
+      };
+}
+
+/// What the adaptive controller last did. See [RenderQualityDecision].
+/// {@category Rendering}
+enum RenderQualityDecisionReason {
+  /// It has not changed anything yet.
+  none,
+
+  /// Frames ran long, so it lowered the render scale or cheapened global
+  /// illumination.
+  overrun,
+
+  /// Frames kept their budget, so it raised the render scale or restored
+  /// global illumination.
+  recovered,
+
+  /// Frames kept their budget at full scale, so it raised the tier.
+  promoted,
+
+  /// Frames ran long, so it lowered the tier, along with the render scale
+  /// when they ran far over.
+  demotedTier,
+}
+
+/// The last change the adaptive controller made and the measurement behind
+/// it. See [RenderQualitySettings.lastDecision].
+/// {@category Rendering}
+@immutable
+final class RenderQualityDecision {
+  /// Records a change made for [reason].
+  const RenderQualityDecision(
+    this.reason, {
+    this.meanFrameSeconds = 0.0,
+    this.targetFrameSeconds = 0.0,
+  });
+
+  final RenderQualityDecisionReason reason;
+
+  /// The mean frame period of the window that led to the change, without its
+  /// single slowest frame.
+  final double meanFrameSeconds;
+
+  /// The frame period the controller was holding to.
+  final double targetFrameSeconds;
+
+  /// The decision as JSON values.
+  Map<String, Object?> toJson() => {
+    'reason': reason.name,
+    'meanFrameSeconds': meanFrameSeconds,
+    'targetFrameSeconds': targetFrameSeconds,
+  };
+
+  @override
+  String toString() =>
+      'RenderQualityDecision(${reason.name}, '
+      '${(meanFrameSeconds * 1000).toStringAsFixed(2)} ms against '
+      '${(targetFrameSeconds * 1000).toStringAsFixed(2)} ms)';
 }
 
 /// Where the scene's automatic settings sit on the quality ladder, and
@@ -30,12 +98,20 @@ enum RenderQualityTier {
 ///
 /// With [adaptive] on, the scene measures its own frame period and, when
 /// frames overrun [targetFrameRate], first cheapens global illumination (if
-/// [adaptiveGlobalIllumination] allows), then lowers the render scale toward
-/// [minRenderScale], then, if [adaptiveTiers] allows, steps the tier down at
-/// that scale. All of it recovers while frames keep their budget, global
-/// illumination last. The adaptive scale multiplies `Scene.renderScale`, so
-/// an explicit scale stays the ceiling. Each scale change reallocates the
-/// render targets, so the controller steps sparingly.
+/// [adaptiveGlobalIllumination] allows), then lowers the render scale to
+/// [tierStepRenderScale], then, if [adaptiveTiers] allows, steps the tier
+/// down, then lowers the scale on to [minRenderScale] and steps the tier
+/// again. An overrun that stays far past the target lowers the scale and
+/// the tier together. All of it recovers while frames keep their budget. A
+/// [tier] left null is where the controller starts, and it may climb past it
+/// to [RenderQualityTier.high]. A [tier] set explicitly is the ceiling.
+///
+/// The adaptive scale multiplies `Scene.renderScale`, so an explicit scale
+/// stays the ceiling. Each scale change reallocates the render targets, so
+/// the controller steps sparingly.
+///
+/// An app that scales its own content listens to [changes] and reads
+/// [effectiveTier], usually through [RenderQualityTier.pick].
 ///
 /// Frame period is measured on the UI thread, which a GPU-bound frame stalls
 /// the same way, so no GPU timer is needed; it cannot see headroom below the
@@ -43,24 +119,50 @@ enum RenderQualityTier {
 /// {@category Rendering}
 class RenderQualitySettings {
   RenderQualitySettings({
-    this.tier,
-    this.adaptive = false,
+    RenderQualityTier? tier,
+    bool adaptive = false,
     this.targetFrameRate = 60.0,
     this.minRenderScale = 0.5,
     this.maxRenderScale = 1.0,
+    this.tierStepRenderScale = 0.75,
     this.adaptiveTiers = true,
     this.adaptiveGlobalIllumination = true,
-  });
+    double? maxPixelRatio,
+  }) : _tier = tier,
+       _adaptive = adaptive {
+    this.maxPixelRatio = maxPixelRatio;
+    _controller = AdaptiveQualityController(this)..reset();
+    _publishedTier = effectiveTier;
+    _publishedScale = renderScale;
+  }
+
+  late final AdaptiveQualityController _controller;
 
   /// The tier automatic settings resolve against, or null for the platform
-  /// default (see the class docs).
-  RenderQualityTier? tier;
+  /// default (see the class docs). Setting it restarts the adaptive tier
+  /// from there.
+  RenderQualityTier? get tier => _tier;
+  RenderQualityTier? _tier;
+  set tier(RenderQualityTier? value) {
+    if (value == _tier) return;
+    _tier = value;
+    _controller.restartTier();
+    _publish();
+  }
 
   /// Whether the renderer adjusts the render scale (and tier) from measured
   /// frame periods.
-  bool adaptive;
+  bool get adaptive => _adaptive;
+  bool _adaptive;
+  set adaptive(bool value) {
+    if (value == _adaptive) return;
+    _adaptive = value;
+    _controller.reset();
+    _publish();
+  }
 
-  /// Frames per second the adaptive controller tries to hold.
+  /// Frames per second the adaptive controller tries to hold. A slower
+  /// `SceneView.maxFrameRate` takes its place.
   double targetFrameRate;
 
   /// Lowest render scale the adaptive controller may apply.
@@ -70,8 +172,13 @@ class RenderQualitySettings {
   /// value while frames keep their budget).
   double maxRenderScale;
 
-  /// Whether the adaptive controller may step the tier below the resolved
-  /// [tier] once the render scale has bottomed out.
+  /// The render scale at which the adaptive controller first steps the tier
+  /// down, so an app that sheds effects by tier does so before the image
+  /// gets much softer. At or below [minRenderScale], resolution bottoms out
+  /// first.
+  double tierStepRenderScale;
+
+  /// Whether the adaptive controller may change the tier.
   bool adaptiveTiers;
 
   /// Whether the adaptive controller may cheapen an enabled irradiance field
@@ -80,6 +187,108 @@ class RenderQualitySettings {
   /// frames. A partial refresh shows as an update wave under moving light.
   bool adaptiveGlobalIllumination;
 
+  /// Most physical pixels per logical pixel a view draws at, or null for the
+  /// display's own density.
+  ///
+  /// A dense phone display has nine times the pixels of its logical size, so
+  /// a cap of 2 can more than halve the fragment work with little visible
+  /// loss. It bounds the display's ratio only. A pixel ratio passed
+  /// explicitly, such as `SceneView.pixelRatio`, is used as given, and the
+  /// render scales multiply either one.
+  double? get maxPixelRatio => _maxPixelRatio;
+  double? _maxPixelRatio;
+  set maxPixelRatio(double? value) {
+    if (value != null && (!(value > 0) || !value.isFinite)) {
+      throw ArgumentError.value(
+        value,
+        'maxPixelRatio',
+        'Must be positive and finite, or null',
+      );
+    }
+    _maxPixelRatio = value;
+  }
+
+  /// [devicePixelRatio] held to [maxPixelRatio].
+  @internal
+  double capPixelRatio(double devicePixelRatio) {
+    final cap = _maxPixelRatio;
+    return cap == null ? devicePixelRatio : math.min(devicePixelRatio, cap);
+  }
+
+  /// The rate the view showing the scene is held to, or null when it draws
+  /// every refresh.
+  @internal
+  double? frameRateCap;
+
+  /// The frame period the adaptive controller holds to, in seconds.
+  @internal
+  double get targetFrameSeconds {
+    final cap = frameRateCap;
+    if (cap == null || !(cap > 0)) return 1.0 / targetFrameRate;
+    return 1.0 / math.min(targetFrameRate, cap);
+  }
+
+  /// Notifies when [effectiveTier] or [renderScale] changes. A change the
+  /// adaptive controller makes is announced once the frame that made it has
+  /// finished, so a listener may change the scene or rebuild widgets.
+  SceneListenable get changes => _changes;
+  final _QualityChanges _changes = _QualityChanges();
+
+  /// The tier in effect, [tier] or the platform default as the adaptive
+  /// controller has moved it.
+  RenderQualityTier get effectiveTier =>
+      _adaptive ? _controller.tier : _tier ?? platformDefaultTier;
+
+  /// The multiplier the adaptive controller applies on top of
+  /// `Scene.renderScale`, 1.0 while [adaptive] is off.
+  double get renderScale => _adaptive ? _controller.scale : 1.0;
+
+  /// The last change the adaptive controller made, and why.
+  RenderQualityDecision get lastDecision => _controller.lastDecision;
+
+  /// How many global illumination steps are in effect.
+  @internal
+  int get globalIlluminationSteps =>
+      _adaptive ? _controller.globalIlluminationSteps : 0;
+
+  /// Feeds the adaptive controller one frame period, or null for a frame
+  /// whose period was not measured.
+  @internal
+  void frameRendered(double? frameSeconds, {int globalIlluminationSteps = 0}) {
+    if (_adaptive && frameSeconds != null) {
+      _controller.update(
+        frameSeconds,
+        globalIlluminationSteps: globalIlluminationSteps,
+      );
+    }
+    if (!_unpublished || _publishScheduled) return;
+    _publishScheduled = true;
+    scheduleMicrotask(() {
+      _publishScheduled = false;
+      _publish();
+    });
+  }
+
+  /// Drops the frames measured so far in the controller's current window.
+  /// With [skipNext], the frames of one more window are not measured either.
+  @internal
+  void discardWindow({bool skipNext = false}) =>
+      _controller.discardWindow(skipNext: skipNext);
+
+  late RenderQualityTier _publishedTier;
+  late double _publishedScale;
+  bool _publishScheduled = false;
+
+  bool get _unpublished =>
+      effectiveTier != _publishedTier || renderScale != _publishedScale;
+
+  void _publish() {
+    if (!_unpublished) return;
+    _publishedTier = effectiveTier;
+    _publishedScale = renderScale;
+    _changes.notify();
+  }
+
   /// The tier the platform starts at when [tier] is null.
   static RenderQualityTier get platformDefaultTier {
     if (kIsWeb) return RenderQualityTier.medium;
@@ -87,6 +296,10 @@ class RenderQualitySettings {
         ? RenderQualityTier.medium
         : RenderQualityTier.high;
   }
+}
+
+class _QualityChanges extends SceneNotifier {
+  void notify() => notifyListeners();
 }
 
 /// Whether an automatic irradiance field receiver reads spherical harmonics
@@ -104,16 +317,20 @@ bool automaticReceiverUsesSh(
 }
 
 /// Frame-period feedback for [RenderQualitySettings.adaptive]: a windowed
-/// mean of frame periods steps the render scale down when frames overrun the
-/// target and back up when they keep it. A cooldown follows every step down,
-/// and doubles each time a step up overruns at once, so a load that sits
-/// between two sizes settles instead of alternating.
+/// mean of frame periods steps quality down when frames overrun the target
+/// and back up when they keep it. A cooldown follows every step down, and
+/// doubles each time a step up overruns at once, so a load that sits between
+/// two settings settles instead of alternating.
 ///
 /// Public for tests; not exported.
 class AdaptiveQualityController {
-  AdaptiveQualityController(this.settings);
+  /// Drives [settings]. [platformTier] replaces the platform's own default
+  /// tier, for tests.
+  AdaptiveQualityController(this.settings, {RenderQualityTier? platformTier})
+    : _platformTier = platformTier;
 
   final RenderQualitySettings settings;
+  final RenderQualityTier? _platformTier;
 
   /// Frames per evaluation window.
   static const int windowFrames = 30;
@@ -125,7 +342,8 @@ class AdaptiveQualityController {
   static const int maxCooldownWindows = 64;
 
   /// Windows a step up must hold before its headroom counts as real. One
-  /// that overruns sooner doubles the cooldown, up to [maxCooldownWindows].
+  /// that overruns sooner is undone and doubles the cooldown, up to
+  /// [maxCooldownWindows].
   static const int probeWindows = 2;
 
   /// Consecutive fast windows at the top scale before a tier steps back up.
@@ -134,47 +352,112 @@ class AdaptiveQualityController {
   /// A frame period this long means the app paused, not that it is slow.
   static const double pauseSeconds = 0.5;
 
-  static const double _stepDown = 0.85;
+  /// How many times the target period counts as far over.
+  static const double farOverrun = 1.5;
+
+  /// Consecutive windows far over the target before the tier steps down
+  /// together with the scale.
+  static const int farWindows = 2;
+
+  static const double _stepUp = 1 / 0.85;
 
   double _scale = 1.0;
-  int _tierSteps = 0;
+  int _tierOffset = 0;
   int _giSteps = 0;
   double _windowSeconds = 0;
+  double _windowWorst = 0;
   int _windowFrames = 0;
+  int _skipFrames = 0;
   int _cooldown = 0;
   int _fastStreak = 0;
+  int _farStreak = 0;
   int _backoff = cooldownWindows;
 
   /// Windows since the last step up, or -1 once it has held.
   int _sinceStepUp = -1;
 
-  /// The render scale multiplier currently applied.
-  double get scale => _scale;
+  /// What the last step up raised, and the scale it started from.
+  _StepUp _lastStepUp = _StepUp.scale;
+  double _scaleBeforeStepUp = 1.0;
 
-  /// How many tiers below the resolved tier the controller has stepped.
-  int get tierSteps => _tierSteps;
+  RenderQualityDecision _lastDecision = const RenderQualityDecision(
+    RenderQualityDecisionReason.none,
+  );
+
+  /// The last change made.
+  RenderQualityDecision get lastDecision => _lastDecision;
+
+  /// The render scale multiplier currently applied.
+  double get scale => _clampScale(_scale);
+
+  /// How many tiers above (or, negative, below) the starting tier the
+  /// controller has stepped.
+  int get tierOffset => _tierOffset;
 
   /// How many global illumination steps the controller has taken. The scene
   /// maps them to a receiver and probe budget.
   int get globalIlluminationSteps => _giSteps;
 
-  /// The tier to render with, [base] lowered by [tierSteps].
-  RenderQualityTier effectiveTier(RenderQualityTier base) {
-    final index = (base.index - _tierSteps).clamp(0, base.index);
-    return RenderQualityTier.values[index];
-  }
+  /// The tier to render with.
+  RenderQualityTier get tier =>
+      RenderQualityTier.values[(_startTier.index + _tierOffset).clamp(
+        0,
+        _topTier.index,
+      )];
+
+  RenderQualityTier get _startTier =>
+      settings.tier ??
+      _platformTier ??
+      RenderQualitySettings.platformDefaultTier;
+
+  // The platform's tier is a guess to calibrate from. A chosen one is a limit.
+  RenderQualityTier get _topTier => settings.tier ?? RenderQualityTier.high;
+
+  bool get _canDemote =>
+      settings.adaptiveTiers && tier != RenderQualityTier.low;
+
+  bool get _canPromote => settings.adaptiveTiers && tier != _topTier;
+
+  double _clampScale(double value) => math.max(
+    settings.minRenderScale,
+    math.min(value, settings.maxRenderScale),
+  );
 
   /// Forgets every adjustment and measurement.
   void reset() {
     _scale = settings.maxRenderScale;
-    _tierSteps = 0;
     _giSteps = 0;
-    _windowSeconds = 0;
-    _windowFrames = 0;
+    _skipFrames = 0;
+    _lastDecision = const RenderQualityDecision(
+      RenderQualityDecisionReason.none,
+    );
+    restartTier();
+  }
+
+  /// Returns to the starting tier and measures afresh, keeping the scale.
+  void restartTier() {
+    _tierOffset = 0;
     _cooldown = 0;
     _fastStreak = 0;
+    _farStreak = 0;
     _backoff = cooldownWindows;
     _sinceStepUp = -1;
+    discardWindow();
+  }
+
+  /// Drops the current window's frames and, with [skipNext], ignores a
+  /// window's worth of the frames that follow.
+  void discardWindow({bool skipNext = false}) {
+    _clearWindow();
+    // The windows on either side of the gap are not consecutive.
+    _farStreak = 0;
+    if (skipNext) _skipFrames = windowFrames;
+  }
+
+  void _clearWindow() {
+    _windowSeconds = 0;
+    _windowWorst = 0;
+    _windowFrames = 0;
   }
 
   /// Feeds one frame period. [globalIlluminationSteps] is how many global
@@ -185,81 +468,131 @@ class AdaptiveQualityController {
         ? globalIlluminationSteps
         : 0;
     if (_giSteps > giLimit) _giSteps = giLimit;
+    if (_skipFrames > 0) {
+      _skipFrames--;
+      return false;
+    }
     if (frameSeconds <= 0 || frameSeconds >= pauseSeconds) {
-      _windowSeconds = 0;
-      _windowFrames = 0;
+      discardWindow();
       return false;
     }
     _windowSeconds += frameSeconds;
+    _windowWorst = math.max(_windowWorst, frameSeconds);
     _windowFrames++;
     if (_windowFrames < windowFrames) return false;
-    final mean = _windowSeconds / _windowFrames;
-    _windowSeconds = 0;
-    _windowFrames = 0;
-    final target = 1.0 / settings.targetFrameRate;
+    // Without the slowest frame, so one hitch is not read as a load.
+    final mean = (_windowSeconds - _windowWorst) / (_windowFrames - 1);
+    _clearWindow();
+    final target = settings.targetFrameSeconds;
+    final reason = _decide(mean, target, giLimit);
+    if (reason == null) return false;
+    _lastDecision = RenderQualityDecision(
+      reason,
+      meanFrameSeconds: mean,
+      targetFrameSeconds: target,
+    );
+    return true;
+  }
+
+  // Takes at most one decision for a window, or returns null.
+  RenderQualityDecisionReason? _decide(
+    double mean,
+    double target,
+    int giLimit,
+  ) {
     if (_sinceStepUp >= 0 && ++_sinceStepUp > probeWindows) {
       // The last step up held, so the headroom was real.
       _sinceStepUp = -1;
       _backoff = cooldownWindows;
     }
-    if (mean > target * 1.1) {
-      _fastStreak = 0;
-      if (_sinceStepUp >= 0) {
-        // A step up that overran at once found no headroom; probe less often.
-        _backoff = math.min(_backoff * 2, maxCooldownWindows);
-        _sinceStepUp = -1;
-      }
-      _cooldown = _backoff;
-      // On the GPUs that overrun, the field costs more than a scale step
-      // saves, and cheapening it keeps the output size.
-      if (_giSteps < giLimit) {
-        _giSteps++;
-        return true;
-      }
-      if (_scale > settings.minRenderScale) {
-        _scale = (_scale * _stepDown).clamp(
-          settings.minRenderScale,
-          settings.maxRenderScale,
-        );
-        return true;
-      }
-      if (settings.adaptiveTiers &&
-          _tierSteps < RenderQualityTier.values.length - 1) {
-        // The scale stays at its floor, so the output size does not change.
-        _tierSteps++;
-        return true;
-      }
-      return false;
-    }
+    if (mean > target * 1.1) return _degrade(mean / target, giLimit);
+    _farStreak = 0;
     if (_cooldown > 0) {
       _cooldown--;
-      return false;
+      return null;
     }
     // A UI-thread period cannot drop below the display refresh, so keeping
     // the budget is the only sign of headroom; a step up is a probe.
     if (mean > target * 1.05) {
       _fastStreak = 0;
-      return false;
+      return null;
     }
-    if (_scale < settings.maxRenderScale) {
-      _scale = (_scale / _stepDown).clamp(
-        settings.minRenderScale,
-        settings.maxRenderScale,
-      );
-      _sinceStepUp = 0;
-      return true;
+    return _recover();
+  }
+
+  RenderQualityDecisionReason? _degrade(double overrun, int giLimit) {
+    _fastStreak = 0;
+    final failedProbe = _sinceStepUp >= 0;
+    if (failedProbe) {
+      // A step up that overran at once found no headroom; probe less often.
+      _backoff = math.min(_backoff * 2, maxCooldownWindows);
+      _sinceStepUp = -1;
     }
-    if ((_tierSteps > 0 || _giSteps > 0) &&
-        ++_fastStreak >= tierRecoveryWindows) {
-      _fastStreak = 0;
-      if (_tierSteps > 0) {
-        _tierSteps--;
-      } else {
-        _giSteps--;
-      }
-      _sinceStepUp = 0;
-      return true;
+    // A display turns a small miss into a doubled period, which reads as far
+    // over. One such window takes a single step, and a second in a row is a
+    // device that is truly that slow. A failed step up is undone, so it says
+    // nothing about the settings that follow.
+    _farStreak = !failedProbe && overrun > farOverrun ? _farStreak + 1 : 0;
+    _cooldown = _backoff;
+    // The settings before a failed step up fit, so go back to them.
+    if (failedProbe && _lastStepUp == _StepUp.tier) {
+      _tierOffset--;
+      return RenderQualityDecisionReason.demotedTier;
     }
-    return false;
+    if (failedProbe && _lastStepUp == _StepUp.scale) {
+      _scale = _scaleBeforeStepUp;
+      return RenderQualityDecisionReason.overrun;
+    }
+    // On the GPUs that overrun, the field costs more than a scale step
+    // saves, and cheapening it keeps the output size.
+    if (_giSteps < giLimit) {
+      _giSteps++;
+      return RenderQualityDecisionReason.overrun;
+    }
+    // Fill cost goes with the square of the scale, so the root of the
+    // overrun is the step that would absorb it. While it stays far over, the
+    // tier steps in the same window so a weak device settles in a few.
+    final canDemote = _canDemote;
+    final far = canDemote && _farStreak >= farWindows;
+    final floor = canDemote && !far && _tierOffset >= 0
+        ? _clampScale(settings.tierStepRenderScale)
+        : settings.minRenderScale;
+    final scaleDown = math.sqrt(1 / overrun).clamp(0.6, 0.95);
+    final scaled = scale > floor;
+    if (scaled) _scale = math.max(floor, scale * scaleDown);
+    if (far || (canDemote && !scaled)) {
+      _tierOffset--;
+      return RenderQualityDecisionReason.demotedTier;
+    }
+    return scaled ? RenderQualityDecisionReason.overrun : null;
+  }
+
+  RenderQualityDecisionReason? _recover() {
+    if (scale < settings.maxRenderScale) {
+      _scaleBeforeStepUp = scale;
+      _scale = _clampScale(scale * _stepUp);
+      _stepped(_StepUp.scale);
+      return RenderQualityDecisionReason.recovered;
+    }
+    if (_tierOffset >= 0 && _giSteps == 0 && !_canPromote) return null;
+    if (++_fastStreak < tierRecoveryWindows) return null;
+    _fastStreak = 0;
+    // Tiers the controller took come back first, then global illumination,
+    // then tiers above the start.
+    if (_tierOffset >= 0 && _giSteps > 0) {
+      _giSteps--;
+      _stepped(_StepUp.globalIllumination);
+      return RenderQualityDecisionReason.recovered;
+    }
+    _tierOffset++;
+    _stepped(_StepUp.tier);
+    return RenderQualityDecisionReason.promoted;
+  }
+
+  void _stepped(_StepUp what) {
+    _lastStepUp = what;
+    _sinceStepUp = 0;
   }
 }
+
+enum _StepUp { scale, tier, globalIllumination }

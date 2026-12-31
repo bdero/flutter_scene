@@ -7,6 +7,7 @@ import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene3d/src/node.dart';
 import 'package:scene3d/src/scene.dart';
 
+import 'dev_build.dart';
 import 'dev_command.dart';
 import 'dev_error.dart';
 import 'dev_host.dart';
@@ -14,6 +15,7 @@ import 'dev_identity.dart';
 import 'dev_json.dart';
 import 'dev_methods_host.dart';
 import 'dev_methods_observe.dart';
+import 'dev_methods_quality.dart';
 import 'dev_methods_scene.dart';
 import 'dev_methods_time.dart';
 
@@ -51,13 +53,13 @@ final class SceneDevMethod {
 }
 
 /// Lets command line tools and coding agents observe and drive the scenes of
-/// a running debug build, over VM service extensions named
+/// a running debug build (or a profile build that opts in, see
+/// [kSceneDevService]), over VM service extensions named
 /// `ext.flutter_scene.dev.<method>`.
 ///
 /// Each extension takes one parameter, `args`, a JSON object, and answers
 /// with a JSON object. A failure is a service extension error whose detail
-/// is `{"code", "message", "hint"}`. Nothing is registered outside debug
-/// builds.
+/// is `{"code", "message", "hint"}`. Nothing is registered in other builds.
 @internal
 final class SceneDevService {
   SceneDevService._() {
@@ -71,6 +73,7 @@ final class SceneDevService {
       ),
       ...sceneMethods(this),
       ...observeMethods(this),
+      ...qualityMethods(this),
       ...timeMethods(this),
       ...hostMethods(this),
       SceneDevMethod(
@@ -104,7 +107,7 @@ final class SceneDevService {
   /// The process-wide service.
   static final SceneDevService instance = SceneDevService._();
 
-  /// Whether a debug build registers the service. Read when the first scene
+  /// Whether a build that carries the service registers it. Read when the first scene
   /// is created, so set it before then.
   static bool enabled = true;
 
@@ -116,10 +119,10 @@ final class SceneDevService {
 
   static bool _registered = false;
 
-  /// Registers the extensions, once. Does nothing outside debug builds or
-  /// when [enabled] is false.
+  /// Registers the extensions, once. Does nothing in a build without
+  /// [kSceneDevService] or when [enabled] is false.
   static void ensureRegistered() {
-    if (!kDebugMode || _registered || !enabled) return;
+    if (!kSceneDevService || _registered || !enabled) return;
     _registered = true;
     final service = instance;
     for (final name in service._methods.keys) {

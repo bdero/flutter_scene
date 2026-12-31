@@ -31,6 +31,7 @@ void main() {
       'memory',
       'audit',
       'debug_view',
+      'quality',
       'time',
       'wait',
       'snapshot',
@@ -231,6 +232,8 @@ void main() {
     expect(stats['frameCount'], 0);
     expect(stats['latest'], isNull);
     expect((stats['history']! as Map)['frames'], 0);
+    expect(stats['framesPerSecond'], isNull);
+    expect((stats['history']! as Map)['medianPeriodMicros'], isNull);
 
     final view = await dev.call('debug_view');
     expect(view['active'], 'none');
