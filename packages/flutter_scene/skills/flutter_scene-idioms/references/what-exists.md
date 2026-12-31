@@ -509,7 +509,8 @@ values with `toRect2D()`, `toRRect2D()`, `toEdgeInsets2D()`, `toRgba()`, `toVect
   `DrawList2D`: `save`/`restore`/`translate`/`rotate`/`scale`, `drawRect`, `drawRRect`,
   `drawCircle`, `drawOval`, `drawLine`, `drawCanvasPath` (a `CanvasPath`, built with `moveTo`,
   `lineTo`, `quadraticBezierTo`, `close`), `drawTextureRect`, `drawAtlas`, and `CanvasGradient`
-  fills. `drawPath(ui.Path)` exists but reads the path back from its metrics; prefer `CanvasPath`.
+  fills. `drawBlurredRRect(rect, cornerRadius, sigma, color)` is a soft shadow or glow (a rect,
+  round rect or circle blurred by a Gaussian) as one shape. `drawPath(ui.Path)` exists but reads the path back from its metrics; prefer `CanvasPath`.
 - `Text2D(layout, {color, anchorX, anchorY})` draws a `TextLayout` (from
   `package:scene_text/scene_text.dart`) crisp at any zoom.
 - `Material2D` runs custom GLSL on any 2D draw (sprite, shape, path, text). It is a `.fmat` whose
@@ -534,7 +535,9 @@ values with `toRect2D()`, `toRRect2D()`, `toEdgeInsets2D()`, `toRgba()`, `toVect
 - `scene.pick2D(position, viewSize)` and `pick2DAll` (`ScenePick2D`) return `CanvasHit`s.
 - `DebugDraw2D.line`/`circle`/`box` draw for one frame over every layer.
 - `SceneCanvas` implements `dart:ui`'s `Canvas`: `begin(canvas, size)`, draw, `end()` runs
-  existing canvas code on the GPU. `CanvasRenderer().render(list, canvas, rect)` draws a
+  existing canvas code on the GPU, shadows and `BoxShadow` blurs of rects, round rects and
+  circles included. What it cannot match (gradients, layers, free-form path shadows) the
+  wrapped canvas draws in order; `stats` counts those by reason. `CanvasRenderer().render(list, canvas, rect)` draws a
   `DrawList2D` outside a scene.
 
 Nothing 2D draws until its shaders load; `await Scene.preload(canvas: true)` loads them up front.
