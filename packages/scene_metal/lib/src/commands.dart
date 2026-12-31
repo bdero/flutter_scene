@@ -90,7 +90,7 @@ final class _Commands extends CommandBuffer {
   MTLCommandBuffer get cmd => _native ??= context.queue.makeCommandBuffer()!;
   int? _encoderStart;
   MetalGpuTiming? _encoderTiming;
-  MTLRenderCommandEncoder? active;
+  _Pass? active;
   _ComputePass? compute;
   bool submitted = false;
   bool _hasWork = false;
@@ -108,11 +108,12 @@ final class _Commands extends CommandBuffer {
 
   void checkOpen() {
     if (submitted) throw StateError('Command buffer already submitted');
+    if (active?._ended == true) throw StateError('Metal encoding failed');
   }
 
   void endPass() {
     compute?.end();
-    active?.endEncoding();
+    active?._end();
     active = null;
     if (_encoderTiming case final timing?) {
       timing._encoderTicks += timing._clock.elapsedTicks - _encoderStart!;
@@ -167,8 +168,11 @@ final class _Commands extends CommandBuffer {
         ..storeAction = _stores[a.stencilStoreAction.index];
     }
     _hasWork = true;
-    active = cmd.makeRenderCommandEncoder(descriptor: d)!;
-    return _Pass(context, renderTarget, active!);
+    return active = _Pass(
+      context,
+      renderTarget,
+      cmd.makeRenderCommandEncoder(descriptor: d)!,
+    );
   }
 
   @override
@@ -359,10 +363,26 @@ MTLStencilDescriptor? _stencilDescriptor(_Face? f) => f == null
       );
 
 final class _Pass extends RenderPass {
-  _Pass(this.context, this.target, this.encoder);
+  _Pass(this.context, this.target, this._encoder);
   final _Context context;
   final RenderTarget target;
-  final MTLRenderCommandEncoder encoder;
+  final MTLRenderCommandEncoder _encoder;
+  MetalCommandStream? _streaming;
+  bool _ended = false;
+
+  // Direct encoder operations are barriers for the optional packet stream.
+  MTLRenderCommandEncoder get encoder {
+    if (_ended) throw StateError('Render pass has ended');
+    _streaming?._flush();
+    return _encoder;
+  }
+
+  void _end() {
+    if (_streaming != null) throw StateError('Cannot end a streaming pass');
+    _encoder.endEncoding();
+    _ended = true;
+  }
+
   final blend = <int, _Blend>{};
   final _equations = <int, ColorBlendEquation>{};
   _Pipeline? pipeline;
@@ -380,12 +400,7 @@ final class _Pass extends RenderPass {
 
   @override
   void bindVertexBuffer(BufferView bufferView, {int slot = 0}) {
-    _bindBuffer(
-      true,
-      _stream(slot),
-      (bufferView.buffer as _Buffer).native,
-      bufferView.offsetInBytes,
-    );
+    _bindBuffer(true, _stream(slot), bufferView);
   }
 
   // Stream, storage and uniform buffers share the stage's Metal index space.
@@ -407,7 +422,10 @@ final class _Pass extends RenderPass {
     return true;
   }
 
-  void _bindBuffer(bool vertex, int index, MTLBuffer buffer, int offset) {
+  void _bindBuffer(bool vertex, int index, BufferView view) {
+    final buffer = (view.buffer as _Buffer).native;
+    final offset = view.offsetInBytes;
+    final stream = _streaming;
     if (context.cacheBindings) {
       final key = (vertex, index);
       final previous = _buffers[key];
@@ -417,6 +435,7 @@ final class _Pass extends RenderPass {
       if (same) {
         final timing = context.timing;
         if (timing != null) timing._offsets++;
+        if (stream != null) return stream._bind(vertex, index, view, true);
         if (vertex) {
           encoder.setVertexBufferOffset(offset, index: index);
         } else {
@@ -425,6 +444,7 @@ final class _Pass extends RenderPass {
         return;
       }
     }
+    if (stream != null) return stream._bind(vertex, index, view, false);
     if (vertex) {
       encoder.setVertexBuffer(buffer, offset: offset, index: index);
     } else {
@@ -476,13 +496,12 @@ final class _Pass extends RenderPass {
 
   @override
   void bindUniform(UniformSlot slot, BufferView bufferView) {
-    final b = (bufferView.buffer as _Buffer).native;
     final bindings = _bindings(slot);
     if (bindings.vertex?.bufferIndex case final index?) {
-      _bindBuffer(true, index, b, bufferView.offsetInBytes);
+      _bindBuffer(true, index, bufferView);
     }
     if (bindings.fragment?.bufferIndex case final index?) {
-      _bindBuffer(false, index, b, bufferView.offsetInBytes);
+      _bindBuffer(false, index, bufferView);
     }
   }
 
@@ -716,6 +735,9 @@ final class _Pass extends RenderPass {
   @override
   void draw(int vertexCount, {int instanceCount = 1}) {
     _prepare();
+    if (_streaming case final stream?) {
+      return stream._draw(vertexCount, instanceCount);
+    }
     encoder.drawPrimitivesWithInstanceCount(
       type: primitive,
       vertexStart: 0,
@@ -728,6 +750,9 @@ final class _Pass extends RenderPass {
   void drawIndexed(int indexCount, {int instanceCount = 1}) {
     _prepare();
     final view = indices!;
+    if (_streaming case final stream?) {
+      return stream._draw(indexCount, instanceCount, indices: view);
+    }
     encoder.drawIndexedPrimitivesWithInstanceCount(
       type: primitive,
       indexCount: indexCount,

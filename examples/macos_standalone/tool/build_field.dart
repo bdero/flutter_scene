@@ -107,6 +107,8 @@ Future<void> main() async {
     // The control uses an ordinary instance vertex stream, which the
     // stock Flutter GPU shader bundle compiler can handle.
     final control = {
+      'DrawVertex': {'type': 'vertex', 'file': 'shaders/draw.vert'},
+      'DrawFragment': {'type': 'fragment', 'file': 'shaders/draw.frag'},
       'Skyline': {'type': 'vertex', 'file': 'shaders/skyline.vert'},
       'Facade': {'type': 'fragment', 'file': 'shaders/skyline.frag'},
       'Column': {'type': 'vertex', 'file': 'shaders/instanced.vert'},

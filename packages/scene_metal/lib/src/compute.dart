@@ -88,9 +88,8 @@ base mixin _MetalCompute on GpuBackend {
       );
     }
     final block = storage.block;
-    final buffer = block.validate(bufferView);
-    final index = block.index;
-    render._bindBuffer(vertex, index, buffer, bufferView.offsetInBytes);
+    block.validate(bufferView);
+    render._bindBuffer(vertex, block.index, bufferView);
   }
 
   @override
@@ -186,7 +185,7 @@ MTLBuffer _view(
       view.offsetInBytes % alignment != 0 ||
       view.lengthInBytes <= 0 ||
       view.lengthInBytes < minimum ||
-      view.offsetInBytes + view.lengthInBytes > buffer.sizeInBytes) {
+      view.lengthInBytes > buffer.sizeInBytes - view.offsetInBytes) {
     throw ArgumentError('Invalid Metal buffer range or alignment');
   }
   return buffer.native;

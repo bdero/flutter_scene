@@ -296,6 +296,44 @@ The test opens a temporary copy of the example, saves a syntax error,
 then corrects it with an atomic file replacement. It checks that the
 original model keeps animating and its frame counter advances.
 
+## Individual draw calls
+
+Run from this directory on an Apple Silicon Mac with Flutter, Dart, Python 3
+and the Xcode command line tools. Keep Metal validation off while timing.
+
+```sh
+python3 tool/compare_draws.py
+# Reuse the same release app, AOT CLI and optional dylib
+python3 tool/compare_draws.py --no-build
+# Run correctness checks separately with Metal validation
+MTL_DEBUG_LAYER=1 dart test test/command_stream_test.dart
+```
+
+The [shared workload](../stress_scenes/lib/draw_calls.dart) binds a different
+48-byte vertex range and calls `draw(3)` for each triangle. It uses a single
+pipeline and one 1600 × 1000 RGBA8 pass with up to three submissions in
+flight. The 400 × 250 grid leaves space for 100,000 visible triangles.
+The shader bundle ships with the example. Geometry and buffer views are
+created before warmup. Every measured frame repeats every bind and draw.
+
+The runner launches Flutter GPU, Dart Metal and Metal with the
+[native encoder](../../packages/scene_metal/README.md#optional-native-command-stream)
+in all six orders. Both Metal paths use the same binary with frame QoS and
+binding caching enabled. The native path rebuilds up to 200,000 packets
+per frame and the runner checks for a single call to the native encoder.
+Outside the timer it verifies the exact coverage mask and compares SHA-256
+digests of the full RGBA readback at each size across all launches.
+
+`build/draws.json` contains per-frame samples, warmup and frame counts, run
+times and image digests. The table reports the median of six run means for
+wall time including queue drain. FPS is its reciprocal, without window
+presentation. Other columns give the median of six within-run medians.
+CPU spans command creation through submission, including the draw loop.
+The native interval sits inside that loop. The remainder includes Dart
+packing, binding checks and pass setup. GPU times use Metal command buffer
+timestamps on the two standalone paths. Phases can overlap. The benchmark
+isolates draw submission and excludes scene traversal, animation and culling.
+
 ## Compare backends
 
 From this example directory run the following on an otherwise idle Mac.

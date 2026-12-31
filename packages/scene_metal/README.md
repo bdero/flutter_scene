@@ -43,6 +43,50 @@ For offscreen work, allocate an `ExternalRenderTarget`, call
 with `MetalBackend.readTextureAsync`. Release owned textures through
 `backend.host.releaseTexture` when finished.
 
+## Optional native command stream
+
+The regular backend calls Apple Metal bindings directly from Dart. For long
+runs of direct draws, build the optional Objective-C++ encoder from the
+package directory with the macOS command line tools.
+
+```sh
+xcrun clang++ -std=c++17 -fobjc-arc -dynamiclib -O3 -framework Foundation \
+  -framework Metal native/command_stream.mm -o command_stream.dylib
+```
+
+Open the matching library once and reuse the allocation across passes.
+Bind a pipeline as usual before recording.
+
+```dart
+final stream = MetalCommandStream.open(libraryPath, capacity: 200000);
+try {
+  final stats = stream.encode(pass, () {
+    for (final view in triangles) {
+      pass.bindVertexBuffer(view);
+      pass.draw(3);
+    }
+  });
+  // stats.calls counts packet submissions. stats.nativeUs times those calls.
+  commands.submit();
+} finally {
+  stream.dispose();
+}
+```
+
+Each 32-byte packet holds a buffer binding, offset change, direct draw or
+indexed draw. Both draw forms support instancing. Vertex and fragment buffer
+bindings include uniforms and storage. The normal Metal pass still resolves
+the pipeline, manages depth state and owns submission. Other encoder operations
+such as scissor, texture and pipeline changes flush pending packets first.
+Capacity is measured in packets. A full stream flushes and continues.
+
+The callback must run synchronously. Keep resources live through encoding,
+and end the pass or submit after the callback returns. If recording throws,
+the encoder closes and the command buffer rejects submission. The stream
+can be reused with a new command buffer. See the
+[draw comparison](../../examples/macos_standalone/README.md#individual-draw-calls)
+for the AOT benchmark and validation steps.
+
 ## Compute and indirect drawing
 
 Build a compute pipeline from a desktop Metal entry with
