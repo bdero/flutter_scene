@@ -53,6 +53,7 @@
 * `MeshGeometry.sharingVertices` draws another mesh's vertices with indices of its own, without a copy of the vertices.
 * `MeshGeometry.setIndexData` replaces a mesh's indices without uploading its vertices again.
 * `buildMaterials(includeDirectories: ...)` lets `.fmat` materials share the app's own GLSL through `#include`.
+* Fix `CanvasRenderer` crashing on Vulkan when a segment gains or loses a stencil between frames, on Flutter older than 3.53.
 
 ## 0.25.0
 

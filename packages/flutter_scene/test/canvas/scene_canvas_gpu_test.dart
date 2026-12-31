@@ -1,0 +1,253 @@
+// Covers SceneCanvas drawing on the GPU against Flutter's canvas drawing the
+// same calls.
+//
+//   flutter test --enable-impeller --enable-flutter-gpu \
+//     test/canvas/scene_canvas_gpu_test.dart
+@TestOn('vm')
+library;
+
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter_scene/scene.dart';
+import 'package:flutter_scene/src/canvas/scene_canvas.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/gpu_available.dart';
+
+const int _size = 96;
+
+typedef _Script = void Function(ui.Canvas canvas);
+
+Future<Uint8List> _pixels(void Function(ui.Canvas canvas) paint) async {
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder)
+    ..drawColor(const ui.Color(0xFF202020), ui.BlendMode.src);
+  paint(canvas);
+  final picture = recorder.endRecording();
+  // flutter_tester runs UI and raster work on one thread, where toImage
+  // rasterizes at once while Flutter GPU work is posted. A turn of the event
+  // loop lets the frame's segments render before the picture reads them.
+  await Future<void>.delayed(Duration.zero);
+  final image = await picture.toImage(_size, _size);
+  picture.dispose();
+  final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+  image.dispose();
+  return bytes!.buffer.asUint8List();
+}
+
+// Draws [script] through [adapter] for [frames] frames and returns the last.
+Future<Uint8List> _throughAdapter(
+  SceneCanvas adapter,
+  _Script script, {
+  int frames = 1,
+}) async {
+  late Uint8List last;
+  for (var frame = 0; frame < frames; frame++) {
+    last = await _pixels((canvas) {
+      adapter.begin(
+        canvas,
+        const ui.Size(_size + 0.0, _size + 0.0),
+        pixelRatio: 1,
+      );
+      script(adapter);
+      adapter.end();
+    });
+  }
+  return last;
+}
+
+// Channels more than [tolerance] levels apart.
+int _differing(Uint8List a, Uint8List b, {int tolerance = 8}) {
+  expect(a.length, b.length);
+  var count = 0;
+  for (var i = 0; i < a.length; i++) {
+    if ((a[i] - b[i]).abs() > tolerance) count++;
+  }
+  return count;
+}
+
+ui.Paragraph _paragraph(String text) {
+  final builder = ui.ParagraphBuilder(ui.ParagraphStyle(fontSize: 14))
+    ..pushStyle(ui.TextStyle(color: const ui.Color(0xFFFFFFFF)))
+    ..addText(text);
+  return builder.build()
+    ..layout(const ui.ParagraphConstraints(width: double.infinity));
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final noGpu = gpuAvailable()
+      ? null
+      : 'Requires a GPU device: --enable-flutter-gpu.';
+
+  late int savedMinimum;
+  late bool savedBias;
+
+  setUpAll(() async {
+    savedMinimum = SceneCanvas.minimumSegmentRecords;
+    savedBias = SceneCanvas.biasByFrameTimings;
+    // Every admitted call goes to the GPU, whatever its segment's size.
+    SceneCanvas.minimumSegmentRecords = 0;
+    SceneCanvas.biasByFrameTimings = false;
+    if (noGpu != null) return;
+    await Scene.preload(physicalMaterials: false, canvas: true);
+    await SceneCanvas.probeEngineShapes();
+  });
+
+  tearDownAll(() {
+    SceneCanvas.minimumSegmentRecords = savedMinimum;
+    SceneCanvas.biasByFrameTimings = savedBias;
+  });
+
+  test(
+    'a rounded rect given upside down draws as the engine sorts it',
+    () async {
+      final fill = ui.Paint()..color = const ui.Color(0xFF40C0FF);
+      // Radii stay at their named corners when the rect is sorted.
+      final flipped = ui.RRect.fromLTRBAndCorners(
+        20,
+        80,
+        70,
+        20,
+        topLeft: const ui.Radius.circular(18),
+        bottomRight: const ui.Radius.elliptical(6, 12),
+      );
+      final backward = ui.RRect.fromLTRBXY(90, 4, 74, 16, 3, 3);
+      void script(ui.Canvas canvas) {
+        canvas
+          ..drawRRect(flipped, fill)
+          ..drawRRect(backward, fill);
+      }
+
+      final adapter = SceneCanvas();
+      final actual = await _throughAdapter(adapter, script);
+      final reference = await _pixels(script);
+      expect(adapter.stats.gpuCalls, 2);
+      expect(_differing(actual, reference), lessThanOrEqualTo(48));
+    },
+    skip: noGpu,
+  );
+
+  test('a clip to a rounded rect given upside down clips as the engine '
+      'sorts it', () async {
+    final fill = ui.Paint()..color = const ui.Color(0xFFFFC040);
+    final flipped = ui.RRect.fromLTRBXY(16, 84, 80, 12, 20, 14);
+    void script(ui.Canvas canvas) {
+      canvas
+        ..save()
+        ..clipRRect(flipped)
+        ..drawRect(const ui.Rect.fromLTWH(0, 0, 96, 96), fill)
+        ..restore();
+    }
+
+    final adapter = SceneCanvas();
+    final actual = await _throughAdapter(adapter, script);
+    final reference = await _pixels(script);
+    expect(_differing(actual, reference), lessThanOrEqualTo(48));
+  }, skip: noGpu);
+
+  test('an empty paragraph draws nothing', () async {
+    // Laid out without a width, its longest line is no width at all.
+    final empty = _paragraph('');
+    expect(empty.width, double.infinity);
+    final fill = ui.Paint()..color = const ui.Color(0xFF40FF80);
+    void script(ui.Canvas canvas) {
+      canvas
+        ..drawRect(const ui.Rect.fromLTWH(8, 8, 40, 40), fill)
+        ..drawParagraph(empty, const ui.Offset(12, 12))
+        ..drawRect(const ui.Rect.fromLTWH(40, 40, 40, 40), fill);
+    }
+
+    final adapter = SceneCanvas();
+    final actual = await _throughAdapter(adapter, script);
+    final reference = await _pixels(script);
+    expect(adapter.stats.fallbacksByCall, isEmpty);
+    expect(adapter.stats.gpuCalls, 2);
+    expect(_differing(actual, reference), 0);
+    empty.dispose();
+  }, skip: noGpu);
+
+  test('fills drawn over shadow fallbacks keep their order', () async {
+    final card = ui.Paint()..color = const ui.Color(0xFFFFFFFF);
+    final first = ui.RRect.fromLTRBXY(10, 10, 86, 44, 6, 6);
+    final second = ui.RRect.fromLTRBXY(10, 52, 86, 86, 6, 6);
+    void script(ui.Canvas canvas) {
+      canvas.drawRect(
+        const ui.Rect.fromLTWH(0, 0, 96, 96),
+        ui.Paint()..color = const ui.Color(0xFFE0E0F0),
+      );
+      for (final rrect in [first, second]) {
+        canvas
+          ..drawShadow(
+            ui.Path()..addRRect(rrect),
+            const ui.Color(0xFF000000),
+            6,
+            false,
+          )
+          ..drawRRect(rrect, card);
+      }
+    }
+
+    final adapter = SceneCanvas(maxSegments: 64);
+    final actual = await _throughAdapter(adapter, script);
+    final reference = await _pixels(script);
+    expect(adapter.stats.gpuCalls, 3);
+    expect(_differing(actual, reference), lessThanOrEqualTo(64));
+  }, skip: noGpu);
+
+  test('segments survive a shed of render targets', () async {
+    final fill = ui.Paint()..color = const ui.Color(0xFFFF8040);
+    void script(ui.Canvas canvas) {
+      canvas
+        ..save()
+        ..clipRRect(ui.RRect.fromLTRBXY(8, 8, 88, 88, 16, 16))
+        ..drawRect(const ui.Rect.fromLTWH(0, 0, 96, 96), fill)
+        ..restore();
+    }
+
+    final adapter = SceneCanvas();
+    final reference = await _pixels(script);
+    expect(
+      _differing(await _throughAdapter(adapter, script, frames: 4), reference),
+      lessThanOrEqualTo(48),
+    );
+    Surface.shedTransientRenderTargets();
+    expect(
+      _differing(await _throughAdapter(adapter, script, frames: 4), reference),
+      lessThanOrEqualTo(48),
+    );
+  }, skip: noGpu);
+
+  // Passes without the renderer keeping a ring per attachment set too. The
+  // crash it guards against showed only with widget content, where painting
+  // one sample without a clip and then one with a rounded clip through one
+  // adapter took flutter_tester down every time.
+  test('a segment target draws with and without a stencil clip', () async {
+    final fill = ui.Paint()..color = const ui.Color(0xFF8040FF);
+    void plain(ui.Canvas canvas) {
+      canvas.drawRect(const ui.Rect.fromLTWH(0, 0, 96, 96), fill);
+    }
+
+    void clipped(ui.Canvas canvas) {
+      canvas
+        ..save()
+        ..clipRRect(ui.RRect.fromLTRBXY(8, 8, 88, 88, 16, 16))
+        ..drawRect(const ui.Rect.fromLTWH(0, 0, 96, 96), fill)
+        ..restore();
+    }
+
+    final plainReference = await _pixels(plain);
+    final clippedReference = await _pixels(clipped);
+    // The same segment, at the same size, with and without a stencil.
+    final adapter = SceneCanvas();
+    for (var round = 0; round < 2; round++) {
+      final withoutClip = await _throughAdapter(adapter, plain, frames: 4);
+      expect(adapter.stats.gpuCalls, 1);
+      expect(_differing(withoutClip, plainReference), 0);
+      final withClip = await _throughAdapter(adapter, clipped, frames: 4);
+      expect(adapter.stats.gpuCalls, 1);
+      expect(_differing(withClip, clippedReference), lessThanOrEqualTo(48));
+    }
+  }, skip: noGpu);
+}
