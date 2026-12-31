@@ -2,7 +2,7 @@
 
 This app renders 3D with flutter_scene. Read the flutter_scene skills before changing scene code.
 
-`lib/game.dart` is the simulation and has no Flutter in it. `lib/world.dart` builds the scene, places nodes from the simulation's state, and holds the table of what each quality tier draws. `lib/main.dart` is the widget and the input, and `lib/shell.dart` is the settings, their storage, and the pause, settings and game over screens.
+`lib/game.dart` is the simulation and has no Flutter in it. `lib/world.dart` builds the scene, places nodes from the simulation's state, and holds the table of what each quality tier draws. `lib/main.dart` is the widget and the input, `lib/shell.dart` is the settings and their storage, and `lib/interface.dart` is the drawn interface: the type, the controls and their motion, all vector drawing in canvas layers. The typefaces are in `assets/fonts/` with their licenses.
 
 Run the app and keep it running, then look at it and drive it from a second terminal. Every command takes `--json`.
 

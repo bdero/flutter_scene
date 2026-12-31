@@ -1,6 +1,6 @@
 ---
 name: flutter_scene-idioms
-version: 49
+version: 50
 description: Write correct flutter_scene code. Use this whenever building 3D with the flutter_scene Dart/Flutter engine (rendering a scene, geometry, materials, lighting, loading a .glb model, animation, custom shaders). It corrects the wrong assumptions models carry from three.js, Godot, and Unity, and names the APIs and traps that are specific to this engine.
 ---
 
@@ -29,7 +29,7 @@ dart run flutter_scene:init      # installs the build hook, sets up assets
 flutter run --enable-flutter-gpu # native; add -d chrome for web
 ```
 
-For a new game, `dart run flutter_scene:init --template <name>` also writes a small complete game under `lib/` to start from: `stacker` (one-tap timing), `runner` (three-lane runner) or `arena` (top-down survival). Each keeps its simulation in `lib/game.dart` with no Flutter in it, builds the scene in `lib/world.dart` (which also holds the table of what each quality tier draws), puts the widget and input in `lib/main.dart`, and the settings, their storage and the pause, settings and game over screens in `lib/shell.dart`. `init` adds `shared_preferences` to the project for the saved settings and best score. `dart run flutter_scene:dev run` runs the app so the other `flutter_scene:dev` commands can capture and drive it (see the verification loop skill).
+For a new game, `dart run flutter_scene:init --template <name>` also writes a small complete game under `lib/` to start from: `stacker` (one-tap timing), `runner` (three-lane runner) or `arena` (top-down survival). Each keeps its simulation in `lib/game.dart` with no Flutter in it, builds the scene in `lib/world.dart` (which also holds the table of what each quality tier draws), puts the widget and input in `lib/main.dart`, the settings and their storage in `lib/shell.dart`, and the whole drawn interface (type, controls, motion) in `lib/interface.dart`. Its fonts land in `assets/fonts/` with their licenses, and `init` lists them in the pubspec and adds `scene_text` and `shared_preferences`. `dart run flutter_scene:dev run` runs the app so the other `flutter_scene:dev` commands can capture and drive it (see the verification loop skill).
 
 `flutter_scene:init` is required setup, not optional. Rendering is gated on `Scene.initializeStaticResources()`; until it completes the engine prints "Flutter Scene is not ready to render. Skipping frame." If that load fails (a web build that could not fetch its shader bundle, say), a `SceneView` with an `errorBuilder: (context, error, retry)` shows it and calls `retry()` when the app chooses; nothing retries on its own, and without an `errorBuilder` the view reports the error and stays on its loading widget.
 
