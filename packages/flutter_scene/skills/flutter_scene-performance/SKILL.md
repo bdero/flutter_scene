@@ -1,6 +1,6 @@
 ---
 name: flutter_scene-performance
-version: 11
+version: 12
 description: Make a flutter_scene app hit frame budget. Use whenever a scene janks, stutters, or drops frames, or when the ask is to make it faster or run on mobile or web, because code-driven scenes are reliably slow and the fix depends on which thread is over budget, not on a guessed poly count.
 ---
 
@@ -22,7 +22,7 @@ A frame has a fixed wall-clock budget set by the refresh rate.
 
 ## Measure first (do not skip this)
 
-There is no runtime stats API (`scene.frameTime` does not exist), but the renderer has compile-time profiling. Measurement is those defines plus Flutter's own tooling.
+`scene.renderStats` reports the last frames (draws, vertices, passes, CPU time, `framesPerSecond`), and `dart run flutter_scene:dev stats` and `dev quality` read the same from a running debug app, or a profile one built with `--dart-define=flutter_scene.dev_service=true`. The renderer also has compile-time profiling. Measurement is those plus Flutter's own tooling.
 
 1. **Run in profile mode.** `flutter run --profile --enable-flutter-gpu`. Debug-mode timings are meaningless for performance (assertions, no JIT-to-AOT optimization, extra checks), so never judge speed in debug.
 2. **Engine pass timing.** Add `--dart-define=FLUTTER_SCENE_PROFILE=true` and the renderer prints sampled per-pass CPU means and maxes to stdout (`ScenePass`, `DepthPrepass`, `ShadowPass`, `BloomPass`, ...) plus encoder stats (`FLUTTER_SCENE_PROFILE_ENCODER`, draw and instance counts, sort/encode/instance-pack times). A healthy mean next to a huge max is a one-off stall, not steady-state cost; find the stall (see the pipeline section below) instead of shrinking the steady state.
@@ -47,6 +47,15 @@ Apply top-down. Each step lists the real API. Do the measured-over-budget thread
 5. **Texture and material consolidation** (raster thread). Fewer distinct textures and materials means fewer state changes and binds per frame. `TextureAtlas` (with `generateSolidColorAtlasPixels` for placeholders) packs many tiles into one texture so one material covers them all; share a single `Material` instance across many nodes instead of constructing one per node; use `MaterialsVariantsComponent` to switch a model between named material sets rather than duplicating materials.
 
 6. **Static shadows** (raster thread). `Node.shadowStatic = true` promises a caster's geometry, material coverage, and world transform will not change while mounted, so the engine renders it into cached shadow-map tiles reused across frames instead of re-encoding every caster every frame. A large static world becomes dramatically cheaper to shadow. Flag only genuinely static content; a static node that moves shows stale shadows until its render item re-registers.
+
+## Scale to the device
+
+One build should look its best on a strong GPU and stay playable on a weak one. `scene.renderQuality` is the dial.
+
+- Leave `tier` null and set `adaptive = true`. The governor measures frame periods against `targetFrameRate`, lowers render scale first, then the tier, and raises both again when there is headroom. `maxPixelRatio` caps a dense display and `minRenderScale` sets the floor.
+- Keep what each tier draws in one table, read with `tier.pick(low:, medium:, high:)`, and rebuild the look from `effectiveTier` when `renderQuality.changes` fires. Do not scatter tier checks through the scene code.
+- Scale in this order of cost on a weak GPU. Lit pixels first (a low tier drawn with `UnlitMaterial`, shading baked into color, shadows drawn from a `CanvasLayer`), then full-screen effects, then resolution, then shadow maps, and geometry last. Cutting vertices alone rarely helps there.
+- Check each tier on the real device. `dart run flutter_scene:dev quality --tier low --no-adaptive` forces one, and `dev quality` prints the frame rate, the render size and the governor's last decision.
 
 ## First-draw pipeline stalls (the other kind of slow)
 
