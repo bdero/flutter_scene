@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:scene3d/src/camera.dart';
+import 'package:scene3d/src/dev/dev_build.dart';
 import 'package:scene3d/src/dev/dev_error.dart';
 import 'package:scene3d/src/dev/dev_host.dart';
 import 'package:scene3d/src/dev/dev_service.dart';
@@ -107,7 +108,7 @@ final class FlutterSceneDevView implements SceneDevView {
 
 /// The dev service's Flutter host. It lists mounted views, forces frames,
 /// reads the composited frame back, and injects pointer and key input.
-/// Debug builds only.
+/// Only builds with [kSceneDevService] mount views in it.
 final class FlutterSceneDevHost implements SceneDevHost {
   FlutterSceneDevHost._();
 
@@ -228,7 +229,9 @@ final class FlutterSceneDevHost implements SceneDevHost {
     final flutterView = renderView.flutterView;
     // The root layer applies the device pixel ratio, so its bounds are
     // physical pixels and a ratio of 1 gives a 1 to 1 image.
-    final layer = renderView.debugLayer;
+    // debugLayer is null outside debug builds.
+    // ignore: invalid_use_of_protected_member
+    final layer = renderView.layer;
     if (layer is! OffsetLayer) {
       throw const SceneDevException(
         SceneDevException.notReady,

@@ -13,6 +13,7 @@ import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
 import 'package:flutter_scene/src/flutter/listenables.dart';
 import 'package:flutter_scene/src/dev/flutter_dev_host.dart';
 import 'package:scene3d/src/camera.dart';
+import 'package:scene3d/src/dev/dev_build.dart';
 import 'package:scene3d/src/hot_reload/hot_reload_coordinator.dart';
 import 'package:scene3d/src/material/environment.dart';
 import 'package:scene3d/src/canvas/canvas_shaders.dart'
@@ -61,6 +62,10 @@ typedef SceneViewsBuilder = List<RenderView> Function(Duration elapsed);
 /// integrated against them staggers. [elapsed] stays timestamp-based (its
 /// accumulation carries no such noise), so the deltas can drift from it by
 /// a bounded frame's worth of skew.
+///
+/// [deltaSeconds] follows the scene's own tick, so [Scene.timeScale]
+/// multiplies it and [Scene.maxTickDelta] bounds it. [elapsed] follows
+/// neither.
 /// {@category Widgets}
 typedef SceneTickCallback =
     void Function(Duration elapsed, double deltaSeconds);
@@ -218,6 +223,7 @@ class SceneView extends StatefulWidget {
     this.onTick,
     this.clock,
     this.maxFrameRate,
+    this.pauseWhenBackgrounded = true,
     this.loading,
     this.loadingBuilder,
     this.errorBuilder,
@@ -273,6 +279,7 @@ class SceneView extends StatefulWidget {
     this.onTick,
     this.clock,
     this.maxFrameRate,
+    this.pauseWhenBackgrounded = true,
     this.loading,
     this.loadingBuilder,
     this.errorBuilder,
@@ -345,8 +352,8 @@ class SceneView extends StatefulWidget {
   /// stopped, and the first [onTick] after that reports a zero delta.
   ///
   /// The scene's own step is separate. [Scene.render] advances components and
-  /// animations by the wall time since it last ran, the time spent off
-  /// included, unless the app calls [Scene.update] itself.
+  /// animations by the wall time since it last ran, up to
+  /// [Scene.maxTickDelta], unless the app calls [Scene.update] itself.
   final bool autoTick;
 
   /// Whether the view ticks continuously or settles and sleeps when idle.
@@ -366,7 +373,9 @@ class SceneView extends StatefulWidget {
   final ReducedMotionPolicy reducedMotion;
 
   /// Logical-to-physical pixel multiplier for the offscreen render target,
-  /// forwarded to [Scene.render]. Defaults to the view's device pixel ratio.
+  /// forwarded to [Scene.render]. Defaults to the view's device pixel ratio,
+  /// held to the scene's [RenderQualitySettings.maxPixelRatio]. A value given
+  /// here is used as is, whatever that cap.
   final double? pixelRatio;
 
   /// Where the view shows its frames on the web. Ignored on other
@@ -409,7 +418,17 @@ class SceneView extends StatefulWidget {
   /// A change to the scene keeps the cap and shows on the next paced frame.
   /// To pace the view yourself, turn [autoTick] off and call
   /// [SceneViewController.requestFrame] for each frame.
+  ///
+  /// Adaptive quality ([Scene.renderQuality]) holds to this rate when it is
+  /// slower than its own target.
   final double? maxFrameRate;
+
+  /// Whether the view stops ticking and drawing while the app is in the
+  /// background (hidden or paused, not merely unfocused). Defaults to true.
+  ///
+  /// On return the view goes on from where it stopped, and the time away is
+  /// not counted as scene time.
+  final bool pauseWhenBackgrounded;
 
   /// Resources this view waits for before it reveals the scene.
   ///
@@ -467,6 +486,15 @@ class SceneView extends StatefulWidget {
   /// screen that shows it (see [Scene.warmUp]'s `onProgress`).
   final void Function(WarmUpProgress progress)? onWarmUpProgress;
 
+  /// The pixel ratio a view of [scene] draws at, [explicit] as given or else
+  /// [devicePixelRatio] held to the scene's cap.
+  @visibleForTesting
+  static double resolvePixelRatio(
+    Scene scene, {
+    required double? explicit,
+    required double devicePixelRatio,
+  }) => explicit ?? scene.renderQuality.capPixelRatio(devicePixelRatio);
+
   /// Resolves the camera for a single-view frame.
   ///
   /// Precedence: the explicit [camera], then [cameraBuilder] evaluated at
@@ -497,7 +525,7 @@ class _Repaint extends ChangeNotifier {
 }
 
 class _SceneViewState extends State<SceneView>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   // The internal scene for SceneView.declarative, created once per state.
   // The default environment is captured so clearing the environment prop
   // restores it (the declarative contract: omitted prop means default).
@@ -568,8 +596,65 @@ class _SceneViewState extends State<SceneView>
 
   bool get _isOnDemand => widget.renderMode == SceneRenderMode.onDemand;
 
+  // Whether the app is hidden or paused.
+  bool _appHidden = false;
+
+  // Whether the view is stopped for it.
+  bool get _backgrounded => _appHidden && widget.pauseWhenBackgrounded;
+
+  static bool _isHidden(AppLifecycleState? state) =>
+      state == AppLifecycleState.hidden || state == AppLifecycleState.paused;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Detached comes after paused as the app goes away, and before the first
+    // state of one starting up.
+    if (state == AppLifecycleState.detached) return;
+    final hidden = _isHidden(state);
+    if (hidden == _appHidden) return;
+    final wasBackgrounded = _backgrounded;
+    _appHidden = hidden;
+    // The first frames back are slow while the system settles.
+    if (!hidden) _scene.discardFrameTiming(skipNext: true);
+    _applyBackgrounded(wasBackgrounded);
+  }
+
+  void _applyBackgrounded(bool wasBackgrounded) {
+    if (_backgrounded == wasBackgrounded) return;
+    if (_backgrounded) {
+      _resetPacing(wakeIfSleeping: false);
+      _ticker?.stop();
+      return;
+    }
+    _scene.restartTickClock();
+    if (!widget.autoTick) {
+      _repaint.notify();
+      return;
+    }
+    if (_isOnDemand && _revealed) {
+      _wakeOnDemand();
+      return;
+    }
+    _startTicker();
+  }
+
+  // Runs the ticker unless the app is in the background, where coming back
+  // starts it.
+  void _startTicker() {
+    if (_backgrounded || (_ticker?.isActive ?? false)) return;
+    (_ticker ??= createTicker(_onTick)).start();
+    _resumed = true;
+  }
+
+  // Adaptive quality must not read a cap this view keeps as a slow frame.
+  void _syncFrameRateCap() {
+    _scene.renderQuality.frameRateCap = widget.autoTick
+        ? widget.maxFrameRate
+        : null;
+  }
+
   void _wakeOnDemand({int? frames}) {
-    if (!mounted) return;
+    if (!mounted || _backgrounded) return;
     if (!widget.autoTick) {
       _repaint.notify();
       return;
@@ -578,13 +663,28 @@ class _SceneViewState extends State<SceneView>
     if (_remainingSettleFrames < count) {
       _remainingSettleFrames = count;
     }
-    if (_revealed && !(_ticker?.isActive ?? false)) {
-      (_ticker ??= createTicker(_onTick)).start();
-      _resumed = true;
+    if (_revealed) _startTicker();
+  }
+
+  // A tool asks for frames while the app is hidden, and only it sees them.
+  void _handleDevRequestFrame() {
+    if (!_backgrounded) {
+      _handleControllerRequestFrame();
+      return;
     }
+    if (!widget.autoTick) {
+      _repaint.notify();
+      return;
+    }
+    if (_ticker?.isActive ?? false) return;
+    // Its tick stops it again.
+    _frameDue = null;
+    (_ticker ??= createTicker(_onTick)).start();
+    _resumed = true;
   }
 
   void _handleControllerRequestFrame({int? settleFrames}) {
+    if (_backgrounded) return;
     if (_isOnDemand) {
       _wakeOnDemand(frames: settleFrames);
     } else if (!widget.autoTick) {
@@ -609,11 +709,14 @@ class _SceneViewState extends State<SceneView>
       _onSemanticsChanged,
     );
     _scene.repaintRequested.addListener(_onRepaintRequested);
+    _appHidden = _isHidden(WidgetsBinding.instance.lifecycleState);
+    WidgetsBinding.instance.addObserver(this);
+    _syncFrameRateCap();
     if (widget.autoTick) {
       if (_isOnDemand) {
         _remainingSettleFrames = widget.settleFrames.clamp(1, 1000000);
       }
-      _ticker = createTicker(_onTick)..start();
+      if (!_backgrounded) _ticker = createTicker(_onTick)..start();
     }
     if (kDebugMode) {
       // Repaint after extension-driven asset refreshes (an editor's
@@ -621,12 +724,14 @@ class _SceneViewState extends State<SceneView>
       HotReloadCoordinator.instance.assetsRefreshed.addListener(
         _onAssetsRefreshed,
       );
+    }
+    if (kSceneDevService) {
       _devView = FlutterSceneDevHost.instance.mount(
         context: context,
         scene: () => _scene,
         camera: () => _lastBuiltCamera ?? widget.camera,
         presentsToDomCanvas: () => _domCanvas != null,
-        requestFrame: _handleControllerRequestFrame,
+        requestFrame: _handleDevRequestFrame,
       );
     }
     _revealed = !_gated;
@@ -635,7 +740,7 @@ class _SceneViewState extends State<SceneView>
     }
   }
 
-  // This view's entry in the dev service's view list. Debug builds only.
+  // This view's entry in the dev service's view list.
   FlutterSceneDevView? _devView;
 
   void _onAssetsRefreshed() {
@@ -648,11 +753,10 @@ class _SceneViewState extends State<SceneView>
 
   void _resumePacedTicker() {
     _pace.wakeTimer = null;
-    if (!mounted || !widget.autoTick || !_revealed) return;
+    if (!mounted || !widget.autoTick || !_revealed || _backgrounded) return;
     if (!(_ticker?.isActive ?? false)) {
       _pace.lastVsyncElapsed = null;
-      (_ticker ??= createTicker(_onTick)).start();
-      _resumed = true;
+      _startTicker();
       _pace.sleptBeforeFrame = true;
     }
   }
@@ -724,6 +828,7 @@ class _SceneViewState extends State<SceneView>
   // A paced frame's GPU work, or a deferred load, finished. A running or
   // sleeping ticker paints on its next vsync with a tick.
   void _onRepaintRequested() {
+    if (_backgrounded) return;
     if (_isOnDemand) {
       _wakeOnDemand();
       return;
@@ -800,8 +905,7 @@ class _SceneViewState extends State<SceneView>
         if (_isOnDemand) {
           _remainingSettleFrames = widget.settleFrames.clamp(1, 1000000);
         }
-        (_ticker ??= createTicker(_onTick)).start();
-        _resumed = true;
+        _startTicker();
       } else {
         _ticker?.stop();
       }
@@ -809,13 +913,9 @@ class _SceneViewState extends State<SceneView>
       _resetPacing(wakeIfSleeping: false);
       if (_isOnDemand) {
         _remainingSettleFrames = widget.settleFrames.clamp(1, 1000000);
-        if (_revealed && !(_ticker?.isActive ?? false)) {
-          (_ticker ??= createTicker(_onTick)).start();
-          _resumed = true;
-        }
-      } else if (!(_ticker?.isActive ?? false)) {
-        (_ticker ??= createTicker(_onTick)).start();
-        _resumed = true;
+        if (_revealed) _startTicker();
+      } else {
+        _startTicker();
       }
     }
     final oldScene = oldWidget.scene ?? _ownedScene;
@@ -846,6 +946,13 @@ class _SceneViewState extends State<SceneView>
       _scene.repaintRequested.addListener(_onRepaintRequested);
       _sceneSemantics = SceneSemanticsCoordinator(_scene);
       _autoPointer = null;
+      if (oldScene != null && !oldScene.isDisposed) {
+        oldScene.renderQuality.frameRateCap = null;
+      }
+    }
+    _syncFrameRateCap();
+    if (widget.pauseWhenBackgrounded != oldWidget.pauseWhenBackgrounded) {
+      _applyBackgrounded(_appHidden && oldWidget.pauseWhenBackgrounded);
     }
     // A new set of resources to wait for, a newly gated view, or a different
     // scene: hold the scene again until its loads and warm-up complete.
@@ -856,9 +963,7 @@ class _SceneViewState extends State<SceneView>
       if (_gated) {
         final wasSleeping = _pace.isSleeping;
         _resetPacing(wakeIfSleeping: false);
-        if (wasSleeping && widget.autoTick) {
-          (_ticker ??= createTicker(_onTick)).start();
-        }
+        if (wasSleeping && widget.autoTick) _startTicker();
         _startRevealWatch();
       } else if (!identical(_scene, oldScene) && _pace.isSleeping) {
         _resetPacing(wakeIfSleeping: true);
@@ -969,6 +1074,7 @@ class _SceneViewState extends State<SceneView>
       _tickOrigin = elapsed;
       _lastTickTime = now;
       _resumed = false;
+      if (_backgrounded) _ticker?.stop();
       return;
     }
     if (_resumed) {
@@ -983,7 +1089,10 @@ class _SceneViewState extends State<SceneView>
         if (!slept.isNegative) resumedElapsed += slept;
       }
       _tickOrigin = elapsed - resumedElapsed;
-      if (!fromPaceSleep) _lastTickTime = now;
+      if (!fromPaceSleep) {
+        _lastTickTime = now;
+        _scene.breakFrameTiming();
+      }
       _pace.lastVsyncElapsed = elapsed;
     } else {
       _pace.recordVsync(elapsed);
@@ -1005,25 +1114,27 @@ class _SceneViewState extends State<SceneView>
           : due + period;
       _pace.noteFrameStarted();
     }
+    _syncFrameRateCap();
     final revealElapsed = elapsed - _tickOrigin;
     final deltaSeconds = _lastTickTime == null
         ? revealElapsed.inMicroseconds / 1e6
         : now.difference(_lastTickTime!).inMicroseconds / 1e6;
     _lastTickTime = now;
-    // TODO(dev-service): elapsed is the ticker's wall time, so a camera or
-    // view builder driven by it ignores the dev clock's pause and step. Sum
-    // the dev clock's deltas and report that.
+    // TODO(time-scale): elapsed is the ticker's wall time, so a camera or
+    // view builder driven by it ignores Scene.timeScale and the dev clock's
+    // pause and step. Sum the tick deltas and report that.
     _elapsed.value = revealElapsed;
-    // The dev clock pauses, scales and steps the scene's own tick, so game
-    // code driven from here follows it.
-    widget.onTick?.call(
-      revealElapsed,
-      kDebugMode ? _scene.devClock.peekFrameDelta(deltaSeconds) : deltaSeconds,
-    );
+    // What the scene's own tick will advance by, so game code driven from
+    // here keeps step with it.
+    widget.onTick?.call(revealElapsed, _scene.tickDeltaFor(deltaSeconds));
     // A scene mutation in onTick can request a repaint. This frame already
     // paints that mutation, so keep the next deadline it just computed.
     _frameDue = nextFrameDue;
     _repaint.notify();
+    if (_backgrounded) {
+      _ticker?.stop();
+      return;
+    }
     if (_isOnDemand) {
       if (_scene.needsContinuousTick) {
         if (_remainingSettleFrames < 1) {
@@ -1171,9 +1282,13 @@ class _SceneViewState extends State<SceneView>
       HotReloadCoordinator.instance.assetsRefreshed.removeListener(
         _onAssetsRefreshed,
       );
+    }
+    if (kSceneDevService) {
       final devView = _devView;
       if (devView != null) FlutterSceneDevHost.instance.unmount(devView);
     }
+    WidgetsBinding.instance.removeObserver(this);
+    if (!_scene.isDisposed) _scene.renderQuality.frameRateCap = null;
     SemanticsBinding.instance.removeSemanticsEnabledListener(
       _onSemanticsChanged,
     );
@@ -1266,8 +1381,8 @@ class _SceneViewState extends State<SceneView>
               // view (Scene.render's fallback), which does not exist
               // in multi-window apps whose windows are all created
               // through the windowing API.
-              pixelRatio:
-                  widget.pixelRatio ?? View.of(context).devicePixelRatio,
+              pixelRatio: widget.pixelRatio,
+              devicePixelRatio: View.of(context).devicePixelRatio,
               semantics: _sceneSemantics,
               repaint: _repaint,
             ),
@@ -1372,6 +1487,7 @@ class _ScenePainter extends CustomPainter {
     required this.cameraForFrame,
     required this.viewsForFrame,
     required this.pixelRatio,
+    required this.devicePixelRatio,
     required this.semantics,
     required Listenable repaint,
   }) : super(repaint: repaint);
@@ -1381,10 +1497,17 @@ class _ScenePainter extends CustomPainter {
   final Camera Function()? cameraForFrame;
   final List<RenderView> Function()? viewsForFrame;
   final double? pixelRatio;
+  final double devicePixelRatio;
   final SceneSemanticsCoordinator semantics;
 
   @override
   void paint(Canvas canvas, Size size) {
+    // Resolved each paint, since the scene's cap can change with no rebuild.
+    final pixelRatio = SceneView.resolvePixelRatio(
+      scene,
+      explicit: this.pixelRatio,
+      devicePixelRatio: devicePixelRatio,
+    );
     // Semantics refresh in a finally so assistive technology stays current
     // even on frames the engine skips or fails.
     final views = viewsForFrame;
@@ -1458,6 +1581,7 @@ class _ScenePainter extends CustomPainter {
       cameraForFrame != oldDelegate.cameraForFrame ||
       viewsForFrame != oldDelegate.viewsForFrame ||
       pixelRatio != oldDelegate.pixelRatio ||
+      devicePixelRatio != oldDelegate.devicePixelRatio ||
       semantics != oldDelegate.semantics;
 }
 

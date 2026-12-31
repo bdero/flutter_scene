@@ -488,6 +488,26 @@ void main() {
             {'kind': 'frames', 'frames': 3, 'timeoutMs': 10000},
           ),
           ('diagnose', {'action': 'stats'}, 'stats', {}),
+          ('diagnose', {'action': 'quality'}, 'quality', {}),
+          (
+            'diagnose',
+            {
+              'action': 'quality',
+              'tier': 'high',
+              'adaptive': false,
+              'maxPixelRatio': 2,
+              'targetFrameRate': 60,
+              'load': 0,
+            },
+            'quality',
+            {
+              'tier': 'high',
+              'adaptive': false,
+              'maxPixelRatio': 2,
+              'targetFrameRate': 60,
+              'load': 0,
+            },
+          ),
           ('diagnose', {'action': 'memory'}, 'memory', {}),
           ('diagnose', {'action': 'audit'}, 'audit', {}),
           (

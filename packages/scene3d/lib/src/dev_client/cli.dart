@@ -494,11 +494,59 @@ List<Command<int>> _commands(DevCli cli) => [
     cli,
     'stats',
     _observe,
-    'The last rendered frame, per view and pass, and CPU frame time.',
+    'The last rendered frame, per view and pass, the frame rate and CPU '
+        'frame time.',
     (c) async {
       c.expectAtMost(0);
       return c.finish(await c.client.stats());
     },
+  ),
+  _Simple(
+    cli,
+    'quality',
+    _observe,
+    'The quality tier, adaptive scaling and frame rate, and sets what is '
+        'given.',
+    (c) async {
+      c.expectAtMost(0);
+      final args = c.argResults!;
+      return c.finish(
+        await c.client.quality(
+          tier: c.option('tier'),
+          adaptive: args.wasParsed('adaptive') ? args.flag('adaptive') : null,
+          maxPixelRatio: c.doubleOption('max-pixel-ratio'),
+          targetFrameRate: c.doubleOption('target'),
+          load: c.doubleOption('load'),
+        ),
+      );
+    },
+    options: (parser) => parser
+      ..addOption(
+        'tier',
+        allowed: ['low', 'medium', 'high', 'auto'],
+        help: 'auto is the platform default.',
+      )
+      ..addFlag(
+        'adaptive',
+        help: 'Let the scene step its own quality from frame times.',
+      )
+      ..addOption(
+        'max-pixel-ratio',
+        valueHelp: 'ratio',
+        help: 'Cap on the display pixel ratio. 0 removes it.',
+      )
+      ..addOption(
+        'target',
+        valueHelp: 'fps',
+        help: 'Frames per second adaptive scaling holds to.',
+      )
+      ..addOption(
+        'load',
+        valueHelp: 'ms',
+        help:
+            'Test hook. Synthetic CPU work added to every frame. 0 removes '
+            'it.',
+      ),
   ),
   _Simple(
     cli,

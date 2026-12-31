@@ -532,12 +532,14 @@ final List<_Tool> _tools = [
   _Tool(
     'diagnose',
     'What the renderer is doing. stats is the last frame per view and '
-        'pass, memory is what stays on the GPU, audit finds flickering '
-        'surfaces and inside out meshes, and debug_view lists the surface '
-        'debug views or shows one.',
+        'pass with the frame rate, quality reads or sets the quality tier '
+        'and adaptive scaling, memory is what stays on the GPU, audit finds '
+        'flickering surfaces and inside out meshes, and debug_view lists the '
+        'surface debug views or shows one.',
     {
       'action': _string('What to read.', [
         'stats',
+        'quality',
         'memory',
         'audit',
         'debug_view',
@@ -555,17 +557,49 @@ final List<_Tool> _tools = [
       'id': _string(
         'For debug_view. The view to show, or none for the lit result.',
       ),
+      'tier': _string('For quality. auto is the platform default.', [
+        'low',
+        'medium',
+        'high',
+        'auto',
+      ]),
+      'adaptive': _boolean(
+        'For quality. Let the scene step its own quality from frame times.',
+      ),
+      'maxPixelRatio': _number(
+        'For quality. Cap on the display pixel ratio, 0 to remove it.',
+      ),
+      'targetFrameRate': _number(
+        'For quality. Frames per second adaptive scaling holds to.',
+      ),
+      'load': _number(
+        'For quality. Test hook, milliseconds of synthetic CPU work added to '
+        'every frame, 0 to remove it.',
+      ),
     },
     required: ['action'],
     (client, args) async {
       switch (args.choice('action', const [
         'stats',
+        'quality',
         'memory',
         'audit',
         'debug_view',
       ])) {
         case 'stats':
           return _result(await client.stats());
+        case 'quality':
+          return _result(
+            await client.quality(
+              tier: args.string('tier'),
+              adaptive: args.raw('adaptive') == null
+                  ? null
+                  : args.flag('adaptive'),
+              maxPixelRatio: args.number('maxPixelRatio'),
+              targetFrameRate: args.number('targetFrameRate'),
+              load: args.number('load'),
+            ),
+          );
         case 'memory':
           return _result(await client.memory());
         case 'audit':

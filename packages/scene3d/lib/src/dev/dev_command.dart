@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:scene_core/src/base/foundation.dart';
 
+import 'dev_build.dart';
 import 'dev_error.dart';
 import 'dev_service.dart';
 
@@ -91,7 +92,7 @@ typedef SceneDevCommandHandler =
     FutureOr<Object?> Function(Map<String, Object?> args);
 
 /// A named action an app exposes to command line tools and coding agents
-/// attached to its debug build.
+/// attached to it.
 ///
 /// Use commands for what a tool cannot reach through the scene graph, such
 /// as jumping to a named moment, granting an item, or reading game state.
@@ -146,22 +147,24 @@ class SceneDevCommand {
   };
 }
 
-/// Switches the debug-only tooling service.
+/// Switches the tooling service.
 /// {@category Debugging and profiling}
 abstract final class SceneDevTools {
-  /// Whether debug builds register the service that command line tools and
+  /// Whether the app registers the service that command line tools and
   /// coding agents observe and drive the app through.
   ///
-  /// Set false before the first scene is created to keep it off. Release
-  /// and profile builds never carry the service.
+  /// Set false before the first scene is created to keep it off. A profile
+  /// build carries the service only when built with
+  /// `--dart-define=flutter_scene.dev_service=true`, and a release build
+  /// never does.
   static bool get enabled => SceneDevService.enabled;
   static set enabled(bool value) => SceneDevService.enabled = value;
 }
 
-/// The commands an app has exposed to tools attached to its debug build.
+/// The commands an app has exposed to tools attached to it.
 ///
-/// Debug builds only. In profile and release builds [register] stores
-/// nothing, so registration can stay in shipping code.
+/// [register] stores nothing in a build without the service (see
+/// [SceneDevTools.enabled]), so registration can stay in shipping code.
 /// {@category Debugging and profiling}
 abstract final class SceneDevCommands {
   static final Map<String, SceneDevCommand> _commands = {};
@@ -173,7 +176,7 @@ abstract final class SceneDevCommands {
   /// Throws an [ArgumentError] when the name is malformed or belongs to a
   /// built-in method.
   static void register(SceneDevCommand command) {
-    if (!kDebugMode) return;
+    if (!kSceneDevService) return;
     final name = command.name;
     if (!_name.hasMatch(name)) {
       throw ArgumentError.value(

@@ -8,6 +8,7 @@ import 'package:scene_core/src/base/listenable.dart';
 import 'package:scene_core/src/base/host.dart';
 import 'package:scene_core/src/base/assets.dart';
 import 'package:scene3d/src/hot_reload/hot_reload_coordinator.dart';
+import 'package:scene3d/src/dev/dev_build.dart';
 import 'package:scene3d/src/dev/dev_clock.dart';
 import 'package:scene3d/src/dev/dev_service.dart';
 import 'package:scene3d/src/coplanar_overlaps.dart'
@@ -385,7 +386,7 @@ base class Scene implements SceneGraph {
     _liveScenes.add(this);
     renderScene.onSceneMutated = _onSceneMutated;
     root.registerAsRoot(this);
-    if (kDebugMode) SceneDevService.ensureRegistered();
+    if (kSceneDevService) SceneDevService.ensureRegistered();
   }
 
   // Scenes to repair when the browser restores the graphics context.
@@ -395,10 +396,15 @@ base class Scene implements SceneGraph {
   @internal
   static List<Scene> get liveScenes => _liveScenes.all;
 
-  /// Pauses, scales and steps this scene's implicit ticks. Debug builds
-  /// only.
+  /// Pauses, scales and steps this scene's implicit ticks, in builds that
+  /// carry the dev service.
   @internal
   late final SceneDevClock devClock = SceneDevClock();
+
+  /// CPU time burned in each frame, in builds that carry the dev service. A
+  /// test hook that makes this device look slow to the adaptive controller.
+  @internal
+  Duration devFrameLoad = Duration.zero;
 
   static LiveObjects<Scene> _watchGraphicsContext() {
     final scenes = LiveObjects<Scene>();
@@ -2552,45 +2558,64 @@ base class Scene implements SceneGraph {
   /// {@category Rendering}
   final RenderQualitySettings renderQuality = RenderQualitySettings();
 
-  late final AdaptiveQualityController _adaptiveQuality =
-      AdaptiveQualityController(renderQuality);
   // The adaptive steps the last rendered field offered.
   int _irradianceAdaptiveSteps = 0;
-  final Stopwatch _frameClock = Stopwatch();
+  final Stopwatch _frameClock = Stopwatch()..start();
+  // When the last measured frame rendered, or null when the next one has
+  // nothing to measure from.
+  int? _lastFrameMicros;
+  int _warmUpsRunning = 0;
 
-  /// The quality tier in effect: [RenderQualitySettings.tier] (or the
-  /// platform default), lowered by any steps the adaptive controller took.
+  /// Replaces the clock frame periods are measured with, for tests.
+  @visibleForTesting
+  int Function()? debugFrameMicros;
+
+  /// The quality tier in effect, [RenderQualitySettings.effectiveTier].
   /// {@category Rendering}
   RenderQualityTier get effectiveRenderQualityTier =>
-      _adaptiveQuality.effectiveTier(
-        renderQuality.tier ?? RenderQualitySettings.platformDefaultTier,
-      );
+      renderQuality.effectiveTier;
 
   /// The multiplier the adaptive controller currently applies on top of
   /// [renderScale]; 1.0 unless [RenderQualitySettings.adaptive] has stepped
   /// it down.
   /// {@category Rendering}
-  double get adaptiveRenderScale =>
-      renderQuality.adaptive ? _adaptiveQuality.scale : 1.0;
+  double get adaptiveRenderScale => renderQuality.renderScale;
 
   // Feeds the adaptive controller one frame period, measured between
   // consecutive frames on this thread (a GPU-bound frame stalls it too).
   void _tickAdaptiveQuality() {
     final giSteps = _irradianceAdaptiveSteps;
     _irradianceAdaptiveSteps = 0;
-    if (!renderQuality.adaptive) {
-      _adaptiveQuality.reset();
-      _frameClock.reset();
+    // Compiling pipelines, and frames a tool holds or steps, say nothing
+    // about what the scene costs.
+    if (_warmUpsRunning > 0 || (kSceneDevService && devClock.isHeld)) {
+      discardFrameTiming();
       return;
     }
-    if (!_frameClock.isRunning) {
-      _frameClock.start();
-      return;
-    }
-    final seconds = _frameClock.elapsedMicroseconds / 1e6;
-    _frameClock.reset();
-    _frameClock.start();
-    _adaptiveQuality.update(seconds, globalIlluminationSteps: giSteps);
+    final now = debugFrameMicros?.call() ?? _frameClock.elapsedMicroseconds;
+    final last = _lastFrameMicros;
+    _lastFrameMicros = now;
+    renderQuality.frameRendered(
+      last == null ? null : (now - last) / 1e6,
+      globalIlluminationSteps: giSteps,
+    );
+  }
+
+  /// Runs the frame timing a rendered frame runs, for tests without a GPU.
+  @visibleForTesting
+  void debugFrameRendered() => _tickAdaptiveQuality();
+
+  /// Leaves the time until the next frame out of the adaptive controller's
+  /// measurement, for a view that stopped drawing on purpose.
+  @internal
+  void breakFrameTiming() => _lastFrameMicros = null;
+
+  /// Drops the adaptive controller's current window, and with [skipNext]
+  /// leaves one more out while the app settles.
+  @internal
+  void discardFrameTiming({bool skipNext = false}) {
+    breakFrameTiming();
+    renderQuality.discardWindow(skipNext: skipNext);
   }
 
   /// Temporal anti-aliasing settings. Active when [antiAliasingMode] is
@@ -2917,6 +2942,42 @@ base class Scene implements SceneGraph {
   int? _lastTickMillis;
   double _lastTickSeconds = 0.0;
 
+  /// The multiplier on scene time, 1.0 by default. Below 1 plays in slow
+  /// motion and 0 freezes, as for a hit stop.
+  ///
+  /// It scales the implicit tick a render runs, so animation, physics,
+  /// particles, components, shader time and `SceneView.onTick`'s delta all
+  /// follow. An explicit [update] advances by exactly what it is given. Real
+  /// time keeps passing in a frozen scene, so code that ends the freeze
+  /// needs its own clock.
+  /// {@category Rendering}
+  double get timeScale => _timeScale;
+  double _timeScale = 1.0;
+  set timeScale(double value) {
+    if (!(value >= 0) || !value.isFinite) {
+      throw ArgumentError.value(
+        value,
+        'timeScale',
+        'Must be finite and 0 or more',
+      );
+    }
+    _timeScale = value;
+  }
+
+  /// The longest step, in seconds, an implicit tick takes, before
+  /// [timeScale]. A longer gap between frames loses the rest, so a hitch does
+  /// not throw everything forward. Defaults to 0.25. An explicit [update] is
+  /// not limited.
+  /// {@category Rendering}
+  double get maxTickDelta => _maxTickDelta;
+  double _maxTickDelta = 0.25;
+  set maxTickDelta(double value) {
+    if (!(value > 0)) {
+      throw ArgumentError.value(value, 'maxTickDelta', 'Must be above 0');
+    }
+    _maxTickDelta = value;
+  }
+
   // Unconsumed wall-clock time carried between frames so the fixed-step
   // physics driver can take an integer number of steps per frame.
   double _physicsAccumulator = 0;
@@ -3041,7 +3102,8 @@ base class Scene implements SceneGraph {
   /// and animation players, and refreshes the flat render layer.
   ///
   /// Calling this is optional. A caller that only calls [render] gets an
-  /// implicit tick with a wall-clock delta. Call [update] explicitly to
+  /// implicit tick with a wall-clock delta, held to [maxTickDelta] and
+  /// multiplied by [timeScale]. Call [update] explicitly to
   /// drive the scene with a fixed or supplied timestep, then call
   /// [render]; the render then skips its implicit tick.
   void update(double deltaSeconds) {
@@ -3163,6 +3225,29 @@ base class Scene implements SceneGraph {
     void Function(WarmUpProgress progress)? onProgress,
   }) async {
     _checkNotDisposed('warmUp');
+    _warmUpsRunning++;
+    try {
+      await _runWarmUp(
+        views,
+        includeOffscreen: includeOffscreen,
+        sliceBudget: sliceBudget,
+        allShadingTiers: allShadingTiers,
+        extraNodes: extraNodes,
+        onProgress: onProgress,
+      );
+    } finally {
+      _warmUpsRunning--;
+    }
+  }
+
+  Future<void> _runWarmUp(
+    List<RenderView> views, {
+    required bool includeOffscreen,
+    required Duration? sliceBudget,
+    required bool allShadingTiers,
+    required List<Node> extraNodes,
+    required void Function(WarmUpProgress progress)? onProgress,
+  }) async {
     await initializeStaticResources();
     if (views.isEmpty || _disposed) {
       onProgress?.call(const WarmUpProgress(prepared: 0, total: 0, done: true));
@@ -3452,6 +3537,7 @@ base class Scene implements SceneGraph {
     // Warm-up frames render the views they are given, not the scene's own.
     if (!_inWarmUp && views.isNotEmpty) _lastRenderedViews = views;
     if (!isReadyToRender) {
+      discardFrameTiming();
       debugPrint('Flutter Scene is not ready to render. Skipping frame.');
       debugPrint(
         'You may wait on the Future returned by Scene.initializeStaticResources() before rendering.',
@@ -3480,8 +3566,7 @@ base class Scene implements SceneGraph {
     // position, before the environment, sky bake, and sun light are read.
     _applyEnvironmentVolumes(views.first.camera);
 
-    final dpr =
-        pixelRatio ?? (isSceneHostInstalled ? sceneHost.devicePixelRatio : 1.0);
+    final dpr = pixelRatio ?? defaultPixelRatio;
 
     final environmentMap = _resolveFrameEnvironment();
 
@@ -3522,6 +3607,7 @@ base class Scene implements SceneGraph {
         _awaitingStageInterfaces ||
         _awaitingShaderChunks ||
         _awaitingAreaLightTables) {
+      discardFrameTiming();
       _repaintWhenLoaded(Material.areaLightTablesLoad);
       _repaintWhenLoaded(physicalMaterialResourcesLoad);
       _repaintWhenLoaded(physicalShaderChunksLoad);
@@ -3730,12 +3816,49 @@ base class Scene implements SceneGraph {
     _repaintRequested.notify();
   }
 
+  /// The pixel ratio a render given none draws at, the host's own held to
+  /// [RenderQualitySettings.maxPixelRatio].
+  @internal
+  double get defaultPixelRatio => renderQuality.capPixelRatio(
+    isSceneHostInstalled ? sceneHost.devicePixelRatio : 1.0,
+  );
+
   /// Runs the per-frame tick a render runs, for tests without a GPU.
   @visibleForTesting
   void debugTickFrame() => _tickFrame();
 
+  /// The delta an implicit tick advances by after [wallDelta] seconds of wall
+  /// time, for code that runs ahead of the tick in the same frame.
+  @internal
+  double tickDeltaFor(double wallDelta) {
+    final delta = _limitTickDelta(wallDelta);
+    return (kSceneDevService ? devClock.peekFrameDelta(delta) : delta) *
+        _timeScale;
+  }
+
+  // A clock set back would give a negative delta.
+  double _limitTickDelta(double wallDelta) =>
+      math.max(0.0, math.min(wallDelta, _maxTickDelta));
+
+  /// Starts the implicit tick's clock afresh, so time spent not drawing does
+  /// not count toward the next tick.
+  @internal
+  void restartTickClock() {
+    if (_lastTickMillis == null) return;
+    _lastTickMillis = DateTime.now().millisecondsSinceEpoch;
+  }
+
+  // Spins rather than sleeps, since a sleeping thread would not hold the
+  // frame up on the web.
+  void _burnDevFrameLoad() {
+    if (devFrameLoad <= Duration.zero || _inWarmUp) return;
+    final watch = Stopwatch()..start();
+    while (watch.elapsed < devFrameLoad) {}
+  }
+
   // Ticks the scene once for this frame unless update() already did.
   void _tickFrame() {
+    if (kSceneDevService) _burnDevFrameLoad();
     // Advance the scene once per frame (not once per view): tick components
     // and animations and refresh the flat render list before the passes
     // iterate it. Skipped when update() already ran the tick this frame.
@@ -3743,7 +3866,11 @@ base class Scene implements SceneGraph {
       final nowMillis = DateTime.now().millisecondsSinceEpoch;
       final lastMillis = _lastTickMillis ?? nowMillis;
       final wallDelta = (nowMillis - lastMillis) / 1000.0;
-      _tick(kDebugMode ? devClock.takeFrameDelta(wallDelta) : wallDelta);
+      final limited = _limitTickDelta(wallDelta);
+      final delta =
+          (kSceneDevService ? devClock.takeFrameDelta(limited) : limited) *
+          _timeScale;
+      _tick(delta);
     }
     _tickedThisFrame = false;
   }
@@ -3778,6 +3905,7 @@ base class Scene implements SceneGraph {
     if (!pacingFrame) {
       _svgfRenderFrame++;
       _tickAdaptiveQuality();
+      if (!_inWarmUp) renderStats.activeFrame?.drewScene = true;
     }
 
     // Rebuild the spatial culling structure once if the pre-pass changed the
@@ -4232,6 +4360,7 @@ base class Scene implements SceneGraph {
   ) {
     renderScene.recordRenderedViews(views);
     if (!isReadyToRender) {
+      discardFrameTiming();
       debugPrint('Flutter Scene is not ready to render. Skipping frame.');
       return FrameCompletion.skipped();
     }
@@ -4256,6 +4385,7 @@ base class Scene implements SceneGraph {
         _awaitingStageInterfaces ||
         _awaitingShaderChunks ||
         _awaitingAreaLightTables) {
+      discardFrameTiming();
       _repaintWhenLoaded(physicalMaterialResourcesLoad);
       _repaintWhenLoaded(physicalShaderChunksLoad);
       _repaintWhenLoaded(OnDemandShaderBundle.pendingLoad);
@@ -7070,9 +7200,7 @@ base class Scene implements SceneGraph {
       ),
       probeCount: _irradianceField.layout!.probeCount,
       solving: solve,
-      adaptiveSteps: renderQuality.adaptive
-          ? _adaptiveQuality.globalIlluminationSteps
-          : 0,
+      adaptiveSteps: renderQuality.globalIlluminationSteps,
     );
     _irradianceAdaptiveSteps = quality.adaptiveSteps;
     _irradianceField.probeUpdateBudget = quality.probeUpdateBudget;
