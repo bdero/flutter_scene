@@ -133,6 +133,8 @@ To load your own model, drop it under `assets/` and use its path. The build conv
 scene.add(await loadScene('assets/level.glb'));
 ```
 
+To start from a complete game instead, run `dart run flutter_scene:init --template stacker` (or `runner`, or `arena`). Each has its own drawn, animated interface and three quality tiers that scale it from a weak GPU to a strong one.
+
 [Your first scene](https://fscene.dev/getting-started/your-first-scene/) goes on from here, and the [guides](https://fscene.dev/guides/) cover each part of the engine with live demos.
 
 ## Built for Flutter
@@ -148,6 +150,8 @@ The [Flutter Scene Editor](https://fscene.dev/editor/) is a desktop app for buil
 <p align="center"><picture><source type="image/avif" srcset="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/readme/editor.avif"><img alt="Lighting a street scene in the Flutter Scene Editor" src="https://raw.githubusercontent.com/bdero/flutter_scene_media/main/readme/editor.webp" width="100%"></picture></p>
 
 The package also ships skills that teach coding assistants to write good Scene code. `init` offers to install them, and `dart run flutter_scene:skills` updates them.
+
+`dart run flutter_scene:dev` lets a script or an agent see a running app and drive it. It captures frames, reads and edits the live scene, steps time, sends input and forces a quality tier, from the command line or as MCP tools. See [dev_tools.md](https://github.com/bdero/flutter_scene/blob/master/doc/dev_tools.md).
 
 ## Packages
 
@@ -250,6 +254,9 @@ fl_dart_project_set_enable_flutter_gpu(project, TRUE);
 - Screen-reader accessibility, exposing scene content through Flutter semantics.
 - Render-target control, split-screen and multi-view layouts, synchronous frame capture as `ui.Image`, and platform textures (video, camera preview) as material inputs.
 - Geometry readback, procedural geometry builders with derivation operations, and a GPU memory report with explicit release.
+- A `ModelViewer` widget that shows one model with no setup, with orbit, hotspots and capture ([model_viewer.md](https://github.com/bdero/flutter_scene/blob/master/doc/model_viewer.md)).
+- Quality tiers and adaptive scaling (`Scene.renderQuality`) that hold a frame rate on weak GPUs and use the headroom on strong ones.
+- Three starter games from `dart run flutter_scene:init --template <name>`, and `dart run flutter_scene:dev` to see and drive a running app.
 - Agent skills that teach coding assistants idiomatic Scene, installed by `dart run flutter_scene:init`.
 
 </details>

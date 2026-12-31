@@ -28,6 +28,22 @@
 * `CanvasPath.getBounds` keeps its result until the path changes.
 * A list holds 32767 overdraw-prevented draws, down from 65535.
 * `DrawList2DComponent` flattens curves and keeps its thinnest strokes a device pixel wide at the display's pixel ratio, and records again when the ratio changes.
+* `Scene.renderQuality` scales to the device more fully. With `adaptive` on and no `tier` set, the governor now moves in both directions, steps in proportion to the overrun, and lowers the tier once render scale reaches `tierStepRenderScale`, so effects go before resolution bottoms out. `changes` notifies when the effective tier or scale moves, `tier.pick(low:, medium:, high:)` reads a per-tier value, `maxPixelRatio` caps a dense display, and `lastDecision` says what it did, and `RenderStats.framesPerSecond` gives the rate over about the last second, starting over when quality changes.
+* Fix adaptive quality reading a `SceneView.maxFrameRate` cap as a permanent overrun, and measuring during warm-up, loading, the first window after a resume and on-demand idle gaps.
+* Adaptive quality decides about once a second on a slow device instead of every 30 frames, treats a run of very slow frames as slow instead of paused, and cannot lower quality during the first two seconds of running or in a window that built a pipeline.
+* Fix translucent strokes drawn one after another in a world `CanvasLayer` not blending where they cross.
+* The final resolve pass uses a plain shader when no grading, LUT, vignette, grain, chromatic aberration or bloom is on, about a third of the cost on a weak GPU with the same output.
+* Fix a `CanvasGradient` stop brighter than 1 wrapping to another hue. It now bakes as full brightness.
+* Fix a `CanvasLayer` under a hidden node still drawing.
+* `Scene.timeScale` slows or stops the scene's own tick, for slow motion and hit stop, and `Scene.maxTickDelta` (0.25 s) bounds one step after a hitch.
+* `SceneView` stops ticking while the app is in the background and resumes without a time jump. `pauseWhenBackgrounded: false` keeps it running.
+* `dart run flutter_scene:dev quality` reads and sets the quality state, and the dev service also runs in a profile build made with `--dart-define=flutter_scene.dev_service=true`.
+* The game kit gains a motion toolkit that runs on scene time. `Ease` has the standard easing curves plus cubic Bezier, steps and combinators, `Spring`, `Spring2`, `Spring3` and `SpringRotation` are exact damped springs set by a response time and damping ratio, `Timeline` sequences callbacks, tweens and staggers and can seek, and `Wiggle`, `damp`, `remap`, `smoothstep` and `pingPong` cover the small things.
+* `CanvasPath.arcTo`, `addArc`, `addOval` and `addCircle` draw exact arcs, for rings and radial shapes.
+* `CanvasPath.addTrimmed` appends the part of a path between two distances, to draw a stroke on, and `addDashed` a dashed copy. `length`, `contourLength`, `pointAt` and `tangentAt` measure a path and follow it.
+* `CanvasPath.addText` and `addGlyph` append a text layout's glyph outlines where `drawText` draws them, to stroke, trim or clip by lettering.
+* `dart run flutter_scene:dev` observes and drives a running debug app from a terminal. It captures frames (`snapshot`, with node boxes and ids under `--annotate`), prints and edits the live scene graph (`tree`, `inspect`, `set`), pauses, scales and steps time, sends taps, drags and keys, waits on conditions, and reads render stats and audits. Every command takes `--json`, and `mcp` serves them as MCP tools. See [dev_tools.md](https://github.com/bdero/flutter_scene/blob/master/doc/dev_tools.md).
+* `SceneDevCommands.register` exposes an app's own commands to those tools, and `SceneDevTools.enabled` turns the debug service off. Release and profile builds carry none of it.
 
 ## 0.25.3
 
@@ -66,25 +82,7 @@
 
 ## 0.25.2
 
-* `Scene.renderQuality` scales to the device more fully. With `adaptive` on and no `tier` set, the governor now moves in both directions, steps in proportion to the overrun, and lowers the tier once render scale reaches `tierStepRenderScale`, so effects go before resolution bottoms out. `changes` notifies when the effective tier or scale moves, `tier.pick(low:, medium:, high:)` reads a per-tier value, `maxPixelRatio` caps a dense display, and `lastDecision` and `RenderStats.framesPerSecond` say what happened.
-* `Scene.renderQuality` scales to the device more fully. With `adaptive` on and no `tier` set, the governor now moves in both directions, steps in proportion to the overrun, and lowers the tier once render scale reaches `tierStepRenderScale`, so effects go before resolution bottoms out. `changes` notifies when the effective tier or scale moves, `tier.pick(low:, medium:, high:)` reads a per-tier value, `maxPixelRatio` caps a dense display, and `lastDecision` says what it did, and `RenderStats.framesPerSecond` gives the rate over about the last second, starting over when quality changes.
-* Fix adaptive quality reading a `SceneView.maxFrameRate` cap as a permanent overrun, and measuring during warm-up, loading, the first window after a resume and on-demand idle gaps.
-* Adaptive quality decides about once a second on a slow device instead of every 30 frames, treats a run of very slow frames as slow instead of paused, and cannot lower quality during the first two seconds of running or in a window that built a pipeline.
-* The final resolve pass costs less while bloom, color grading and the other screen effects are off, since those frames draw with a shader built without them. On a Raspberry Pi 5 it drops from about 9 ms to 3 at 720p.
-* Fix translucent strokes drawn one after another in a world `CanvasLayer` not blending where they cross.
-* The final resolve pass uses a plain shader when no grading, LUT, vignette, grain, chromatic aberration or bloom is on, about a third of the cost on a weak GPU with the same output.
-* Fix a `CanvasGradient` stop brighter than 1 wrapping to another hue. It now bakes as full brightness.
-* Fix a `CanvasLayer` under a hidden node still drawing.
-* `Scene.timeScale` slows or stops the scene's own tick, for slow motion and hit stop, and `Scene.maxTickDelta` (0.25 s) bounds one step after a hitch.
-* `SceneView` stops ticking while the app is in the background and resumes without a time jump. `pauseWhenBackgrounded: false` keeps it running.
-* `dart run flutter_scene:dev quality` reads and sets the quality state, and the dev service also runs in a profile build made with `--dart-define=flutter_scene.dev_service=true`.
-* The game kit gains a motion toolkit that runs on scene time. `Ease` has the standard easing curves plus cubic Bezier, steps and combinators, `Spring`, `Spring2`, `Spring3` and `SpringRotation` are exact damped springs set by a response time and damping ratio, `Timeline` sequences callbacks, tweens and staggers and can seek, and `Wiggle`, `damp`, `remap`, `smoothstep` and `pingPong` cover the small things.
-* `CanvasPath.arcTo`, `addArc`, `addOval` and `addCircle` draw exact arcs, for rings and radial shapes.
-* `CanvasPath.addTrimmed` appends the part of a path between two distances, to draw a stroke on, and `addDashed` a dashed copy. `length`, `contourLength`, `pointAt` and `tangentAt` measure a path and follow it.
-* `CanvasPath.addText` and `addGlyph` append a text layout's glyph outlines where `drawText` draws them, to stroke, trim or clip by lettering.
 * Fix a disposed `Scene` keeping its last frame's lighting, environment maps and render target alive until another scene draws.
-* `dart run flutter_scene:dev` observes and drives a running debug app from a terminal. It captures frames (`snapshot`, with node boxes and ids under `--annotate`), prints and edits the live scene graph (`tree`, `inspect`, `set`), pauses, scales and steps time, sends taps, drags and keys, waits on conditions, and reads render stats and audits. Every command takes `--json`, and `mcp` serves them as MCP tools. See [dev_tools.md](https://github.com/bdero/flutter_scene/blob/master/doc/dev_tools.md).
-* `SceneDevCommands.register` exposes an app's own commands to those tools, and `SceneDevTools.enabled` turns the debug service off. Release and profile builds carry none of it.
 * `TerrainComponent` draws sculptable ground over a sparse grid of `TerrainData` regions, with level of detail, physics colliders, and holes that cut rendering, shadows and collision alike. See [terrain.md](https://github.com/bdero/flutter_scene/blob/master/doc/terrain.md).
 * `TerrainPalette` shades it with up to 32 `TerrainLayer`s of albedo, normal, and occlusion and roughness textures, blended by height, projected from the side on cliffs, and placed by slope until painted.
 * `sculptTerrain`, `paintTerrainLayer` and `paintTerrainHole` edit terrain live with a `TerrainBrush`, and `TerrainFoliageRecipe` grows instanced meshes on a layer around the camera.
