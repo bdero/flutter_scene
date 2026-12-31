@@ -536,6 +536,8 @@ values with `toRect2D()`, `toRRect2D()`, `toEdgeInsets2D()`, `toRgba()`, `toVect
   `drawCircle`, `drawOval`, `drawLine`, `drawCanvasPath` (a `CanvasPath`, built with `moveTo`,
   `lineTo`, `quadraticBezierTo`, `close`), `drawTextureRect`, `drawAtlas`, and `CanvasGradient`
   fills. `drawPath(ui.Path)` exists but reads the path back from its metrics; prefer `CanvasPath`.
+  Overlay layers multisample 4x where the device can. `scene.canvasMultisampling = false` turns
+  that off, and `smoothEdges: true` on `drawCanvasPath` then smooths a path's fill or stroke.
 - `Text2D(layout, {color, anchorX, anchorY})` draws a `TextLayout` (from
   `package:scene_text/scene_text.dart`) crisp at any zoom.
 - `Material2D` runs custom GLSL on any 2D draw (sprite, shape, path, text). It is a `.fmat` whose
