@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene3d/src/camera.dart';
 import 'package:scene3d/src/external_render_target.dart';
 import 'package:scene3d/src/render_view.dart';
 import 'package:scene3d/src/scene.dart';
@@ -83,6 +84,7 @@ class SceneCapture {
     this.framesPerSecond = 60,
     this.subframes = 1,
     this.shutter = 0.5,
+    this.followCameraCuts = false,
     Rgba? backgroundColor,
   }) : assert(width > 0 && height > 0),
        assert(framesPerSecond > 0),
@@ -94,7 +96,8 @@ class SceneCapture {
          backgroundColor: backgroundColor,
        ),
        _restoreAdaptive = scene.renderQuality.adaptive,
-       _restoreScope = view.historyScope {
+       _restoreScope = view.historyScope,
+       _ownCamera = view.camera {
     scene.holdForCapture();
     scene.renderQuality.adaptive = false;
     view
@@ -124,6 +127,14 @@ class SceneCapture {
   /// The fraction of a frame's duration its [subframes] are spread over,
   /// from just above 0 to 1. A half is the look of a film camera.
   final double shutter;
+
+  /// Whether a frame is drawn through the camera the scene has cut to,
+  /// when it has cut to one, in place of [view]'s own. A sequence's camera
+  /// blocks cut the scene's camera, so with this a capture follows them.
+  final bool followCameraCuts;
+
+  // The camera the view was given, drawn through where no cut is in force.
+  final Camera _ownCamera;
 
   final ExternalRenderTarget _target;
   int _frame = 0;
@@ -215,6 +226,7 @@ class SceneCapture {
     scene.renderQuality.adaptive = _restoreAdaptive;
     scene.releaseCaptureHold();
     view.historyScope = _restoreScope;
+    view.camera = _ownCamera;
     scene.discardViewHistory(_history);
     if (identical(view.externalTarget, _target)) view.externalTarget = null;
     gpu.gpuHost.releaseTexture(_target.color);
@@ -226,6 +238,9 @@ class SceneCapture {
       RenderViewGroup([view]),
     ];
     scene.update(step);
+    if (followCameraCuts) {
+      view.camera = scene.renderScene.cameraOverride ?? _ownCamera;
+    }
     var completion = scene.renderViewsToTargets(groups);
     // A frame is skipped while a shader it needs is still loading. Wait for
     // the load and draw the same instant again.

@@ -685,8 +685,36 @@ Animation (`Animation`, `AnimationClip`, `AnimationMask`, `AnimationPlayer`,
 - Authored clips in a `.fscene` count time in whole frames on a per-clip `FrameRate` (default 60
   a second). That is an authoring grid, not a playback rate; `playbackTime` and `seek` stay in
   seconds.
+- Two animation sources that drive the same node are blended by the scene, not left to whichever
+  ran last. `layer` (0) and `weight` (1) on `AnimationPlayerComponent` and
+  `AnimationStateMachineComponent` set how: one layer shares a property by weight, and a higher
+  layer takes it over by its own weight.
+- `SequenceDirectorComponent` plays a scene's sequence resources, timelines of keys, clip blocks,
+  nested sequences, camera cuts and markers on the nodes their roles are bound to. `play(name,
+  {fadeDuration, roles})` (`roles` binds a role to another `Node` for that play), `pause()`,
+  `resume()`, `seek(seconds)`, `seekFrame(frame)`, `skipTo(seconds)`, `skipToEnd()`,
+  `stop({fadeDuration})`, `bindRole(role, node)`, `setBool`/`setNumber`/`fire` for branch
+  markers, `current`, `time`, `frame`, `playing`, `heldAt`, `events` (a stream of `SequenceEvent`
+  with `kind` = `marker` | `hold` | `finished`, `name`, `payload`, `time`), `endBehavior`
+  (`SequenceEndBehavior.hold` | `release` | `loop`), `bindingDiagnostics`. It sits on layer 100,
+  above players and state machines, so a fade hands nodes over and back. A hold marker stops the
+  playhead until `resume()`. `seek` fires no marker; `skipTo` fires what it passes.
+- A component that implements `SequenceTimeDriven` (`evaluateSequenceTime(seconds, weight)`) can be
+  placed on a sequence's timeline as a component block. What it shows must follow from the time
+  alone.
 - Declarative: `SceneModel(assetPath, animations: [SceneAnimationSpec(name, {playing = true, loop =
   true, weight = 1.0, speed = 1.0})])`. Note `SceneModel` loads via the runtime glTF path.
+
+Capture (`SceneCapture`, `CapturedFrame`): `SceneCapture(scene, view: RenderView(camera: camera),
+width:, height:, framesPerSecond = 60, subframes = 1, shutter = 0.5, followCameraCuts = false)`
+renders a scene frame by frame on a fixed step and reads each frame back, the same pixels every
+run. `await capture.prepare()`, then `await capture.next()` for each `CapturedFrame` (`index`,
+`width`, `height`, `rgba` as premultiplied 8-bit RGBA), `skip(frames)` to run forward without
+drawing, and always `dispose()`. It owns the scene's clock from construction to dispose, so call
+nothing else that ticks the scene meanwhile; a `SceneView` of the same scene holds its last image.
+`subframes` above 1 averages renders across the `shutter` fraction of a frame for motion blur.
+`Scene.elapsedSeconds` is the scene's own clock (the sum of its ticks), which shader time and the
+other time-driven effects follow. Await `Scene.preload()` before a capture.
 
 The engine-agnostic scene-document core is a separate package `scene` (0.2.0), re-exported through
 `package:flutter_scene/fscene.dart`. `flutter_scene_importer` and `flutter_gpu_shim` no longer exist
