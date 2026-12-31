@@ -237,6 +237,9 @@ class World {
   /// The logical size of the view, which decides how the cairn is framed.
   Size viewSize = const Size(1280, 800);
 
+  /// Pixels of the screen to a logical one.
+  double pixelRatio = 1;
+
   /// Leaves out shake, sway, slow motion and the closing orbit.
   bool reducedMotion = false;
 
@@ -342,11 +345,20 @@ class World {
     isLight: false,
     detail: 2,
   );
+  // What is drawn by hand over the view, in pixels from the middle of it. An
+  // overlay has the sharpest edges and costs a pass of its own even for the
+  // one mark in the corner, so the printed look draws it in the scene, right
+  // in front of the camera.
   final Node _hands = Node(name: 'Interface');
+  late final _Layer _nearHands = _Layer(
+    'NearInterface',
+    (list) => _drawHands(list..curveScale = min(pixelRatio, look.pixelRatio)),
+  );
 
   late final List<_Layer> _layers = [
     _starLayer, _sky, _air, _water, _shade, _seam, _face, _spray, _gauge, //
-    _titleLayer, _numeralLayer, for (final rig in _menuRigs) ...rig.faces,
+    _titleLayer, _numeralLayer, _nearHands, //
+    for (final rig in _menuRigs) ...rig.faces,
   ];
 
   int _shownSlabs = 0;
@@ -402,7 +414,7 @@ class World {
     scene.addAll([_camera, _stack, _base[2], _reflection, _waterShadow]);
     scene.addAll([_water, _shade, _gauge, _spray, _titleLayer]);
     scene.addAll([for (final rig in _menuRigs) rig.node]);
-    // Over everything, in pixels from the middle of the view.
+    _camera.add(_nearHands);
     scene.add(
       _hands
         ..addComponent(CanvasLayer(followFactor: 0))
@@ -589,7 +601,7 @@ class World {
   // Banks of mist in the hour's own colors, blown across the water. They
   // slow as they pass in front of the cairn, and leave the sky above and the
   // water below in view the whole way.
-  void _drawMist(DrawList2D list) {
+  void _drawMist(DrawList2D list, Tones tones) {
     if (!_isMisty) return;
     final w = viewSize.width, h = viewSize.height, sky = _hour.sky;
     final u = 2 * _mist - 1;
@@ -599,10 +611,22 @@ class World {
       0.36 * (1 - _hour.night),
     );
     for (final (i, (y, tall, wide, lag, color)) in [
-      (-0.13, 0.44, 0.98, 0.1, _ink(sky[3], 1)),
-      (0.05, 0.5, 1.06, -0.05, pink),
-      (0.22, 0.42, 1.0, 0.04, mixInk(_ink(sky[1], 1), _tones.paper, 0.3)),
-      (0.42, 0.3, 0.62, 0.0, mixInk(_ink(sky[1], 1), _tones.paper, 0.16)),
+      (-0.13, 0.44, 0.98, 0.1, tones.seen(_ink(sky[3], 1))),
+      (0.05, 0.5, 1.06, -0.05, tones.seen(pink)),
+      (
+        0.22,
+        0.42,
+        1.0,
+        0.04,
+        tones.seen(mixInk(_ink(sky[1], 1), _tones.paper, 0.3)),
+      ),
+      (
+        0.42,
+        0.3,
+        0.62,
+        0.0,
+        tones.seen(mixInk(_ink(sky[1], 1), _tones.paper, 0.16)),
+      ),
     ].indexed) {
       final along = u + lag * (1 - u * u);
       // The lowest is a short one, over the foot of the cairn.
@@ -610,35 +634,60 @@ class World {
       final x =
           aside + w * 1.32 * (0.22 * along + 0.78 * along * along * along);
       final bob = 5 * sin(_mist * 5 + i * 2);
-      for (final (grow, alpha) in const [
-        (1.13, 0.14), (1.08, 0.2), (1.04, 0.32), (1.0, 1.0), //
-      ]) {
-        list
-          ..save()
-          ..translate(x + lag * w * 0.3, h * (y + (_isTall ? 0.03 : 0)) + bob)
-          ..scale(w * wide * grow, h * tall * grow)
-          ..drawCanvasPath(_banks[i], color.withAlpha(alpha))
-          ..restore();
+      list
+        ..save()
+        ..translate(x + lag * w * 0.3, h * (y + (_isTall ? 0.03 : 0)) + bob)
+        ..scale(w * wide, h * tall);
+      for (final (j, alpha) in const [0.14, 0.2, 0.32].indexed) {
+        list.drawCanvasPath(_wisps[i][j], color.withAlpha(alpha));
       }
+      list
+        ..drawCanvasPath(_banks[i], color)
+        ..restore();
     }
   }
 
-  static final List<CanvasPath> _banks = [for (var i = 0; i < 4; i++) _bank(i)];
+  static final List<CanvasPath> _banks = [
+    for (var i = 0; i < 4; i++) _addBank(CanvasPath(), i, 1),
+  ];
+
+  // The thin edges around each bank, hollow where the bank itself will cover
+  // them so nothing is shaded twice.
+  static final List<List<CanvasPath>> _wisps = [
+    for (var i = 0; i < 4; i++)
+      [
+        for (final grow in const [1.13, 1.08, 1.04])
+          _addBank(
+            _addBank(CanvasPath(fillType: PathFillType2D.evenOdd), i, grow),
+            i,
+            0.97,
+          ),
+      ],
+  ];
 
   // A long cloud, one unit across, puffed along the top and combed out by the
   // wind along the bottom.
-  static CanvasPath _bank(int seed) {
+  static CanvasPath _addBank(CanvasPath path, int seed, double size) {
     const puffs = 7;
     double edge(double x) =>
         0.5 * pow(1 - pow((2 * x).abs(), 5), 1 / 3).toDouble();
-    final path = CanvasPath()..moveTo(-0.5, 0.05);
+    path.moveTo(-0.5 * size, 0.05 * size);
+    void curve(double a, double b, double c, double d, double x, double y) =>
+        path.cubicTo(
+          a * size,
+          b * size,
+          c * size,
+          d * size,
+          x * size,
+          y * size, //
+        );
     var from = Vector2(-0.5, 0.05);
     for (var i = 1; i <= puffs; i++) {
       final x = -0.5 + i / puffs;
       final own = 0.86 + 0.14 * quirk(i + seed * 3, 2.3);
       final to = i == puffs ? Vector2(0.5, 0.05) : Vector2(x, -edge(x) * own);
       final rise = 0.13 + 0.04 * quirk(i + seed, 3.1);
-      path.cubicTo(
+      curve(
         from.x + 0.01,
         from.y - rise - (i == 1 ? 0.22 : 0),
         to.x - 0.03,
@@ -651,7 +700,7 @@ class World {
     for (var i = 1; i <= 4; i++) {
       final x = 0.5 - i / 4;
       final to = i == 4 ? Vector2(-0.5, 0.05) : Vector2(x, edge(x) * 0.8);
-      path.cubicTo(
+      curve(
         from.x - 0.02,
         from.y + (i == 1 ? 0.3 : 0.04),
         to.x + 0.12,
@@ -708,6 +757,9 @@ class World {
     ]) {
       layer.isLight = isPrint;
     }
+    type.isKept = isPrint;
+    _hands.visible = !isPrint;
+    _nearHands.visible = isPrint;
     _waterShadow.visible = !isPrint;
     _air.visible = look.motes > 0;
     for (var i = 0; i < 2; i++) {
@@ -1210,6 +1262,9 @@ class World {
     _titleLayer
       ..position = _word.position
       ..visible = title.isVisible;
+    _nearHands
+      ..position = Vector3(0, 0, -_lens.near - 0.5)
+      ..scale = Vector3.all(height / viewSize.height);
     _numeralLayer
       ..scale = Vector3.all(height / viewSize.height)
       ..visible = numeral.alpha.value > 0.004 && numeral.onPage.value < 0.996;
@@ -1371,15 +1426,16 @@ class World {
   }
 
   void _drawHands(DrawList2D list) {
-    page.draw(list, _tones, viewSize.height);
-    numeral.draw(list, _numeralInk, isPage: true);
+    final tones = look.isPrint ? _tones.inScene(scene.exposure) : _tones;
+    page.draw(list, tones, viewSize.height);
+    numeral.draw(list, tones.seen(_numeralInk), isPage: true);
     final noteSize = min(25.0, viewSize.width * 0.052);
     for (final rig in _menuRigs) {
-      rig.stone.drawNote(list, type, _tones, noteSize);
+      rig.stone.drawNote(list, type, tones, noteSize);
     }
-    prompt.draw(list, _tones);
-    _drawMist(list);
-    corner.draw(list, _tones);
+    prompt.draw(list, tones);
+    _drawMist(list, tones);
+    corner.draw(list, tones);
   }
 
   // --- The menu, built from the cairn's own stones ---
@@ -1798,12 +1854,23 @@ class World {
         final t = (ripple.age - ring * 0.16) / ripple.life, left = 1 - t;
         if (t <= 0 || t >= 1) continue;
         final alpha = ripple.strength * left * left / (1 + ring * 0.7);
-        list.drawCircle(
-          Vector2(ripple.x, ripple.z),
-          ripple.start + ripple.reach * Ease.outCubic(t),
-          Rgba(1.06, 1.03, 1, alpha),
-          strokeWidth: 0.015 + 0.05 * left,
-        );
+        final radius = ripple.start + ripple.reach * Ease.outCubic(t);
+        final width = 0.015 + 0.05 * left;
+        final color = Rgba(1.06, 1.03, 1, alpha);
+        final center = Vector2(ripple.x, ripple.z);
+        if (!look.isPrint) {
+          list.drawCircle(center, radius, color, strokeWidth: width);
+          continue;
+        }
+        list
+          ..save()
+          ..translate(center.x, center.y)
+          ..drawCanvasPath(
+            ringPath(radius, radius, width),
+            color,
+            smoothEdges: true,
+          )
+          ..restore();
       }
     }
   }
@@ -1922,7 +1989,16 @@ class World {
       // A hard line inside two soft ones, which glows even without bloom.
       for (final (width, alpha) in [(0.34, 0.12), (0.17, 0.25), (0.055, 1.0)]) {
         final color = _glow(alpha * left * left, 1.12);
-        list.drawRRect(ring, color, strokeWidth: width * (0.4 + 0.6 * left));
+        final wide = width * (0.4 + 0.6 * left);
+        if (!look.isPrint) {
+          list.drawRRect(ring, color, strokeWidth: wide);
+          continue;
+        }
+        list.drawCanvasPath(
+          boxRingPath(hw + by, hd + by, 0.12 + by * 0.8, wide),
+          color,
+          smoothEdges: true,
+        );
       }
       for (var i = 0; i < look.rays; i++) {
         final angle = 2 * pi * (i + 0.5) / look.rays;
