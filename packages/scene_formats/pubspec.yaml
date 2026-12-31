@@ -1,0 +1,25 @@
+name: scene_formats
+description: Mesh file formats for the Scene engine in pure Dart, OBJ, STL and PLY importers plus STL and USDZ exporters, one library per format.
+version: 0.1.0
+repository: https://github.com/bdero/flutter_scene
+homepage: https://fscene.dev
+topics:
+  - 3d
+  - mesh
+  - gamedev
+platforms:
+  macos:
+  ios:
+  android:
+  windows:
+  linux:
+  web:
+environment:
+  sdk: ^3.10.0
+resolution: workspace
+dependencies:
+  scene3d: ^0.25.2
+  vector_math: ^2.2.0
+dev_dependencies:
+  lints: ^5.1.0
+  test: ^1.25.15
