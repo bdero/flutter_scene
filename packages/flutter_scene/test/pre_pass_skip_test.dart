@@ -14,6 +14,8 @@ import 'package:scene3d/src/pre_pass_epoch.dart';
 import 'package:test/test.dart';
 import 'package:vector_math/vector_math.dart';
 
+import 'support/gpu_available.dart';
+
 /// The scene pre-pass skips subtrees that settled on an earlier frame and
 /// have not changed since (fake materials and geometry, no GPU).
 
@@ -215,6 +217,10 @@ int _visitsOf(Node root) {
 }
 
 void main() {
+  final noGpu = gpuAvailable()
+      ? null
+      : 'Requires a GPU device: --enable-impeller --enable-flutter-gpu.';
+
   setUp(() => Node.debugPrePassSkipping = true);
   tearDown(() => Node.debugPrePassSkipping = true);
 
@@ -1065,18 +1071,8 @@ void main() {
     test('a decal with a loading material is projected once it loads', () {
       bool script() {
         final material = pendingFmat();
-        final DecalNode decal;
-        try {
-          decal = DecalNode(material: material, name: 'decal');
-        } catch (error) {
-          markTestSkipped('the decal box needs a GPU');
-          return true;
-        }
-        decal.project(
-          point: Vector3(1, 2, 3),
-          normal: Vector3(0, 1, 0),
-          size: 2,
-        );
+        final decal = DecalNode(material: material, name: 'decal')
+          ..project(point: Vector3(1, 2, 3), normal: Vector3(0, 1, 0), size: 2);
         final root = Node(name: 'root')..add(decal);
         root.debugMountInto(RenderScene());
         _walk(root, 3);
@@ -1092,16 +1088,10 @@ void main() {
       expect(script(), isTrue, reason: 'the full walk writes the inverse');
       Node.debugPrePassSkipping = true;
       expect(script(), isTrue, reason: 'the skipping walk writes it too');
-    });
+    }, skip: noGpu);
 
     test('a scene skips settled nodes and shows a material once loaded', () {
-      final Scene scene;
-      try {
-        scene = Scene();
-      } catch (error) {
-        markTestSkipped('a Scene needs a GPU');
-        return;
-      }
+      final scene = Scene();
       final material = pendingFmat();
       final loading = _meshNode('loading', _FakeGeometry(), material);
       final still = _meshNode('still', _FakeGeometry(), _FakeMaterial());
@@ -1130,7 +1120,7 @@ void main() {
       expect(tick(), 3, reason: 'the root, the group and the node');
       expect(_itemOf(scene.renderScene, still).renderOrder, 3);
       scene.dispose();
-    });
+    }, skip: noGpu);
 
     test('a node subclass has its pre-pass run every frame', () {
       final custom = _PerFrameNode(name: 'custom');
