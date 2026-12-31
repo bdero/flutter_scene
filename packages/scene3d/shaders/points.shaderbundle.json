@@ -19,6 +19,10 @@
     "type": "fragment",
     "file": "shaders/flutter_scene_points_mask.frag"
   },
+  "SplatsMaskFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_splats_mask.frag"
+  },
   "EyeDomeLightingFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_eye_dome_lighting.frag"

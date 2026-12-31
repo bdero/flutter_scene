@@ -39,6 +39,8 @@ in float splat_index;
 // splat's color (linear RGB) with its final opacity.
 out vec2 v_quad;
 out vec4 v_color;
+// The splat's index, for the mask pass's element ids.
+flat out float v_splat_index;
 
 // The largest footprint half-extent in standard deviations.
 // exp(-0.5 * 3.33^2) is just under 1/255, so the cut is invisible at 8-bit
@@ -66,9 +68,11 @@ void cull() {
   gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
   v_quad = vec2(0.0);
   v_color = vec4(0.0);
+  v_splat_index = 0.0;
 }
 
 void main() {
+  v_splat_index = splat_index;
   float base = splat_index * 4.0;
   vec2 dims = frame_info.params_texture.xy;
   vec4 t0 = fetchTexel(splat_params_texture, base, dims);

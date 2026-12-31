@@ -434,6 +434,7 @@ export 'src/runtime_importer/gltf_resources.dart'
 export 'src/scene_path.dart'
     show BezierPath, CatmullRomPath, PolylinePath, ScenePath, ScenePathFrame;
 export 'src/raycast.dart' show SceneRaycastHit, raycastNode, raycastNodeAll;
+export 'src/render/scene_pick.dart' show ScenePickHit;
 export 'src/resource_group.dart' show ResourceGroup;
 export 'src/scene.dart' show AntiAliasingMode, Scene, SceneGraph;
 export 'src/scene_tick_listener.dart' show SceneTickListener;
