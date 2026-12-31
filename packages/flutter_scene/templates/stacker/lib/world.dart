@@ -7,10 +7,10 @@ import 'package:flutter_scene/kit.dart';
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart';
 
-import 'carving.dart';
 import 'game.dart';
 import 'interface.dart';
 import 'menu.dart';
+import 'title.dart';
 
 /// What each quality tier means for this game, all in one place.
 ///
@@ -290,7 +290,7 @@ class World {
   )..position = Vector3(0, 0, -160);
 
   late final Texture2D _grain = _buildGrain();
-  final List<PhysicallyBasedMaterial> _stones = [];
+
   late final PhysicallyBasedMaterial _stone = _buildStone();
   late final PhysicallyBasedMaterial _baseStone = _buildStone()
     ..setBaseColor(const Color(0xFFB5ADAE).toRgba());
@@ -433,7 +433,7 @@ class World {
       final at = _word.globalTransform.transform3(Vector3(x, 0, 0));
       _ripples.add(_Ripple(at.x, at.z, 0.1, 0.9, 1.2, 0.6));
     };
-    scene.add(_word..addAll([for (final cut in _letters) cut.node]));
+    scene.add(_word..addAll([for (final letter in _letters) letter.node]));
     scene.addAll([for (final offcut in _offcuts) offcut.stone.node]);
   }
 
@@ -462,11 +462,9 @@ class World {
   ];
 
   PhysicallyBasedMaterial _buildStone() {
-    final material = PhysicallyBasedMaterial(baseColorTexture: _grain)
+    return PhysicallyBasedMaterial(baseColorTexture: _grain)
       ..metallicFactor = 0
       ..roughnessFactor = 0.78;
-    _stones.add(material);
-    return material;
   }
 
   /// One mesh for [slabs], each with its place in the cairn. A null center
@@ -1281,9 +1279,7 @@ class World {
 
   // --- The interface ---
 
-  late final TitleStones title = TitleStones([
-    for (final letter in 'Cairn'.split('')) type.letter(letter),
-  ], step: 0.02);
+  late final TitleStones title = TitleStones(type.solid);
   late final Numeral numeral = Numeral(type);
   late final Prompt prompt = Prompt(type);
   late final NotebookPage page = NotebookPage(type);
@@ -1296,11 +1292,13 @@ class World {
   // --- The name, in the cairn's own stone ---
 
   final Node _word = Node(name: 'Word');
-  late final List<_LetterCut> _letters = [
-    for (final stone in title.stones)
-      // A letter fades in and out, and keeps its shadow while it does.
-      _LetterCut(stone, _buildStone()..castsShadowWhenTranslucent = true),
+  late final List<_Letter> _letters = [
+    for (final stone in title.stones) _Letter(stone, _buildStone),
   ];
+
+  // The same glyphs twice, with fewer points for the printed look.
+  late final List<ExtrudedGlyph> _fineGlyphs = title.extrude(tolerance: 0.1);
+  late final List<ExtrudedGlyph> _plainGlyphs = title.extrude(tolerance: 0.4);
   double _em = 1;
 
   // The cairn from its foot up, read from left to right.
@@ -1309,12 +1307,17 @@ class World {
   void _moveTitle(double dt) {
     title.update(dt);
     if (!title.isVisible) return;
-    for (final cut in _letters) {
-      final stone = cut.stone, alpha = saturate(stone.alpha.value);
-      cut.node.visible = alpha > 0.004;
-      if (!cut.node.visible) continue;
-      if (cut.isPrint != look.isPrint) _cutLetter(cut);
-      cut.node
+    final yaw = Matrix3.rotationY(_yaw);
+    for (final (i, letter) in _letters.indexed) {
+      final stone = letter.stone, alpha = saturate(stone.alpha.value);
+      letter.node.visible = alpha > 0.004;
+      if (!letter.node.visible) continue;
+      if (letter.isPrint != look.isPrint) {
+        letter
+          ..isPrint = look.isPrint
+          ..wear((look.isPrint ? _plainGlyphs : _fineGlyphs)[i]);
+      }
+      letter.node
         ..position = Vector3(
           stone.place.x,
           stone.rise,
@@ -1329,57 +1332,38 @@ class World {
               0.07 * quirk(stone.order, 1.7),
             );
       final mode = alpha < 0.996 ? AlphaMode.blend : AlphaMode.opaque;
-      cut.stoneMaterial
-        ..alphaMode = mode
-        ..baseColorFactor = Vector4(1, 1, 1, alpha);
-      final yaw = Matrix3.rotationY(_yaw);
-      for (final (ink, facing) in [
-        (cut.faceInk, Vector3(-0.25, 0.42, 1)),
-        (cut.sideInk, Vector3(-0.2, 1, 0.3)),
+      final color = _stoneColor(_courseOf(stone.order));
+      // The word faces away from the sun, so its face is dressed paler, and its
+      // edges are worn like the slabs' are.
+      for (final (material, shade) in [
+        (letter.face, 1.42), (letter.edge, 1.12), (letter.side, 0.95), //
       ]) {
+        material
+          ..alphaMode = mode
+          ..baseColorFactor = (_shaded(color, shade)..w = alpha);
+      }
+      for (final (ink, facing, shade) in [
+        (letter.faceInk, Vector3(-0.25, 0.42, 1), 0.92),
+        (letter.edgeInk, Vector3(-0.2, 1, 0.3), 1.1),
+        (letter.sideInk, Vector3(-0.2, 1, 0.3), 0.94),
+      ]) {
+        final tone = _inkFacing(yaw.transformed(facing.normalized()));
         ink
           ..alphaMode = mode
-          ..baseColorFactor = (_inkFacing(yaw.transformed(facing.normalized()))
+          ..baseColorFactor = (tone
+            ..multiply(_shaded(color, shade))
             ..w = alpha);
       }
     }
   }
 
-  void _cutLetter(_LetterCut cut) {
-    final faces = GeometryBuilder(deduplicate: false);
-    final isPrint = cut.isPrint = look.isPrint;
-    final sides = isPrint ? GeometryBuilder(deduplicate: false) : faces;
-    final course = _courseOf(cut.stone.order);
-    for (final (i, ring) in cut.stone.rings.indexed) {
-      // The strokes of one letter are stones of nearly one color.
-      final color = _stoneColor(course) * (1 - 0.05 * i);
-      cutStone(
-        isPrint ? thinned(thinned(ring)) : ring,
-        TitleStones.cut,
-        faces: faces,
-        sides: sides,
-        tone: (y, shade) =>
-            _shaded(color, shade * (0.86 + 0.16 * saturate(y / 0.6))),
-        recess: 0.012 * i,
-        grain: 0.8,
-        // The word faces away from the sun, so its face is dressed paler.
-        face: isPrint ? 0.96 : 1.5,
-      );
-    }
-    cut.node.mesh = Mesh.primitives(
-      primitives: [
-        MeshPrimitive(faces.build(), isPrint ? cut.faceInk : cut.stoneMaterial),
-        if (isPrint) MeshPrimitive(sides.build(), cut.sideInk),
-      ],
-    );
-  }
-
   void _drawTitleImage(DrawList2D list) => title.drawReflection(
     list,
     _em,
-    TitleStones.cut.depth / 2 * _em * _sinE / _cosE,
+    TitleStones.depth / 2 * _em * _sinE / _cosE,
     (order) => _ink(_stoneColor(_courseOf(order)), 1),
     _tones.pageInk.withAlpha(0.42),
+    isKept: look.isPrint,
   );
 
   Rgba get _numeralInk {
@@ -2280,15 +2264,47 @@ class World {
   }
 }
 
-/// The node that carries one [LetterStone], and what it is made of.
-class _LetterCut {
-  _LetterCut(this.stone, this.stoneMaterial);
+/// A letter of the title in the scene. Its node stands at the middle of the
+/// letter's foot, for it to lean and fall over from.
+class _Letter {
+  _Letter(this.stone, PhysicallyBasedMaterial Function() buildStone)
+    : face = buildStone()..castsShadowWhenTranslucent = true,
+      edge = buildStone()..castsShadowWhenTranslucent = true,
+      side = buildStone()..castsShadowWhenTranslucent = true {
+    node.add(
+      _solid
+        ..position = Vector3(
+          -stone.foot.x,
+          -stone.foot.y,
+          TitleStones.depth / 2,
+        ),
+    );
+  }
 
   final LetterStone stone;
-  final PhysicallyBasedMaterial stoneMaterial;
-  final UnlitMaterial faceInk = UnlitMaterial(), sideInk = UnlitMaterial();
+
+  // It fades as it comes and goes, and keeps its shadow while it does.
+  final PhysicallyBasedMaterial face, edge, side;
+  final UnlitMaterial faceInk = UnlitMaterial();
+  final UnlitMaterial edgeInk = UnlitMaterial(), sideInk = UnlitMaterial();
+
   final Node node = Node(name: 'Letter')..visible = false;
+  final Node _solid = Node(name: 'Solid');
   bool? isPrint;
+
+  void wear(ExtrudedGlyph glyph) => _solid.mesh = isPrint!
+      ? glyph.mesh(
+          faceInk,
+          bevelMaterial: edgeInk,
+          sideMaterial: sideInk,
+          backMaterial: sideInk,
+        )
+      : glyph.mesh(
+          face,
+          bevelMaterial: edge,
+          sideMaterial: side,
+          backMaterial: side,
+        );
 }
 
 /// A box for the printed look that can turn over. Its six sides share one mesh
