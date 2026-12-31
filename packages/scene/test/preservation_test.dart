@@ -163,6 +163,27 @@ void main() {
     expect(writeFscene(readFscene(written)), written);
   });
 
+  test('an edit replaces a stored relative reflection thickness', () {
+    final doc = SceneDocument();
+    final env = doc.allocator.mint();
+    doc.resources[env] = EnvironmentResource(
+      env,
+      effects: EnvironmentEffectsSpec(
+        screenSpaceReflectionsRelativeThickness: 0.01,
+      ),
+    );
+    EnvironmentEffectsSpec effects(SceneDocument document) =>
+        (document.resources[env]! as EnvironmentResource).effects;
+
+    final reread = readFscene(writeFscene(doc));
+    expect(effects(reread).screenSpaceReflectionsRelativeThickness, 0.01);
+    expect(effects(reread).unknownInGroups, isEmpty);
+
+    effects(reread).screenSpaceReflectionsRelativeThickness = 0.05;
+    final edited = readFscene(writeFscene(reread));
+    expect(effects(edited).screenSpaceReflectionsRelativeThickness, 0.05);
+  });
+
   test('an unknown property value tag loads instead of failing', () {
     final doc = SceneDocument();
     final node = doc.allocator.mint();

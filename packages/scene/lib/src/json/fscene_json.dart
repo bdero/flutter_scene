@@ -1075,7 +1075,7 @@ Map<String, dynamic> _encodeEnvironmentEffects(EnvironmentEffectsSpec e) {
       'maxDistance': e.screenSpaceReflectionsMaxDistance,
     if (e.screenSpaceReflectionsThickness != 0.46)
       'thickness': e.screenSpaceReflectionsThickness,
-    if (e.screenSpaceReflectionsRelativeThickness != 0.025)
+    if (e.screenSpaceReflectionsRelativeThickness != 0.02)
       'relativeThickness': e.screenSpaceReflectionsRelativeThickness,
     if (e.screenSpaceReflectionsStride != 9.0)
       'stride': e.screenSpaceReflectionsStride,
@@ -2019,6 +2019,7 @@ const Map<String, Set<String>> _effectGroupKeys = {
     'intensity',
     'maxDistance',
     'maxSteps',
+    'relativeThickness',
     'resolutionScale',
     'stride',
     'thickness',
@@ -2162,7 +2163,7 @@ EnvironmentEffectsSpec _decodeEnvironmentEffects(Object? value) {
     screenSpaceReflectionsMaxDistance: _d(ssr['maxDistance'] ?? 24.4),
     screenSpaceReflectionsThickness: _d(ssr['thickness'] ?? 0.46),
     screenSpaceReflectionsRelativeThickness: _d(
-      ssr['relativeThickness'] ?? 0.025,
+      ssr['relativeThickness'] ?? 0.02,
     ),
     screenSpaceReflectionsStride: _d(ssr['stride'] ?? 9.0),
     screenSpaceReflectionsMaxSteps: (ssr['maxSteps'] as num?)?.toInt() ?? 90,
