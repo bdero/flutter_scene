@@ -258,15 +258,17 @@ class _GlbExport {
     return _bufferViews.length - 1;
   }
 
-  // Accessors written with `share`, by a hash of their content, so channels
-  // that repeat a timeline or a curve point at one copy.
-  final Map<int, List<(int, int, Uint8List)>> _sharedAccessors = {};
+  // Accessors written with a `share` group, by a hash of their content, so
+  // channels that repeat a timeline or a curve point at one copy. Groups
+  // keep an input and an output with the same bytes apart, since one
+  // accessor may not serve as both.
+  final Map<(String, int), List<(int, int, Uint8List)>> _sharedAccessors = {};
 
   int _floatAccessor(
     Float32List values,
     int components, {
     bool bounds = false,
-    bool share = false,
+    String? share,
     int? target,
   }) {
     final bytes = Uint8List(values.length * 4);
@@ -275,13 +277,13 @@ class _GlbExport {
       data.setFloat32(i * 4, values[i], Endian.little);
     }
     List<(int, int, Uint8List)>? bucket;
-    if (share) {
+    if (share != null) {
       // Small multiplier, so the product stays exact in the web's integers.
       var hash = bytes.length;
       for (final byte in bytes) {
         hash = ((hash * 31) ^ byte) & 0x3fffffff;
       }
-      bucket = _sharedAccessors.putIfAbsent(hash, () => []);
+      bucket = _sharedAccessors.putIfAbsent((share, hash), () => []);
       for (final (index, width, existing) in bucket) {
         if (width == components && _sameBytes(existing, bytes)) return index;
       }
@@ -1298,14 +1300,14 @@ class _GlbExport {
         times.length,
       );
       samplers.add({
-        'input': _floatAccessor(times, 1, bounds: true, share: true),
+        'input': _floatAccessor(times, 1, bounds: true, share: 'input'),
         'output': unsignedBytes
             ? _integerAccessor(
                 [for (final v in output) v >= 0.5 ? 1 : 0],
                 1,
                 _kUnsignedByte,
               )
-            : _floatAccessor(output, count, share: true),
+            : _floatAccessor(output, count, share: 'output'),
         if (interpolation != AnimationInterpolation.linear)
           'interpolation': _interpolationName(interpolation),
       });

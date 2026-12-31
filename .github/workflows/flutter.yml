@@ -116,6 +116,7 @@ jobs:
           - { package: packages/flutter_scene_xr, os: ubuntu-latest }
           - { package: packages/flutter_scene_svg, os: ubuntu-latest }
           - { package: packages/scene_text, os: ubuntu-latest }
+          - { package: packages/scene_formats, os: ubuntu-latest }
     steps:
       - uses: actions/checkout@v7
       # The SDK cache turns over daily, so runs stay on a recent master.
@@ -137,9 +138,10 @@ jobs:
       # loads. The hook runner and the generated tree both check their inputs
       # by content, and a stale restore only rebuilds.
       - name: Cache flutter_scene's hook outputs
-        # packages/scene and packages/scene_text do not depend on
-        # flutter_scene, and would save an unbuilt entry before the others.
-        if: matrix.package != 'packages/scene' && matrix.package != 'packages/scene_text'
+        # packages/scene, packages/scene_text and packages/scene_formats do
+        # not depend on flutter_scene, and would save an unbuilt entry before
+        # the others.
+        if: matrix.package != 'packages/scene' && matrix.package != 'packages/scene_text' && matrix.package != 'packages/scene_formats'
         uses: actions/cache@v6
         with:
           path: |
@@ -246,6 +248,73 @@ jobs:
         run: |
           files=$(grep -rL --include='*_test.dart' "@TestOn('vm')" test | sort | awk -v n=${{ matrix.shards }} -v i=${{ matrix.shard }} 'NR % n == i % n')
           flutter test --platform chrome ${{ matrix.compiler == 'dart2wasm' && '--wasm' || '' }} $files
+
+  # The mesh format readers and writers in a browser, since they are meant to
+  # run on a web page as well as in a build hook.
+  scene_formats_web_test:
+    name: Test scene_formats on web (${{ matrix.compiler }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [ddc, dart2wasm]
+    steps:
+      - uses: actions/checkout@v7
+      # The SDK cache turns over daily, so runs stay on a recent master.
+      - name: Pick the Flutter cache day
+        run: echo "FLUTTER_CACHE_DAY=$(date -u +%Y%m%d)" >> "$GITHUB_ENV"
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+          cache-key: flutter-:os:-:channel:-:version:-:arch:-${{ env.FLUTTER_CACHE_DAY }}
+          pub-cache: true
+          pub-cache-key: flutter-pub-:os:-:arch:-${{ hashFiles('**/pubspec.yaml') }}
+      - name: Resolve workspace dependencies
+        run: flutter pub get
+      - name: Run tests in Chrome
+        working-directory: packages/scene_formats
+        run: |
+          files=$(grep -rL --include='*_test.dart' "@TestOn('vm')" test | sort)
+          flutter test --platform chrome ${{ matrix.compiler == 'dart2wasm' && '--wasm' || '' }} $files
+
+  # Every model in the corpus imported, written back out as binary glTF, and
+  # checked by the glTF validator. An export passes when it has no error its
+  # source did not already have.
+  gltf_export:
+    name: Validate exported glTF
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The SDK cache turns over daily, so runs stay on a recent master.
+      - name: Pick the Flutter cache day
+        run: echo "FLUTTER_CACHE_DAY=$(date -u +%Y%m%d)" >> "$GITHUB_ENV"
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+          cache-key: flutter-:os:-:channel:-:version:-:arch:-${{ env.FLUTTER_CACHE_DAY }}
+          pub-cache: true
+          pub-cache-key: flutter-pub-:os:-:arch:-${{ hashFiles('**/pubspec.yaml') }}
+      - name: Resolve workspace dependencies
+        run: flutter pub get
+      - name: Export the corpus
+        working-directory: packages/scene3d
+        run: >-
+          dart run tool/export_corpus_glb.dart ../../build/gltf_exports
+          ../../examples/assets_src/*.glb ../../examples/assets_src/formats/*.glb
+          ../flutter_scene/test/fixtures/interchange_everything.glb
+      - name: Install the validator
+        working-directory: tools/gltf_validate
+        run: npm install --no-audit --no-fund
+      - name: Validate the exports
+        working-directory: tools/gltf_validate
+        run: >-
+          node validate.mjs ../../build/gltf_exports
+          ../../examples/assets_src/*.glb ../../examples/assets_src/formats/*.glb
+          ../../packages/flutter_scene/test/fixtures/interchange_everything.glb
 
   # The WebXR runtime's browser tests, against an emulated headset.
   xr_web_test:

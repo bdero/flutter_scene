@@ -696,3 +696,27 @@ live, and `SurfaceDebugChannel.depthGap` shows the gap two surfaces need at each
 ## Debugging the surface
 
 `Scene.debug` (a `SceneDebugSettings`): `view` is a `DebugView` over a `SurfaceDebugChannel` (geometry attributes, resolved surface channels, physical fields, object and material identity colors, validation flags, a `custom` channel fed by `material.debug` in a `.fmat`), with `gain`, a scalar range, and a `DebugRangePolicy`; `split` compares the view against the lit image; `overlays` holds `DebugOverlay.wireframe` and `DebugOverlay.depthConflicts`. `Node.debugView` overrides or excludes a subtree. The material channels are compiled in only with flutter_scene's `debug_views` hook user-define (`hooks: user_defines: flutter_scene: debug_views: true`, plus `flutter_scene_debug_views: true` under the app's name when its hook builds materials or engine assets); without it every material draws through the fallback, which serves the geometry and identity channels. `DebugViewRegistry` lists every view by id for tools, and `Scene.debugViewId` selects one by id. Raw `ShaderMaterial`s opt in with `debugViews: true` after defining `FLUTTER_SCENE_DEBUG_VIEWS` and including `material_debug.glsl`; those that do not are drawn by a fallback that stripes the material channels.
+
+---
+
+## Interchange, load control and web workers
+
+Import `package:flutter_scene/export.dart` for the writers. The load control and worker names are in `scene.dart`.
+
+| Name | What it does |
+| --- | --- |
+| `exportGlb(SceneDocument, {options, onWarning})` | Writes a document as a `.glb`, synchronously, with no renderer. |
+| `exportNodeToGlb(Node, {includeRoot, onWarning})` | Writes a live graph as a `.glb`. Async, since textures uploaded by hand are read back. |
+| `serializeSceneForExport(Node)` | The document `exportNodeToGlb` writes, for another writer to take. |
+| `importGlbToSceneDocument(bytes)` | A `.glb` as a document, with no renderer, for converting files. |
+| `flattenSceneMeshes(document)` | Every drawn primitive as `FlatScenePrimitive` (world transform, `MeshData`, `FlatSceneMaterial`). |
+| `SceneExportException` | Thrown when a geometry cannot be read. Content with no glTF form is reported through `onWarning` instead. |
+| `LoadCancelToken`, `LoadCancelledException` | Stop a load. `token.cancel()`, and the load's future throws. |
+| `LoadProgress`, `LoadStage`, `LoadProgressCallback` | What `onProgress` receives. `fraction` runs 0 to 1. |
+| `runWithLoadControl`, `reportLoadProgress`, `LoadCancelToken.current` | Carry a token and progress through code with no parameter for them, a custom `SceneModelSource` say. |
+| `enableDecodeWorkers({scriptUrl, count})`, `disableDecodeWorkers`, `decodeWorkersEnabled` | The web worker pool for decode work. A no-op that returns false natively. |
+| `InstancedMeshComponent` in a scene file | The `instancedMesh` component, which is how a glTF `EXT_mesh_gpu_instancing` node cooks. |
+
+`package:scene_formats` (a separate dependency) has `obj.dart` (`readObj`, `readMtl`), `stl.dart` (`readStl`, `writeStlBinary`, `writeStlAscii`, `writeSceneStl`), `ply.dart` (`readPly`, `readPlyMesh`) and `usdz.dart` (`writeUsdz`).
+
+Commands: `dart run flutter_scene:convert <file.fbx|.usd*>` and `dart run flutter_scene:decode_worker --output web/decode_worker.dart.js`.
