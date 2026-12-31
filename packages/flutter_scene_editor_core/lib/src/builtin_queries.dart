@@ -10,6 +10,7 @@ import 'dart:typed_data';
 import 'package:scene/scene.dart';
 import 'package:vector_math/vector_math.dart';
 
+import 'change_summary.dart';
 import 'command.dart';
 import 'depth_layering.dart';
 import 'queries.dart';
@@ -30,6 +31,7 @@ final List<QueryEntry> builtinQueries = [
   getResource,
   readPayload,
   getSelection,
+  describeChanges,
   checkDepthLayering,
   listCommands,
   listQueries,
