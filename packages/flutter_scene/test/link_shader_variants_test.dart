@@ -12,7 +12,7 @@ import 'package:hooks/hooks.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
 // ignore: implementation_imports
-import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 // ignore: implementation_imports
 import 'package:scene3d/src/generated_assets/generated_tree.dart';
 // ignore: implementation_imports

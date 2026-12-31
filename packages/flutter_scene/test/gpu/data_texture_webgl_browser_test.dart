@@ -15,15 +15,14 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_scene/scene.dart';
 import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
-import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/optional_formats.dart';
 
 const _layers = 3;
 
-// One fragment shader per layer, so no uniform block is needed. Leaves out
-// the uint64 reflection fields so dart2js can build the bundle too.
+// One fragment shader per layer, so no uniform block is needed.
 Uint8List _bundle() {
   fb.ShaderObjectBuilder shader(
     String name,

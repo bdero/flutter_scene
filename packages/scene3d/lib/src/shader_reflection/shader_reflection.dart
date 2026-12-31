@@ -22,7 +22,7 @@ import 'package:scene_core/src/generated_assets/runtime_target.dart'
     show runtimeOperatingSystem;
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_core/src/gpu/shared/shader_library_sources.dart';
-import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 
 /// A rendering backend a shader bundle can carry compiled output for.
 /// {@category Debugging and profiling}
@@ -102,7 +102,6 @@ enum ShaderScalarType {
         fb.UniformDataType.kFloat => float32,
         fb.UniformDataType.kDouble => float64,
         fb.UniformDataType.kSampledImage => sampledImage,
-        _ => unknown,
       };
 
   static ShaderScalarType _fromInput(fb.InputDataType type) => switch (type) {
@@ -117,7 +116,6 @@ enum ShaderScalarType {
     fb.InputDataType.kUnsignedInt64 => uint64,
     fb.InputDataType.kFloat => float32,
     fb.InputDataType.kDouble => float64,
-    _ => unknown,
   };
 }
 

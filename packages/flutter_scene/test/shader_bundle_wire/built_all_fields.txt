@@ -1,0 +1,190 @@
+format_version: 3
+shaders: 5
+  shader name="WireVertex"
+    metal_ios:
+      stage: 0
+      entrypoint: "wire_vertex_main"
+      inputs: 14
+        input name="input_0" location=0 set=1 binding=0 type=0 bit_width=8 vec_size=1 columns=1 offset=1
+        input name="input_1" location=1 set=1 binding=3 type=1 bit_width=16 vec_size=2 columns=2 offset=268435457
+        input name="input_2" location=2 set=1 binding=6 type=2 bit_width=32 vec_size=3 columns=3 offset=536870913
+        input name="input_3" location=3 set=1 binding=9 type=3 bit_width=64 vec_size=4 columns=1 offset=805306369
+        input name="input_4" location=4 set=1 binding=12 type=4 bit_width=8 vec_size=1 columns=2 offset=1073741825
+        input name="input_5" location=5 set=1 binding=15 type=5 bit_width=16 vec_size=2 columns=3 offset=1342177281
+        input name="input_6" location=6 set=1 binding=18 type=6 bit_width=32 vec_size=3 columns=1 offset=1610612737
+        input name="input_7" location=7 set=1 binding=21 type=7 bit_width=64 vec_size=4 columns=2 offset=1879048193
+        input name="input_8" location=8 set=1 binding=24 type=8 bit_width=8 vec_size=1 columns=3 offset=2147483649
+        input name="input_9" location=9 set=1 binding=27 type=9 bit_width=16 vec_size=2 columns=1 offset=2415919105
+        input name="input_10" location=10 set=1 binding=30 type=10 bit_width=32 vec_size=3 columns=2 offset=2684354561
+        input name="" location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+        input name=null location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+        input name=null location=4294967295 set=0 binding=0 type=0 bit_width=1 vec_size=0 columns=0 offset=4294967295
+      uniform_structs: 3
+        struct name="FrameInfo" ext_res_0=1 set=1 binding=2 size_in_bytes=878082202 fields=14
+          field name="field_0" type=0 offset_in_bytes=0 element_size_in_bytes=4 total_size_in_bytes=64 array_elements=0 vec_size=1 columns=1
+          field name="field_1" type=1 offset_in_bytes=16 element_size_in_bytes=8 total_size_in_bytes=65 array_elements=1 vec_size=2 columns=2
+          field name="field_2" type=2 offset_in_bytes=32 element_size_in_bytes=16 total_size_in_bytes=66 array_elements=2 vec_size=3 columns=3
+          field name="field_3" type=3 offset_in_bytes=48 element_size_in_bytes=4 total_size_in_bytes=67 array_elements=3 vec_size=4 columns=4
+          field name="field_4" type=4 offset_in_bytes=64 element_size_in_bytes=8 total_size_in_bytes=68 array_elements=4 vec_size=1 columns=1
+          field name="field_5" type=5 offset_in_bytes=80 element_size_in_bytes=16 total_size_in_bytes=69 array_elements=0 vec_size=2 columns=2
+          field name="field_6" type=6 offset_in_bytes=96 element_size_in_bytes=4 total_size_in_bytes=70 array_elements=1 vec_size=3 columns=3
+          field name="field_7" type=7 offset_in_bytes=112 element_size_in_bytes=8 total_size_in_bytes=71 array_elements=2 vec_size=4 columns=4
+          field name="field_8" type=8 offset_in_bytes=128 element_size_in_bytes=16 total_size_in_bytes=72 array_elements=3 vec_size=1 columns=1
+          field name="field_9" type=9 offset_in_bytes=144 element_size_in_bytes=4 total_size_in_bytes=73 array_elements=4 vec_size=2 columns=2
+          field name="field_10" type=10 offset_in_bytes=160 element_size_in_bytes=8 total_size_in_bytes=74 array_elements=0 vec_size=3 columns=3
+          field name="field_11" type=11 offset_in_bytes=176 element_size_in_bytes=16 total_size_in_bytes=75 array_elements=1 vec_size=4 columns=4
+          field name="field_12" type=12 offset_in_bytes=192 element_size_in_bytes=4 total_size_in_bytes=76 array_elements=2 vec_size=1 columns=1
+          field name=null type=0 offset_in_bytes=0 element_size_in_bytes=0 total_size_in_bytes=0 array_elements=0 vec_size=0 columns=0
+        struct name="Empty" ext_res_0=0 set=0 binding=0 size_in_bytes=0 fields=0
+        struct name=null ext_res_0=0 set=0 binding=0 size_in_bytes=0 fields=null
+      uniform_textures: 3
+        texture name="albedo" ext_res_0=7 set=0 binding=3
+        texture name="détail_纹理_🙂" ext_res_0=0 set=0 binding=0
+        texture name=null ext_res_0=0 set=0 binding=0
+      shader: 301 bytes crc32=0482f567
+      storage_buffers: null
+      workgroup_size: null
+    metal_desktop:
+      stage: 0
+      entrypoint: null
+      inputs: 1
+        input name="position" location=0 set=0 binding=0 type=0 bit_width=0 vec_size=3 columns=0 offset=0
+      uniform_structs: null
+      uniform_textures: null
+      shader: 7 bytes crc32=82a73275
+      storage_buffers: null
+      workgroup_size: null
+    opengl_es:
+      stage: 0
+      entrypoint: "main"
+      inputs: null
+      uniform_structs: 1
+        struct name="FrameInfo" ext_res_0=0 set=0 binding=0 size_in_bytes=64 fields=null
+      uniform_textures: null
+      shader: 11 bytes crc32=a5c51e04
+      storage_buffers: null
+      workgroup_size: null
+    opengl_desktop:
+      stage: 0
+      entrypoint: null
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: 0 bytes crc32=00000000
+      storage_buffers: null
+      workgroup_size: null
+    vulkan:
+      stage: 0
+      entrypoint: "wire_vertex_main"
+      inputs: 14
+        input name="input_0" location=0 set=5 binding=0 type=0 bit_width=8 vec_size=1 columns=1 offset=5
+        input name="input_1" location=1 set=5 binding=3 type=1 bit_width=16 vec_size=2 columns=2 offset=268435461
+        input name="input_2" location=2 set=5 binding=6 type=2 bit_width=32 vec_size=3 columns=3 offset=536870917
+        input name="input_3" location=3 set=5 binding=9 type=3 bit_width=64 vec_size=4 columns=1 offset=805306373
+        input name="input_4" location=4 set=5 binding=12 type=4 bit_width=8 vec_size=1 columns=2 offset=1073741829
+        input name="input_5" location=5 set=5 binding=15 type=5 bit_width=16 vec_size=2 columns=3 offset=1342177285
+        input name="input_6" location=6 set=5 binding=18 type=6 bit_width=32 vec_size=3 columns=1 offset=1610612741
+        input name="input_7" location=7 set=5 binding=21 type=7 bit_width=64 vec_size=4 columns=2 offset=1879048197
+        input name="input_8" location=8 set=5 binding=24 type=8 bit_width=8 vec_size=1 columns=3 offset=2147483653
+        input name="input_9" location=9 set=5 binding=27 type=9 bit_width=16 vec_size=2 columns=1 offset=2415919109
+        input name="input_10" location=10 set=5 binding=30 type=10 bit_width=32 vec_size=3 columns=2 offset=2684354565
+        input name="" location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+        input name=null location=0 set=0 binding=0 type=0 bit_width=0 vec_size=0 columns=0 offset=0
+        input name=null location=4294967295 set=0 binding=0 type=0 bit_width=1 vec_size=0 columns=0 offset=4294967295
+      uniform_structs: 3
+        struct name="FrameInfo" ext_res_0=5 set=1 binding=2 size_in_bytes=878082202 fields=14
+          field name="field_0" type=0 offset_in_bytes=0 element_size_in_bytes=4 total_size_in_bytes=64 array_elements=0 vec_size=1 columns=1
+          field name="field_1" type=1 offset_in_bytes=16 element_size_in_bytes=8 total_size_in_bytes=65 array_elements=1 vec_size=2 columns=2
+          field name="field_2" type=2 offset_in_bytes=32 element_size_in_bytes=16 total_size_in_bytes=66 array_elements=2 vec_size=3 columns=3
+          field name="field_3" type=3 offset_in_bytes=48 element_size_in_bytes=4 total_size_in_bytes=67 array_elements=3 vec_size=4 columns=4
+          field name="field_4" type=4 offset_in_bytes=64 element_size_in_bytes=8 total_size_in_bytes=68 array_elements=4 vec_size=1 columns=1
+          field name="field_5" type=5 offset_in_bytes=80 element_size_in_bytes=16 total_size_in_bytes=69 array_elements=0 vec_size=2 columns=2
+          field name="field_6" type=6 offset_in_bytes=96 element_size_in_bytes=4 total_size_in_bytes=70 array_elements=1 vec_size=3 columns=3
+          field name="field_7" type=7 offset_in_bytes=112 element_size_in_bytes=8 total_size_in_bytes=71 array_elements=2 vec_size=4 columns=4
+          field name="field_8" type=8 offset_in_bytes=128 element_size_in_bytes=16 total_size_in_bytes=72 array_elements=3 vec_size=1 columns=1
+          field name="field_9" type=9 offset_in_bytes=144 element_size_in_bytes=4 total_size_in_bytes=73 array_elements=4 vec_size=2 columns=2
+          field name="field_10" type=10 offset_in_bytes=160 element_size_in_bytes=8 total_size_in_bytes=74 array_elements=0 vec_size=3 columns=3
+          field name="field_11" type=11 offset_in_bytes=176 element_size_in_bytes=16 total_size_in_bytes=75 array_elements=1 vec_size=4 columns=4
+          field name="field_12" type=12 offset_in_bytes=192 element_size_in_bytes=4 total_size_in_bytes=76 array_elements=2 vec_size=1 columns=1
+          field name=null type=0 offset_in_bytes=0 element_size_in_bytes=0 total_size_in_bytes=0 array_elements=0 vec_size=0 columns=0
+        struct name="Empty" ext_res_0=0 set=0 binding=0 size_in_bytes=0 fields=0
+        struct name=null ext_res_0=0 set=0 binding=0 size_in_bytes=0 fields=null
+      uniform_textures: 3
+        texture name="albedo" ext_res_0=7 set=0 binding=3
+        texture name="détail_纹理_🙂" ext_res_0=0 set=0 binding=0
+        texture name=null ext_res_0=0 set=0 binding=0
+      shader: 301 bytes crc32=f78ee88c
+      storage_buffers: null
+      workgroup_size: null
+  shader name="WireFragment"
+    metal_ios: null
+    metal_desktop: null
+    opengl_es:
+      stage: 1
+      entrypoint: "main"
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: 15 bytes crc32=d342a47b
+      storage_buffers: null
+      workgroup_size: null
+    opengl_desktop: null
+    vulkan:
+      stage: 1
+      entrypoint: null
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: null
+      storage_buffers: null
+      workgroup_size: null
+  shader name="WireKernel"
+    metal_ios: null
+    metal_desktop:
+      stage: 2
+      entrypoint: "main"
+      inputs: 0
+      uniform_structs: 0
+      uniform_textures: 0
+      shader: 65 bytes crc32=f7db29d0
+      storage_buffers: 4
+        buffer name="buffer_0" ext_res_0=0 set=1 binding=1 access=0 size_in_bytes=0 runtime_array_stride=4
+        buffer name="buffer_1" ext_res_0=1 set=1 binding=2 access=1 size_in_bytes=16 runtime_array_stride=8
+        buffer name="buffer_2" ext_res_0=2 set=1 binding=3 access=2 size_in_bytes=32 runtime_array_stride=16
+        buffer name=null ext_res_0=0 set=0 binding=0 access=0 size_in_bytes=0 runtime_array_stride=0
+      workgroup_size: 64 1 4294967295
+    opengl_es: null
+    opengl_desktop: null
+    vulkan:
+      stage: 2
+      entrypoint: "main"
+      inputs: 0
+      uniform_structs: 0
+      uniform_textures: 0
+      shader: 66 bytes crc32=e06553fc
+      storage_buffers: 4
+        buffer name="buffer_0" ext_res_0=0 set=2 binding=1 access=0 size_in_bytes=0 runtime_array_stride=4
+        buffer name="buffer_1" ext_res_0=1 set=2 binding=2 access=1 size_in_bytes=16 runtime_array_stride=8
+        buffer name="buffer_2" ext_res_0=2 set=2 binding=3 access=2 size_in_bytes=32 runtime_array_stride=16
+        buffer name=null ext_res_0=0 set=0 binding=0 access=0 size_in_bytes=0 runtime_array_stride=0
+      workgroup_size: 64 2 4294967295
+  shader name=null
+    metal_ios:
+      stage: 0
+      entrypoint: null
+      inputs: null
+      uniform_structs: null
+      uniform_textures: null
+      shader: null
+      storage_buffers: null
+      workgroup_size: null
+    metal_desktop: null
+    opengl_es: null
+    opengl_desktop: null
+    vulkan: null
+  shader name=null
+    metal_ios: null
+    metal_desktop: null
+    opengl_es: null
+    opengl_desktop: null
+    vulkan: null

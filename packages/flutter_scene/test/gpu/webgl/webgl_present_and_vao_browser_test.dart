@@ -16,7 +16,7 @@ import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
 import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
-import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 import 'package:scene_core/src/gpu/web/webgl/_webgl.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:web/web.dart' as web;
@@ -67,22 +67,6 @@ class _GlCallSpy {
   }
 }
 
-class _InputBuilder extends fb.ShaderInputObjectBuilder {
-  _InputBuilder(this.name, this.location) : super(name: name);
-
-  final String name;
-  final int location;
-
-  @override
-  int finish(fbBuilder) {
-    final nameOffset = fbBuilder.writeString(name);
-    fbBuilder.startTable(9);
-    fbBuilder.addOffset(0, nameOffset);
-    fbBuilder.addUint32(1, location);
-    return fbBuilder.endTable();
-  }
-}
-
 Uint8List _instancedBundle() {
   fb.ShaderObjectBuilder shader(
     String name,
@@ -120,9 +104,9 @@ Uint8List _instancedBundle() {
             '  v_color = vec4(rgb, instance_color.a) * frame_info.tint;\n'
             '}\n',
         inputs: [
-          _InputBuilder('position', 0),
-          _InputBuilder('instance_color', 1),
-          _InputBuilder('instance_mask', 2),
+          fb.ShaderInputObjectBuilder(name: 'position', location: 0),
+          fb.ShaderInputObjectBuilder(name: 'instance_color', location: 1),
+          fb.ShaderInputObjectBuilder(name: 'instance_mask', location: 2),
         ],
         uniformStructs: [
           fb.ShaderUniformStructObjectBuilder(
@@ -152,8 +136,8 @@ Uint8List _instancedBundle() {
             '  v_color = instance_color;\n'
             '}\n',
         inputs: [
-          _InputBuilder('position', 0),
-          _InputBuilder('instance_color', 1),
+          fb.ShaderInputObjectBuilder(name: 'position', location: 0),
+          fb.ShaderInputObjectBuilder(name: 'instance_color', location: 1),
         ],
       ),
     ],

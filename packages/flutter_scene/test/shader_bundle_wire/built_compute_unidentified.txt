@@ -1,0 +1,20 @@
+format_version: 3
+shaders: 1
+  shader name="Kernel"
+    metal_ios: null
+    metal_desktop: null
+    opengl_es: null
+    opengl_desktop: null
+    vulkan:
+      stage: 2
+      entrypoint: "main"
+      inputs: 0
+      uniform_structs: 0
+      uniform_textures: 0
+      shader: 67 bytes crc32=6960b048
+      storage_buffers: 4
+        buffer name="buffer_0" ext_res_0=0 set=3 binding=1 access=0 size_in_bytes=0 runtime_array_stride=4
+        buffer name="buffer_1" ext_res_0=1 set=3 binding=2 access=1 size_in_bytes=16 runtime_array_stride=8
+        buffer name="buffer_2" ext_res_0=2 set=3 binding=3 access=2 size_in_bytes=32 runtime_array_stride=16
+        buffer name=null ext_res_0=0 set=0 binding=0 access=0 size_in_bytes=0 runtime_array_stride=0
+      workgroup_size: 64 3 4294967295

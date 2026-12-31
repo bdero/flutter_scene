@@ -16,7 +16,7 @@ import '../generated_assets/shader_text.dart';
 import '../generated_assets/tint_binary.dart' show kTintReleaseTag;
 import '../generated_assets/wgsl_sidecar.dart';
 import 'package:scene_core/src/gpu/shared/sidecar_hash.dart';
-import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 import '../importer/build_cache.dart' show buildCacheRevision;
 import '../shader_chunks.dart' show shaderChunkId;
 import 'framework_shaders.dart';

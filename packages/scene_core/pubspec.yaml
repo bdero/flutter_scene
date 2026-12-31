@@ -10,8 +10,6 @@ environment:
   sdk: ^3.10.0
 
 dependencies:
-  # Reader for the web backends' shader-bundle flatbuffer.
-  flat_buffers: ^25.9.23
   meta: ^1.15.0
   # Reads the compiler's usage report in a link hook. Build-time only.
   record_use: ^1.0.0

@@ -14,13 +14,13 @@ import 'dart:typed_data';
 
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_core/src/gpu/api/_gpu.dart' show useWebGpuBackend;
-import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 import 'package:scene_core/src/gpu/web/webgl/_webgl.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:web/web.dart' as web;
 
-// Leaves out the uint64 reflection fields so dart2js can build it too. The
-// explicit vertex layout supplies the attribute's format and offset.
+// Carries no reflection for the attribute. The explicit vertex layout
+// supplies its format and offset.
 Uint8List _bundle() {
   fb.ShaderObjectBuilder shader(
     String name,

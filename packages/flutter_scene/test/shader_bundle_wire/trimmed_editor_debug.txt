@@ -1,0 +1,37 @@
+format_version: 3
+shaders: 2
+  shader name="EditorFullscreenVertex"
+    metal_ios: null
+    metal_desktop:
+      stage: 0
+      entrypoint: "editor_fullscreen_vertex_main"
+      inputs: 1
+        input name="position" location=0 set=0 binding=0 type=9 bit_width=32 vec_size=2 columns=1 offset=0
+      uniform_structs: null
+      uniform_textures: null
+      shader: 614 bytes crc32=3d929d6d
+      storage_buffers: null
+      workgroup_size: null
+    opengl_es: null
+    opengl_desktop: null
+    vulkan: null
+  shader name="EditorDebugRemapFragment"
+    metal_ios: null
+    metal_desktop:
+      stage: 1
+      entrypoint: "editor_debug_remap_fragment_main"
+      inputs: null
+      uniform_structs: 1
+        struct name="RemapInfo" ext_res_0=0 set=0 binding=66 size_in_bytes=48 fields=3
+          field name="range" type=10 offset_in_bytes=0 element_size_in_bytes=16 total_size_in_bytes=16 array_elements=0 vec_size=4 columns=1
+          field name="channels" type=10 offset_in_bytes=16 element_size_in_bytes=16 total_size_in_bytes=16 array_elements=0 vec_size=4 columns=1
+          field name="params" type=10 offset_in_bytes=32 element_size_in_bytes=16 total_size_in_bytes=16 array_elements=0 vec_size=4 columns=1
+      uniform_textures: 2
+        texture name="source_texture" ext_res_0=0 set=0 binding=64
+        texture name="input_color" ext_res_0=1 set=0 binding=65
+      shader: 5519 bytes crc32=849ef00c
+      storage_buffers: null
+      workgroup_size: null
+    opengl_es: null
+    opengl_desktop: null
+    vulkan: null

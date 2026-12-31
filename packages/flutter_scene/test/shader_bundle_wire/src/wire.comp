@@ -1,0 +1,34 @@
+layout(local_size_x = 8, local_size_y = 4, local_size_z = 2) in;
+
+uniform KernelInfo {
+  uint count;
+  float scale;
+}
+kernel_info;
+
+layout(std430) readonly buffer Source {
+  float values[];
+}
+source;
+
+layout(std430) writeonly buffer Destination {
+  float values[];
+}
+destination;
+
+layout(std430) buffer Totals {
+  uint total;
+  float running[];
+}
+totals;
+
+void main() {
+  uint i = gl_GlobalInvocationID.x;
+  if (i >= kernel_info.count) {
+    return;
+  }
+  float v = source.values[i] * kernel_info.scale;
+  destination.values[i] = v;
+  totals.running[i] += v;
+  totals.total += 1u;
+}

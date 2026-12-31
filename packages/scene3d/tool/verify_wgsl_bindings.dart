@@ -7,7 +7,7 @@
 import 'dart:io';
 
 import 'package:scene_core/src/gpu/shared/wgsl_bindings.dart';
-import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 
 void main(List<String> args) {
   if (args.length < 2) {

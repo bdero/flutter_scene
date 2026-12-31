@@ -28,7 +28,7 @@ import 'package:flutter_gpu_shaders/build.dart'
 import 'package:flutter_gpu_shaders/environment.dart';
 import 'package:scene3d/src/generated_assets/build_engine_assets.dart'
     show engineGlesLanguageVersion;
-import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/engine_manifest.dart';
