@@ -1,0 +1,8 @@
+package:flutter_scene_svg/build_hooks.dart
+  buildSvgs function
+package:flutter_scene_svg/flutter_scene_svg.dart
+  Svg2D class
+  SvgDrawing class
+package:flutter_scene_svg/svg_parser.dart
+  compileSvg function
+  parseSvg function

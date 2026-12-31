@@ -1,0 +1,34 @@
+package:scene_formats/obj.dart
+  ObjMaterial class
+  ObjMesh class
+  ObjModel class
+  ObjReadOptions class
+  UpAxis enum
+  readMtl function
+  readObj function
+package:scene_formats/ply.dart
+  PlyElement class
+  PlyFile class
+  PlyFormat enum
+  PlyProperty class
+  PlyReadOptions class
+  PlyScalarType enum
+  UpAxis enum
+  plyToMeshData function
+  readPly function
+  readPlyMesh function
+package:scene_formats/stl.dart
+  StlPart class
+  StlReadOptions class
+  UpAxis enum
+  readStl function
+  writeSceneStl function
+  writeStlAscii function
+  writeStlAsciiParts function
+  writeStlBinary function
+  writeStlBinaryParts function
+package:scene_formats/usdz.dart
+  UsdzWriteOptions class
+  writeUsda function
+  writeUsdz function
+  writeUsdzPrimitives function
