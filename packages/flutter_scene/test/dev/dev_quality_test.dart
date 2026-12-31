@@ -98,21 +98,25 @@ void main() {
   test('a synthetic load raises the measured period', () async {
     await dev.call('quality', {'tier': 'high', 'adaptive': true, 'load': 40});
     scene.renderQuality.debugEndGrace();
-    // Two windows, and one frame to measure the first from.
-    for (var i = 0; i < 61; i++) {
+    final quality = scene.renderQuality;
+    // Until the first tier step, since a busy machine stretches the frames
+    // and fits more decisions into a fixed count.
+    for (var i = 0; i < 300; i++) {
       scene.debugTickFrame();
       scene.debugFrameRendered();
+      if (quality.effectiveTier != RenderQualityTier.high) break;
     }
     final result = await dev.call('quality', {'load': 0});
     final decision = result['lastDecision']! as Map;
     expect(decision['reason'], 'demotedTier');
     expect(decision['meanFrameSeconds'], greaterThanOrEqualTo(0.039));
     expect(result['effectiveTier'], 'medium');
-    expect(result['renderScale'], lessThan(1));
-
-    final watch = Stopwatch()..start();
-    scene.debugTickFrame();
-    expect(watch.elapsedMilliseconds, lessThan(30));
+    expect(
+      result['renderScale'],
+      allOf(lessThan(1), greaterThanOrEqualTo(quality.minRenderScale)),
+    );
+    expect(result['load'], 0.0);
+    expect(scene.devFrameLoad, Duration.zero);
   });
 
   test('stats reports the frame rate and period spread', () async {
