@@ -123,7 +123,8 @@ class MachineTransitionRuntime {
 /// that point at each other from spinning), or after
 /// [maxTransitionsPerUpdate].
 /// {@category Animation}
-class AnimationStateMachineComponent extends Component {
+class AnimationStateMachineComponent extends Component
+    implements AnimationSource {
   /// Creates a machine component, optionally with code-supplied data.
   AnimationStateMachineComponent({
     List<MachineStateRuntime> states = const [],
@@ -154,6 +155,24 @@ class AnimationStateMachineComponent extends Component {
 
   /// Whether the machine enters [defaultState] on mount.
   bool autostart;
+
+  /// The layer this machine blends on when another animation source drives
+  /// the same nodes. Sources on one layer share a property by weight, and a
+  /// higher layer takes it over from those below.
+  int layer = 0;
+
+  /// Scales the weight of every state's clip, from 0 to 1. Ramping it down
+  /// hands this machine's nodes to the sources on the layers below.
+  double weight = 1;
+
+  @override
+  AnimationPlayer get animationPlayer => player;
+
+  @override
+  int get animationLayer => layer;
+
+  @override
+  double get animationWeight => weight;
 
   /// The source machine resource id, for serialization. Null without one.
   LocalId? sourceMachineId;
@@ -260,7 +279,13 @@ class AnimationStateMachineComponent extends Component {
   @override
   void onMount() {
     _bindClips();
+    node.internalRenderScene?.ensureAnimationResolver().register(this);
     if (autostart) _start();
+  }
+
+  @override
+  void onUnmount() {
+    player.resolver?.unregister(this);
   }
 
   void _start() {
@@ -445,6 +470,21 @@ class AnimationStateMachineComponent extends Component {
 
   @override
   void update(double deltaSeconds) {
+    if (player.isResolved) return;
+    _step(deltaSeconds);
+    player.update(deltaSeconds);
+  }
+
+  @override
+  bool advanceAnimation(double deltaSeconds) {
+    if (!enabled || !isMounted || !isLoaded) return false;
+    _step(deltaSeconds);
+    player.evaluate(deltaSeconds);
+    return true;
+  }
+
+  // Takes this update's transitions and runs the fades.
+  void _step(double deltaSeconds) {
     _evaluate();
     if (_fadeTargets.isNotEmpty) {
       final step = deltaSeconds * _fadeRate;
@@ -463,7 +503,6 @@ class AnimationStateMachineComponent extends Component {
       }
       done.forEach(_fadeTargets.remove);
     }
-    player.update(deltaSeconds);
   }
 
   @override

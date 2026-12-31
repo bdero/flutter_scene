@@ -185,7 +185,9 @@ class _PropertyBlendState {
   final AnimationPropertyHandle handle;
   final TrackValueKind kind;
   final int components;
-  final Float64List rest;
+
+  // Sources that drive the same property share one rest list.
+  Float64List rest;
   final Float64List accum;
   final Float64List _scratch;
   final Quaternion _quat = Quaternion.identity();
@@ -243,6 +245,28 @@ class _PropertyBlendState {
           touched = true;
         }
     }
+  }
+
+  // Scratch a resolver blends this property into across sources.
+  final Float64List _composed = Float64List(4);
+
+  // The value this player's clips blended to this frame.
+  Float64List _animated() {
+    for (var i = 0; i < components; i++) {
+      _scratch[i] = rest[i] + accum[i];
+    }
+    return _scratch;
+  }
+
+  Quaternion _restQuaternion() =>
+      Quaternion(rest[0], rest[1], rest[2], rest[3]);
+
+  void _writeQuaternion(Quaternion value) {
+    _scratch[0] = value.x;
+    _scratch[1] = value.y;
+    _scratch[2] = value.z;
+    _scratch[3] = value.w;
+    handle._writeNumeric!(_scratch);
   }
 
   // Writes the captured rest value back to the property (ending a preview).

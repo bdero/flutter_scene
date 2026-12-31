@@ -17,6 +17,34 @@ class AnimationPlayer {
   final Map<Node, Map<String, _PropertyBlendState>> _propertyStates = {};
   final Map<String, AnimationClip> _clips = {};
 
+  // The resolver blending this player with the scene's other sources, or
+  // null while the player writes its own result.
+  SceneAnimationResolver? _resolver;
+
+  // The source that registered this player with [_resolver].
+  AnimationSource? _source;
+
+  // Bumped whenever the set of nodes and properties this player drives may
+  // have changed, so the resolver knows to look again.
+  int _bindingsVersion = 0;
+
+  // Whether a node or property this player drives is also driven by another
+  // source. Kept by the resolver.
+  bool _sharesTargets = false;
+
+  // The resolver frame this player last evaluated in.
+  int _evaluatedFrame = -1;
+
+  /// Whether a [SceneAnimationResolver] ticks this player. A resolved player
+  /// is advanced and written by its scene, ahead of the frame's walk, and
+  /// must not be updated by its owner as well.
+  @internal
+  bool get isResolved => _resolver != null;
+
+  /// The resolver ticking this player, or null.
+  @internal
+  SceneAnimationResolver? get resolver => _resolver;
+
   /// Whether any clip on this player is currently playing.
   bool get hasPlayingClips {
     for (final clip in _clips.values) {
@@ -87,6 +115,7 @@ class AnimationPlayer {
       _recordChannelKind(transforms, binding);
     }
     clip._bindProperties(clip._boundRoot, propertyBinder, _stateFor);
+    _bindingsVersion++;
   }
 
   // Records any targets newly included by an edited mask. Targets previously
@@ -142,6 +171,7 @@ class AnimationPlayer {
       registered._player = null;
       return true;
     });
+    _bindingsVersion++;
   }
 
   /// Returns the registered clip whose [Animation.name] equals [name],
@@ -162,6 +192,7 @@ class AnimationPlayer {
     final byName = <String, Animation>{for (final a in animations) a.name: a};
     _targetTransforms.clear();
     _propertyStates.clear();
+    _bindingsVersion++;
     for (final clip in _clips.values) {
       clip._player = this;
       clip.nameMap = nameMap;
@@ -214,11 +245,18 @@ class AnimationPlayer {
     for (final entry in _targetTransforms.entries) {
       final node = entry.key;
       final transforms = entry.value;
-      transforms.bindPose = _bindPoseOf(node);
+      // In place, since sources driving the same node share one rest.
+      transforms.bindPose._setFrom(_bindPoseOf(node));
       final live = node.internalMorphWeights;
-      if (transforms.bindMorphWeights != null && live != null) {
-        transforms.bindMorphWeights = Float32List.fromList(live);
-        transforms.animatedMorphWeights = Float32List.fromList(live);
+      final bindWeights = transforms.bindMorphWeights;
+      if (bindWeights != null && live != null) {
+        if (bindWeights.length == live.length) {
+          bindWeights.setAll(0, live);
+          transforms.animatedMorphWeights!.setAll(0, live);
+        } else {
+          transforms.bindMorphWeights = Float32List.fromList(live);
+          transforms.animatedMorphWeights = Float32List.fromList(live);
+        }
       }
       for (final state in transforms.paths.values) {
         state.recapture();
@@ -237,6 +275,7 @@ class AnimationPlayer {
     _clips.clear();
     _targetTransforms.clear();
     _propertyStates.clear();
+    _bindingsVersion++;
   }
 
   /// Advances all registered clips by [deltaSeconds] and applies their
@@ -263,6 +302,17 @@ class AnimationPlayer {
   /// muted track is left out when its clip is built, so its property is not
   /// driven at all and keeps whatever value it has.
   void update(double deltaSeconds) {
+    evaluate(deltaSeconds);
+    _writeBack();
+  }
+
+  /// Advances the clips by [deltaSeconds] and blends them, leaving the
+  /// result in this player's own state without writing it to any node.
+  /// [update] is this followed by the write; a [SceneAnimationResolver]
+  /// calls this alone and does the writing, so it can blend several
+  /// players that drive the same node.
+  @internal
+  void evaluate(double deltaSeconds) {
     // Reset the animated pose state.
     for (final transforms in _targetTransforms.values) {
       transforms._startPose();
@@ -301,28 +351,32 @@ class AnimationPlayer {
       clip.applyToBindings(_targetTransforms, 1);
       clip.applyToPropertyStates(1);
     }
+  }
 
-    // Apply the animated pose to the bound joints, keeping the
-    // decomposition so a later rebind anchors to consistent scale signs.
-    // Nodes bound only by weights channels keep their manual transform.
+  // Applies the animated pose to the bound joints, keeping the
+  // decomposition so a later rebind anchors to consistent scale signs.
+  // Nodes bound only by weights channels keep their manual transform.
+  void _writeBack() {
     for (final entry in _targetTransforms.entries) {
-      final node = entry.key;
-      final transforms = entry.value;
-      if (transforms.drivesTransform) {
-        node.setLocalTransformTrs(transforms.animatedPose);
-      }
-      final animatedWeights = transforms.animatedMorphWeights;
-      if (animatedWeights != null && node.internalMorphWeights != null) {
-        node.setMorphWeights(animatedWeights);
-      }
-      for (final state in transforms.paths.values) {
-        state.flush();
-      }
+      _writeNode(entry.key, entry.value);
     }
     for (final states in _propertyStates.values) {
       for (final state in states.values) {
         state.writeBack();
       }
+    }
+  }
+
+  void _writeNode(Node node, AnimationTransforms transforms) {
+    if (transforms.drivesTransform) {
+      node.setLocalTransformTrs(transforms.animatedPose);
+    }
+    final animatedWeights = transforms.animatedMorphWeights;
+    if (animatedWeights != null && node.internalMorphWeights != null) {
+      node.setMorphWeights(animatedWeights);
+    }
+    for (final state in transforms.paths.values) {
+      state.flush();
     }
   }
 }

@@ -156,8 +156,9 @@ class AnimatedPathState {
   /// The property this state drives.
   final AnimatedPath target;
 
-  /// The rest value, captured when the first channel binds the path.
-  final Float32List bind;
+  /// The rest value, captured when the first channel binds the path. Sources
+  /// that drive the same path share one list.
+  Float32List bind;
 
   /// Scratch value mutated by clips during [AnimationPlayer.update].
   ///
@@ -165,6 +166,9 @@ class AnimatedPathState {
   final Float32List animated;
 
   final Float32List _written;
+
+  // Scratch a resolver blends this path into across sources.
+  Float32List? _composed;
 
   // The summed weight of the clips driving this path this frame.
   double _clipWeight = 0;
@@ -183,6 +187,17 @@ class AnimatedPathState {
     _written.setAll(0, animated);
     target.write(animated);
   }
+
+  // Writes [value] to the property on behalf of every source driving it, and
+  // records it as what this state last wrote.
+  void _writeShared(Float32List value) {
+    animated.setAll(0, value);
+    flush();
+  }
+
+  // Records [value] as written by another source's state, so this one does
+  // not skip a later write that looks unchanged to it.
+  void _noteWritten(Float32List value) => _written.setAll(0, value);
 
   /// Writes the rest value back to the property.
   void restore() {

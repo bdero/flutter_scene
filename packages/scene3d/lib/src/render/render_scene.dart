@@ -5,6 +5,7 @@ import 'package:vector_math/vector_math.dart';
 
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/base/listenable.dart';
+import 'package:scene3d/src/animation.dart' show SceneAnimationResolver;
 import 'package:scene3d/src/render/debug_view.dart';
 import 'package:scene3d/src/skin.dart';
 import 'package:scene3d/src/camera.dart';
@@ -764,6 +765,15 @@ class RenderItem {
 class RenderScene {
   /// Every registered render item, in no particular order.
   final List<RenderItem> items = [];
+
+  /// Blends and writes every animation source mounted in this scene.
+  SceneAnimationResolver? animationResolver;
+
+  /// The resolver, made when the first animation source registers. A scene
+  /// that animates nothing never has one, so a build of such a scene does
+  /// not carry it.
+  SceneAnimationResolver ensureAnimationResolver() =>
+      animationResolver ??= SceneAnimationResolver();
 
   /// Skins whose joint matrices this frame's pre-pass computed but has not
   /// uploaded yet (see [flushJointUploads]).

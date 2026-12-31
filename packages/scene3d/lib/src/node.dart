@@ -1048,8 +1048,22 @@ base class Node implements SceneGraph {
   /// Returns every attached component of type [T], in attach order.
   Iterable<T> getComponents<T>() => _components.whereType<T>();
 
+  // Hands this node's own player to the scene's resolver while mounted, so
+  // it blends with the other sources driving the same nodes.
+  void _resolveAnimationPlayer() {
+    final player = _animationPlayer;
+    final scene = _renderScene;
+    if (player == null || scene == null || player.isResolved) return;
+    scene.ensureAnimationResolver().register(
+      _animationSource ??= _NodeAnimationSource(this, player),
+    );
+  }
+
+  _NodeAnimationSource? _animationSource;
+
   void _mount(RenderScene renderScene) {
     _renderScene = renderScene;
+    _resolveAnimationPlayer();
     _visitMutable(_components, (component) => component.mount());
     _visitMutable(_childList, (child) => child._mount(renderScene));
   }
@@ -1057,6 +1071,8 @@ base class Node implements SceneGraph {
   void _unmount() {
     _visitMutable(_childList, (child) => child._unmount());
     _visitMutable(_components, (component) => component.unmount());
+    final source = _animationSource;
+    if (source != null) _renderScene?.animationResolver?.unregister(source);
     _renderScene = null;
   }
 
@@ -1412,6 +1428,7 @@ base class Node implements SceneGraph {
   }) {
     if (_animationPlayer == null) {
       _animationPlayer = AnimationPlayer();
+      _resolveAnimationPlayer();
       markPrePassDirty();
     }
     return _animationPlayer!.createAnimationClip(animation, this, mask: mask);
@@ -1577,6 +1594,10 @@ base class Node implements SceneGraph {
   /// drives) against a bare [RenderScene].
   @visibleForTesting
   void debugMountInto(RenderScene renderScene) => _mount(renderScene);
+
+  /// Undoes [debugMountInto].
+  @visibleForTesting
+  void debugUnmount() => _unmount();
 
   @override
   void add(Node child) {
@@ -1965,7 +1986,9 @@ base class Node implements SceneGraph {
 
     var settled = _prePassTickingComponents == 0 && _animationPlayer == null;
     if (_effectiveVisible) {
-      _animationPlayer?.update(deltaSeconds);
+      // A mounted node's player is ticked by its scene's resolver instead.
+      final player = _animationPlayer;
+      if (player != null && !player.isResolved) player.update(deltaSeconds);
       for (final meshComponent in _meshComponents) {
         if (!meshComponent.refreshRenderItems()) settled = false;
       }
@@ -2096,5 +2119,29 @@ base class Node implements SceneGraph {
   void sceneFixedPass(double fixedDt) {
     _visitMutable(_components, (component) => component.fixedTick(fixedDt));
     _visitMutable(_childList, (child) => child.sceneFixedPass(fixedDt));
+  }
+}
+
+// A node's own player, as its scene's resolver sees it. It plays while the
+// node is visible, as it does on a node outside a scene.
+class _NodeAnimationSource implements AnimationSource {
+  _NodeAnimationSource(this.node, this.animationPlayer);
+
+  final Node node;
+
+  @override
+  final AnimationPlayer animationPlayer;
+
+  @override
+  int get animationLayer => 0;
+
+  @override
+  double get animationWeight => 1;
+
+  @override
+  bool advanceAnimation(double deltaSeconds) {
+    if (!node.internalEffectiveVisible) return false;
+    animationPlayer.evaluate(deltaSeconds);
+    return true;
   }
 }

@@ -5,6 +5,7 @@
 * An animation can drive a component property, a material property or a node's visibility, as well as transforms and morph weights.
 * `AnimationClip.loopBehavior` adds ping-pong playback, and `AnimationClip.addEventListener` reports each `AnimationEventMarker` the playhead crosses.
 * `.fscene` version 7 files hold animations as clip resources that an `animationPlayer` component plays, and version 6 files migrate on read.
+* Animation sources that drive the same node are blended, where the last to run used to win. `layer` and `weight` on `AnimationPlayerComponent` and `AnimationStateMachineComponent` let one take nodes over from another and hand them back.
 
 ## 0.25.3
 

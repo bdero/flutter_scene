@@ -39,7 +39,7 @@ class AnimationPlayerEvent {
 /// moves them, or another player, is not fought. Once a clip plays, the
 /// player holds the nodes that clip drives until its weight is back at zero.
 /// {@category Animation}
-class AnimationPlayerComponent extends Component {
+class AnimationPlayerComponent extends Component implements AnimationSource {
   /// Creates a player, optionally with code-supplied [animations].
   AnimationPlayerComponent({
     List<Animation> animations = const [],
@@ -59,6 +59,24 @@ class AnimationPlayerComponent extends Component {
 
   /// Playback speed multiplier applied to the frame delta.
   double speed;
+
+  /// The layer this player blends on when another animation source drives
+  /// the same nodes. Sources on one layer share a property by weight, and a
+  /// higher layer takes it over from those below.
+  int layer = 0;
+
+  /// Scales the weight of every clip, from 0 to 1. Ramping it down hands
+  /// this player's nodes to the sources on the layers below.
+  double weight = 1;
+
+  @override
+  AnimationPlayer get animationPlayer => player;
+
+  @override
+  int get animationLayer => layer;
+
+  @override
+  double get animationWeight => weight;
 
   /// Source clip resource ids, parallel to the realized animations. Written
   /// by the realizer so serialization and editors can track the references;
@@ -218,7 +236,15 @@ class AnimationPlayerComponent extends Component {
   @override
   void onMount() {
     _bindClips();
+    // In a scene the scene's resolver ticks this player, so it blends with
+    // whatever else drives the same nodes.
+    node.internalRenderScene?.ensureAnimationResolver().register(this);
     if (autoplay.isNotEmpty) play(autoplay);
+  }
+
+  @override
+  void onUnmount() {
+    player.resolver?.unregister(this);
   }
 
   void _bindClips() {
@@ -255,6 +281,20 @@ class AnimationPlayerComponent extends Component {
 
   @override
   void update(double deltaSeconds) {
+    if (player.isResolved) return;
+    if (_step(deltaSeconds)) player.update(deltaSeconds * speed);
+  }
+
+  @override
+  bool advanceAnimation(double deltaSeconds) {
+    if (!enabled || !isMounted || !isLoaded) return false;
+    if (!_step(deltaSeconds)) return false;
+    player.evaluate(deltaSeconds * speed);
+    return true;
+  }
+
+  // Runs the fades and reports whether the player has anything to pose.
+  bool _step(double deltaSeconds) {
     if (_fadeTargets.isNotEmpty) {
       final step = deltaSeconds * _fadeRate;
       final done = <AnimationClip>[];
@@ -279,8 +319,9 @@ class AnimationPlayerComponent extends Component {
       if (driving) break;
       driving = (player.getClipByName(animation.name)?.weight ?? 0) > 0;
     }
-    if (driving || _wasDriving) player.update(deltaSeconds * speed);
+    final pose = driving || _wasDriving;
     _wasDriving = driving;
+    return pose;
   }
 
   @override
