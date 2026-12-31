@@ -12,6 +12,7 @@ import 'dart:ui' as ui;
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_scene/src/canvas/scene_canvas.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:scene3d/src/render/frame_transients.dart';
 
 import '../support/gpu_available.dart';
 
@@ -19,16 +20,28 @@ const int _size = 96;
 
 typedef _Script = void Function(ui.Canvas canvas);
 
+// Waits for the GPU to finish everything submitted so far. flutter_tester
+// runs UI and raster work on one thread, where toImage rasterizes at once
+// while Flutter GPU work is posted, so a picture rasterized any sooner can
+// show its segments as they were before the frame.
+Future<void> _submittedWorkLanded() async {
+  final submitted = rendererSubmissions.latestSubmission;
+  final watch = Stopwatch()..start();
+  while (rendererSubmissions.completedThrough < submitted) {
+    if (watch.elapsed > const Duration(seconds: 10)) {
+      fail('GPU work submitted 10 seconds ago has not completed.');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 1));
+  }
+}
+
 Future<Uint8List> _pixels(void Function(ui.Canvas canvas) paint) async {
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(recorder)
     ..drawColor(const ui.Color(0xFF202020), ui.BlendMode.src);
   paint(canvas);
   final picture = recorder.endRecording();
-  // flutter_tester runs UI and raster work on one thread, where toImage
-  // rasterizes at once while Flutter GPU work is posted. A turn of the event
-  // loop lets the frame's segments render before the picture reads them.
-  await Future<void>.delayed(Duration.zero);
+  await _submittedWorkLanded();
   final image = await picture.toImage(_size, _size);
   picture.dispose();
   final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
