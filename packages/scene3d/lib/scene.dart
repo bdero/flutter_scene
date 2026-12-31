@@ -76,6 +76,8 @@ export 'src/geometry/polyline_geometry.dart'
     show DashPattern, PolylineCap, PolylineGeometry, PolylineWidthMode;
 export 'src/geometry/swept_geometry.dart'
     show ExtrudeGeometry, RibbonAlignment, RibbonGeometry, TubeGeometry;
+export 'src/text/text_geometry.dart'
+    show ExtrudedGlyph, TextBevel, TextGeometry;
 export 'src/environment_settings.dart' show EnvironmentSettings;
 export 'src/environment_volume.dart'
     show

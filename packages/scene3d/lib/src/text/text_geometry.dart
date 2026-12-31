@@ -7,7 +7,9 @@ import 'package:scene3d/src/canvas/polygon_fill.dart';
 import 'package:scene3d/src/geometry/mesh_geometry.dart';
 import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/mesh.dart';
+import 'package:scene_core/src/base/foundation.dart' show internal;
 import 'package:scene_text/scene_text.dart';
+import 'package:vector_math/vector_math.dart';
 
 /// One filled region of an outline: an outer ring and the holes inside it,
 /// as (x, y) pairs with y up, the outer ring counterclockwise and the holes
@@ -223,6 +225,8 @@ final class _ContourSink implements PathSink {
 /// The bevel along an extruded face's edge: an inset of [width] across the
 /// face and [depth] back along the walls, in mesh units, with a round or a
 /// straight profile.
+///
+/// {@category Geometry}
 final class TextBevel {
   /// A quarter-round bevel of [segments] steps.
   const TextBevel.round(this.width, {double? depth, this.segments = 4})
@@ -255,7 +259,10 @@ final class TextBevel {
   }
 }
 
-/// Builds meshes from text outlines.
+/// Builds solid meshes from text outlines, a whole layout at once with
+/// [extrude] or a glyph at a time with [extrudeGlyphs].
+///
+/// {@category Geometry}
 abstract final class TextGeometry {
   /// [layout] extruded into a solid: its front face in the z = 0 plane
   /// facing +z, its back face at z = -[depth], and walls between them.
@@ -267,11 +274,11 @@ abstract final class TextGeometry {
   /// [backMaterial] when given. Walls shade smoothly across corners gentler
   /// than [smoothAngle] radians, so flattened curves look round.
   ///
+  /// A [bevel] rounds or chamfers the front edge and draws with
+  /// [bevelMaterial], or [material] without one.
+  ///
   /// Caps take texture coordinates from their position in mesh units, and
   /// walls from distance along the outline (u) and depth (v).
-  // TODO(text-bevel): add bevels with their own material slot, insetting
-  // rings clamped to the local stroke thickness and re-triangulating the
-  // caps from the innermost ring.
   static Mesh extrude(
     TextLayout layout, {
     required double depth,
@@ -305,7 +312,80 @@ abstract final class TextGeometry {
     );
   }
 
+  /// Each glyph of [layout] extruded as a solid of its own, to move, turn
+  /// and fade one letter at a time.
+  ///
+  /// A glyph's solid is shaped as [extrude] shapes it, with its origin at
+  /// the glyph's own origin on the baseline. Put each on a node at its
+  /// [ExtrudedGlyph.position] and the text reads as [extrude] draws it.
+  /// Glyphs with nothing to draw, such as spaces, are left out.
+  static List<ExtrudedGlyph> extrudeGlyphs(
+    TextLayout layout, {
+    required double depth,
+    TextBevel? bevel,
+    double scale = 1,
+    double tolerance = 0.05,
+    double smoothAngle = 0.6,
+  }) {
+    final glyphs = <ExtrudedGlyph>[];
+    for (final run in layout.runs) {
+      for (var i = 0; i < run.length; i++) {
+        final front = ExtrusionArrays._(), side = ExtrusionArrays._();
+        final back = ExtrusionArrays._(), bevels = ExtrusionArrays._();
+        final s = run.scale;
+        _extrudeOutline(
+          run.face.outline(run.glyphs[i]).transformed(s, 0, 0, -s, 0, 0),
+          front,
+          bevels,
+          side,
+          back,
+          depth: depth,
+          bevel: bevel,
+          scale: scale,
+          tolerance: tolerance,
+          smoothAngle: smoothAngle,
+        );
+        final parts = (front: front, bevel: bevels, side: side, back: back);
+        final bounds = _boundsOf([front, bevels, side, back]);
+        if (bounds == null) continue;
+        glyphs.add(
+          ExtrudedGlyph._(
+            parts,
+            index: run.firstGlyph + i,
+            textOffset: run.clusters[i],
+            position: Vector3(
+              run.positions[i * 2] * scale,
+              -run.positions[i * 2 + 1] * scale,
+              0,
+            ),
+            advance: run.advances[i] * scale,
+            bounds: bounds,
+          ),
+        );
+      }
+    }
+    return glyphs;
+  }
+
+  static Aabb3? _boundsOf(List<ExtrusionArrays> parts) {
+    Aabb3? box;
+    final point = Vector3.zero();
+    for (final part in parts) {
+      final p = part.positions;
+      for (var i = 0; i < p.length; i += 3) {
+        point.setValues(p[i], p[i + 1], p[i + 2]);
+        if (box == null) {
+          box = Aabb3.minMax(point.clone(), point.clone());
+        } else {
+          box.hullPoint(point);
+        }
+      }
+    }
+    return box;
+  }
+
   /// [extrude]'s vertex arrays per material slot, before any GPU upload.
+  @internal
   static ({
     ExtrusionArrays front,
     ExtrusionArrays bevel,
@@ -324,48 +404,74 @@ abstract final class TextGeometry {
     final back = ExtrusionArrays._(), bevels = ExtrusionArrays._();
     for (final run in layout.runs) {
       for (var i = 0; i < run.length; i++) {
-        final outline = layout.placedOutline(run, i);
-        for (final polygon in polygonsOfOutline(
-          outline,
+        _extrudeOutline(
+          layout.placedOutline(run, i),
+          front,
+          bevels,
+          side,
+          back,
+          depth: depth,
+          bevel: bevel,
+          scale: scale,
           tolerance: tolerance,
-          flipY: true,
-        )) {
-          final rings = [polygon.outer, ...polygon.holes];
-          if (bevel == null || bevel.width <= 0) {
-            _addCaps(polygon, front, back, scale, depth);
-            for (final ring in rings) {
-              _addWalls(ring, side, scale, 0, depth, smoothAngle);
-            }
-            continue;
-          }
-          final bevelDepth = math.min(bevel.depth, depth);
-          _addCaps(polygon, null, back, scale, depth);
-          final insets = _insets(rings, bevel.width / scale);
-          for (var r = 0; r < rings.length; r++) {
-            _addWalls(rings[r], side, scale, bevelDepth, depth, smoothAngle);
-            _addBevel(
-              rings[r],
-              insets[r],
-              bevel,
-              bevelDepth,
-              bevels,
-              scale,
-              smoothAngle,
-            );
-          }
-          // The face is the fully inset rings, resolved in case clamping
-          // left them touching.
-          final face = [
-            for (var r = 0; r < rings.length; r++)
-              _offsetRing(rings[r], insets[r], 1),
-          ];
-          for (final p in resolveFill(face)) {
-            _addCaps(OutlinePolygon(p.outer, p.holes), front, null, scale, 0);
-          }
-        }
+          smoothAngle: smoothAngle,
+        );
       }
     }
     return (front: front, bevel: bevels, side: side, back: back);
+  }
+
+  // Adds the solid of one outline, in layout units with y down.
+  static void _extrudeOutline(
+    GlyphOutline outline,
+    ExtrusionArrays front,
+    ExtrusionArrays bevels,
+    ExtrusionArrays side,
+    ExtrusionArrays back, {
+    required double depth,
+    required TextBevel? bevel,
+    required double scale,
+    required double tolerance,
+    required double smoothAngle,
+  }) {
+    for (final polygon in polygonsOfOutline(
+      outline,
+      tolerance: tolerance,
+      flipY: true,
+    )) {
+      final rings = [polygon.outer, ...polygon.holes];
+      if (bevel == null || bevel.width <= 0) {
+        _addCaps(polygon, front, back, scale, depth);
+        for (final ring in rings) {
+          _addWalls(ring, side, scale, 0, depth, smoothAngle);
+        }
+        continue;
+      }
+      final bevelDepth = math.min(bevel.depth, depth);
+      _addCaps(polygon, null, back, scale, depth);
+      final insets = _insets(rings, bevel.width / scale);
+      for (var r = 0; r < rings.length; r++) {
+        _addWalls(rings[r], side, scale, bevelDepth, depth, smoothAngle);
+        _addBevel(
+          rings[r],
+          insets[r],
+          bevel,
+          bevelDepth,
+          bevels,
+          scale,
+          smoothAngle,
+        );
+      }
+      // The face is the fully inset rings, resolved in case clamping left
+      // them touching.
+      final face = [
+        for (var r = 0; r < rings.length; r++)
+          _offsetRing(rings[r], insets[r], 1),
+      ];
+      for (final p in resolveFill(face)) {
+        _addCaps(OutlinePolygon(p.outer, p.holes), front, null, scale, 0);
+      }
+    }
   }
 
   // Per ring, each vertex's displacement for the full inset of [width]
@@ -600,6 +706,87 @@ abstract final class TextGeometry {
       distance += length;
     }
   }
+}
+
+/// One glyph from [TextGeometry.extrudeGlyphs]: its solid, and where it
+/// stands in the text.
+///
+/// {@category Geometry}
+final class ExtrudedGlyph {
+  ExtrudedGlyph._(
+    this._parts, {
+    required this.index,
+    required this.textOffset,
+    required this.position,
+    required this.advance,
+    required this.bounds,
+  });
+
+  final ({
+    ExtrusionArrays front,
+    ExtrusionArrays bevel,
+    ExtrusionArrays side,
+    ExtrusionArrays back,
+  })
+  _parts;
+
+  /// The solid's vertex arrays per material slot.
+  @internal
+  ({
+    ExtrusionArrays front,
+    ExtrusionArrays bevel,
+    ExtrusionArrays side,
+    ExtrusionArrays back,
+  })
+  get arrays => _parts;
+
+  /// The glyph's place in the layout, counting every glyph from the first.
+  final int index;
+
+  /// The UTF-16 index in the layout's text where the glyph's cluster starts.
+  final int textOffset;
+
+  /// Where the glyph's origin stands in the text, in mesh units with y up.
+  final Vector3 position;
+
+  /// How far the pen moves past the glyph, in mesh units.
+  final double advance;
+
+  /// The solid's box around the glyph's origin. The front face is at z = 0.
+  final Aabb3 bounds;
+
+  late final MeshGeometry? _front = _parts.front.isNotEmpty
+      ? _parts.front.build()
+      : null;
+  late final MeshGeometry? _bevel = _parts.bevel.isNotEmpty
+      ? _parts.bevel.build()
+      : null;
+  late final MeshGeometry? _side = _parts.side.isNotEmpty
+      ? _parts.side.build()
+      : null;
+  late final MeshGeometry? _back = _parts.back.isNotEmpty
+      ? _parts.back.build()
+      : null;
+
+  /// The solid drawn with [material], or with [bevelMaterial], [sideMaterial]
+  /// and [backMaterial] on those parts when given. Meshes from one glyph
+  /// share its geometry.
+  Mesh mesh(
+    Material material, {
+    Material? bevelMaterial,
+    Material? sideMaterial,
+    Material? backMaterial,
+  }) => Mesh.primitives(
+    primitives: [
+      if (_front case final geometry?) MeshPrimitive(geometry, material),
+      if (_bevel case final geometry?)
+        MeshPrimitive(geometry, bevelMaterial ?? material),
+      if (_side case final geometry?)
+        MeshPrimitive(geometry, sideMaterial ?? material),
+      if (_back case final geometry?)
+        MeshPrimitive(geometry, backMaterial ?? material),
+    ],
+  );
 }
 
 /// One material slot's vertices from [TextGeometry.extrudeArrays]: per
