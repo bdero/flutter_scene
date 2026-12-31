@@ -1,6 +1,12 @@
 import 'dart:math' as math;
 
+import 'dart:typed_data';
+
 import 'package:flutter_scene/scene.dart';
+// ignore: implementation_imports
+import 'package:scene_core/src/base/foundation.dart' show engineErrorReporter;
+// ignore: implementation_imports
+import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
 // ignore: implementation_imports
 import 'package:scene3d/src/render/render_scene.dart'
     show RenderItem, RenderScene;
@@ -49,6 +55,32 @@ class _FakeGeometry implements Geometry {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+/// The loaded shader a `.fmat` material is handed (no GPU).
+final class _FakeShader extends gpu.Shader {
+  @override
+  gpu.UniformSlot getUniformSlot(String uniformName) => _FakeSlot();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _FakeSlot extends gpu.UniformSlot {
+  @override
+  int? get sizeInBytes => 16;
+
+  @override
+  int? getMemberOffsetInBytes(String memberName) => null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Holds nothing, so a background material load from it fails.
+final class _NoAssets extends AssetSource {
+  @override
+  Future<ByteData> load(String key) async => throw AssetNotFoundException(key);
 }
 
 /// Moves its node a little every frame once loaded.
@@ -375,6 +407,38 @@ void main() {
       leaf.receivesShadows = true;
       root.scenePrePass(_frame);
       expect(itemOf(leaf).receivesShadows, isTrue);
+    });
+
+    test('a .fmat material that loads after its node settled', () async {
+      final previous = engineErrorReporter;
+      // The load from [_NoAssets] fails once the test has handed the material
+      // its shaders; that report is not what this test is about.
+      engineErrorReporter = (error, stack, context) {};
+      addTearDown(() => engineErrorReporter = previous);
+      final loading = FmatMaterial(
+        FmatDefinition.unrecorded(
+          const FmatSource<FmatFeature>('shaders/pre_pass.fmat'),
+          const {},
+        ),
+        bundle: _NoAssets(),
+      );
+      expect(loading.drawsNothing, isTrue);
+      final leaf = root.children[1].children[2];
+      leaf.mesh = Mesh(_FakeGeometry(), loading);
+      for (var i = 0; i < 3; i++) {
+        root.scenePrePass(_frame);
+      }
+      expect(_visitsOf(root), 0, reason: 'settled while loading');
+      expect(itemOf(leaf).visible, isFalse);
+      // What the background load hands over when it lands.
+      loading.adoptLoaded(
+        fragmentShader: _FakeShader(),
+        metadata: const {'shading_model': 'unlit', 'blending': 'opaque'},
+      );
+      expect(loading.drawsNothing, isFalse);
+      root.scenePrePass(_frame);
+      expect(itemOf(leaf).visible, isTrue);
+      await loading.whenLoaded.then<void>((_) {}, onError: (Object _) {});
     });
 
     test('vertexSpace set on a settled geometry', () {
