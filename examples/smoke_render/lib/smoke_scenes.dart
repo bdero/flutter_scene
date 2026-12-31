@@ -4343,7 +4343,8 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
   // since no 3D camera claims it. The default layer (follow 1) holds a
   // y-sorted row (the higher box behind), a sort group whose parts never
   // interleave with the rock between their z values, a turned and a mirrored
-  // sprite, and a half-transparent tinted pair. A parallax strip on layer -1
+  // sprite, a half-transparent tinted pair, and a card over its soft shadow
+  // (a blurred round rect). A parallax strip on layer -1
   // follows the camera at half speed, and a heads-up sprite on layer 2 stays
   // in the top left corner, drawn from a 16 texel image at 6 pixels a texel
   // with nearest filtering.
@@ -4378,6 +4379,26 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
           _sprite2D(x: -0.25, y: 0, size: 0.6),
           _sprite2D(x: 0.25, y: 0.15, size: 0.6),
         ]),
+    );
+    scene.add(
+      Node2D(position: vm.Vector2(1.5, 0.35))..addComponent(
+        DrawList2DComponent(
+          onDraw: (list) => list
+            ..drawBlurredRRect(
+              const Rect2D.fromLTWH(-35, -16, 70, 45),
+              10,
+              7,
+              const Rgba.fromArgb32(0xD0000000),
+            )
+            ..drawRRect(
+              RRect2D.fromRectAndRadius(
+                const Rect2D.fromLTWH(-35, -22, 70, 45),
+                10,
+              ),
+              const Rgba.fromArgb32(0xFFF4F0FA),
+            ),
+        ),
+      ),
     );
     scene.add(
       Node2D(position: vm.Vector2(0, -2.25))
