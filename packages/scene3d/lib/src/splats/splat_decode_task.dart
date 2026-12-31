@@ -11,6 +11,7 @@ typedef SplatDecodeRequest = ({
   double alphaCullThreshold,
   int maxShDegree,
   bool mirrorZ,
+  Map<String, Uint8List>? files,
 });
 
 /// Parses a splat file and packs its texture texels off the main thread.
@@ -31,6 +32,13 @@ class SplatDecodeTask extends DecodeTask<SplatDecodeRequest, PackedSplats> {
     'alphaCullThreshold': message.alphaCullThreshold,
     'maxShDegree': message.maxShDegree,
     'mirrorZ': message.mirrorZ,
+    // A loose SOG's files by name, in place of the bytes.
+    'files': message.files == null
+        ? null
+        : {
+            for (final MapEntry(:key, :value) in message.files!.entries)
+              key: tightBytes(value),
+          },
   };
 
   @override
@@ -42,6 +50,13 @@ class SplatDecodeTask extends DecodeTask<SplatDecodeRequest, PackedSplats> {
       alphaCullThreshold: (map['alphaCullThreshold'] as num).toDouble(),
       maxShDegree: wireInt(map['maxShDegree']),
       mirrorZ: map['mirrorZ'] as bool,
+      files: switch (map['files']) {
+        final Map<Object?, Object?> files => {
+          for (final MapEntry(:key, :value) in files.entries)
+            key as String: wireBytes(value),
+        },
+        _ => null,
+      },
     );
   }
 
@@ -64,6 +79,7 @@ class SplatDecodeTask extends DecodeTask<SplatDecodeRequest, PackedSplats> {
       'shWidth': result.shWidth,
       'shHeight': result.shHeight,
       'shStride': result.shStride,
+      'fileColorSpace': result.fileColorSpace?.index,
     };
   }
 
@@ -90,6 +106,10 @@ class SplatDecodeTask extends DecodeTask<SplatDecodeRequest, PackedSplats> {
       shWidth: wireInt(map['shWidth']),
       shHeight: wireInt(map['shHeight']),
       shStride: wireInt(map['shStride']),
+      fileColorSpace: switch (map['fileColorSpace']) {
+        final num index => SplatColorSpace.values[index.toInt()],
+        _ => null,
+      },
     );
   }
 }

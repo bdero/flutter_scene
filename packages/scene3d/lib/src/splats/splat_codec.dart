@@ -3,9 +3,19 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 
+import 'package:scene3d/src/splats/ply_header.dart';
+import 'package:scene3d/src/splats/splat_compressed_ply.dart';
 import 'package:scene3d/src/splats/splat_data.dart';
+import 'package:scene3d/src/splats/splat_gltf.dart';
+import 'package:scene3d/src/splats/splat_sog.dart';
+import 'package:scene3d/src/splats/splat_spz.dart';
 
 /// The splat file formats the runtime loader understands.
+///
+/// Each file keeps the frame it was written in. Captures in the training
+/// layout and the formats converted from it ([ply], [splat], [compressedPly],
+/// [sog]) are usually +Y down, so they want a half turn about X on their
+/// node. A [gltf] is +Y up, as the engine is.
 /// {@category Gaussian splatting}
 enum SplatFormat {
   /// An uncompressed binary-little-endian PLY in the training interchange
@@ -15,6 +25,25 @@ enum SplatFormat {
   /// The compact 32-byte-per-splat `.splat` layout common in web pipelines,
   /// float position and scale, 8-bit color/opacity, 8-bit quaternion.
   splat,
+
+  /// A PLY whose splats are quantized against the bounds of chunks of 256,
+  /// four 32-bit words each, with optional 8-bit spherical harmonics
+  /// (`.compressed.ply`).
+  compressedPly,
+
+  /// The `.spz` layout, gzip or Zstandard over 24-bit fixed point positions
+  /// and byte-sized attributes, file versions 1 to 4.
+  spz,
+
+  /// The `.sog` layout, a zip of `meta.json` and lossless images holding a
+  /// splat a pixel, versions 1 to 3. A loose `meta.json` beside its images
+  /// loads through `GaussianSplats.fromAsset`.
+  sog,
+
+  /// A glTF (`.glb`, or `.gltf` with embedded buffers) whose primitive
+  /// carries the `KHR_gaussian_splatting` extension, as plain accessors or
+  /// as an SPZ file through `KHR_gaussian_splatting_compression_spz_2`.
+  gltf,
 }
 
 /// Options applied while decoding a splat file.
@@ -52,10 +81,15 @@ class PackedSplats {
     this.shWidth = 0,
     this.shHeight = 0,
     this.shStride = 0,
+    this.fileColorSpace,
   });
 
   /// The decoded splat arrays (kept for sorting, bounds, and readback).
   final SplatData data;
+
+  /// The color space the file states for its colors, or null for a format
+  /// that states none.
+  final SplatColorSpace? fileColorSpace;
 
   /// RGBA32F parameter texels, [kParamsTexelsPerSplat] per splat, laid out as
   /// `pos.xyz, opacity | cov.xx,xy,xz,yy | cov.yz,zz,0,0 | color.rgb, 0`.
@@ -91,17 +125,37 @@ const double kShC0 = 0.28209479177387814;
 /// Decodes [bytes] as [format] and packs the result into GPU-ready texel
 /// arrays. Pure and allocation-only, so it can run on a background isolate
 /// (`compute`).
+///
+/// [files] holds a loose SOG's `meta.json` and images by name, in place of
+/// [bytes].
 PackedSplats decodeSplats(
   Uint8List bytes,
   SplatFormat format, {
   SplatDecodeOptions options = const SplatDecodeOptions(),
+  Map<String, Uint8List>? files,
 }) {
-  final data = switch (format) {
-    SplatFormat.ply => parseSplatPly(bytes, options: options),
-    SplatFormat.splat => parseSplatFile(bytes, options: options),
-  };
+  SplatColorSpace? fileColorSpace;
+  final SplatData data;
+  switch (format) {
+    case SplatFormat.ply:
+      data = parseSplatPly(bytes, options: options);
+    case SplatFormat.splat:
+      data = parseSplatFile(bytes, options: options);
+    case SplatFormat.compressedPly:
+      data = parseCompressedSplatPly(bytes, options: options);
+    case SplatFormat.spz:
+      data = parseSplatSpz(bytes, options: options);
+    case SplatFormat.sog:
+      data = files != null
+          ? parseSplatSogFiles(files, options: options)
+          : parseSplatSog(bytes, options: options);
+    case SplatFormat.gltf:
+      final gltf = parseSplatGltf(bytes, options: options);
+      data = gltf.data;
+      fileColorSpace = gltf.colorSpace;
+  }
   if (options.mirrorZ) mirrorSplatsZ(data);
-  return packSplats(data);
+  return packSplats(data, fileColorSpace: fileColorSpace);
 }
 
 /// Reflects [data] in place across its local `z = 0` plane, `S = diag(1, 1,
@@ -152,6 +206,7 @@ PackedSplats decodeSplatsForIsolate(
     double alphaCullThreshold,
     int maxShDegree,
     bool mirrorZ,
+    Map<String, Uint8List>? files,
   })
   args,
 ) {
@@ -163,6 +218,7 @@ PackedSplats decodeSplatsForIsolate(
       maxShDegree: args.maxShDegree,
       mirrorZ: args.mirrorZ,
     ),
+    files: args.files,
   );
 }
 
@@ -353,7 +409,7 @@ SplatData parseSplatFile(
 /// The 3D covariance is precomputed here (`M = R * S`, `Sigma = M * Mt`) so
 /// the vertex shader fetches six floats instead of rebuilding it from the
 /// quaternion and scales per vertex.
-PackedSplats packSplats(SplatData data) {
+PackedSplats packSplats(SplatData data, {SplatColorSpace? fileColorSpace}) {
   final count = data.count;
   final paramsWidth = _textureWidthFor(count * kParamsTexelsPerSplat);
   final paramsHeight = math.max(
@@ -439,19 +495,52 @@ PackedSplats packSplats(SplatData data) {
     shWidth: shWidth,
     shHeight: shHeight,
     shStride: shStride,
+    fileColorSpace: fileColorSpace,
   );
 }
 
-/// Sniffs [bytes] for a PLY magic, falling back to [fallback].
+/// The format of [bytes] by their leading bytes, falling back to [fallback]
+/// and then to the headerless `.splat` layout.
+///
+/// A PLY is told apart by its header, compressed when it has a `chunk`
+/// element. A zip reads as a SOG, a gzip stream or the `NGSP` magic as SPZ,
+/// and the `glTF` magic or a JSON object as glTF.
 SplatFormat sniffSplatFormat(Uint8List bytes, {SplatFormat? fallback}) {
   if (bytes.length >= 4 &&
       bytes[0] == 0x70 && // p
       bytes[1] == 0x6C && // l
       bytes[2] == 0x79 && // y
       (bytes[3] == 0x0A || bytes[3] == 0x0D)) {
+    try {
+      if (isCompressedSplatPly(parsePlyHeader(bytes))) {
+        return SplatFormat.compressedPly;
+      }
+    } on FormatException {
+      // The training-layout parser reports what is wrong with the header.
+    }
     return SplatFormat.ply;
   }
+  if (looksLikeZip(bytes)) return SplatFormat.sog;
+  if (looksLikeSpz(bytes)) return SplatFormat.spz;
+  if (looksLikeGlb(bytes)) return SplatFormat.gltf;
   return fallback ?? SplatFormat.splat;
+}
+
+/// The format a file named [path] is expected to hold by its extension, or
+/// null for an extension no splat format uses.
+SplatFormat? splatFormatOfPath(String path) {
+  final name = path.toLowerCase();
+  final query = name.indexOf('?');
+  final bare = query < 0 ? name : name.substring(0, query);
+  if (bare.endsWith('.compressed.ply')) return SplatFormat.compressedPly;
+  if (bare.endsWith('.ply')) return SplatFormat.ply;
+  if (bare.endsWith('.splat')) return SplatFormat.splat;
+  if (bare.endsWith('.spz')) return SplatFormat.spz;
+  if (bare.endsWith('.sog') || bare.endsWith('meta.json')) {
+    return SplatFormat.sog;
+  }
+  if (bare.endsWith('.glb') || bare.endsWith('.gltf')) return SplatFormat.gltf;
+  return null;
 }
 
 double _sigmoid(double x) => 1.0 / (1.0 + math.exp(-x));

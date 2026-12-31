@@ -9,6 +9,7 @@ import 'package:scene3d/src/render/frame_transients.dart'
 import 'package:scene3d/src/splats/splat_codec.dart';
 import 'package:scene3d/src/splats/splat_data.dart';
 import 'package:scene3d/src/splats/splat_decode_task.dart';
+import 'package:scene3d/src/splats/splat_sog.dart' show sogImageNames;
 import 'package:scene3d/src/workers/decode_task.dart';
 
 /// A loaded Gaussian splat set, the decoded arrays plus the GPU textures the
@@ -22,8 +23,12 @@ import 'package:scene3d/src/workers/decode_task.dart';
 /// can be constructed before `Scene.initializeStaticResources` completes.
 /// {@category Gaussian splatting}
 class GaussianSplats {
-  GaussianSplats._(PackedSplats packed, this.colorSpace)
-    : data = packed.data,
+  GaussianSplats._(PackedSplats packed, SplatColorSpace? colorSpace)
+    : colorSpace =
+          colorSpace ??
+          packed.fileColorSpace ??
+          SplatColorSpace.displayReferred,
+      data = packed.data,
       paramsWidth = packed.paramsWidth,
       paramsHeight = packed.paramsHeight,
       shWidth = packed.shWidth,
@@ -55,15 +60,21 @@ class GaussianSplats {
 
   /// Loads and decodes a splat file from the asset bundle.
   ///
-  /// The format is sniffed from the file magic, falling back to the asset
-  /// extension (`.ply` vs `.splat`); pass [format] to override. Decoding and
-  /// packing run on a background isolate.
+  /// The format is sniffed from the file's leading bytes, falling back to
+  /// the asset's extension; pass [format] to override. See [SplatFormat] for
+  /// what loads. A SOG may be its `.sog` bundle or its loose `meta.json`,
+  /// whose images are then loaded from beside it. Decoding and packing run
+  /// on a background isolate.
+  ///
+  /// [colorSpace] says how the colors map into the linear pipeline. Left
+  /// null, it is what the file states (a glTF does), else display-referred,
+  /// the convention of trained captures.
   static Future<GaussianSplats> fromAsset(
     String assetPath, {
     SplatFormat? format,
     double alphaCullThreshold = 1.0 / 255.0,
     int maxShDegree = 2,
-    SplatColorSpace colorSpace = SplatColorSpace.displayReferred,
+    SplatColorSpace? colorSpace,
   }) => _loadAsset(
     assetPath,
     format: format,
@@ -91,17 +102,33 @@ class GaussianSplats {
     SplatFormat? format,
     required double alphaCullThreshold,
     required int maxShDegree,
-    required SplatColorSpace colorSpace,
+    required SplatColorSpace? colorSpace,
     required bool mirrorZ,
   }) async {
-    final bytes = await defaultAssetSource.load(assetPath);
+    final data = await defaultAssetSource.load(assetPath);
+    final bytes = data.buffer.asUint8List(
+      data.offsetInBytes,
+      data.lengthInBytes,
+    );
+    // A loose SOG is its meta.json, which names the images beside it.
+    Map<String, Uint8List>? files;
+    if (assetPath.toLowerCase().endsWith('.json')) {
+      final directory = assetPath.substring(0, assetPath.lastIndexOf('/') + 1);
+      files = {'meta.json': bytes};
+      await Future.wait([
+        for (final name in sogImageNames(bytes))
+          defaultAssetSource.load('$directory$name').then((image) {
+            files![name.split('/').last] = image.buffer.asUint8List(
+              image.offsetInBytes,
+              image.lengthInBytes,
+            );
+          }),
+      ]);
+    }
     return _decode(
-      bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
-      format:
-          format ??
-          (assetPath.toLowerCase().endsWith('.ply')
-              ? SplatFormat.ply
-              : SplatFormat.splat),
+      bytes,
+      format: format ?? splatFormatOfPath(assetPath),
+      files: files,
       alphaCullThreshold: alphaCullThreshold,
       maxShDegree: maxShDegree,
       colorSpace: colorSpace,
@@ -110,12 +137,16 @@ class GaussianSplats {
   }
 
   /// Decodes splat file [bytes] on a background isolate.
+  ///
+  /// The format is sniffed from the leading bytes; [format] names it for
+  /// the headerless `.splat` layout or to override. [colorSpace] is as in
+  /// [fromAsset].
   static Future<GaussianSplats> fromBytes(
     Uint8List bytes, {
     SplatFormat? format,
     double alphaCullThreshold = 1.0 / 255.0,
     int maxShDegree = 2,
-    SplatColorSpace colorSpace = SplatColorSpace.displayReferred,
+    SplatColorSpace? colorSpace,
   }) => _decode(
     bytes,
     format: format,
@@ -130,16 +161,20 @@ class GaussianSplats {
     SplatFormat? format,
     required double alphaCullThreshold,
     required int maxShDegree,
-    required SplatColorSpace colorSpace,
+    required SplatColorSpace? colorSpace,
     required bool mirrorZ,
+    Map<String, Uint8List>? files,
   }) async {
-    final sniffed = sniffSplatFormat(bytes, fallback: format);
+    final sniffed = files != null
+        ? SplatFormat.sog
+        : sniffSplatFormat(bytes, fallback: format);
     final packed = await runDecodeTask(const SplatDecodeTask(), (
       bytes: bytes,
       format: sniffed,
       alphaCullThreshold: alphaCullThreshold,
       maxShDegree: maxShDegree,
       mirrorZ: mirrorZ,
+      files: files,
     ), debugLabel: 'decodeSplats');
     return GaussianSplats._(packed, colorSpace);
   }

@@ -277,6 +277,7 @@ void main() {
         alphaCullThreshold: 1 / 255,
         maxShDegree: 2,
         mirrorZ: true,
+        files: null,
       );
       final expected = task.run(request);
       final actual = _throughWorker(task, request);
