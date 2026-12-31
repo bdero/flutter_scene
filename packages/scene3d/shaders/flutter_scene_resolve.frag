@@ -2,8 +2,14 @@
 // alpha) and produces the display-referred swapchain image. In order it
 // applies chromatic aberration (at sample time), exposure, color grading,
 // a tone mapping operator, display encoding, then vignette and film grain.
-// Each effect is gated by a flag, so a disabled effect costs only a
-// branch and leaves the image unchanged.
+// Each effect is gated by a flag, so a disabled effect leaves the image
+// unchanged.
+//
+// FLUTTER_SCENE_RESOLVE_PLAIN compiles the effects out for a frame that has
+// none on, since a GPU with few registers pays for their code even when no
+// branch takes it. It keeps exposure, the tone mapping operators, display
+// encoding, transparency and added light. ResolvePass picks the entry from the
+// same flags (see resolveInfoHasEffects), so a new effect needs its flag there.
 uniform ResolveInfo {
   float exposure;
   // 0 = PBR Neutral, 1 = ACES, 2 = Reinhard, 3 = linear, 4 = AgX.
@@ -85,20 +91,25 @@ uniform ResolveInfo {
 resolve_info;
 
 uniform sampler2D scene_color;
+#ifndef FLUTTER_SCENE_RESOLVE_PLAIN
 uniform sampler2D bloom_color;
+#endif
 // 1x1 auto exposure correction factor in r, produced by the adaptation
 // pass. A white placeholder (factor 1.0) fills the slot when auto exposure
 // is disabled.
 uniform sampler2D exposure_factor;
 
+#ifndef FLUTTER_SCENE_RESOLVE_PLAIN
 // The grading LUT strip: the cube's blue slices side by side, red along x
 // inside a slice, green along y.
 uniform sampler2D grading_lut;
+#endif
 
 in vec2 v_uv;
 
 out vec4 frag_color;
 
+#ifndef FLUTTER_SCENE_RESOLVE_PLAIN
 // Magnifies the coarse bloom texture with a cubic B-spline built from four
 // bilinear taps. Plain bilinear shows each bloom texel as a square blob.
 vec3 SampleBloom(vec2 uv) {
@@ -122,8 +133,11 @@ vec3 SampleBloom(vec2 uv) {
                  g1.x * texture(bloom_color, vec2(c1.x, c1.y)).rgb);
 }
 
+#endif
+
 #include <tone_mapping.glsl>
 
+#ifndef FLUTTER_SCENE_RESOLVE_PLAIN
 // Samples the grading cube stored as a strip, lerping the two blue slices
 // spanning the input's blue coordinate.
 vec3 ApplyGradingLut(vec3 c, float size) {
@@ -139,12 +153,15 @@ vec3 ApplyGradingLut(vec3 c, float size) {
   return mix(tap0, tap1, scaled.z - slice0);
 }
 
+#endif
+
 vec3 LinearToSRGB(vec3 color) {
   return mix(color * 12.92,
              1.055 * pow(max(color, vec3(0.0031308)), vec3(1.0 / 2.4)) - 0.055,
              step(0.0031308, color));
 }
 
+#ifndef FLUTTER_SCENE_RESOLVE_PLAIN
 // Color grading on the exposed linear HDR color, before tone mapping.
 // Neutral defaults leave the color unchanged.
 vec3 ApplyColorGrading(vec3 color) {
@@ -226,9 +243,12 @@ vec3 ApplySplitToning(vec3 mapped) {
   return mix(mapped, clamp(shifted, vec3(0.0), vec3(1.0)), strength);
 }
 
+#endif
+
 // Un-premultiplies a sampled premultiplied-alpha color.
 vec3 Unpremultiply(vec4 c) { return c.a > 0.0 ? c.rgb / c.a : vec3(0.0); }
 
+#ifndef FLUTTER_SCENE_RESOLVE_PLAIN
 // Value noise for film grain. Mixing time in as a third coordinate
 // re-randomizes every pixel each frame, rather than sliding one fixed
 // noise field across the screen.
@@ -237,6 +257,8 @@ float GrainNoise(vec3 p) {
   p += dot(p, p.yzx + 33.33);
   return fract((p.x + p.y) * p.z);
 }
+
+#endif
 
 // Alpha below which a pixel's color counts as light added over the content
 // behind the scene rather than as a surface covering it. Additive draws and
@@ -253,10 +275,12 @@ const float kOpaque = 0.999;
 // vignette, optional film grain, sRGB encoding, then the grading LUT.
 vec3 Display(vec3 color, float exposure, bool grain) {
   color *= exposure;
+#ifndef FLUTTER_SCENE_RESOLVE_PLAIN
   if (resolve_info.grading_enabled > 0.5 &&
       resolve_info.grading_space_pivot.y < 1.5) {
     color = ApplyColorGrading(color);
   }
+#endif
 
   vec3 mapped;
   if (resolve_info.tone_mapping_mode < 0.5) {
@@ -271,6 +295,7 @@ vec3 Display(vec3 color, float exposure, bool grain) {
     mapped = AgXToneMapping(color, resolve_info.agx_params);
   }
 
+#ifndef FLUTTER_SCENE_RESOLVE_PLAIN
   // Post-tonemap chroma-only split toning.
   if (resolve_info.grading_enabled > 0.5 &&
       resolve_info.grading_space_pivot.w > 0.0) {
@@ -299,11 +324,13 @@ vec3 Display(vec3 color, float exposure, bool grain) {
         GrainNoise(vec3(gl_FragCoord.xy, resolve_info.time * 60.0)) - 0.5;
     mapped = max(mapped + n * resolve_info.grain_intensity, vec3(0.0));
   }
+#endif
 
   // The swapchain texture is a plain UNorm render target, so encode the
   // resolved linear color before handing it to Texture.asImage().
   mapped = LinearToSRGB(mapped);
 
+#ifndef FLUTTER_SCENE_RESOLVE_PLAIN
   // Display-referred sRGB grading after tone mapping and sRGB encoding.
   if (resolve_info.grading_enabled > 0.5 &&
       resolve_info.grading_space_pivot.y > 1.5) {
@@ -316,18 +343,23 @@ vec3 Display(vec3 color, float exposure, bool grain) {
     vec3 graded = ApplyGradingLut(mapped, resolve_info.lut_params.y);
     mapped = mix(mapped, graded, resolve_info.lut_params.x);
   }
+#endif
   return mapped;
 }
 
 void main() {
   vec2 uv = resolve_info.flip_y > 0.5 ? vec2(v_uv.x, 1.0 - v_uv.y) : v_uv;
 
+#ifdef FLUTTER_SCENE_RESOLVE_PLAIN
+  const bool debug_pixel = false;
+#else
   // A surface debug view wrote display-referred pixels; hand them through so
   // the value on screen is the value the material saw. Left of a split the
   // lit half still resolves normally.
   bool debug_pixel = resolve_info.debug_view_active > 0.5 &&
                      (resolve_info.debug_view_split < 0.0 ||
                       v_uv.x >= resolve_info.debug_view_split);
+#endif
   // An early return here would make ANGLE wrap all of main in a [loop]
   // do/while, which the D3D shader compiler overflows its stack on once the
   // grading code is inlined, so the lit path sits in the else branch.
@@ -344,6 +376,10 @@ void main() {
     vec3 color;
     vec3 light;
     float alpha = hdr.a;
+#ifdef FLUTTER_SCENE_RESOLVE_PLAIN
+    color = Unpremultiply(hdr);
+    light = hdr.rgb;
+#else
     if (resolve_info.chromatic_aberration_enabled > 0.5) {
       vec2 offset =
           (uv - 0.5) * resolve_info.chromatic_aberration_intensity * 0.04;
@@ -356,12 +392,15 @@ void main() {
       color = Unpremultiply(hdr);
       light = hdr.rgb;
     }
+#endif
 
     // Bloom is computed in HDR by BloomPass and added back here.
     vec3 bloom = vec3(0.0);
+#ifndef FLUTTER_SCENE_RESOLVE_PLAIN
     if (resolve_info.bloom_enabled > 0.5) {
       bloom = SampleBloom(uv) * resolve_info.bloom_intensity;
     }
+#endif
 
     float exposure =
         resolve_info.exposure * texture(exposure_factor, vec2(0.5, 0.5)).r;
@@ -382,6 +421,7 @@ void main() {
       vec3 added = bloom + light * ((1.0 - coverage) / (1.0 - alpha));
       if (max(added.r, max(added.g, added.b)) > 0.0) {
         vec3 increment = Display(added, exposure, false);
+#ifndef FLUTTER_SCENE_RESOLVE_PLAIN
         // Grading, LUT, and colored vignette can lift black, which must not tint
         // the content behind the scene.
         if (resolve_info.grading_enabled > 0.5 ||
@@ -390,10 +430,12 @@ void main() {
           increment =
               max(increment - Display(vec3(0.0), exposure, false), vec3(0.0));
         }
+#endif
         resolved += (1.0 - alpha) * increment;
       }
     }
 
+#ifndef FLUTTER_SCENE_RESOLVE_PLAIN
     // Opt-in triangular-PDF 1-LSB dither before 8-bit UNorm output to break up
     // Mach contour banding on smooth gradients. Clamped to [0, alpha] so
     // premultiplied antialiased edges stay valid.
@@ -409,6 +451,7 @@ void main() {
       vec3 interior = step(vec3(1e-4), resolved) * step(resolved, vec3(ceiling));
       resolved = clamp(resolved + tri * interior, vec3(0.0), vec3(alpha));
     }
+#endif
 
     frag_color = vec4(resolved, alpha);
   }

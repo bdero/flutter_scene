@@ -12,7 +12,8 @@ import 'package:scene3d/src/render/resolve_info.dart';
 import 'package:scene3d/src/render/scene_pass.dart';
 import 'package:scene3d/src/shaders.dart';
 import 'package:scene3d/src/tone_mapping.dart';
-import 'package:scene3d/src/scene_encoder.dart' show resolvePipeline;
+import 'package:scene3d/src/scene_encoder.dart'
+    show resolvePipeline, resolvePipelineOrDefer;
 import 'package:scene3d/src/render/uniform_slots.dart';
 
 /// Render-graph blackboard key for the display-referred color the resolve
@@ -67,8 +68,15 @@ class ResolvePass extends RenderGraphPass {
 
   static final gpu.Shader _vertexShader =
       baseShaderLibrary['FullscreenVertex']!;
-  static final gpu.Shader _fragmentShader =
+  // Two builds of one shader. The plain one leaves out the effects, whose code
+  // slows every pixel on some GPUs even while they are off.
+  static final gpu.Shader _effectsShader =
       baseShaderLibrary['ResolveFragment']!;
+  static final gpu.Shader _plainShader =
+      baseShaderLibrary['ResolvePlainFragment']!;
+
+  // Pipelines that have drawn, which is when some drivers compile them.
+  static final Expando<bool> _drawn = Expando();
 
   // Two triangles of NDC positions covering the screen (6 vec2s).
   static final gpu.DeviceBuffer _quadBuffer = gpu.gpuContext
@@ -113,9 +121,6 @@ class ResolvePass extends RenderGraphPass {
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: _outputColor)),
     );
-    final pipeline = resolvePipeline(_vertexShader, _fragmentShader);
-    renderPass.bindPipeline(pipeline);
-    bindVertexBufferCompat(renderPass, _quadView, 6);
 
     // Bloom is present only when BloomPass ran this frame; otherwise a
     // placeholder fills the slot and the resolve skips it (flag off).
@@ -141,19 +146,8 @@ class ResolvePass extends RenderGraphPass {
           _postProcess.bloom.enabled &&
           !_debugSkipsPost,
     );
-    renderPass.bindUniform(
-      _fragmentShader.cachedUniformSlot('ResolveInfo'),
-      context.transientsBuffer.emplace(ByteData.sublistView(info)),
-    );
-    renderPass.bindTexture(
-      _fragmentShader.cachedUniformSlot('scene_color'),
-      hdrColor,
-      sampler: _linearClamp,
-    );
-    renderPass.bindTexture(
-      _fragmentShader.cachedUniformSlot('bloom_color'),
-      Material.whitePlaceholder(bloomTexture),
-      sampler: samplerOrPlaceholder(bloomTexture, _linearClamp),
+    final infoView = context.transientsBuffer.emplace(
+      ByteData.sublistView(info),
     );
     // The adapted auto exposure factor is present only when
     // AutoExposurePass ran this frame; otherwise the white placeholder
@@ -161,20 +155,51 @@ class ResolvePass extends RenderGraphPass {
     final exposureFactor =
         context.blackboard.get<gpu.Texture>(kAutoExposureFactorBlackboardKey) ??
         Material.getWhitePlaceholderTexture();
-    renderPass.bindTexture(
-      _fragmentShader.cachedUniformSlot('exposure_factor'),
-      exposureFactor,
-      sampler: _nearestClamp,
-    );
-    // The film-look grading LUT, or a neutral placeholder when no look is
-    // set (lut_params.x stays 0 and the sample is skipped).
-    final gradingLut = _postProcess.colorGrading.lut?.texture;
-    renderPass.bindTexture(
-      _fragmentShader.cachedUniformSlot('grading_lut'),
-      Material.whitePlaceholder(gradingLut),
-      sampler: samplerOrPlaceholder(gradingLut, _linearClamp),
-    );
-    drawCompat(renderPass, 6);
+    void draw(gpu.Shader shader, gpu.RenderPipeline pipeline) {
+      renderPass.clearBindings();
+      renderPass.bindPipeline(pipeline);
+      bindVertexBufferCompat(renderPass, _quadView, 6);
+      renderPass.bindUniform(shader.cachedUniformSlot('ResolveInfo'), infoView);
+      renderPass.bindTexture(
+        shader.cachedUniformSlot('scene_color'),
+        hdrColor,
+        sampler: _linearClamp,
+      );
+      renderPass.bindTexture(
+        shader.cachedUniformSlot('exposure_factor'),
+        exposureFactor,
+        sampler: _nearestClamp,
+      );
+      if (identical(shader, _effectsShader)) {
+        renderPass.bindTexture(
+          shader.cachedUniformSlot('bloom_color'),
+          Material.whitePlaceholder(bloomTexture),
+          sampler: samplerOrPlaceholder(bloomTexture, _linearClamp),
+        );
+        // The film-look grading LUT, or a neutral placeholder when no look is
+        // set (lut_params.x stays 0 and the sample is skipped).
+        final gradingLut = _postProcess.colorGrading.lut?.texture;
+        renderPass.bindTexture(
+          shader.cachedUniformSlot('grading_lut'),
+          Material.whitePlaceholder(gradingLut),
+          sampler: samplerOrPlaceholder(gradingLut, _linearClamp),
+        );
+      }
+      drawCompat(renderPass, 6);
+      _drawn[pipeline] = true;
+    }
+
+    final hasEffects = resolveInfoHasEffects(info);
+    // The entry this frame does not need draws once, under the one it does, so
+    // switching an effect on or off later compiles nothing. One still building
+    // draws in a later frame.
+    final spareShader = hasEffects ? _plainShader : _effectsShader;
+    final spare = resolvePipelineOrDefer(_vertexShader, spareShader);
+    if (spare != null && _drawn[spare] == null && gpu.isPipelineReady(spare)) {
+      draw(spareShader, spare);
+    }
+    final shader = hasEffects ? _effectsShader : _plainShader;
+    draw(shader, resolvePipeline(_vertexShader, shader));
     context.finishCommandBuffer(commandBuffer);
 
     context.blackboard.set(kDisplayColorBlackboardKey, _outputColor);
