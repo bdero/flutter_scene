@@ -3,8 +3,12 @@ import 'dart:typed_data';
 
 import 'package:scene_core/src/base/foundation.dart' show internal;
 import 'package:scene3d/src/canvas/path_contours.dart';
+import 'package:scene3d/src/canvas/path_measure.dart';
 import 'package:scene3d/src/canvas/canvas_types.dart';
 import 'package:scene_core/src/base/geometry.dart';
+import 'package:scene_text/scene_text.dart'
+    show GlyphRun, OutlineVerb, TextLayout;
+import 'package:vector_math/vector_math.dart' show Vector2;
 
 /// A path built from its commands, which [DrawList2D] fills, strokes and
 /// clips by as given, with no reading back of a `dart:ui` path's geometry.
@@ -23,15 +27,20 @@ final class CanvasPath {
   PathFillType2D fillType;
 
   final List<PathContour> _done = [];
-  final List<double> _points = [];
+  // The contour being built. The buffers keep their size over a reset.
+  Float64List _points = Float64List(16);
+  int _pointValues = 0;
   final List<PathVerb> _verbs = [];
-  final List<double> _weights = [];
+  int _verbCount = 0;
+  Float64List _weights = Float64List(0);
+  int _weightCount = 0;
   bool _open = false;
   double _startX = 0, _startY = 0;
   double _x = 0, _y = 0;
   List<PathContour>? _contours;
   Rect2D? _bounds;
   int _version = 0;
+  PathMeasure? _pathMeasure;
 
   /// Bumped by every change, so caches of the geometry notice one.
   @internal
@@ -41,18 +50,16 @@ final class CanvasPath {
   @internal
   List<PathContour> get contours => _contours ??= [
     ..._done,
-    if (_open && _verbs.isNotEmpty) _contour(closed: false),
+    if (_open && _verbCount > 0) _contour(closed: false),
   ];
 
   /// Whether the path has no segments.
-  bool get isEmpty => _done.isEmpty && _verbs.isEmpty;
+  bool get isEmpty => _done.isEmpty && _verbCount == 0;
 
   /// Starts a contour at ([x], [y]).
   void moveTo(double x, double y) {
     _end(closed: false);
-    _points
-      ..add(x)
-      ..add(y);
+    _addPoint(x, y);
     _open = true;
     _startX = _x = x;
     _startY = _y = y;
@@ -62,7 +69,7 @@ final class CanvasPath {
   /// Adds a line to ([x], [y]).
   void lineTo(double x, double y) {
     _begin();
-    _verbs.add(PathVerb.line);
+    _addVerb(PathVerb.line);
     _to(x, y);
   }
 
@@ -70,10 +77,8 @@ final class CanvasPath {
   /// ([x2], [y2]).
   void quadraticBezierTo(double x1, double y1, double x2, double y2) {
     _begin();
-    _verbs.add(PathVerb.quad);
-    _points
-      ..add(x1)
-      ..add(y1);
+    _addVerb(PathVerb.quad);
+    _addPoint(x1, y1);
     _to(x2, y2);
   }
 
@@ -81,11 +86,13 @@ final class CanvasPath {
   /// with weight [w].
   void conicTo(double x1, double y1, double x2, double y2, double w) {
     _begin();
-    _verbs.add(PathVerb.conic);
-    _weights.add(w);
-    _points
-      ..add(x1)
-      ..add(y1);
+    _addVerb(PathVerb.conic);
+    if (_weightCount == _weights.length) {
+      _weights = Float64List(math.max(8, _weightCount * 2))
+        ..setAll(0, _weights);
+    }
+    _weights[_weightCount++] = w;
+    _addPoint(x1, y1);
     _to(x2, y2);
   }
 
@@ -100,12 +107,9 @@ final class CanvasPath {
     double y3,
   ) {
     _begin();
-    _verbs.add(PathVerb.cubic);
-    _points
-      ..add(x1)
-      ..add(y1)
-      ..add(x2)
-      ..add(y2);
+    _addVerb(PathVerb.cubic);
+    _addPoint(x1, y1);
+    _addPoint(x2, y2);
     _to(x3, y3);
   }
 
@@ -205,9 +209,7 @@ final class CanvasPath {
   /// Removes every contour.
   void reset() {
     _done.clear();
-    _points.clear();
-    _verbs.clear();
-    _weights.clear();
+    _pointValues = _verbCount = _weightCount = 0;
     _open = false;
     _x = _y = _startX = _startY = 0;
     _changed();
@@ -234,32 +236,197 @@ final class CanvasPath {
         : Rect2D.fromLTRB(left, top, right, bottom);
   }
 
+  /// The number of contours.
+  int get contourCount => contours.length;
+
+  /// The length of every contour together, closing lines included.
+  ///
+  /// Lengths are accurate to about a millionth, in any units. The first query
+  /// after a change measures the path, and later ones reuse it.
+  double get length => _measured().length;
+
+  /// The length of contour [index], from 0 to [contourCount].
+  double contourLength(int index) {
+    RangeError.checkValidIndex(index, this, 'index', contourCount);
+    final measure = _measured();
+    return measure.endOf(index) - measure.startOf(index);
+  }
+
+  /// The point [distance] along the path, written to [out] when given.
+  ///
+  /// Distances run through the contours in order and clamp to the path. One
+  /// where two contours meet is the later one's start. An empty path gives
+  /// (0, 0).
+  Vector2 pointAt(double distance, [Vector2? out]) {
+    final measure = _measured()..pointAt(distance);
+    return (out ?? Vector2.zero())..setValues(measure.x, measure.y);
+  }
+
+  /// The unit direction of travel [distance] along the path, written to [out]
+  /// when given.
+  ///
+  /// Distances are as for [pointAt]. A corner gives the direction leaving it,
+  /// and a path with no length gives (1, 0).
+  Vector2 tangentAt(double distance, [Vector2? out]) {
+    final measure = _measured()..tangentAt(distance);
+    return (out ?? Vector2.zero())..setValues(measure.x, measure.y);
+  }
+
+  /// Appends the part of [source] between the distances [start] and [end], to
+  /// draw a stroke on or run a piece along it.
+  ///
+  /// Distances run through [source]'s contours in order, from 0 to its
+  /// [length], and clamp there. A [start] past [end] wraps, taking the end of
+  /// the path and then its beginning, and equal ones add nothing. Curves stay
+  /// curves. A contour taken whole stays closed if it was, and a piece that
+  /// wraps around a lone closed contour is unbroken.
+  ///
+  /// To animate, [reset] and refill one path each frame, which reuses its
+  /// buffers.
+  void addTrimmed(CanvasPath source, double start, double end) =>
+      source._measured().trim(this, start, end);
+
+  /// Appends [source] cut into dashes, [dashes] holding the lengths of a dash,
+  /// a gap and so on in turn.
+  ///
+  /// An odd count repeats to make an even one. Every contour starts [phase]
+  /// into the pattern, so a growing [phase] moves the dashes back toward its
+  /// start. A dash of zero is a point, which a round cap draws as a dot. A
+  /// dash over a closed contour's start is unbroken. A contour that would take
+  /// over a million repeats is added whole.
+  void addDashed(CanvasPath source, List<double> dashes, {double phase = 0}) {
+    var period = 0.0;
+    for (final dash in dashes) {
+      if (!(dash >= 0)) {
+        throw ArgumentError.value(dashes, 'dashes', 'must not be negative');
+      }
+      period += dash;
+    }
+    if (period == 0 || !period.isFinite) {
+      throw ArgumentError.value(dashes, 'dashes', 'must have a finite length');
+    }
+    if (!phase.isFinite) {
+      throw ArgumentError.value(phase, 'phase', 'must be finite');
+    }
+    if (dashes.length.isOdd) period *= 2;
+    source._measured().dash(this, dashes, period, phase);
+  }
+
+  /// Appends the outlines of [layout]'s glyphs with its top left at ([x],
+  /// [y]), where [DrawList2D.drawText] draws them.
+  ///
+  /// Fill them with [PathFillType2D.nonZero]. Color glyphs have no one outline
+  /// and are left out, as are underlines, strikethroughs and overlines. Shapes
+  /// a font overlaps within a glyph keep their own outlines, which a stroke
+  /// shows.
+  // TODO(canvas-text-decorations): add decoration lines as rects, sharing
+  // their placement with DrawList2D.drawText.
+  // TODO(canvas-text-union): offer the union of a glyph's overlapping
+  // contours, so a stroke follows only its outer edge.
+  void addText(TextLayout layout, {double x = 0, double y = 0}) {
+    for (final run in layout.runs) {
+      for (var i = 0; i < run.length; i++) {
+        addGlyph(run, i, x: x, y: y);
+      }
+    }
+  }
+
+  /// Appends the outline of glyph [index] of [run], one of a layout's
+  /// [TextLayout.runs], as [addText] places it with the layout's top left at
+  /// ([x], [y]).
+  ///
+  /// Returns false and adds nothing for a glyph with no outline, a space or a
+  /// color glyph.
+  bool addGlyph(GlyphRun run, int index, {double x = 0, double y = 0}) {
+    final face = run.face;
+    final glyph = run.glyphs[index];
+    if (face.hasColorGlyphs && face.isColorGlyph(glyph)) return false;
+    final outline = face.outline(glyph);
+    if (outline.isEmpty) return false;
+    final s = run.scale;
+    final ox = x + run.positions[index * 2];
+    final oy = y + run.positions[index * 2 + 1];
+    final p = outline.points;
+    var i = 0;
+    // Font units are y up.
+    for (final verb in outline.verbs) {
+      switch (OutlineVerb.values[verb]) {
+        case OutlineVerb.move:
+          moveTo(ox + p[i] * s, oy - p[i + 1] * s);
+          i += 2;
+        case OutlineVerb.line:
+          lineTo(ox + p[i] * s, oy - p[i + 1] * s);
+          i += 2;
+        case OutlineVerb.quad:
+          quadraticBezierTo(
+            ox + p[i] * s,
+            oy - p[i + 1] * s,
+            ox + p[i + 2] * s,
+            oy - p[i + 3] * s,
+          );
+          i += 4;
+        case OutlineVerb.cubic:
+          cubicTo(
+            ox + p[i] * s,
+            oy - p[i + 1] * s,
+            ox + p[i + 2] * s,
+            oy - p[i + 3] * s,
+            ox + p[i + 4] * s,
+            oy - p[i + 5] * s,
+          );
+          i += 6;
+        case OutlineVerb.close:
+          close();
+      }
+    }
+    return true;
+  }
+
+  PathMeasure _measured() {
+    final measure = _pathMeasure ??= PathMeasure();
+    if (measure.version != _version) measure.update(contours, _version);
+    return measure;
+  }
+
+  void _addVerb(PathVerb verb) {
+    if (_verbCount == _verbs.length) {
+      _verbs.add(verb);
+    } else {
+      _verbs[_verbCount] = verb;
+    }
+    _verbCount++;
+  }
+
+  void _addPoint(double x, double y) {
+    if (_pointValues + 2 > _points.length) {
+      _points = Float64List(_points.length * 2)..setAll(0, _points);
+    }
+    _points[_pointValues++] = x;
+    _points[_pointValues++] = y;
+  }
+
   // A segment with no contour started begins one at the current point.
   void _begin() {
     if (!_open) moveTo(_x, _y);
   }
 
   void _to(double x, double y) {
-    _points
-      ..add(x)
-      ..add(y);
+    _addPoint(x, y);
     _x = x;
     _y = y;
     _changed();
   }
 
   void _end({required bool closed}) {
-    if (_open && _verbs.isNotEmpty) _done.add(_contour(closed: closed));
-    _points.clear();
-    _verbs.clear();
-    _weights.clear();
+    if (_open && _verbCount > 0) _done.add(_contour(closed: closed));
+    _pointValues = _verbCount = _weightCount = 0;
     _open = false;
   }
 
   PathContour _contour({required bool closed}) => PathContour(
-    Float64List.fromList(_points),
-    List.of(_verbs),
-    Float64List.fromList(_weights),
+    _points.sublist(0, _pointValues),
+    _verbs.sublist(0, _verbCount),
+    _weights.sublist(0, _weightCount),
     closed: closed,
   );
 
