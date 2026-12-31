@@ -34,6 +34,7 @@ import '../../texture_roles.dart';
 import '../gltf/accessor.dart';
 import '../gltf/animation_pointer.dart';
 import '../gltf/bounds_baker.dart';
+import '../gltf/instancing.dart';
 import '../gltf/keyframe_values.dart';
 import '../../gltf_light_units.dart';
 import '../gltf/primitive_packer.dart';
@@ -106,9 +107,24 @@ SceneDocument buildSceneDocument(
         content: textureContents[i],
       ),
   ];
+  // A specular-glossiness material's roughness texture, built once per
+  // glossiness texture and factor.
+  final roughnessIds = <(int, double), LocalId?>{};
+  LocalId? roughnessFor(GltfMaterialGlossiness glossiness) =>
+      roughnessIds.putIfAbsent(
+        (glossiness.texture.index, glossiness.factor),
+        () => _buildGlossinessRoughness(
+          document,
+          glossiness,
+          doc,
+          bufferData,
+          compressTextures: compressTextures,
+          alignForCompression: alignForCompression,
+        ),
+      );
   final materialIds = [
     for (final material in doc.materials)
-      _buildMaterial(document, material, textureIds),
+      _buildMaterial(document, material, textureIds, roughnessFor),
   ];
 
   LocalId? defaultMaterialId;
@@ -133,7 +149,8 @@ SceneDocument buildSceneDocument(
     final node = doc.nodes[i];
     final mesh = renderedMesh(node);
     if (mesh == null) continue;
-    if (node.skin != null) {
+    // Instances draw the unskinned geometry.
+    if (node.skin != null && node.instancing == null) {
       skinnedUsers.putIfAbsent(mesh, () => []).add(i);
     } else {
       unskinnedUse.add(mesh);
@@ -199,7 +216,39 @@ SceneDocument buildSceneDocument(
     final components = <ComponentSpec>[];
     final mesh = renderedMesh(node);
     if (mesh != null && mesh < doc.meshes.length) {
-      final pairs = meshPairs[(mesh, node.skin != null)] ?? const [];
+      final instancing = node.instancing;
+      final instances = instancing == null
+          ? null
+          : readGltfInstanceMatrices(
+              instancing,
+              doc.accessors,
+              doc.bufferViews,
+              bufferData,
+            );
+      if (instances != null && instances.isNotEmpty) {
+        // One payload of transforms, shared by a component per primitive.
+        final payload = _floatPayload(
+          document,
+          instances,
+          PayloadEncoding.matrices,
+        );
+        for (final (geometryId, materialId)
+            in meshPairs[(mesh, false)] ?? const <(LocalId, LocalId)>[]) {
+          components.add(
+            ComponentSpec(
+              'instancedMesh',
+              properties: {
+                'geometry': ResourceRefValue(geometryId),
+                'material': ResourceRefValue(materialId),
+                'instances': StringValue(payload.toToken()),
+              },
+            ),
+          );
+        }
+      }
+      final pairs = instances != null && instances.isNotEmpty
+          ? const <(LocalId, LocalId)>[]
+          : meshPairs[(mesh, node.skin != null)] ?? const [];
       if (pairs.isNotEmpty) {
         // node.weights overrides the mesh's default morph weights for this
         // instance; it rides the mesh component rather than the shared
@@ -754,6 +803,7 @@ LocalId _buildMaterial(
   SceneDocument document,
   GltfMaterial material,
   List<LocalId?> textureIds,
+  LocalId? Function(GltfMaterialGlossiness glossiness) roughnessFor,
 ) {
   final pbr = material.pbrMetallicRoughness;
   final base = pbr?.baseColorFactor;
@@ -809,6 +859,25 @@ LocalId _buildMaterial(
     pbr?.metallicRoughnessTexture,
     textureIds,
   );
+  final glossiness = material.glossiness;
+  final derivedRoughness = glossiness == null ? null : roughnessFor(glossiness);
+  if (glossiness != null && derivedRoughness != null) {
+    // Reuses the glossiness texture's transform and coordinate set.
+    _addTexture(
+      properties,
+      'metallicRoughnessTexture',
+      GltfTextureInfo(
+        index: 0,
+        texCoord: glossiness.texture.texCoord,
+        transform: glossiness.texture.transform,
+      ),
+      [derivedRoughness],
+    );
+  } else if (glossiness != null) {
+    properties['roughness'] = DoubleValue(
+      (1.0 - glossiness.factor).clamp(0.0, 1.0),
+    );
+  }
   _addTexture(properties, 'normalTexture', material.normalTexture, textureIds);
   _addTexture(
     properties,
@@ -1016,14 +1085,40 @@ LocalId? _buildTexture(
   bool alignForCompression = false,
   TextureContent content = TextureContent.color,
 }) {
-  // A KTX2 or WebP image wins over the fallback source, matching the runtime
-  // importer.
-  final sourceIndex = texture.imageSource;
-  if (sourceIndex == null ||
-      sourceIndex < 0 ||
-      sourceIndex >= doc.images.length) {
-    return null;
+  // A KTX2, AVIF or WebP image wins over the fallback source, matching the
+  // runtime importer. An embedded image this importer cannot decode (it has
+  // no AVIF decoder) gives way to the texture's next source.
+  // TODO(avif-offline): decode AVIF here once a pure Dart decoder exists, so
+  // a texture with no fallback image survives the cook.
+  for (final sourceIndex in texture.imageSources) {
+    if (sourceIndex < 0 || sourceIndex >= doc.images.length) continue;
+    final id = _buildTextureFromImage(
+      document,
+      doc,
+      bufferData,
+      sourceIndex,
+      compressTextures: compressTextures,
+      alignForCompression: alignForCompression,
+      content: content,
+    );
+    if (id != null) return id;
+    sceneLog(
+      'fscene: could not decode glTF image $sourceIndex '
+      '(${doc.images[sourceIndex].mimeType ?? 'unknown type'})',
+    );
   }
+  return null;
+}
+
+LocalId? _buildTextureFromImage(
+  SceneDocument document,
+  GltfDocument doc,
+  Uint8List bufferData,
+  int sourceIndex, {
+  required bool compressTextures,
+  required bool alignForCompression,
+  required TextureContent content,
+}) {
   final image = doc.images[sourceIndex];
   if (image.bufferView != null) {
     final view = doc.bufferViews[image.bufferView!];
@@ -1034,71 +1129,22 @@ LocalId? _buildTexture(
     );
     final decoded = _decodeSourceImage(encoded, image.mimeType, sourceIndex);
     if (decoded != null) {
-      final rgba = decoded.image;
-      final raw = rgba.getBytes(order: img.ChannelOrder.rgba);
       // sRGB needs no per-role handling here: the engine linearizes sRGB in
       // the fragment shaders (SRGBToLinear on the sampled base color), so
       // every texture uploads as a non-sRGB format regardless of role. The
       // role ([content]) only steers mip downsampling, which must average
       // sRGB color in linear light and renormalize normals. A linear-tagged
       // color source averages directly, as it does at runtime.
-      final mipContent = (content == TextureContent.color && !decoded.srgb)
-          ? TextureContent.data
-          : content;
-      // ASTC 4x4 (the compressed format) requires both dimensions to be a
-      // multiple of the 4x4 block size; a non-aligned compressed texture is
-      // rejected at GPU load and shows a placeholder. Resample those up to the
-      // next multiple when asked, otherwise store them uncompressed.
-      var image = rgba;
-      var pixels = raw;
-      if (compressTextures && !isBlockAligned(image.width, image.height)) {
-        if (alignForCompression) {
-          image = resampleToBlockAlignment(image);
-          pixels = image.getBytes(order: img.ChannelOrder.rgba);
-          sceneLog(
-            'fscene: resampled a ${rgba.width}x${rgba.height} texture to '
-            '${image.width}x${image.height} to keep it compressed',
-          );
-        } else {
-          sceneLog(
-            'fscene: texture ${rgba.width}x${rgba.height} is not a multiple '
-            'of 4, storing it uncompressed. Resize it, or pass '
-            'alignForCompression to resample it.',
-          );
-        }
-      }
-      final compress =
-          compressTextures && isBlockAligned(image.width, image.height);
-      final bytes = compress
-          ? encodeImageToKtx2Bytes(
-              pixels,
-              image.width,
-              image.height,
-              generateMips: true,
-              content: mipContent,
-              supercompress: true,
-            )
-          : pixels;
-      final payload = document.addPayload(
-        PayloadSpec(
-          document.newId(),
-          encoding: PayloadEncoding.image,
-          format: compress ? 'ktx2' : 'rgba8',
-          width: image.width,
-          height: image.height,
-          length: bytes.length,
-          bytes: bytes,
-        ),
+      return _storeTexture(
+        document,
+        decoded.image,
+        compressTextures: compressTextures,
+        alignForCompression: alignForCompression,
+        content: content,
+        mipContent: (content == TextureContent.color && !decoded.srgb)
+            ? TextureContent.data
+            : content,
       );
-      return document
-          .addResource(
-            TextureResource(
-              document.newId(),
-              payload: payload.id,
-              content: content.name,
-            ),
-          )
-          .id;
     }
   }
   if (image.uri != null) {
@@ -1115,6 +1161,129 @@ LocalId? _buildTexture(
         )
         .id;
   }
+  return null;
+}
+
+/// Stores [rgba] as an image payload and returns the texture resource over
+/// it, block compressed when [compressTextures] and its size allow.
+LocalId _storeTexture(
+  SceneDocument document,
+  img.Image rgba, {
+  required bool compressTextures,
+  required bool alignForCompression,
+  required TextureContent content,
+  required TextureContent mipContent,
+}) {
+  // ASTC 4x4 (the compressed format) requires both dimensions to be a
+  // multiple of the 4x4 block size; a non-aligned compressed texture is
+  // rejected at GPU load and shows a placeholder. Resample those up to the
+  // next multiple when asked, otherwise store them uncompressed.
+  var image = rgba;
+  var pixels = rgba.getBytes(order: img.ChannelOrder.rgba);
+  if (compressTextures && !isBlockAligned(image.width, image.height)) {
+    if (alignForCompression) {
+      image = resampleToBlockAlignment(image);
+      pixels = image.getBytes(order: img.ChannelOrder.rgba);
+      sceneLog(
+        'fscene: resampled a ${rgba.width}x${rgba.height} texture to '
+        '${image.width}x${image.height} to keep it compressed',
+      );
+    } else {
+      sceneLog(
+        'fscene: texture ${rgba.width}x${rgba.height} is not a multiple '
+        'of 4, storing it uncompressed. Resize it, or pass '
+        'alignForCompression to resample it.',
+      );
+    }
+  }
+  final compress =
+      compressTextures && isBlockAligned(image.width, image.height);
+  final bytes = compress
+      ? encodeImageToKtx2Bytes(
+          pixels,
+          image.width,
+          image.height,
+          generateMips: true,
+          content: mipContent,
+          supercompress: true,
+        )
+      : pixels;
+  final payload = document.addPayload(
+    PayloadSpec(
+      document.newId(),
+      encoding: PayloadEncoding.image,
+      format: compress ? 'ktx2' : 'rgba8',
+      width: image.width,
+      height: image.height,
+      length: bytes.length,
+      bytes: bytes,
+    ),
+  );
+  return document
+      .addResource(
+        TextureResource(
+          document.newId(),
+          payload: payload.id,
+          content: content.name,
+        ),
+      )
+      .id;
+}
+
+/// Builds the metallic-roughness texture a specular-glossiness material
+/// needs, from the alpha of its glossiness texture. Returns null when that
+/// image is not embedded or cannot be decoded, which leaves the material at
+/// its factor roughness.
+LocalId? _buildGlossinessRoughness(
+  SceneDocument document,
+  GltfMaterialGlossiness glossiness,
+  GltfDocument doc,
+  Uint8List bufferData, {
+  required bool compressTextures,
+  required bool alignForCompression,
+}) {
+  final index = glossiness.texture.index;
+  if (index < 0 || index >= doc.textures.length) return null;
+  for (final sourceIndex in doc.textures[index].imageSources) {
+    if (sourceIndex < 0 || sourceIndex >= doc.images.length) continue;
+    final image = doc.images[sourceIndex];
+    final viewIndex = image.bufferView;
+    if (viewIndex == null) continue;
+    final view = doc.bufferViews[viewIndex];
+    final decoded = _decodeSourceImage(
+      Uint8List.sublistView(
+        bufferData,
+        view.byteOffset,
+        view.byteOffset + view.byteLength,
+      ),
+      image.mimeType,
+      sourceIndex,
+    );
+    if (decoded == null) continue;
+    final source = decoded.image;
+    return _storeTexture(
+      document,
+      _rgbaImage(
+        glossinessToRoughnessPixels(
+          source.getBytes(order: img.ChannelOrder.rgba),
+          glossiness.factor,
+        ),
+        source.width,
+        source.height,
+      ),
+      compressTextures: compressTextures,
+      alignForCompression: alignForCompression,
+      content: TextureContent.data,
+      mipContent: TextureContent.data,
+    );
+  }
+  // TODO(spec-gloss-external): an external glossiness image is not read at
+  // cook time, so its material keeps a constant roughness. Resolve it through
+  // the import's resource resolver.
+  sceneLog(
+    'fscene: a specular-glossiness texture is not embedded, so its material '
+    'keeps a constant roughness',
+  );
   return null;
 }
 
@@ -1219,6 +1388,9 @@ void _emitMaterialsVariants(
     if (meshIndex == null || meshIndex < 0 || meshIndex >= doc.meshes.length) {
       continue;
     }
+    // TODO(gltf-instanced-variants): an instanced node has no mesh component
+    // for a binding to reach, so its variant mappings are dropped.
+    if (doc.nodes[i].instancing != null) continue;
     var primIndex = 0;
     for (final primitive in doc.meshes[meshIndex].primitives) {
       if (primitive.mode != 4) continue;

@@ -10,10 +10,14 @@ import '../texture/texture2d.dart';
 /// Builds an engine [Material] from a glTF material. Tier 2 wires up the
 /// texture slots from a pre-decoded list of [Texture2D]s indexed
 /// 1:1 with `GltfDocument.textures`.
+///
+/// [glossinessRoughness] is the roughness texture derived for a
+/// specular-glossiness material (see [buildGlossinessRoughnessTextures]).
 Future<Material> buildMaterial(
   GltfMaterial? gm,
-  List<Texture2D> textures,
-) async {
+  List<Texture2D> textures, {
+  Texture2D? glossinessRoughness,
+}) async {
   if (gm == null) {
     return PhysicallyBasedMaterial();
   }
@@ -32,15 +36,21 @@ Future<Material> buildMaterial(
     return m;
   }
   return PhysicallyBasedMaterial.fromDescriptor(
-    physicalMaterialDescriptor(gm, textures),
+    physicalMaterialDescriptor(
+      gm,
+      textures,
+      glossinessRoughness: glossinessRoughness,
+    ),
   );
 }
 
 /// Normalizes a glTF material into scene-native physical properties.
 PhysicalMaterialDescriptor physicalMaterialDescriptor(
   GltfMaterial material,
-  List<Texture2D> textures,
-) {
+  List<Texture2D> textures, {
+  Texture2D? glossinessRoughness,
+}) {
+  final glossiness = material.glossiness;
   final pbr = material.pbrMetallicRoughness;
   final clearcoat = material.clearcoat;
   final diffuseTransmission = material.diffuseTransmission;
@@ -54,12 +64,18 @@ PhysicalMaterialDescriptor physicalMaterialDescriptor(
     name: material.name ?? '',
     baseColorTexture: _physicalTexture(pbr?.baseColorTexture, textures),
     baseColor: _vec4(pbr?.baseColorFactor ?? const [1, 1, 1, 1]),
-    metallicRoughnessTexture: _physicalTexture(
-      pbr?.metallicRoughnessTexture,
-      textures,
-    ),
+    metallicRoughnessTexture: glossiness != null && glossinessRoughness != null
+        ? PhysicalTexture(
+            source: glossinessRoughness,
+            transform: _textureTransform(glossiness.texture),
+            texCoord: _textureTexCoord(glossiness.texture),
+          )
+        : _physicalTexture(pbr?.metallicRoughnessTexture, textures),
     metallic: pbr?.metallicFactor ?? 1.0,
-    roughness: pbr?.roughnessFactor ?? 1.0,
+    // A glossiness texture that could not be derived leaves its factor.
+    roughness: glossiness != null && glossinessRoughness == null
+        ? (1.0 - glossiness.factor).clamp(0.0, 1.0)
+        : pbr?.roughnessFactor ?? 1.0,
     normalTexture: _physicalTexture(material.normalTexture, textures),
     normalScale: material.normalTexture?.scale ?? 1.0,
     occlusionTexture: _physicalTexture(material.occlusionTexture, textures),

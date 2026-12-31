@@ -784,6 +784,11 @@ void main() {
     expect(compiled.glsl, contains('refract(-GetViewDirection()'));
     expect(compiled.glsl, contains('ProjectWorldOffsetToScreenUv'));
     expect(compiled.glsl, contains('thickness * GetModelScale()'));
+    // KHR_materials_dispersion refracts each channel at its own index.
+    expect(
+      compiled.glsl,
+      contains('(ior - 1.0) * 0.025 * material_params.dispersion'),
+    );
     expect(
       compiled.glsl,
       contains('length(ray_r), length(ray_g), length(ray_b)'),

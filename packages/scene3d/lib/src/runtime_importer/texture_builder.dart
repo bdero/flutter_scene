@@ -7,6 +7,7 @@ import '../importer/texture_roles.dart';
 import '../texture/basisu/basis_ktx2.dart';
 import '../texture/basisu/basis_ktx2_loader.dart';
 import '../texture/compressed_texture.dart';
+import '../texture/encoded_image.dart';
 import '../texture/ktx2/ktx2.dart';
 import '../texture/mipmap.dart';
 import '../texture/texture2d.dart';
@@ -147,7 +148,22 @@ Future<List<Texture2D>> buildTextures(
         maxSize: maxTextureSize,
       );
     } catch (e, st) {
-      warn('Failed to decode glTF image $imageIdx: $e\n$st');
+      // A platform with no codec for the preferred image (AVIF, say) uses
+      // the texture's next source.
+      final fallback = await _decodeFallbackSource(
+        doc,
+        bufferData,
+        tex,
+        skip: imageIdx,
+        content: contents[i],
+        resolveUri: resolveUri,
+        maxTextureSize: maxTextureSize,
+        warn: warn,
+      );
+      if (fallback == null) {
+        warn('Failed to decode glTF image $imageIdx: $e\n$st');
+      }
+      results[i] = fallback;
     }
   }
 
@@ -176,6 +192,143 @@ Future<List<Texture2D>> buildTextures(
     for (int i = 0; i < results.length; i++)
       _withGltfSampler(results[i], doc, i) ?? _placeholder(),
   ];
+}
+
+/// Builds the roughness texture of each specular-glossiness material, keyed
+/// by material index, from the alpha of its glossiness texture.
+///
+/// A material is left out when its glossiness image cannot be sourced or
+/// decoded, and then keeps a constant roughness.
+Future<Map<int, Texture2D>> buildGlossinessRoughnessTextures(
+  GltfDocument doc,
+  Uint8List bufferData, {
+  GltfResourceResolver? resolveUri,
+  GltfWarningCallback? onWarning,
+  int? maxTextureSize,
+}) async {
+  void warn(String message) {
+    if (onWarning != null) {
+      onWarning(GltfImportWarning(message));
+    } else {
+      debugPrint(message);
+    }
+  }
+
+  final out = <int, Texture2D>{};
+  final built = <(int, double), Future<Texture2D?>>{};
+  for (var i = 0; i < doc.materials.length; i++) {
+    final glossiness = doc.materials[i].glossiness;
+    if (glossiness == null) continue;
+    final index = glossiness.texture.index;
+    if (index < 0 || index >= doc.textures.length) continue;
+    final texture = await (built[(index, glossiness.factor)] ??=
+        _glossinessRoughness(
+          doc,
+          bufferData,
+          index,
+          glossiness.factor,
+          resolveUri: resolveUri,
+          maxTextureSize: maxTextureSize,
+          warn: warn,
+        ));
+    if (texture != null) out[i] = texture;
+  }
+  return out;
+}
+
+Future<Texture2D?> _glossinessRoughness(
+  GltfDocument doc,
+  Uint8List bufferData,
+  int textureIndex,
+  double factor, {
+  required GltfResourceResolver? resolveUri,
+  required int? maxTextureSize,
+  required void Function(String message) warn,
+}) async {
+  for (final imageIndex in doc.textures[textureIndex].imageSources) {
+    final bytes = await resolveGltfImageBytes(
+      doc,
+      bufferData,
+      imageIndex,
+      resolveUri: resolveUri,
+      onMessage: warn,
+    );
+    // TODO(spec-gloss-ktx2): a KTX2 glossiness image is skipped. Transcode
+    // its base level to RGBA and derive from that.
+    if (bytes == null || looksLikeKtx2(bytes)) continue;
+    try {
+      final image = await decodeEncodedImage(bytes, maxSize: maxTextureSize);
+      try {
+        final (width, height) = gpu.gpuHost.imageSize(image);
+        final pixels = await gpu.gpuHost.readImage(
+          image,
+          format: gpu.HostImageFormat.rawStraightRgba,
+        );
+        if (pixels == null) continue;
+        return _withGltfSampler(
+          Texture2D.fromPixels(
+            glossinessToRoughnessPixels(
+              pixels.buffer.asUint8List(
+                pixels.offsetInBytes,
+                pixels.lengthInBytes,
+              ),
+              factor,
+            ),
+            width,
+            height,
+            content: TextureContent.data,
+          ),
+          doc,
+          textureIndex,
+        );
+      } finally {
+        gpu.gpuHost.disposeImage(image);
+      }
+    } catch (_) {
+      continue;
+    }
+  }
+  warn(
+    'glTF texture $textureIndex holds glossiness that could not be decoded, '
+    'so its material keeps a constant roughness.',
+  );
+  return null;
+}
+
+// Decodes the first of [texture]'s other image sources that the platform
+// codec reads, or null when none does. KTX2 sources are left out, since a
+// texture that names one never reaches the platform codec first.
+Future<Texture2D?> _decodeFallbackSource(
+  GltfDocument doc,
+  Uint8List bufferData,
+  GltfTexture texture, {
+  required int skip,
+  required TextureContent content,
+  required GltfResourceResolver? resolveUri,
+  required int? maxTextureSize,
+  required void Function(String message) warn,
+}) async {
+  for (final index in texture.imageSources) {
+    if (index == skip || index == texture.basisuSource) continue;
+    final bytes = await resolveGltfImageBytes(
+      doc,
+      bufferData,
+      index,
+      resolveUri: resolveUri,
+      onMessage: warn,
+    );
+    if (bytes == null) continue;
+    try {
+      return await Texture2D.fromEncodedBytes(
+        bytes,
+        content: content,
+        maxSize: maxTextureSize,
+      );
+    } catch (_) {
+      continue;
+    }
+  }
+  return null;
 }
 
 /// The raw URI of [image] when it names an external file, or null when its

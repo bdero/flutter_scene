@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:vector_math/vector_math.dart' hide Sphere;
 
@@ -5,6 +7,7 @@ import 'package:scene3d/src/camera.dart';
 import 'package:scene3d/src/fmat/material_registry.dart' show fmatSourcePathOf;
 import 'package:scene3d/src/fscene/realize/fmat_overrides.dart';
 import 'package:scene3d/src/geometry/interleaved_layout.dart';
+import 'package:scene3d/src/instanced_mesh.dart';
 import 'package:scene3d/src/geometry/mesh_geometry.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/material/material.dart';
@@ -15,6 +18,7 @@ import 'package:scene3d/src/components/camera_component.dart';
 import 'package:scene3d/src/components/component.dart';
 import 'package:scene3d/src/components/directional_light_component.dart';
 import 'package:scene3d/src/components/environment_volume_component.dart';
+import 'package:scene3d/src/components/instanced_mesh_component.dart';
 import 'package:scene3d/src/components/irradiance_volume_component.dart';
 import 'package:scene3d/src/components/materials_variants_component.dart';
 import 'package:scene3d/src/components/mesh_component.dart';
@@ -111,9 +115,7 @@ void registerBuiltinComponentCodecs(FsceneComponentRegistry registry) {
     ..register(TrailCodec())
     ..register(LodCodec())
     ..register(SplatCodec())
-    // TODO(instanced-mesh-codec): InstancedMeshComponent stays code-driven
-    // (its bulk instance arrays have no document form yet); add a codec once
-    // instance data can ride payloads.
+    ..register(InstancedMeshCodec())
     ..register(MeshCodec())
     ..register(MaterialsVariantsCodec())
     ..register(DirectionalLightCodec())
@@ -257,6 +259,187 @@ class EnvironmentVolumeCodec
       }
     }
     return EnvironmentVolumeComponent.unmarked(settings: settings);
+  }
+}
+
+/// Codec for `instancedMesh` components, one geometry and material pair drawn
+/// once per instance.
+///
+/// Instance transforms ride the payload pool as column-major matrices, 16
+/// floats each, and instance colors as four floats each when any instance
+/// has one.
+class InstancedMeshCodec extends ComponentCodec {
+  @override
+  String get type => 'instancedMesh';
+
+  @override
+  ComponentSchema get schema => ComponentSchema(
+    type,
+    doc: 'One geometry and material drawn once per instance transform.',
+    icon: 'mesh',
+    properties: propertySchema,
+  );
+
+  @override
+  List<ComponentPropertyDef> get propertySchema => const [
+    ComponentPropertyDef(
+      'geometry',
+      ComponentPropertyKind.resourceRef,
+      doc: 'The geometry resource every instance draws.',
+      resourceKind: 'geometry',
+    ),
+    ComponentPropertyDef(
+      'material',
+      ComponentPropertyKind.resourceRef,
+      doc: 'The material every instance is drawn with.',
+      resourceKind: 'material',
+    ),
+    ComponentPropertyDef(
+      'cullInstances',
+      ComponentPropertyKind.boolean,
+      defaultValue: BoolValue(false),
+      doc: 'Whether each instance is frustum culled on its own.',
+    ),
+    ComponentPropertyDef(
+      'sortTransparentInstances',
+      ComponentPropertyKind.boolean,
+      defaultValue: BoolValue(true),
+      doc: 'Whether translucent instances draw back to front.',
+    ),
+  ];
+
+  @override
+  Type get componentType => InstancedMeshComponent;
+
+  @override
+  bool claims(Component component) => component is InstancedMeshComponent;
+
+  @override
+  Component? realize(ComponentSpec spec, RealizeContext context) {
+    final realizer = context.resources;
+    if (realizer == null) {
+      debugPrint('fscene: instancedMesh skipped (no resource realizer)');
+      return null;
+    }
+    final geometry = spec.properties['geometry'];
+    final material = spec.properties['material'];
+    if (geometry is! ResourceRefValue || material is! ResourceRefValue) {
+      debugPrint('fscene: instancedMesh has no geometry/material references');
+      return null;
+    }
+    final cull = spec.properties['cullInstances'];
+    final sort = spec.properties['sortTransparentInstances'];
+    final mesh = InstancedMesh(
+      geometry: realizer.geometry(geometry.id),
+      material: realizer.material(material.id),
+      cullInstances: cull is BoolValue && cull.value,
+      sortTransparentInstances: sort is! BoolValue || sort.value,
+    );
+    final transforms = _payloadFloats(context.document, spec, 'instances');
+    final colors = _payloadFloats(context.document, spec, 'colors');
+    if (transforms != null) {
+      final transform = Matrix4.zero();
+      final color = Vector4.zero();
+      final count = transforms.length ~/ 16;
+      final colored = colors != null && colors.length >= count * 4;
+      for (var i = 0; i < count; i++) {
+        transform.copyFromArray(transforms, i * 16);
+        if (colored) {
+          color.setValues(
+            colors[i * 4],
+            colors[i * 4 + 1],
+            colors[i * 4 + 2],
+            colors[i * 4 + 3],
+          );
+        }
+        mesh.addInstance(transform, color: colored ? color : null);
+      }
+    }
+    return InstancedMeshComponent(mesh);
+  }
+
+  @override
+  ComponentSpec? serialize(Component component, SerializeContext context) {
+    if (component is! InstancedMeshComponent) return null;
+    final mesh = component.instancedMesh;
+    final resources = MeshCodec();
+    final geometryId = resources._serializeResource(mesh.geometry, context);
+    final materialId = resources._serializeResource(mesh.material, context);
+    if (geometryId == null || materialId == null) {
+      debugPrint(
+        'fscene: instanced mesh not serialized; its geometry or material '
+        'is not recoverable (see the warnings above)',
+      );
+      return null;
+    }
+    final count = mesh.instanceCount;
+    final transforms = Float32List(count * 16);
+    final colors = Float32List(count * 4);
+    var colored = false;
+    for (var i = 0; i < count; i++) {
+      transforms.setAll(i * 16, mesh.instances[i].storage);
+      final color = mesh.colors[i];
+      colors.setAll(i * 4, color.storage);
+      colored =
+          colored ||
+          color.x != 1 ||
+          color.y != 1 ||
+          color.z != 1 ||
+          color.w != 1;
+    }
+    StringValue payload(Float32List floats, PayloadEncoding encoding) {
+      final bytes = floats.buffer.asUint8List();
+      final spec = context.document.addPayload(
+        PayloadSpec(
+          context.document.newId(),
+          encoding: encoding,
+          length: bytes.length,
+          bytes: bytes,
+        ),
+      );
+      return StringValue(spec.id.toToken());
+    }
+
+    // TODO(instanced-mesh-codec): per-instance material attributes
+    // (InstancedMesh.setInstanceAttribute) are not written. Add a payload
+    // per declared attribute.
+    return ComponentSpec(
+      type,
+      properties: {
+        'geometry': ResourceRefValue(geometryId),
+        'material': ResourceRefValue(materialId),
+        'instances': payload(transforms, PayloadEncoding.matrices),
+        if (colored) 'colors': payload(colors, PayloadEncoding.floats),
+        if (mesh.cullInstances) 'cullInstances': const BoolValue(true),
+        if (!mesh.sortTransparentInstances)
+          'sortTransparentInstances': const BoolValue(false),
+      },
+    );
+  }
+
+  // The floats of the payload a property names by id token, copied so the
+  // result is aligned whatever the payload's offset in its container.
+  Float32List? _payloadFloats(
+    SceneDocument document,
+    ComponentSpec spec,
+    String key,
+  ) {
+    final token = spec.properties[key];
+    if (token is! StringValue) return null;
+    final LocalId id;
+    try {
+      id = LocalId.parse(token.value);
+    } on FormatException {
+      return null;
+    }
+    final bytes = document.payload(id)?.bytes;
+    if (bytes == null) return null;
+    final data = ByteData.sublistView(bytes);
+    final out = Float32List(bytes.length ~/ 4);
+    for (var i = 0; i < out.length; i++) {
+      out[i] = data.getFloat32(i * 4, Endian.little);
+    }
+    return out;
   }
 }
 

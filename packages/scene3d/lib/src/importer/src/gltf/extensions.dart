@@ -17,12 +17,16 @@ const Set<String> kRecognizedGltfExtensions = {
   'KHR_materials_emissive_strength',
   'KHR_materials_ior',
   'KHR_materials_iridescence',
+  // The legacy workflow, restated as metallic-roughness with a specular
+  // layer at parse time.
+  'KHR_materials_pbrSpecularGlossiness',
   'KHR_materials_sheen',
   'KHR_materials_specular',
   'KHR_materials_transmission',
   'KHR_materials_volume',
   'KHR_materials_unlit',
   'KHR_texture_transform',
+  'EXT_mesh_gpu_instancing',
   'EXT_meshopt_compression',
   // Only widens which attributes may use the quantized component types the
   // accessor readers already convert, so no dedicated parsing is needed.
@@ -32,6 +36,10 @@ const Set<String> kRecognizedGltfExtensions = {
   // Both importers' image decoders read WebP: the platform codec at runtime,
   // package:image offline.
   'EXT_texture_webp',
+  // AVIF decodes through the platform codec at runtime, where the platform
+  // has one. The offline importer has no AVIF decoder and uses the texture's
+  // fallback image.
+  'EXT_texture_avif',
   'EXT_lights_image_based',
   // TODO(gltf-khr-physics): Read KHR_physics_rigid_bodies and
   // KHR_implicit_shapes into the same GltfPhysics* types, so the emitter
