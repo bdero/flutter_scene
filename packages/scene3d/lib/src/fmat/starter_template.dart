@@ -211,16 +211,23 @@ List<String> _appendMissing(
   final list = editor.parseAt(path, orElse: () => YamlList());
   if (list is! YamlList) return const [];
   final present = {for (final entry in list) nameOf(entry as Object)};
+  final missing = <Object>[];
   final added = <String>[];
   for (final entry in wanted) {
     final name = nameOf(entry);
-    if (name == null || present.contains(name)) continue;
-    if (present.isEmpty && added.isEmpty && list.isEmpty) {
-      editor.update(path, _block([entry]));
-    } else {
-      editor.appendToList(path, _block(entry));
-    }
+    if (name == null || !present.add(name)) continue;
+    missing.add(entry);
     added.add(name);
+  }
+  if (missing.isEmpty) return added;
+  if (list.isEmpty) {
+    editor.update(path, _block(missing));
+    return added;
+  }
+  // Put first, in reverse at one index. Appending after an entry that is a
+  // mapping makes yaml_edit write into the key that follows the list.
+  for (final entry in missing.reversed) {
+    editor.insertIntoList(path, 0, _block(entry));
   }
   return added;
 }
