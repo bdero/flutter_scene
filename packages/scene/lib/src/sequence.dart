@@ -283,12 +283,30 @@ List<String> validateSequence(
   expect((sequence.duration ?? 0) >= 0, 'The duration is negative');
 
   final blockIds = <String>{};
+  final driven = <String>{};
   for (var index = 0; index < sequence.tracks.length; index++) {
     final track = sequence.tracks[index];
+    // A track that places sequences or media drives no node of its own.
+    final needsRole =
+        track is! SequenceBlockTrack ||
+        !const {
+          SequenceBlockKinds.sequence,
+          SequenceBlockKinds.audio,
+          SequenceBlockKinds.footage,
+        }.contains(track.kind);
     expect(
-      roles.contains(track.role),
+      roles.contains(track.role) || (track.role.isEmpty && !needsRole),
       'Track $index names the role "${track.role}", which is not declared',
     );
+    if (track is SequenceCurveTrack) {
+      final spec = track.spec;
+      final target = spec.target?.toToken() ?? spec.targetPath;
+      expect(
+        driven.add('${track.role}\n$target\n${spec.property}'),
+        'Track $index is a second track driving ${spec.property} of one '
+        'node under the role "${track.role}". Put its keys on the first',
+      );
+    }
     if (track is! SequenceBlockTrack) continue;
     expect(
       SequenceBlockKinds.all.contains(track.kind),

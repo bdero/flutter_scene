@@ -8,6 +8,9 @@
 * Animation sources that drive the same node are blended, where the last to run used to win. `layer` and `weight` on `AnimationPlayerComponent` and `AnimationStateMachineComponent` let one take nodes over from another and hand them back.
 * `SceneCapture` renders a scene frame by frame on a fixed step and returns each frame's pixels, the same every run, with `subframes` and `shutter` for motion blur.
 * `Scene.elapsedSeconds` is the scene's own clock, the sum of its ticks. Shader time, film grain, auto exposure and sky and render texture refresh follow it, so a scene stepped with `Scene.update` is drawn the same whatever the wall clock says.
+* `SequenceDirectorComponent` plays sequences, timelines of keys, clips, nested sequences, camera cuts and markers, on the nodes their roles are bound to. `play`, `seek`, `skipToEnd` and `stop` with a fade, an `events` stream, and hold and branch markers.
+* A component that implements `SequenceTimeDriven` can be placed on a sequence's timeline and is posed at the time the sequence gives it.
+* `layer` and `weight` of `AnimationPlayerComponent` and `AnimationStateMachineComponent` are scene data.
 
 ## 0.25.3
 

@@ -3,10 +3,12 @@ part of '../animation.dart';
 /// Resolves the node an animation channel named [nodeName] drives under
 /// [bindRoot].
 ///
-/// The bind root matches its own name first unless the engine named it.
-/// Import roots are named `root`, and rigs often name a joint `root` too, so
-/// for those the joint wins.
+/// An empty name is the bind root itself. Otherwise the bind root matches
+/// its own name first unless the engine named it. Import roots are named
+/// `root`, and rigs often name a joint `root` too, so for those the joint
+/// wins.
 Node? resolveAnimationTarget(Node bindRoot, String nodeName) {
+  if (nodeName.isEmpty) return bindRoot;
   final selfMatch = bindRoot.name == nodeName;
   if (selfMatch && !bindRoot.hasEngineAssignedName) return bindRoot;
   return bindRoot.getChildByName(nodeName) ?? (selfMatch ? bindRoot : null);

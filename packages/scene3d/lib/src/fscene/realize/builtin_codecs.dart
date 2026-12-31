@@ -16,6 +16,7 @@ import 'package:scene3d/src/material/physically_based_material.dart';
 import 'package:scene3d/src/material/fmat_material.dart';
 import 'package:scene3d/src/material/unlit_material.dart';
 import 'package:scene3d/src/fscene/realize/animation_codecs.dart';
+import 'package:scene3d/src/fscene/realize/sequence_codec.dart';
 import 'package:scene3d/src/components/camera_component.dart';
 import 'package:scene3d/src/components/component.dart';
 import 'package:scene3d/src/components/directional_light_component.dart';
@@ -90,6 +91,9 @@ const Set<String> componentTypesBeyondCore = {
   'prismaticJoint',
   'genericJoint',
   'characterController',
+  'animationPlayer',
+  'animationStateMachine',
+  'sequenceDirector',
 };
 
 /// Registers the component codecs the format ships with (mesh, directional
@@ -138,7 +142,8 @@ void registerBuiltinComponentCodecs(FsceneComponentRegistry registry) {
     ..register(AudioListenerCodec())
     ..register(AudioEngineCodec())
     ..register(AnimationPlayerCodec())
-    ..register(AnimationStateMachineCodec());
+    ..register(AnimationStateMachineCodec())
+    ..register(SequenceDirectorCodec());
   registerPhysicsComponentCodecs(registry);
 }
 

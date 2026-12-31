@@ -88,6 +88,22 @@ class AnimationPlayerCodec
       set: (c, v) => c.speed = v,
       doc: 'Playback speed multiplier.',
     ),
+    ComponentField.integer(
+      'layer',
+      defaultValue: 0,
+      get: (c) => c.layer,
+      set: (c, v) => c.layer = v,
+      doc:
+          'The layer this player blends on. A higher layer takes properties '
+          'over from the animation sources below it.',
+    ),
+    ComponentField.number(
+      'weight',
+      defaultValue: 1.0,
+      get: (c) => c.weight,
+      set: (c, v) => c.weight = v,
+      doc: 'Scales everything the player contributes, from 0 to 1.',
+    ),
   ];
 
   @override
@@ -172,6 +188,22 @@ class AnimationStateMachineCodec
       get: (c) => c.autostart,
       set: (c, v) => c.autostart = v,
       doc: 'Enter the default state on mount.',
+    ),
+    ComponentField.integer(
+      'layer',
+      defaultValue: 0,
+      get: (c) => c.layer,
+      set: (c, v) => c.layer = v,
+      doc:
+          'The layer this machine blends on. A higher layer takes '
+          'properties over from the animation sources below it.',
+    ),
+    ComponentField.number(
+      'weight',
+      defaultValue: 1.0,
+      get: (c) => c.weight,
+      set: (c, v) => c.weight = v,
+      doc: 'Scales everything the machine contributes, from 0 to 1.',
     ),
   ];
 
