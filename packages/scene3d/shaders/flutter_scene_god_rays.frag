@@ -14,6 +14,8 @@
 uniform sampler2D input_color;
 uniform sampler2D input_depth;
 uniform sampler2D input_shadow;
+// The scene's light table, twelve texels a row (see punctual_lights.dart).
+uniform highp sampler2D punctual_lights;
 
 // resolution: (w, h, 1/w, 1/h). frame: (time, -, -, -). Bound by applyShader.
 uniform PostFrameInfo {
@@ -57,15 +59,27 @@ uniform GodRaysInfo {
 }
 god;
 
+// The spots to march: each one's row in punctual_lights and its scattering
+// strength. params: (spot count, steps per spot, -, -).
+uniform GodRaysSpotInfo {
+  vec4 rows;
+  vec4 scattering;
+  vec4 params;
+}
+spots;
+
 in vec2 v_uv;
 out vec4 frag_color;
 
 const float kPi = 3.14159265359;
 const int kMaxSteps = 64;
+const int kMaxSpots = 4;
+const int kMaxSpotSteps = 32;
 // A small light-clip-space bias so a lit volume sample does not shadow itself
 // against the surface that cast into the same texel.
 const float kShadowBias = 0.0015;
 
+#include <spot_cookie.glsl>
 #include <view_projection.glsl>
 
 // Reconstructs the view-space position at [uv] from the linear depth (the eye
@@ -140,6 +154,138 @@ vec3 SunlightAtStep(
   return result;
 }
 
+// Henyey-Greenstein phase for scattering through an angle of cosine
+// [cos_theta] with asymmetry [g].
+float Phase(float cos_theta, float g) {
+  float denom = 1.0 + g * g - 2.0 * g * cos_theta;
+  return (1.0 - g * g) / (4.0 * kPi * pow(max(denom, 1e-4), 1.5));
+}
+
+vec4 LightTexel(float row, int col) {
+  return texelFetch(punctual_lights, ivec2(col, int(row + 0.5)), 0);
+}
+
+// The stretch of the ray origin + t * dir, t in [0, max_t], inside the cone
+// around [axis] from [apex] whose half angle has cosine [cos_outer], as
+// (start, end). Empty when end <= start.
+vec2 RayConeRange(vec3 origin, vec3 dir, float max_t, vec3 apex, vec3 axis,
+                  float cos_outer) {
+  vec3 co = origin - apex;
+  float c2 = cos_outer * cos_outer;
+  float dv = dot(dir, axis);
+  float cv = dot(co, axis);
+  // Inside both nappes where a t^2 + b t + c >= 0. The lit one also has
+  // cv + dv t >= 0.
+  float a = dv * dv - c2;
+  a = a < 0.0 ? min(a, -1e-6) : max(a, 1e-6);
+  float b = 2.0 * (dv * cv - c2 * dot(dir, co));
+  float c = cv * cv - c2 * dot(co, co);
+  float disc = b * b - 4.0 * a * c;
+  vec2 range = vec2(0.0);
+  // The distance at which the ray crosses the apex's plane.
+  float apex_t = -cv / (abs(dv) > 1e-6 ? dv : 1e-6);
+  if (disc < 0.0) {
+    // No crossing. A ray steeper than the cone is inside throughout.
+    if (a > 0.0) {
+      range = dv > 0.0 ? vec2(apex_t, max_t) : vec2(0.0, apex_t);
+    }
+  } else {
+    float root = sqrt(disc);
+    float t1 = (-b - root) / (2.0 * a);
+    float t2 = (-b + root) / (2.0 * a);
+    float lo = min(t1, t2);
+    float hi = max(t1, t2);
+    if (a < 0.0) {
+      // Inside between the crossings, in one nappe or the other.
+      if (cv + dv * 0.5 * (lo + hi) > 0.0) {
+        range = vec2(lo, hi);
+      }
+    } else {
+      // Inside outside the crossings, the lit nappe on the side dv heads to.
+      range = dv > 0.0 ? vec2(hi, max_t) : vec2(0.0, lo);
+    }
+  }
+  return vec2(max(range.x, 0.0), min(range.y, max_t));
+}
+
+// The light the spot in table row [row] scatters toward the eye along the
+// ray, before the fog's density. [noise] in [0, 1) offsets the samples.
+vec3 SpotInScatter(float row, vec3 origin, vec3 dir, float max_t, float g,
+                   float noise) {
+  vec3 sum = vec3(0.0);
+  vec4 l0 = LightTexel(row, 0);  // position, type
+  vec4 l1 = LightTexel(row, 1);  // color, inverse range
+  vec4 l2 = LightTexel(row, 2);  // direction, cone scale
+  vec4 l3 = LightTexel(row, 3);  // cone offset, shadow slot, falloff, radius
+  vec3 axis = normalize(l2.xyz);
+  // The cone ramp is cos * scale + offset, zero at the outer cone.
+  float cos_outer = -l3.x / max(l2.w, 1e-4);
+  float reach = l1.w > 0.0 ? min(max_t, length(l0.xyz - origin) + 1.0 / l1.w)
+                           : max_t;
+  vec2 range = cos_outer > 0.05
+      ? RayConeRange(origin, dir, reach, l0.xyz, axis, cos_outer)
+      : vec2(0.0, reach);
+  if (range.y > range.x) {
+    int steps = int(spots.params.y + 0.5);
+    float step_len = (range.y - range.x) / float(steps);
+    vec3 start = origin + dir * (range.x + noise * step_len);
+    vec4 cookie = LightTexel(row, 10);
+    bool has_cookie = cookie.x >= 0.5 && cookie.w > 0.0;
+    bool has_shadow = l3.y > -0.5;
+    mat4 m = mat4(1.0);
+    vec4 rect = vec4(0.0);
+    vec4 shadow_params = vec4(0.0);
+    if (has_cookie || has_shadow) {
+      m = mat4(LightTexel(row, 4), LightTexel(row, 5), LightTexel(row, 6),
+               LightTexel(row, 7));
+      rect = LightTexel(row, 8);
+      shadow_params = LightTexel(row, 9);
+    }
+    // Steps are affine, so the clip position is clip0 + i * dclip.
+    vec4 clip0 = m * vec4(start, 1.0);
+    vec4 dclip = m * vec4(dir * step_len, 0.0);
+    float radius2 = max(l3.w * l3.w, 0.01);
+    for (int i = 0; i < kMaxSpotSteps; i++) {
+      if (i >= steps) break;
+      float fi = float(i);
+      vec3 from_light = start + dir * (step_len * fi) - l0.xyz;
+      float dist_sq = dot(from_light, from_light);
+      vec3 travel = from_light * inversesqrt(max(dist_sq, 1e-8));
+      // The lit shader's windowed falloff and cone ramp.
+      float factor = dist_sq * l1.w * l1.w;
+      float window = clamp(1.0 - factor * factor, 0.0, 1.0);
+      float cone = clamp(dot(axis, travel) * l2.w + l3.x, 0.0, 1.0);
+      float light = window * window * cone * cone /
+                    max(pow(max(dist_sq, radius2), l3.z * 0.5), 1e-4);
+      if (light > 0.0 && (has_cookie || has_shadow)) {
+        vec4 clip = clip0 + fi * dclip;
+        if (clip.w > 0.0) {
+          vec3 proj = clip.xyz / clip.w;
+          vec2 uv = proj.xy * 0.5 + 0.5;
+          bool inside = uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 &&
+                        uv.y <= 1.0;
+          if (has_cookie) {
+            light *= inside ? SpotCookieMask(cookie, uv) : 0.0;
+          }
+          if (has_shadow && inside && proj.z >= 0.0 && proj.z <= 1.0) {
+            float half_texel = 0.5 * shadow_params.w;
+            vec2 cuv = clamp(uv, vec2(half_texel), vec2(1.0 - half_texel));
+            // Tiles are stored top-down.
+            vec2 atlas_uv = rect.xy + vec2(cuv.x, 1.0 - cuv.y) * rect.zw;
+            float caster = textureLod(input_shadow, atlas_uv, 0.0).r;
+            light *= (proj.z - shadow_params.x) <= caster ? 1.0 : 0.0;
+          }
+        } else if (has_cookie) {
+          light = 0.0;
+        }
+      }
+      sum += light * Phase(dot(-dir, travel), g);
+    }
+    sum *= l1.rgb * step_len;
+  }
+  return sum;
+}
+
 // Interleaved gradient noise (Jimenez), animated by frame time, to jitter the
 // ray start and trade banding for fine noise.
 float DitherNoise(vec2 frag) {
@@ -175,12 +321,10 @@ void main() {
   float step_len = ray_len / float(steps);
   float offset = DitherNoise(gl_FragCoord.xy) * step_len * god.params1.y;
 
-  // Henyey-Greenstein phase toward the light: brightest looking into the sun.
-  vec3 to_sun = -normalize(shadow.light_direction.xyz);
-  float cos_theta = dot(ray_dir, to_sun);
+  // Brightest looking into the sun.
+  vec3 to_sun = -normalize(shadow.light_direction.xyz + vec3(0.0, 1e-6, 0.0));
   float g = god.params0.z;
-  float denom = 1.0 + g * g - 2.0 * g * cos_theta;
-  float phase = (1.0 - g * g) / (4.0 * kPi * pow(max(denom, 1e-4), 1.5));
+  float phase = Phase(dot(ray_dir, to_sun), g);
 
   // Accumulate the lit fraction of the ray. Averaging (rather than a strong
   // Beer-Lambert extinction) keeps the shafts long instead of collapsing all
@@ -232,5 +376,22 @@ void main() {
   // the cascades stop rendering and this pass is skipped.
   vec3 in_scatter = god.color.rgb * avg_lit * phase * density * god.params0.x *
                     clamp(shadow.cascade_atlas.w, 0.0, 1.0);
+
+  // The spots add what their own radiance scatters over the distance the ray
+  // spends in each cone, shaped by their shadows and cookies as surfaces are.
+  int spot_count = int(spots.params.x + 0.5);
+  float noise = DitherNoise(gl_FragCoord.xy) * god.params1.y;
+  vec3 spot_scatter = vec3(0.0);
+  for (int s = 0; s < kMaxSpots; s++) {
+    if (s >= spot_count) break;
+    float row = s == 0 ? spots.rows.x
+        : (s == 1 ? spots.rows.y : (s == 2 ? spots.rows.z : spots.rows.w));
+    float strength = s == 0 ? spots.scattering.x
+        : (s == 1 ? spots.scattering.y
+                  : (s == 2 ? spots.scattering.z : spots.scattering.w));
+    spot_scatter +=
+        strength * SpotInScatter(row, ray_origin, ray_dir, ray_len, g, noise);
+  }
+  in_scatter += spot_scatter * density * god.params0.x;
   frag_color = vec4(scene.rgb + in_scatter, scene.a);
 }

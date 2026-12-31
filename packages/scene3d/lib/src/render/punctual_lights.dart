@@ -33,6 +33,13 @@ import 'package:scene3d/src/shaders.dart' show compiledOutLightingFeatures;
 /// bounds the per-object index buffer.
 const int kMaxPunctualLights = 64;
 
+/// How many spot lights the god rays march in one frame.
+const int kMaxVolumetricSpots = 4;
+
+/// A spot light the god rays march: its [row] in the light table and its
+/// `SpotLight.volumetricScattering`.
+typedef VolumetricSpot = ({int row, double scattering});
+
 /// The froxel path's per-froxel light budget, matching Filament's uint8
 /// ceiling. Wide enough that truncation is effectively out of the design
 /// (a froxel's list caps only past 255 overlapping lights, and the nearest
@@ -152,6 +159,7 @@ class PunctualLighting {
     this.spotShadowCount = 0,
     this.pointShadowTileCount = 0,
     this.rectAreaLightCount = 0,
+    this.volumetricSpots = const [],
     this.internalBuffer,
   }) : _indexTexture = indexTexture,
        _indexWidth = indexWidth,
@@ -168,6 +176,7 @@ class PunctualLighting {
       spotShadowCount = 0,
       pointShadowTileCount = 0,
       rectAreaLightCount = 0,
+      volumetricSpots = const [],
       internalBuffer = null,
       _perObjectBuildId = null;
 
@@ -177,6 +186,7 @@ class PunctualLighting {
     this.spotShadowCount = 0,
     this.pointShadowTileCount = 0,
     this.rectAreaLightCount = 0,
+    this.volumetricSpots = const [],
     required PunctualLightBuffer buffer,
     required int buildId,
   }) : internalBuffer = buffer,
@@ -195,6 +205,10 @@ class PunctualLighting {
   /// (RGBA32F, `paramsCount` rows), or null when
   /// there are none.
   final gpu.Texture? paramsTexture;
+
+  /// The spots with a positive `SpotLight.volumetricScattering`, at most
+  /// [kMaxVolumetricSpots], in scene order.
+  final List<VolumetricSpot> volumetricSpots;
 
   final gpu.Texture? _indexTexture;
   final int _indexWidth;
@@ -356,11 +370,18 @@ class FroxelLighting {
 
 /// The packed light parameters plus the culling inputs derived from them.
 class _PackedLights {
-  _PackedLights(this.params, this.count, this.cullables, {required this.rows});
+  _PackedLights(
+    this.params,
+    this.count,
+    this.cullables, {
+    required this.rows,
+    this.volumetricSpots = const [],
+  });
 
   final Float32List params;
   final int count;
   final List<CullableLight> cullables;
+  final List<VolumetricSpot> volumetricSpots;
 
   /// Rows in [params], the [count] light rows and then the light profiles'
   /// rows.
@@ -520,6 +541,7 @@ class PunctualLightBuffer {
         spotShadowCount: spotTileCount,
         pointShadowTileCount: pointTileCount,
         rectAreaLightCount: totalAreaLights,
+        volumetricSpots: packed.volumetricSpots,
         buffer: this,
         buildId: _perObjectBuildId,
       );
@@ -539,6 +561,7 @@ class PunctualLightBuffer {
       spotShadowCount: spotTileCount,
       pointShadowTileCount: pointTileCount,
       rectAreaLightCount: totalAreaLights,
+      volumetricSpots: packed.volumetricSpots,
       internalBuffer: null,
     );
   }
@@ -1277,6 +1300,7 @@ class PunctualLightBuffer {
     }
 
     final cullables = <CullableLight>[];
+    final volumetricSpots = <VolumetricSpot>[];
     var row = 0;
 
     // The primary directional is shaded (with shadows) by the FragInfo path.
@@ -1359,6 +1383,12 @@ class PunctualLightBuffer {
       // the spot projection matrix into cols 4..7 (shared with shadow stamping
       // if the spot also casts shadows) and cookie params into col 10 (pattern,
       // scale, rotation, strength).
+      if (light.volumetricScattering > 0.0 &&
+          volumetricSpots.length < kMaxVolumetricSpots) {
+        // TODO(god-rays-spot-budget): keep the spots nearest the camera
+        // when more than the budget ask.
+        volumetricSpots.add((row: row, scattering: light.volumetricScattering));
+      }
       if (light.cookiePattern != SpotCookiePattern.none) {
         final vp = light.shadowViewProjection(position, direction);
         floats.setRange(base + 16, base + 32, vp.storage);
@@ -1475,6 +1505,12 @@ class PunctualLightBuffer {
       row++;
     }
 
-    return _PackedLights(floats, count, cullables, rows: rows);
+    return _PackedLights(
+      floats,
+      count,
+      cullables,
+      rows: rows,
+      volumetricSpots: volumetricSpots,
+    );
   }
 }

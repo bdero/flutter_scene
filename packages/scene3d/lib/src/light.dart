@@ -1170,6 +1170,7 @@ class SpotLight {
     this.cookieScale = 1.0,
     this.cookieRotation = 0.0,
     this.cookieStrength = 1.0,
+    this.volumetricScattering = 0.0,
     this.channelMask = 0xFF,
     this.shadowCasterChannelMask = 0xFF,
     this.profile,
@@ -1300,6 +1301,14 @@ class SpotLight {
   /// Blend strength (`0.0..1.0`) of the projected cookie mask.
   double cookieStrength;
 
+  /// How strongly this spot lights the air when `Scene.godRays` is on, so
+  /// its cone shows as a beam shaped by its shadow and cookie. `0` (the
+  /// default) leaves it out. The first four such spots in the scene are
+  /// drawn.
+  // TODO(god-rays-light-profile): shape the beam by [profile] too.
+  // TODO(fscene-volumetric-scattering): save this with the scene.
+  double volumetricScattering;
+
   /// The light channels this spot illuminates, an 8-bit mask (default `0xFF`,
   /// every channel). A node receives this light only when
   /// `channelMask & node.lightChannelMask` is nonzero, so a zero mask on
@@ -1381,6 +1390,7 @@ class ProjectorLight extends SpotLight {
     super.cookieScale = 1.0,
     super.cookieRotation = 0.0,
     super.cookieStrength = 1.0,
+    super.volumetricScattering = 0.0,
     this.aspectRatio = 1.0,
     super.channelMask = 0xFF,
     super.shadowCasterChannelMask = 0xFF,

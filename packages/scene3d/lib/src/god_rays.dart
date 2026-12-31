@@ -4,18 +4,22 @@ import 'package:scene_core/src/base/foundation.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/render/custom_render_pass.dart';
+import 'package:scene3d/src/render/punctual_lights.dart';
 import 'package:scene3d/src/shaders.dart';
 
-/// Directional volumetric god rays (crepuscular rays / light shafts).
+/// Volumetric god rays (crepuscular rays / light shafts).
 ///
 /// A full-screen post-process that marches the view ray against the scene's
 /// directional light shadow map, accumulating single-scattering so sunlight
 /// streaming through gaps in geometry is visible as shafts. Off by default; set
-/// [enabled]. It requires a shadow-casting [DirectionalLight] and a
-/// [PerspectiveCamera] (it reads the cascaded shadow map and the camera depth);
-/// it is skipped otherwise. The shafts fade with the light's
-/// `DirectionalLight.shadowStrength` and are gone at `0`.
+/// [enabled]. The sun's shafts need a shadow-casting [DirectionalLight]. They
+/// take the tint of casters with a `Material.shadowTransmissionColor`, fade
+/// with the light's `DirectionalLight.shadowStrength`, and are gone at `0`.
+///
+/// A [SpotLight] with a `volumetricScattering` shows its cone as a beam,
+/// cut by its shadow and patterned by its cookie.
 ///
 /// The march is per-pixel and samples the shadow map at every step, so it is a
 /// desktop-leaning effect on mobile/web: keep [stepCount] low and [maxDistance]
@@ -29,6 +33,8 @@ class GodRaysSettings {
   double intensity = 1.0;
 
   /// Scattering strength along the ray: how thick and bright the shafts read.
+  /// For a spot's beam it is the fraction of the light scattered per world
+  /// unit.
   double density = 0.5;
 
   /// Henyey-Greenstein phase asymmetry (`-1` to `1`). Positive concentrates the
@@ -36,7 +42,8 @@ class GodRaysSettings {
   double anisotropy = 0.7;
 
   /// Ray-march steps per pixel. More steps reduce banding at a linear cost;
-  /// clamped to `1..64`. Pair a low count with [jitter].
+  /// clamped to `1..64`. Pair a low count with [jitter]. Each spot's beam
+  /// takes up to half as many, spent only where the ray is inside its cone.
   int stepCount = 24;
 
   /// Maximum distance the ray marches, in world units. Bounds the cost and
@@ -87,29 +94,64 @@ class GodRaysPass extends CustomRenderPass {
     RenderInput.shadowMap,
   };
 
+  /// The frame's light table, set by the scene before the pass runs.
+  PunctualLighting punctualLighting = const PunctualLighting.empty();
+
+  // A sun that casts nothing, so its shafts add nothing.
+  static final ByteData _noSun = ByteData(320);
+
   @override
   void execute(RenderPassContext context) {
     final depth = context.sceneDepthLinear;
-    final shadowMap = context.shadowMap;
+    // No depth this frame: leave the scene color untouched (writing nothing
+    // keeps the chain intact).
+    if (depth == null) return;
     final shadowInfo = context.shadowInfo;
-    // No depth or no shadow-casting directional light this frame: leave the
-    // scene color untouched (writing nothing keeps the chain intact).
-    if (depth == null || shadowMap == null || shadowInfo == null) return;
+    final lights = punctualLighting.paramsTexture;
+    final spots = lights == null
+        ? const <VolumetricSpot>[]
+        : punctualLighting.volumetricSpots;
+    if (shadowInfo == null && spots.isEmpty) return;
+    final white = Material.getWhitePlaceholderTexture();
 
     context.applyShader(
       _shader,
-      textures: {'input_depth': depth, 'input_shadow': shadowMap},
+      textures: {
+        'input_depth': depth,
+        // Without an atlas nothing is shadowed.
+        'input_shadow': context.shadowMap ?? white,
+        'punctual_lights': lights ?? white,
+      },
       samplers: {
         'input_depth': depthAndShadowSampler,
         'input_shadow': depthAndShadowSampler,
+        'punctual_lights': depthAndShadowSampler,
       },
       uniforms: {
         'PostCameraInfo': context.cameraInfo,
-        'PostShadowInfo': shadowInfo,
+        'PostShadowInfo': shadowInfo ?? _noSun,
         'GodRaysInfo': _packSettings(),
+        'GodRaysSpotInfo': packSpots(spots, settings.stepCount),
       },
       frameInfo: true,
     );
+  }
+
+  /// Packs the `GodRaysSpotInfo` block: each spot's light table row, its
+  /// scattering, then the spot count and the steps each takes.
+  @visibleForTesting
+  static ByteData packSpots(List<VolumetricSpot> spots, int stepCount) {
+    final f = Float32List(12);
+    final count = spots.length < kMaxVolumetricSpots
+        ? spots.length
+        : kMaxVolumetricSpots;
+    for (var i = 0; i < count; i++) {
+      f[i] = spots[i].row.toDouble();
+      f[4 + i] = spots[i].scattering;
+    }
+    f[8] = count.toDouble();
+    f[9] = (stepCount ~/ 2).clamp(1, 32).toDouble();
+    return ByteData.sublistView(f);
   }
 
   ByteData _packSettings() {

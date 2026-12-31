@@ -1,0 +1,149 @@
+// Renders a downward spot's beam in god rays to check that the air inside its
+// cone lights up, and that its shadow and its cookie shape the beam.
+@TestOn('vm')
+library;
+
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter_scene/scene.dart';
+// ignore: implementation_imports
+import 'package:scene3d/src/god_rays.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:vector_math/vector_math.dart';
+
+import 'support/gpu_available.dart';
+
+const int _size = 32;
+
+// The red channel of the fog seen through the beam (centre) and beside it
+// (side). The camera looks along -Z at a black wall, and the spot hangs over
+// the origin pointing down.
+Future<({int centre, int side})> _beam(
+  SpotLight spot, {
+  bool occluder = false,
+}) async {
+  final scene = Scene()
+    ..environment = EnvironmentMap.empty()
+    ..add(
+      Node(localTransform: Matrix4.translationValues(0, 4, 0))
+        ..addComponent(SpotLightComponent(spot)),
+    )
+    ..add(
+      Node(
+        localTransform: Matrix4.translationValues(0, 0, -3),
+        mesh: Mesh(
+          CuboidGeometry(Vector3(40, 40, 0.1)),
+          UnlitMaterial()..baseColorFactor = Vector4(0, 0, 0, 1),
+        ),
+      )..shadowCastingMode = ShadowCastingMode.off,
+    );
+  if (occluder) {
+    // Wider than the cone here, so nothing passes.
+    scene.add(
+      Node(
+        localTransform: Matrix4.translationValues(0, 3, 0),
+        mesh: Mesh(
+          CuboidGeometry(Vector3(2, 0.1, 2)),
+          UnlitMaterial()..baseColorFactor = Vector4(0, 0, 0, 1),
+        ),
+      ),
+    );
+  }
+  scene.godRays
+    ..enabled = true
+    ..anisotropy = 0.0
+    ..density = 1.0
+    ..intensity = 1.0
+    ..jitter = 0.0
+    ..stepCount = 64
+    ..maxDistance = 50;
+  // A new pipeline's first frames can be empty.
+  late ByteData bytes;
+  for (var frame = 0; frame < 4; frame++) {
+    final recorder = ui.PictureRecorder();
+    scene.render(
+      PerspectiveCamera(position: Vector3(0, 1, 5), target: Vector3(0, 1, 0)),
+      ui.Canvas(recorder),
+      viewport: const ui.Rect.fromLTWH(0, 0, _size + 0.0, _size + 0.0),
+      pixelRatio: 1.0,
+    );
+    final image = await recorder.endRecording().toImage(_size, _size);
+    bytes = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+    image.dispose();
+  }
+  scene.dispose();
+  int at(int column, int row) => bytes.getUint8((row * _size + column) * 4);
+  // Below the occluder's rows.
+  const row = _size * 5 ~/ 8;
+  return (centre: at(_size ~/ 2, row), side: at(1, row));
+}
+
+SpotLight _spot({
+  double volumetricScattering = 1.0,
+  bool castsShadow = false,
+  SpotCookiePattern cookiePattern = SpotCookiePattern.none,
+}) => SpotLight(
+  intensity: 20.0,
+  innerConeAngle: 0.2,
+  outerConeAngle: 0.3,
+  castsShadow: castsShadow,
+  cookiePattern: cookiePattern,
+  volumetricScattering: volumetricScattering,
+);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final noGpu = gpuAvailable()
+      ? null
+      : 'Requires a GPU device: --enable-impeller --enable-flutter-gpu.';
+
+  setUpAll(() async {
+    if (noGpu == null) await Scene.preload();
+  });
+
+  test('packSpots lays out rows, scattering, count and steps', () {
+    final f = GodRaysPass.packSpots([
+      (row: 3, scattering: 0.5),
+      (row: 7, scattering: 2.0),
+    ], 24).buffer.asFloat32List();
+    expect(f.sublist(0, 4), [3, 7, 0, 0]);
+    expect(f.sublist(4, 8), [0.5, 2, 0, 0]);
+    expect(f[8], 2);
+    expect(f[9], 12);
+    // The spot march holds at most 32 steps.
+    expect(GodRaysPass.packSpots(const [], 64).buffer.asFloat32List()[9], 32);
+  });
+
+  test(
+    'a spot with volumetric scattering lights the air in its cone',
+    () async {
+      final beam = await _beam(_spot());
+      expect(beam.centre, greaterThan(40));
+      expect(beam.side, lessThan(8));
+    },
+    skip: noGpu,
+  );
+
+  test('a spot without it leaves the air dark', () async {
+    final beam = await _beam(_spot(volumetricScattering: 0.0));
+    expect(beam.centre, lessThan(8));
+  }, skip: noGpu);
+
+  test("the beam stops at the spot's shadow", () async {
+    final open = await _beam(_spot(castsShadow: true));
+    final blocked = await _beam(_spot(castsShadow: true), occluder: true);
+    expect(open.centre, greaterThan(40));
+    expect(blocked.centre, lessThan(open.centre ~/ 4));
+  }, skip: noGpu);
+
+  test("the beam carries the spot's cookie", () async {
+    final plain = await _beam(_spot());
+    // Rings alternate along any line through the cone's axis.
+    final rings = await _beam(
+      _spot(cookiePattern: SpotCookiePattern.radialRings),
+    );
+    expect(rings.centre, greaterThan(plain.centre ~/ 5));
+    expect(rings.centre, lessThan(plain.centre * 4 ~/ 5));
+  }, skip: noGpu);
+}

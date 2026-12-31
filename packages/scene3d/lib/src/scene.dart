@@ -2652,10 +2652,10 @@ base class Scene implements SceneGraph {
   /// mapping, so it works on any camera type.
   final Fog fog = Fog();
 
-  /// Directional volumetric god rays. Off by default; set
-  /// [GodRaysSettings.enabled] to turn them on. Requires a shadow-casting
-  /// [DirectionalLight] and a [PerspectiveCamera] (they march the cascaded
-  /// shadow map against the camera depth); skipped otherwise.
+  /// Volumetric god rays. Off by default; set [GodRaysSettings.enabled] to
+  /// turn them on. They show a shadow-casting [DirectionalLight] and the
+  /// spots with a `SpotLight.volumetricScattering`, and are skipped when the
+  /// scene has neither.
   final GodRaysSettings godRays = GodRaysSettings();
   late final GodRaysPass _godRaysPass = GodRaysPass(godRays);
 
@@ -5105,12 +5105,12 @@ base class Scene implements SceneGraph {
               )
         : const <ShadowCascade>[];
 
-    // God rays march the cascaded shadow map against the camera depth, so they
-    // need both and a shadow-casting directional light.
+    // God rays march the camera depth against the sun's cascades and the
+    // spots that ask, so they need one or the other.
     final wantGodRays =
         godRays.enabled &&
         projectionValid &&
-        cascades.isNotEmpty &&
+        (cascades.isNotEmpty || punctualLighting.volumetricSpots.isNotEmpty) &&
         !debugActive;
 
     // A pure display-referred image warp; no depth, shadow, or camera
@@ -6212,6 +6212,8 @@ base class Scene implements SceneGraph {
     // the in-scattered light tone-maps with the rest of the frame. Built on the
     // custom-pass API: it reads the depth + shadow inputs it declared.
     if (wantGodRays) {
+      // The light table is the frame's, the same for every view.
+      _godRaysPass.punctualLighting = punctualLighting;
       graph.addPass(
         UserRenderGraphPass(
           pass: _godRaysPass,
