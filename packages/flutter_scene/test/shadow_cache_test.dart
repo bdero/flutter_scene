@@ -121,6 +121,26 @@ void main() {
     expect(p3.refreshes, isEmpty);
   });
 
+  test('a light that keeps turning refreshes every cascade in turn', () {
+    plan(idealCascades());
+    const step = 0.1;
+    var worst = 0.0;
+    for (var frame = 0; frame < 40; frame++) {
+      light.direction = Quaternion.axisAngle(
+        Vector3(0, 0, 1),
+        step * degrees2Radians,
+      ).rotated(light.direction);
+      final p = plan(idealCascades());
+      expect(p.refreshes.length, DirectionalShadowCache.maxAmortizedRefreshes);
+      for (final entry in p.entries) {
+        final lag = degrees(entry.direction.angleTo(light.direction));
+        if (lag > worst) worst = lag;
+      }
+    }
+    // Two cascades, one refresh a frame, so neither is over a frame behind.
+    expect(worst, lessThan(step * 1.5));
+  });
+
   test('a small light turn refreshes amortized, nearest cascade first', () {
     plan(idealCascades());
     // A 2 degree step, inside the lag tolerance.
