@@ -224,8 +224,9 @@ abstract class Geometry {
   set vertexSpace(VertexSpace value) {
     if (value == _vertexSpace) return;
     _vertexSpace = value;
-    // Render items refresh their transform and bounds on a bounds change.
-    _localBoundsVersion++;
+    // Render items refresh their transform and bounds on a bounds change,
+    // which also reaches a settled node through the pre-pass epoch.
+    bumpLocalBoundsVersion();
   }
 
   /// A counter that increments each time [setLocalBounds] changes the
