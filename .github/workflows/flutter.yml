@@ -412,8 +412,9 @@ jobs:
         run: >-
           node tools/standalone_web/probe.mjs --summary
           --root examples/web_standalone/web
-          --path '/viewer.html${{ matrix.query }}' --gzip --runs 3
-          --throttle 10:40 --exclude 'flutter_logo|scene\.'
+          --path '/page.html?page=viewer${{ matrix.query != '' && '&backend=webgpu' || '' }}'
+          --gzip --runs 3 --throttle 10:40
+          --exclude 'flutter_logo|scene\.'
           ${{ matrix.chrome }}
       - name: Upload the frames
         if: always()
