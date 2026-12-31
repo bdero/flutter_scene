@@ -124,7 +124,7 @@ void main() {
     final history = stats['history']! as Map;
     expect(history['medianPeriodMicros'], 10000);
     expect(history['p95PeriodMicros'], 30000);
-    expect(stats['framesPerSecond'], closeTo(1e6 / 12000, 1e-6));
-    expect((await dev.call('quality'))['framesPerSecond'], closeTo(83.3, 0.1));
+    expect(stats['framesPerSecond'], closeTo(80, 1e-6));
+    expect((await dev.call('quality'))['framesPerSecond'], closeTo(80, 0.1));
   });
 }

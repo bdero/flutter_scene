@@ -329,6 +329,16 @@ bool automaticReceiverUsesSh(
   return platformDefault && !kIsWeb && hostPlatform == HostPlatform.android;
 }
 
+/// A frame period this long, in seconds, may be a pause.
+const double _pauseSeconds = 0.5;
+
+/// Whether a frame period of [seconds], after one of [previous] seconds, is
+/// the app pausing and not the device being slow. A pause is one long gap,
+/// and long frames in a row are a slow device.
+@internal
+bool isPauseGap(double seconds, {required double previous}) =>
+    seconds >= _pauseSeconds && previous < seconds / 2;
+
 /// Frame-period feedback for [RenderQualitySettings.adaptive]: a windowed
 /// mean of frame periods steps quality down when frames overrun the target
 /// and back up when they keep it. A cooldown follows every step down, and
@@ -374,10 +384,6 @@ class AdaptiveQualityController {
   /// changes nothing. Any shorter and a launch's one-time work is read as a
   /// load.
   static const double graceSeconds = 2.0;
-
-  /// A frame period this long means the app paused, not that it is slow,
-  /// unless the frame before it was at least half as long.
-  static const double pauseSeconds = 0.5;
 
   // Absorbs rounding where frame periods should sum to a limit exactly.
   static const double _epsilon = 1e-6;
@@ -517,9 +523,7 @@ class AdaptiveQualityController {
     if (_giSteps > giLimit) _giSteps = giLimit;
     final previous = _lastFrameSeconds;
     _lastFrameSeconds = frameSeconds;
-    // A pause is one long gap. Long frames in a row are a slow device.
-    final paused = frameSeconds >= pauseSeconds && previous < frameSeconds / 2;
-    if (frameSeconds <= 0 || paused) {
+    if (frameSeconds <= 0 || isPauseGap(frameSeconds, previous: previous)) {
       _discardWindow();
       return false;
     }

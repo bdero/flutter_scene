@@ -385,6 +385,26 @@ void main() {
       expect(harness.link.last.timeout, const Duration(seconds: 7));
     });
 
+    test('a rate with too few frames says so', () async {
+      final harness = Harness();
+      harness.link.results['quality'] = <String, Object?>{
+        'renderSize': null,
+        'maxPixelRatio': null,
+        'frameRateCap': null,
+        'framesPerSecond': null,
+      };
+      harness.link.results['stats'] = <String, Object?>{
+        'framesPerSecond': null,
+        'history': {'medianPeriodMicros': null, 'p95PeriodMicros': null},
+      };
+      expect(await harness.run(['quality']), 0);
+      expect(await harness.run(['stats']), 0);
+      final text = harness.out.toString();
+      expect(text, contains('framesPerSecond: not enough frames yet'));
+      expect(text, contains('p95PeriodMicros: not enough frames yet'));
+      expect(text, isNot(contains('null')));
+    });
+
     test('a bad --timeout is a usage error', () async {
       final harness = Harness();
       expect(await harness.run(['--timeout', 'soon', 'scenes']), 64);

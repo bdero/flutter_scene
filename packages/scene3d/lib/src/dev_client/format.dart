@@ -37,11 +37,23 @@ String _number(double value) {
   return text.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
 }
 
+const String _noRate = 'not enough frames yet';
+
+// What a null under these keys means to a reader.
+const Map<String, String> _absent = {
+  'framesPerSecond': _noRate,
+  'medianPeriodMicros': _noRate,
+  'p95PeriodMicros': _noRate,
+  'renderSize': 'not drawn yet',
+  'maxPixelRatio': 'none',
+  'frameRateCap': 'none',
+};
+
 void _write(StringBuffer buffer, Object? value, int indent) {
   final pad = '  ' * indent;
   if (value is Map) {
     for (final entry in value.entries) {
-      final child = entry.value;
+      final child = entry.value ?? _absent[entry.key];
       if (_isInline(child)) {
         buffer.writeln('$pad${entry.key}: ${_inline(child)}');
         continue;

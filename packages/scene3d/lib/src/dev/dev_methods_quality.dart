@@ -89,6 +89,8 @@ Map<String, Object?> _quality(Scene scene, SceneDevArgs args) {
     scene.devFrameLoad = Duration(microseconds: (load * 1000).round());
   }
   if (args.values.keys.any((key) => key != 'scene')) {
+    // Whatever changed, the rate so far was measured without it.
+    scene.renderStats.restartRate();
     scene.renderScene.notifySceneMutated();
   }
 

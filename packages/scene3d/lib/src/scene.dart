@@ -386,6 +386,7 @@ base class Scene implements SceneGraph {
     _liveScenes.add(this);
     renderScene.onSceneMutated = _onSceneMutated;
     root.registerAsRoot(this);
+    renderQuality.changes.addListener(renderStats.restartRate);
     if (kSceneDevService) SceneDevService.ensureRegistered();
   }
 
@@ -917,6 +918,7 @@ base class Scene implements SceneGraph {
       value.isFinite && value > 0.0,
       'renderScale must be a positive, finite number.',
     );
+    if (value != _renderScale) renderStats.restartRate();
     _renderScale = value;
   }
 
@@ -2634,13 +2636,17 @@ base class Scene implements SceneGraph {
   /// Leaves the time until the next frame out of the adaptive controller's
   /// measurement, for a view that stopped drawing on purpose.
   @internal
-  void breakFrameTiming() => _lastFrameMicros = null;
+  void breakFrameTiming() {
+    _lastFrameMicros = null;
+    renderStats.breakRate();
+  }
 
-  /// Drops the adaptive controller's current window and restarts its grace
-  /// period.
+  /// Drops the adaptive controller's current window and the measured frame
+  /// rate, and restarts the controller's grace period.
   @internal
   void discardFrameTiming() {
     breakFrameTiming();
+    renderStats.restartRate();
     renderQuality.restartMeasurement();
   }
 
