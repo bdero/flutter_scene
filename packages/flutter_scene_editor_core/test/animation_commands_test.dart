@@ -127,6 +127,44 @@ void main() {
     expect(clip(session, id).tracks.single.muted, isTrue);
   });
 
+  test('a second track on the same property of a node is refused', () {
+    final session = EditorSession.empty();
+    final node = session.document.createNode(name: 'bone', root: true);
+    final id = createClip(session);
+    void add(Map<String, Object?> target, String property) => session.run(
+      'addAnimationTrack',
+      {'clipId': id.toToken(), 'property': property, ...target},
+    );
+
+    add({'target': node.id.toToken()}, 'transform.translation');
+    expect(
+      () => add({'target': node.id.toToken()}, 'transform.translation'),
+      throwsA(isA<CommandException>()),
+    );
+    // A path-only track naming the same node collides with the bound one.
+    expect(
+      () => add({'path': 'bone'}, 'transform.translation'),
+      throwsA(isA<CommandException>()),
+    );
+    expect(clip(session, id).tracks, hasLength(1));
+
+    // Another property, or another node, is a different track.
+    add({'target': node.id.toToken()}, 'transform.scale');
+    add({'path': 'other'}, 'transform.translation');
+    expect(clip(session, id).tracks, hasLength(3));
+
+    // Rebinding onto a driven property is refused too.
+    expect(
+      () => session.run('setAnimationTrackBinding', {
+        'clipId': id.toToken(),
+        'track': 2,
+        'target': node.id.toToken(),
+      }),
+      throwsA(isA<CommandException>()),
+    );
+    expect(clip(session, id).tracks[2].targetPath, 'other');
+  });
+
   test('scalar keys insert, replace wholesale, and delete', () {
     final session = EditorSession.empty();
     final id = createClip(session);

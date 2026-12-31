@@ -72,6 +72,30 @@ AnimationTrackSpec _copyTrack(
   data: data ?? track.data,
 );
 
+// Whether two tracks address the same node. Ids decide when both tracks
+// carry one; otherwise the name paths do.
+bool _sameTrackTarget(AnimationTrackSpec a, AnimationTrackSpec b) {
+  if (a.target != null && b.target != null) return a.target == b.target;
+  return a.targetPath == b.targetPath;
+}
+
+// Refuses a clip in which the track at [index] drives a property another
+// track already drives.
+void _rejectDoubleDriving(List<AnimationTrackSpec> tracks, int index) {
+  final track = tracks[index];
+  for (var i = 0; i < tracks.length; i++) {
+    if (i == index) continue;
+    final other = tracks[i];
+    if (other.property != track.property) continue;
+    if (!_sameTrackTarget(track, other)) continue;
+    final where = track.targetPath.isEmpty ? 'the bind root' : track.targetPath;
+    throw CommandException(
+      'Track $i already drives ${track.property} on $where. A clip holds '
+      'one track per property of a node.',
+    );
+  }
+}
+
 Transaction _replaceClip(
   String name,
   AnimationClipResource before,
@@ -377,6 +401,7 @@ final addAnimationTrack = CommandEntry(
           data: KeyframedTrackData(),
         ),
       );
+    _rejectDoubleDriving(tracks, tracks.length - 1);
     return _replaceClip(
       'Add animation track',
       clip,
@@ -485,6 +510,7 @@ final setAnimationTrackBinding = CommandEntry(
         clearTarget: optionalBool(params, 'clearTarget') ?? false,
         targetPath: optionalString(params, 'path'),
       );
+    _rejectDoubleDriving(tracks, index);
     return _replaceClip(
       'Rebind animation track',
       clip,
