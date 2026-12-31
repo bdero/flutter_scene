@@ -1,6 +1,6 @@
-// Measured light profiles: a lamp's intensity by angle, read from the IES files
+// Measured light profiles, a lamp's intensity by angle, read from the IES files
 // luminaire makers publish. The five lamps are the same point light at the same
-// intensity; only the profile differs.
+// intensity, and only the profile differs.
 
 import 'dart:math' as math;
 
@@ -209,9 +209,9 @@ class _ExampleLightProfilesState extends State<ExampleLightProfiles> {
   );
 }
 
-/// The polar curve printed on a luminaire's data sheet: the further from the
-/// middle, the brighter in that direction, seen facing the wall. A null profile
-/// is a circle.
+/// The polar curve printed on a luminaire's data sheet, further from the
+/// middle where the lamp is brighter in that direction, seen facing the wall.
+/// A null profile is a circle.
 class _ProfilePainter extends CustomPainter {
   const _ProfilePainter(this.profile, this.turn);
 
