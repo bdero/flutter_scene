@@ -1,4 +1,4 @@
-## Unreleased
+## 0.25.2
 
 * Fix a disposed `Scene` keeping its last frame's lighting, environment maps and render target alive until another scene draws.
 * `TerrainComponent` draws sculptable ground over a sparse grid of `TerrainData` regions, with level of detail, physics colliders, and holes that cut rendering, shadows and collision alike. See [terrain.md](https://github.com/bdero/flutter_scene/blob/master/doc/terrain.md).
