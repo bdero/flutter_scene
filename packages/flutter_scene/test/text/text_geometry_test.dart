@@ -140,6 +140,61 @@ void main() {
       expect(back, closeTo(-front, 1e-6 * front));
     });
 
+    test('glyphs extruded one at a time add up to the whole text', () {
+      final spaced = TextLayout(fonts, [
+        const StyledText('A oV', TextRunStyle(size: 100)),
+      ]);
+      const bevel = TextBevel.round(3, depth: 4);
+      final whole = TextGeometry.extrudeArrays(
+        spaced,
+        depth: 20,
+        bevel: bevel,
+        scale: 0.5,
+        tolerance: 0.5,
+      );
+      final glyphs = TextGeometry.extrudeGlyphs(
+        spaced,
+        depth: 20,
+        bevel: bevel,
+        scale: 0.5,
+        tolerance: 0.5,
+      );
+      // The space has nothing to draw.
+      expect(glyphs.map((g) => g.index), [0, 2, 3]);
+      expect(glyphs.map((g) => g.textOffset), [0, 2, 3]);
+      final run = spaced.runs.single;
+      for (final glyph in glyphs) {
+        expect(glyph.advance, closeTo(run.advances[glyph.index] * 0.5, 1e-9));
+        expect(
+          glyph.position.x,
+          closeTo(run.positions[glyph.index * 2] * 0.5, 1e-9),
+        );
+        expect(glyph.position.y, closeTo(-run.baseline * 0.5, 1e-9));
+        expect(glyph.bounds.max.z, closeTo(0, 1e-9));
+        expect(glyph.bounds.min.z, closeTo(-20, 1e-9));
+        check(glyph.arrays.front);
+        check(glyph.arrays.bevel);
+        check(glyph.arrays.side);
+        check(glyph.arrays.back);
+      }
+      for (final (name, all, part) in [
+        ('front', whole.front, (ExtrudedGlyph g) => g.arrays.front),
+        ('bevel', whole.bevel, (ExtrudedGlyph g) => g.arrays.bevel),
+        ('side', whole.side, (ExtrudedGlyph g) => g.arrays.side),
+        ('back', whole.back, (ExtrudedGlyph g) => g.arrays.back),
+      ]) {
+        final placed = [
+          for (final glyph in glyphs)
+            for (final (i, v) in part(glyph).positions.indexed)
+              v + glyph.position[i % 3],
+        ];
+        expect(placed, hasLength(all.positions.length), reason: name);
+        for (var i = 0; i < placed.length; i++) {
+          expect(placed[i], closeTo(all.positions[i], 1e-3), reason: name);
+        }
+      }
+    });
+
     test('bevels inset the face and stay within their depth', () {
       final plain = TextGeometry.extrudeArrays(
         layout,
