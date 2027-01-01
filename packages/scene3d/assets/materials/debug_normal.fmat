@@ -1,0 +1,22 @@
+// Shows the world-space surface normal as a color, with each axis mapped
+// from -1..1 to 0..1.
+
+material {
+  name: "NormalDebug",
+  shading_model: unlit,
+  blending: opaque,
+  culling: back,
+
+  parameters: [
+    { type: float, name: opacity, hint: range(0, 1, 0.01), default: 1.0 },
+  ],
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    // Decoded so the display encoding shows the mapped value itself.
+    material.base_color = vec4(
+        SRGBToLinear(GetWorldNormal() * 0.5 + 0.5), material_params.opacity);
+    PrepareMaterial(material);
+  }
+}

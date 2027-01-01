@@ -633,6 +633,10 @@ ShaderPlan3D planShaders3D(
         (source == terrainSourcePath || source == terrainCutoutSourcePath)) {
       continue;
     }
+    if (compiledOutMaterial.contains(MaterialFeature.stylized) &&
+        stylizedSourcePaths.contains(source)) {
+      continue;
+    }
     if (features == null) {
       notes.add(
         'A definition of $source has features built at run time, so it gets '

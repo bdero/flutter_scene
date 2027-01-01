@@ -61,6 +61,7 @@
 * `dart run flutter_scene:init --template` adds the script tags a template's packages need to `web/index.html`, so a starter with sound plays on the web with no hand editing.
 * The starter games have sound, recorded and not synthesized, each with a switch for it in its settings.
 * The starter games ship in the new `flutter_scene_starters` package. `init --template` fetches the release that matches the project's `flutter_scene`, so nothing is added to a pubspec and the engine package does not carry their sound and fonts.
+* `ToonMaterial`, `ToonOutlineMaterial`, `MatcapMaterial`, `NormalDebugMaterial` and `DepthDebugMaterial` are built-in stylized materials. Their shaders load the first time one is used, and `material_features: stylized: false` leaves them out of a build.
 
 ## 0.25.3
 

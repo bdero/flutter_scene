@@ -131,6 +131,13 @@ export 'src/material/shader_stage.dart' show MeshVariant, ShaderStage;
 export 'src/material/shadow_catcher_material.dart'
     show ShadowCatcherFeature, ShadowCatcherMaterial, ShadowCatcherMode;
 export 'src/material/sprite_material.dart' show SpriteBlendMode, SpriteMaterial;
+export 'src/material/stylized_materials.dart'
+    show
+        DepthDebugMaterial,
+        MatcapMaterial,
+        NormalDebugMaterial,
+        ToonMaterial,
+        ToonOutlineMaterial;
 export 'src/material/unlit_material.dart' show UnlitFeature, UnlitMaterial;
 export 'src/fmat/material_registry.dart'
     show

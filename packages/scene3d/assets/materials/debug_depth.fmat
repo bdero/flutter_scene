@@ -1,0 +1,28 @@
+// Shows the distance from the camera as a gradient between two colors.
+
+material {
+  name: "DepthDebug",
+  shading_model: unlit,
+  blending: opaque,
+  culling: back,
+
+  parameters: [
+    { type: float, name: near_distance, default: 0.1 },
+    { type: float, name: far_distance, default: 20.0 },
+    { type: vec4, name: near_color, hint: source_color, default: [1.0, 1.0, 1.0, 1.0] },
+    { type: vec4, name: far_color, hint: source_color, default: [0.0, 0.0, 0.0, 1.0] },
+  ],
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    highp float distance_to_camera = length(v_viewvector);
+    highp float span = max(
+        material_params.far_distance - material_params.near_distance, 1e-5);
+    float t = clamp(
+        (distance_to_camera - material_params.near_distance) / span, 0.0, 1.0);
+    material.base_color =
+        mix(material_params.near_color, material_params.far_color, t);
+    PrepareMaterial(material);
+  }
+}

@@ -26,7 +26,11 @@ enum MaterialFeature {
   canvas('canvas'),
 
   /// Terrain (`TerrainComponent`). Off draws no ground.
-  terrain('terrain');
+  terrain('terrain'),
+
+  /// The stylized materials (`ToonMaterial`, `MatcapMaterial` and the debug
+  /// materials). Off leaves them drawing nothing.
+  stylized('stylized');
 
   const MaterialFeature(this.key);
 
