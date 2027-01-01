@@ -65,6 +65,7 @@ import '../fmat/build_materials.dart'
     show
         MaterialAssetMode,
         buildBundledPhysicalMaterials,
+        buildBundledStylizedMaterials,
         buildBundledTerrainMaterials;
 import '../fmat/framework_shaders.dart';
 import '../fmat/target_shader_bundle.dart';
@@ -76,7 +77,8 @@ import 'lighting_features.dart';
 import 'material_features.dart';
 import 'standard_entries.dart';
 import '../shader_chunks.dart';
-import '../shader_variants/engine_sources.dart' show terrainMaterialBundleId;
+import '../shader_variants/engine_sources.dart'
+    show stylizedMaterialBundleId, terrainMaterialBundleId;
 import 'wgsl_sidecar.dart' show bundleComputeUnreflected, wgslSidecarPathFor;
 
 /// The package flutter_scene's engine assets are recorded as belonging to.
@@ -176,6 +178,9 @@ Future<void> _build({
   if (materialOff.contains(MaterialFeature.terrain)) {
     _dropEngineMaterialBundle(buildInput, terrainMaterialBundleId);
   }
+  if (materialOff.contains(MaterialFeature.stylized)) {
+    _dropEngineMaterialBundle(buildInput, stylizedMaterialBundleId);
+  }
   final identity = await engineIdentity();
   // The compiler runs on one core, and these bundles compile side by side.
   // They write separate intermediates and never await between publishing a
@@ -255,6 +260,16 @@ Future<void> _build({
     ),
     if (!materialOff.contains(MaterialFeature.terrain))
       buildBundledTerrainMaterials(
+        buildInput: buildInput,
+        buildOutput: buildOutput,
+        sourceRoot: root,
+        owner: _engineOwner,
+        fileVariant: identity,
+        debugViews: debugViews,
+        compiledOutLightingFeatures: lightingOff,
+      ),
+    if (!materialOff.contains(MaterialFeature.stylized))
+      buildBundledStylizedMaterials(
         buildInput: buildInput,
         buildOutput: buildOutput,
         sourceRoot: root,

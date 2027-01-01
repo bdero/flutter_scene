@@ -1,0 +1,43 @@
+// Material capture. The whole look, lighting included, comes from one image
+// of a lit sphere, indexed by the surface normal as the viewer sees it. No
+// light in the scene affects it.
+
+material {
+  name: "Matcap",
+  shading_model: unlit,
+  blending: opaque,
+  culling: back,
+
+  parameters: [
+    { type: vec4, name: tint, hint: source_color, default: [1.0, 1.0, 1.0, 1.0] },
+    { type: sampler2d, name: matcap_texture, hint: default_white },
+    { type: vec3, name: up, default: [0.0, 1.0, 0.0] },
+    { type: float, name: intensity, hint: range(0, 8, 0.01), default: 1.0 },
+  ],
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    vec3 normal = GetWorldNormal();
+    vec3 view = GetViewDirection();
+    // A frame around each fragment's own view ray, so the capture does not
+    // stretch toward the edges of a wide view.
+    vec3 up = normalize(material_params.up);
+    vec3 right = cross(up, view);
+    float right_length = length(right);
+    // Looking along `up` leaves no right axis; any one perpendicular serves.
+    vec3 fallback =
+        abs(up.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
+    right = right_length > 1e-4
+        ? right / right_length
+        : normalize(cross(fallback, view));
+    vec3 view_up = cross(view, right);
+    vec2 uv = vec2(dot(normal, right), -dot(normal, view_up)) * 0.495 + 0.5;
+    vec4 sampled = texture(matcap_texture, uv);
+    material.base_color = vec4(
+        SRGBToLinear(sampled.rgb) * material_params.tint.rgb *
+            material_params.intensity,
+        material_params.tint.a);
+    PrepareMaterial(material);
+  }
+}

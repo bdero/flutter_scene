@@ -18,6 +18,17 @@ const String terrainSourcePath =
 const String terrainCutoutSourcePath =
     'packages/scene3d/assets/materials/terrain_cutout.fmat';
 
+/// The stylized materials, cel shading with its outline, material capture
+/// and the two debug looks.
+const String toonSourcePath = 'packages/scene3d/assets/materials/toon.fmat';
+const String toonOutlineSourcePath =
+    'packages/scene3d/assets/materials/toon_outline.fmat';
+const String matcapSourcePath = 'packages/scene3d/assets/materials/matcap.fmat';
+const String normalDebugSourcePath =
+    'packages/scene3d/assets/materials/debug_normal.fmat';
+const String depthDebugSourcePath =
+    'packages/scene3d/assets/materials/debug_depth.fmat';
+
 /// The sources the physical shaders are built from today.
 const String physicalOpaqueSourcePath =
     'packages/scene3d/assets/materials/physical_opaque.fmat';
@@ -29,3 +40,16 @@ const String physicalMaterialBundleId = 'physical';
 
 /// The id of the material bundle the engine builds the terrain shaders into.
 const String terrainMaterialBundleId = 'terrain';
+
+/// The id of the material bundle the engine builds the stylized materials
+/// into.
+const String stylizedMaterialBundleId = 'stylized';
+
+/// Every stylized material source.
+const List<String> stylizedSourcePaths = [
+  toonSourcePath,
+  toonOutlineSourcePath,
+  matcapSourcePath,
+  normalDebugSourcePath,
+  depthDebugSourcePath,
+];

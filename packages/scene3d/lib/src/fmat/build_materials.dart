@@ -34,7 +34,10 @@ import 'framework_shaders.dart';
 import 'shader_bundle_lint.dart';
 import '../material/shader_features.dart' show ShaderFeature3D;
 import '../shader_variants/engine_sources.dart'
-    show physicalMaterialBundleId, terrainMaterialBundleId;
+    show
+        physicalMaterialBundleId,
+        stylizedMaterialBundleId,
+        terrainMaterialBundleId;
 import '../shader_variants/fmat_variants.dart';
 import 'target_shader_bundle.dart';
 
@@ -351,6 +354,40 @@ Future<void> buildBundledTerrainMaterials({
     'assets/materials/terrain_cutout.fmat',
   ],
   bundleName: terrainMaterialBundleId,
+  discoveryRoot: 'assets/',
+  assetMode: MaterialAssetMode.generatedTree,
+  textVariants: false,
+  sourceRoot: sourceRoot,
+  owner: owner,
+  pruneGeneratedTree: pruneGeneratedTree,
+  fileVariant: fileVariant,
+  debugViews: debugViews,
+  compiledOutLightingFeatures: compiledOutLightingFeatures,
+);
+
+/// Builds the stylized materials (`ToonMaterial`, `MatcapMaterial` and the
+/// debug materials), in a bundle of their own so only an app that draws with
+/// one loads them. Takes what [buildBundledPhysicalMaterials] does.
+Future<void> buildBundledStylizedMaterials({
+  required BuildInput buildInput,
+  required BuildOutputBuilder buildOutput,
+  Uri? sourceRoot,
+  String? owner,
+  bool pruneGeneratedTree = true,
+  String? fileVariant,
+  bool debugViews = false,
+  Set<LightingFeature> compiledOutLightingFeatures = const {},
+}) => _buildMaterials(
+  buildInput: buildInput,
+  buildOutput: buildOutput,
+  materials: const [
+    'assets/materials/toon.fmat',
+    'assets/materials/toon_outline.fmat',
+    'assets/materials/matcap.fmat',
+    'assets/materials/debug_normal.fmat',
+    'assets/materials/debug_depth.fmat',
+  ],
+  bundleName: stylizedMaterialBundleId,
   discoveryRoot: 'assets/',
   assetMode: MaterialAssetMode.generatedTree,
   textVariants: false,

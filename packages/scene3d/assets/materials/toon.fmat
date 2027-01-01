@@ -1,0 +1,108 @@
+// Cel shading. Each light's diffuse term is quantized into flat tones, by
+// band count or through a ramp texture, with a stepped highlight and a rim
+// light. Falloff and color come from the scene's lights, so the look follows
+// the lighting the rest of the scene uses.
+
+material {
+  name: "Toon",
+  shading_model: lit,
+  blending: opaque,
+  culling: back,
+
+  parameters: [
+    { type: vec4, name: base_color, hint: source_color, default: [1.0, 1.0, 1.0, 1.0] },
+    { type: sampler2d, name: base_color_texture, hint: default_white },
+    { type: sampler2d, name: ramp_texture, hint: default_white },
+    { type: float, name: ramp_mix, hint: range(0, 1, 1), default: 0.0 },
+    { type: float, name: band_count, hint: range(2, 8, 1), default: 3.0 },
+    { type: float, name: band_softness, hint: range(0, 0.5, 0.005), default: 0.02 },
+    { type: vec4, name: specular_color, hint: source_color, default: [0.0, 0.0, 0.0, 1.0] },
+    { type: float, name: specular_size, hint: range(0, 1, 0.01), default: 0.15 },
+    { type: vec4, name: rim_color, hint: source_color, default: [1.0, 1.0, 1.0, 1.0] },
+    { type: float, name: rim_strength, hint: range(0, 4, 0.01), default: 0.0 },
+    { type: float, name: rim_width, hint: range(0, 1, 0.01), default: 0.3 },
+    { type: float, name: ambient_strength, hint: range(0, 4, 0.01), default: 1.0 },
+    { type: float, name: reflection_strength, hint: range(0, 1, 0.01), default: 0.0 },
+  ],
+}
+
+fragment {
+  // The rim light's weight at this fragment, set by Surface().
+  float g_rim;
+
+  // The flat tone for a diffuse term of 0 (unlit) to 1 (facing the light).
+  vec3 ToonTone(float lit) {
+    float steps = max(material_params.band_count - 1.0, 1.0);
+    float scaled = lit * steps;
+    float soft = clamp(material_params.band_softness * steps, 1e-4, 0.5);
+    float banded =
+        (floor(scaled) + smoothstep(0.5 - soft, 0.5 + soft, fract(scaled))) /
+        steps;
+    // Read at one level, since this runs inside the engine's light loop,
+    // where a backend has no derivatives to pick a level with.
+    vec3 ramp =
+        SRGBToLinear(textureLod(ramp_texture, vec2(lit, 0.5), 0.0).rgb);
+    return mix(vec3(banded), ramp, clamp(material_params.ramp_mix, 0.0, 1.0));
+  }
+
+  void Surface(inout MaterialInputs material) {
+    vec4 sampled = texture(base_color_texture, GetUV0());
+    vec4 vertex_color = GetVertexColor();
+    material.base_color = vec4(
+        material_params.base_color.rgb * SRGBToLinear(sampled.rgb) *
+            vertex_color.rgb,
+        material_params.base_color.a * sampled.a * vertex_color.a);
+    material.metallic = 0.0;
+    material.roughness = 1.0;
+    float n_dot_v = max(dot(GetWorldNormal(), GetViewDirection()), 0.0);
+    g_rim = smoothstep(1.0 - clamp(material_params.rim_width, 0.0, 1.0), 1.0,
+                       1.0 - n_dot_v) *
+            material_params.rim_strength;
+    PrepareMaterial(material);
+  }
+
+  LightTerms Light(MaterialInputs material, LightContext light) {
+    LightTerms terms;
+    if (light.type > 2.5) {
+      // Area lights arrive integrated over their shape, with no single
+      // direction to band.
+      terms.diffuse = light.area_diffuse;
+      terms.specular = vec3(0.0);
+    } else {
+      float n_dot_l = dot(light.normal, light.light_vector);
+      // Shadows move the terminator, so they band with it.
+      float visibility = light.shadow * light.contact_shadow;
+      vec3 tone =
+          ToonTone(clamp(n_dot_l * 0.5 + 0.5, 0.0, 1.0) * visibility);
+      highp vec3 energy = light.color * light.distance_attenuation;
+      if (light.type > 1.5) {
+        energy *= light.cone_attenuation;
+      }
+      terms.diffuse = energy * tone * material.base_color.rgb * (1.0 / kPi);
+
+      vec3 half_vector = normalize(light.light_vector + light.view);
+      float n_dot_h = max(dot(light.normal, half_vector), 0.0);
+      float size = clamp(material_params.specular_size, 0.0, 1.0);
+      float threshold = 1.0 - size * size * 0.5;
+      float highlight =
+          smoothstep(threshold - 0.005, threshold + 0.005, n_dot_h) *
+          step(0.0, n_dot_l) * visibility;
+      terms.specular =
+          energy * material_params.specular_color.rgb * highlight * (1.0 / kPi);
+    }
+    return terms;
+  }
+
+  void Ambient(MaterialInputs material, inout AmbientContext ambient) {
+    ambient.irradiance *= material_params.ambient_strength;
+    ambient.radiance *= material_params.reflection_strength;
+  }
+
+  highp vec4 Composite(MaterialInputs material, LightingResult result) {
+    highp vec3 color =
+        result.direct_diffuse + result.direct_specular +
+        result.indirect_diffuse + result.indirect_specular + result.emissive +
+        material_params.rim_color.rgb * g_rim;
+    return vec4(color, 1.0) * result.alpha;
+  }
+}

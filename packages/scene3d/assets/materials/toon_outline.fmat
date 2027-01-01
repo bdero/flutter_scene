@@ -1,0 +1,37 @@
+// An inverted hull outline. Drawn on the same geometry as the surface it
+// outlines, it pushes each vertex out along its normal and shows only the
+// faces that point away from the camera, which leaves a flat rim around the
+// silhouette.
+
+material {
+  name: "ToonOutline",
+  shading_model: unlit,
+  blending: opaque,
+  culling: front,
+
+  parameters: [
+    { type: vec4, name: color, hint: source_color, default: [0.0, 0.0, 0.0, 1.0] },
+    { type: float, name: width, hint: range(0, 0.1, 0.0005), default: 0.004 },
+    { type: float, name: screen_space, hint: range(0, 1, 1), default: 1.0 },
+  ],
+}
+
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    // Scaling by the distance to the camera holds the width on screen.
+    float scale = mix(
+        1.0, distance(vertex.world_position, vertex.camera_position),
+        clamp(material_params.screen_space, 0.0, 1.0));
+    // The position-only depth passes carry no normal, and move nothing.
+    vec3 normal = vertex.world_normal;
+    normal *= inversesqrt(max(dot(normal, normal), 1e-8));
+    vertex.world_position += normal * material_params.width * scale;
+  }
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = material_params.color;
+    PrepareMaterial(material);
+  }
+}
