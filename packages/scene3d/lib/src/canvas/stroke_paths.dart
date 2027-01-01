@@ -415,6 +415,62 @@ Float64List dotStrip(
   return out;
 }
 
+/// The outline of a stroke [strokeContours] lays down: the edges along its
+/// sides, around its caps and around the outside of its joins.
+///
+/// Edges that follow one another share a point. On the inside of a join the
+/// two sides cross within the stroke, so there each ends at a point of its
+/// own.
+final class StrokeOutline {
+  /// The (x, y) of each point.
+  final List<double> points = [];
+
+  /// The two points of each edge.
+  final List<int> edges = [];
+
+  /// The (x, y) of each edge's unit normal, pointing out of the stroke.
+  final List<double> normals = [];
+
+  int _point(double x, double y) {
+    points
+      ..add(x)
+      ..add(y);
+    return points.length ~/ 2 - 1;
+  }
+
+  // The point at (x, y): [last] when that is where it is, or a new one.
+  int _pointAfter(int last, double x, double y) =>
+      points[last * 2] == x && points[last * 2 + 1] == y ? last : _point(x, y);
+
+  // An edge between points [a] and [b], its normal facing away from
+  // (fromX, fromY). Nothing when the two are at one place.
+  void _edge(int a, int b, double fromX, double fromY) {
+    final ax = points[a * 2], ay = points[a * 2 + 1];
+    final ex = points[b * 2] - ax, ey = points[b * 2 + 1] - ay;
+    final length = math.sqrt(ex * ex + ey * ey);
+    if (length == 0) return;
+    var nx = ey / length, ny = -ex / length;
+    if ((ax + ex / 2 - fromX) * nx + (ay + ey / 2 - fromY) * ny < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    edges
+      ..add(a)
+      ..add(b);
+    normals
+      ..add(nx)
+      ..add(ny);
+  }
+
+  // Makes every edge that ends at point [from] end at [to].
+  void _merge(int from, int to) {
+    if (from == to) return;
+    for (var i = 0; i < edges.length; i++) {
+      if (edges[i] == from) edges[i] = to;
+    }
+  }
+}
+
 /// The triangle strip covering the stroked outline of [contours],
 /// generated the way Flutter's canvas strokes a path (Impeller's
 /// StrokePathSegmentReceiver in entity/geometry/stroke_path_geometry.cc),
@@ -429,6 +485,8 @@ Float64List dotStrip(
 /// The strip overlaps itself at joins and caps, so a translucent stroke
 /// must cover each sample once, as Flutter's canvas does with its depth
 /// test. Consecutive contours are bridged by degenerate triangles.
+///
+/// [outline], when given, takes the stroke's outline.
 Float64List strokeContours(
   List<PathContour> contours, {
   required double width,
@@ -436,8 +494,10 @@ Float64List strokeContours(
   required StrokeCap2D cap,
   required double miterLimit,
   required double scale,
+  StrokeOutline? outline,
 }) {
-  final stroker = _Stroker(width / 2, join, cap, miterLimit, scale);
+  final stroker = _Stroker(width / 2, join, cap, miterLimit, scale)
+    .._outline = outline;
   for (final contour in contours) {
     stroker.contour(contour);
   }
@@ -499,6 +559,82 @@ final class _Stroker {
 
   Float64List _out = Float64List(256);
   int _length = 0;
+
+  // Where the outline goes, with its points at the plus and minus corners
+  // of the latest pair and of the contour's opening pair.
+  StrokeOutline? _outline;
+  int _plus = -1, _minus = -1, _firstPlus = -1, _firstMinus = -1;
+
+  // Starts the outline's two sides at the pair at (x, y) offset by
+  // (ox, oy).
+  void _openSides(double x, double y, double ox, double oy) {
+    final o = _outline;
+    if (o == null) return;
+    _firstPlus = _plus = o._point(x + ox, y + oy);
+    _firstMinus = _minus = o._point(x - ox, y - oy);
+  }
+
+  // Runs the outline's two sides on to the pair at (x, y) offset by
+  // (ox, oy).
+  void _advanceSides(double x, double y, double ox, double oy) {
+    final o = _outline;
+    if (o == null) return;
+    final p = o.points;
+    final fromX = (p[_plus * 2] + p[_minus * 2]) / 2;
+    final fromY = (p[_plus * 2 + 1] + p[_minus * 2 + 1]) / 2;
+    final plus = o._pointAfter(_plus, x + ox, y + oy);
+    final minus = o._pointAfter(_minus, x - ox, y - oy);
+    o
+      .._edge(_plus, plus, fromX, fromY)
+      .._edge(_minus, minus, fromX, fromY);
+    _plus = plus;
+    _minus = minus;
+  }
+
+  // The outline of a cap at (x, y) on the latest pair, as [_addCap] draws
+  // it.
+  void _capOutline(
+    StrokeCap2D cap,
+    double x,
+    double y,
+    double ox,
+    double oy,
+    bool start,
+  ) {
+    final o = _outline;
+    if (o == null) return;
+    // Along the direction the cap reaches in.
+    final ax = start ? -oy : oy, ay = start ? ox : -ox;
+    // Behind the pair, which every edge of the cap faces away from.
+    final fromX = x - ax, fromY = y - ay;
+    switch (cap) {
+      case StrokeCap2D.butt:
+        o._edge(_plus, _minus, fromX, fromY);
+      case StrokeCap2D.round:
+        var plus = _plus, minus = _minus;
+        for (var i = 1; i < _cos.length - 1; i++) {
+          final cx = x + ax * _sin[i], cy = y + ay * _sin[i];
+          final nextPlus = o._point(cx + ox * _cos[i], cy + oy * _cos[i]);
+          final nextMinus = o._point(cx - ox * _cos[i], cy - oy * _cos[i]);
+          o
+            .._edge(plus, nextPlus, fromX, fromY)
+            .._edge(minus, nextMinus, fromX, fromY);
+          plus = nextPlus;
+          minus = nextMinus;
+        }
+        final tip = o._point(x + ax, y + ay);
+        o
+          .._edge(plus, tip, fromX, fromY)
+          .._edge(minus, tip, fromX, fromY);
+      case StrokeCap2D.square:
+        final plus = o._point(x + ax + ox, y + ay + oy);
+        final minus = o._point(x + ax - ox, y + ay - oy);
+        o
+          .._edge(_plus, plus, fromX, fromY)
+          .._edge(_minus, minus, fromX, fromY)
+          .._edge(plus, minus, fromX, fromY);
+    }
+  }
 
   // Perpendiculars point 90 degrees clockwise (y down) from the direction
   // of travel, stored as a unit direction; their length is always _half.
@@ -643,6 +779,7 @@ final class _Stroker {
     final px = -dy, py = dx;
     _handlePreviousJoin(px, py);
     _pair(x2, y2, px * _half, py * _half);
+    _advanceSides(x2, y2, px * _half, py * _half);
     _lastPx = px;
     _lastPy = py;
     _lastX = x2;
@@ -720,9 +857,11 @@ final class _Stroker {
   ) {
     if (oldX * newX + oldY * newY < _cos[1]) {
       _pair(x, y, oldX * _half, oldY * _half);
+      _advanceSides(x, y, oldX * _half, oldY * _half);
       _addJoin(StrokeJoin2D.round, x, y, oldX, oldY, newX, newY);
     }
     _pair(x, y, newX * _half, newY * _half);
+    _advanceSides(x, y, newX * _half, newY * _half);
   }
 
   void _end(double x, double y, bool withClose) {
@@ -734,14 +873,34 @@ final class _Stroker {
       _addCap(cap, x, y, ox, oy, true);
       if (cap == StrokeCap2D.round) _pair(x, y, ox, oy);
       _addCap(cap, x, y, ox, oy, false);
+      _openSides(x, y, ox, oy);
+      _capOutline(cap, x, y, ox, oy, true);
+      _capOutline(cap, x, y, ox, oy, false);
     } else if (withClose) {
-      _addJoin(_join, x, y, _lastPx, _lastPy, _originPx, _originPy);
+      _addJoin(
+        _join,
+        x,
+        y,
+        _lastPx,
+        _lastPy,
+        _originPx,
+        _originPy,
+        closing: true,
+      );
       _lastPx = _originPx;
       _lastPy = _originPy;
       _lastX = x;
       _lastY = y;
     } else {
       _addCap(_cap, _lastX, _lastY, _lastPx * _half, _lastPy * _half, false);
+      _capOutline(
+        _cap,
+        _lastX,
+        _lastY,
+        _lastPx * _half,
+        _lastPy * _half,
+        false,
+      );
     }
     _hasPriorSegment = false;
   }
@@ -755,6 +914,8 @@ final class _Stroker {
     final ox = px * _half, oy = py * _half;
     if (_needsCap) _addCap(_cap, _lastX, _lastY, ox, oy, true);
     _pair(_lastX, _lastY, ox, oy);
+    _openSides(_lastX, _lastY, ox, oy);
+    if (_needsCap) _capOutline(_cap, _lastX, _lastY, ox, oy, true);
     _originPx = px;
     _originPy = py;
   }
@@ -810,7 +971,8 @@ final class _Stroker {
   }
 
   // A join at (x, y) from the old perpendicular direction to the new one,
-  // ending with the new segment's opening pair.
+  // ending with the new segment's opening pair. [closing] joins a closed
+  // contour's end back to its opening pair.
   void _addJoin(
     StrokeJoin2D join,
     double x,
@@ -818,32 +980,76 @@ final class _Stroker {
     double oldX,
     double oldY,
     double newX,
-    double newY,
-  ) {
+    double newY, {
+    bool closing = false,
+  }) {
     final cosine = oldX * newX + oldY * newY;
+    final o = _outline;
     // Perpendiculars closer than the threshold need no join, nor even the
     // new segment's opening pair.
-    if (cosine >= _maxJoinCosine) return;
+    if (cosine >= _maxJoinCosine) {
+      if (o != null && closing) {
+        // The sides run on into the opening pair, which is at most half a
+        // pixel off.
+        final p = o.points;
+        for (final (last, first) in [
+          (_plus, _firstPlus),
+          (_minus, _firstMinus),
+        ]) {
+          if (p[last * 2] == p[first * 2] &&
+              p[last * 2 + 1] == p[first * 2 + 1]) {
+            o._merge(last, first);
+          } else {
+            o._edge(last, first, x, y);
+          }
+        }
+      }
+      return;
+    }
     final half = _half;
+    // The outline's points at the new pair, and the side the join is
+    // outside of. Inside it the old side and the new each end where they
+    // are, since they cross within the stroke.
+    var plus = _firstPlus, minus = _firstMinus;
+    if (o != null && !closing) {
+      plus = o._point(x + newX * half, y + newY * half);
+      minus = o._point(x - newX * half, y - newY * half);
+    }
+    final plusOutside = oldX * newY - oldY * newX < 0;
+    void bevel() => plusOutside
+        ? o?._edge(_plus, plus, x, y)
+        : o?._edge(_minus, minus, x, y);
     switch (join) {
       case StrokeJoin2D.bevel:
-        break;
+        bevel();
       case StrokeJoin2D.miter:
         if (cosine >= _minMiterCosine) {
           final mx = (oldX * half + newX * half) / (cosine + 1);
           final my = (oldY * half + newY * half) / (cosine + 1);
-          if (oldX * newY - oldY * newX < 0) {
+          if (plusOutside) {
             _vertex(x + mx, y + my);
           } else {
             _vertex(x - mx, y - my);
           }
+          if (o != null) {
+            final tip = plusOutside
+                ? o._point(x + mx, y + my)
+                : o._point(x - mx, y - my);
+            o
+              .._edge(plusOutside ? _plus : _minus, tip, x, y)
+              .._edge(tip, plusOutside ? plus : minus, x, y);
+          }
+        } else {
+          bevel();
         }
       case StrokeJoin2D.round:
-        _roundJoin(x, y, oldX, oldY, newX, newY, cosine);
+        _roundJoin(x, y, oldX, oldY, newX, newY, cosine, plus, minus);
     }
     // Every join ends with the new segment's opening pair, which is also
     // the whole of a bevel.
     _pair(x, y, newX * half, newY * half);
+    _plus = plus;
+    _minus = minus;
   }
 
   void _roundJoin(
@@ -854,14 +1060,23 @@ final class _Stroker {
     double newX,
     double newY,
     double cosine,
+    int plus,
+    int minus,
   ) {
     final half = _half;
+    final o = _outline;
     // A turn within the first division needs only the bevel.
-    if (cosine >= _cos[1]) return;
+    if (cosine >= _cos[1]) {
+      oldX * newY - oldY * newX < 0
+          ? o?._edge(_plus, plus, x, y)
+          : o?._edge(_minus, minus, x, y);
+      return;
+    }
     if (cosine < -_cos[1]) {
       // Nearly a reversal, which a round cap covers faster and without the
       // instability of nearly opposite vectors.
       _addCap(StrokeCap2D.round, x, y, oldX * half, oldY * half, false);
+      _capOutline(StrokeCap2D.round, x, y, oldX * half, oldY * half, false);
       return;
     }
     // Fill clockwise from one vector to the other.
@@ -882,6 +1097,15 @@ final class _Stroker {
       toY = oldY * half;
     }
     if (crossed) _vertex(x + fromX, y + fromY);
+    // The outline runs round the arc from the point at its from vector.
+    var arc = crossed ? plus : _minus;
+    void arcTo(double px, double py) {
+      if (o == null) return;
+      final next = o._point(x + px, y + py);
+      o._edge(arc, next, x, y);
+      arc = next;
+    }
+
     // Visit the center every other edge vertex, a corrugated strip.
     var visitCenter = false;
     final midX = fromX + toX, midY = fromY + toY;
@@ -902,6 +1126,7 @@ final class _Stroker {
         visitCenter = true;
       }
       _vertex(x + px, y + py);
+      arcTo(px, py);
     }
     while (--end > 0) {
       // Rotate the end vector back by the division's angle.
@@ -915,7 +1140,9 @@ final class _Stroker {
         visitCenter = true;
       }
       _vertex(x + px, y + py);
+      arcTo(px, py);
     }
     if (crossed) _vertex(x + toX, y + toY);
+    o?._edge(arc, crossed ? _plus : minus, x, y);
   }
 }
