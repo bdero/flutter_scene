@@ -37,7 +37,7 @@
 * `Scene.shownFrameCount` counts the frames a scene has drawn and shown, and stays at zero while it waits on something it draws with, so a loading screen knows when the first frame is up.
 * Web builds ship their shader source without indentation, blank lines or comment lines, about a tenth less to download.
 * Fix `Node.clone` keeping only the highest level of a `LodComponent`, and only the first of several `MeshComponent`s.
-* `PhysicallyBasedMaterial.triplanarScale` reads every texture slot by triplanar projection, for meshes with no UVs. It needs `PhysicallyBasedFeature.triplanar` in the definition, its shaders load on first use (`Scene.preload(triplanar: true)`), and `material_features: triplanar: false` leaves them out.
+* `PhysicallyBasedMaterial.triplanarScale` reads every texture slot by triplanar projection, for meshes with no UVs, fixed to the world or to the mesh (`triplanarSpace`). It needs `PhysicallyBasedFeature.triplanar` in the definition, its shaders load on first use (`Scene.preload(triplanar: true)`), and `material_features: triplanar: false` leaves them out.
 * glTF import reads `EXT_mesh_gpu_instancing` into an `InstancedMesh` per primitive, at runtime and in cooked scenes through a new `instancedMesh` scene component.
 * glTF import reads `EXT_texture_avif`, decoding AVIF with the platform codec at runtime and using the texture's fallback image where there is none, as the offline importer always does.
 * glTF import reads the legacy `KHR_materials_pbrSpecularGlossiness` workflow as a dielectric with a specular layer, deriving a roughness texture from the glossiness alpha.

@@ -918,6 +918,7 @@ package:flutter_scene/scene.dart
   TorusGeometry class
   TrailComponent class
   TransientWriter class
+  TriplanarSpace enum
   TubeAreaLight class
   TubeAreaLightComponent class
   TubeGeometry class

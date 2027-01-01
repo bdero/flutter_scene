@@ -13,6 +13,7 @@ import 'package:scene3d/src/geometry/mesh_geometry.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/material/physically_based_material.dart';
+import 'package:scene3d/src/material/triplanar_space.dart';
 import 'package:scene3d/src/material/fmat_material.dart';
 import 'package:scene3d/src/material/unlit_material.dart';
 import 'package:scene3d/src/fscene/realize/animation_codecs.dart';
@@ -869,6 +870,8 @@ class MeshCodec extends ComponentCodec {
         'triplanarScale': DoubleValue(m.triplanarScale),
         if (m.triplanarSharpness != 4.0)
           'triplanarSharpness': DoubleValue(m.triplanarSharpness),
+        if (m.triplanarSpace != TriplanarSpace.world)
+          'triplanarSpace': StringValue(m.triplanarSpace.name),
       },
       'doubleSided': BoolValue(m.doubleSided),
       'alphaMode': StringValue(m.alphaMode.name),

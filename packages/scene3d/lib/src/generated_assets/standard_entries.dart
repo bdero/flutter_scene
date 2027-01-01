@@ -48,6 +48,48 @@ const String parallaxSilhouetteDefine = 'FLUTTER_SCENE_PARALLAX_SILHOUETTE';
 /// The define that reads the surface passes' slots by triplanar projection.
 const String triplanarDefine = 'FLUTTER_SCENE_TRIPLANAR';
 
+/// The define under which a vertex stage writes the rest pose into the UV and
+/// tangent varyings, for a surface mapped in the mesh's own space.
+const String restPoseVaryingsDefine = 'FLUTTER_SCENE_REST_POSE_VARYINGS';
+
+/// A kind of mesh the engine has a vertex stage for, which a surface feature
+/// that reads the rest pose has its own entry of.
+enum RestPoseVertex {
+  unskinned('Unskinned', 'shaders/flutter_scene_unskinned.vert'),
+  skinned('Skinned', 'shaders/flutter_scene_skinned.vert'),
+  morphedUnskinned(
+    'MorphedUnskinned',
+    'shaders/flutter_scene_morphed_unskinned.vert',
+  ),
+  morphedSkinned(
+    'MorphedSkinned',
+    'shaders/flutter_scene_morphed_skinned.vert',
+  );
+
+  const RestPoseVertex(this.stem, this.sourceFile);
+
+  /// The mesh kind's part of an entry name.
+  final String stem;
+
+  /// The vertex stage every entry of the kind includes, relative to the
+  /// package.
+  final String sourceFile;
+
+  /// The entry of this kind in the surface feature family named [family].
+  String entryName(String family) => '$family${stem}Vertex';
+}
+
+/// The rest pose vertex entries of the feature family named [family], by
+/// entry name.
+Map<String, Object?> restPoseVertexManifestEntries(String family) => {
+  for (final vertex in RestPoseVertex.values)
+    vertex.entryName(family): <String, Object?>{
+      'type': 'vertex',
+      'file': vertex.sourceFile,
+      manifestDefinesKey: const [restPoseVaryingsDefine],
+    },
+};
+
 /// The surface pass entries of the feature family named [family], by entry
 /// name, each the pass's source under [defines].
 Map<String, Object?> surfacePassManifestEntries(
@@ -63,15 +105,16 @@ Map<String, Object?> surfacePassManifestEntries(
 };
 
 /// The surface pass entries of the engine bundle [bundle], by entry name. The
-/// parallax bundle holds the silhouette's and the triplanar bundle its own.
-/// Empty for any other bundle.
+/// parallax bundle holds the silhouette's, and the triplanar bundle its own
+/// with the vertex stages that pass the rest pose. Empty for any other bundle.
 Map<String, Object?> surfaceManifestEntries(String bundle) => switch (bundle) {
   'parallax' => surfacePassManifestEntries('Parallax', const [
     parallaxSilhouetteDefine,
   ]),
-  'triplanar' => surfacePassManifestEntries('Triplanar', const [
-    triplanarDefine,
-  ]),
+  'triplanar' => {
+    ...surfacePassManifestEntries('Triplanar', const [triplanarDefine]),
+    ...restPoseVertexManifestEntries('Triplanar'),
+  },
   _ => const {},
 };
 

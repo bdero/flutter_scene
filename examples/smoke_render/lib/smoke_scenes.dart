@@ -4563,6 +4563,100 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
     );
     return (scene: scene, camera: _shadowCamera());
   }, preload: () => Scene.preload(triplanar: true)),
+  // Triplanar mapping fixed to the mesh, on every kind of vertex stage. At
+  // the back, one skinned and morphed mesh at rest and posed, then an
+  // unskinned morphed one: the bricks bend and bulge with each mesh and sit
+  // on the same spots of the rest and posed copies. In front, two turned
+  // cubes that share a mesh and material and so draw as one batch, and two
+  // instances of an instanced mesh. Every cube face shows four letters
+  // upright in the cube's own frame, however the cube is turned.
+  SmokeScene(
+    'triplanar_object',
+    () {
+      final scene = Scene();
+      scene.add(
+        _directionalLightNode(
+          vm.Vector3(-0.35, -0.6, -0.7),
+          DirectionalLight(intensity: 3.0),
+        ),
+      );
+      final bricks = _brickTextures();
+      final brick =
+          PhysicallyBasedMaterial(
+              definition: _triplanarDefinition,
+              baseColorTexture: bricks.color,
+              normalTexture: bricks.normalHeight,
+            )
+            ..metallicFactor = 0.0
+            ..roughnessFactor = 0.75
+            ..vertexColorWeight = 0.0
+            ..triplanarScale = 1.5
+            ..triplanarSpace = TriplanarSpace.object;
+      // A copy of a shared model with every mesh drawn by [brick].
+      Node bricked(Node model, double x) {
+        final copy = model.clone();
+        for (final node in copy.meshNodes) {
+          for (final primitive in node.mesh!.primitives) {
+            primitive.material = brick;
+          }
+        }
+        return Node()
+          ..localTransform = vm.Matrix4.translation(vm.Vector3(x, 0, 0))
+          ..add(copy);
+      }
+
+      scene.add(bricked(_morphSkinnedRest!, -1.1));
+      scene.add(bricked(_morphSkinnedModel!, 0.8));
+      scene.add(bricked(_morphUnskinnedModel!, 2.4));
+
+      // Half a unit wide at four repeats a unit, so each face spans two
+      // repeats and holds four whole letters.
+      final letter = _letterTextures();
+      final lettered =
+          PhysicallyBasedMaterial(
+              definition: _triplanarDefinition,
+              baseColorTexture: letter.color,
+              normalTexture: letter.normal,
+            )
+            ..metallicFactor = 0.0
+            ..roughnessFactor = 0.6
+            ..vertexColorWeight = 0.0
+            ..triplanarScale = 4.0
+            ..triplanarSpace = TriplanarSpace.object;
+      final box = CuboidGeometry(vm.Vector3(0.5, 0.5, 0.5));
+      vm.Matrix4 turned(double x, double yaw, double pitch) =>
+          vm.Matrix4.translation(vm.Vector3(x, 0.4, 3.2)) *
+          vm.Matrix4.rotationY(yaw) *
+          vm.Matrix4.rotationX(pitch);
+      scene.add(
+        Node(mesh: Mesh(box, lettered))
+          ..localTransform = turned(-0.6, 0.5, 0.3),
+      );
+      scene.add(
+        Node(mesh: Mesh(box, lettered))
+          ..localTransform = turned(0.2, -0.7, 0.0),
+      );
+      final instanced = InstancedMesh(
+        geometry: CuboidGeometry(vm.Vector3(0.5, 0.5, 0.5)),
+        material: lettered,
+      );
+      instanced
+        ..addInstance(turned(1.0, 0.9, -0.3))
+        ..addInstance(turned(1.8, -0.2, 0.5));
+      scene.add(Node()..addComponent(InstancedMeshComponent(instanced)));
+      return (
+        scene: scene,
+        camera: PerspectiveCamera(
+          position: vm.Vector3(0.6, 2.2, 7.8),
+          target: vm.Vector3(0.6, 0.9, 0.6),
+        ),
+      );
+    },
+    preload: () async {
+      await loadMorphSkinnedModel();
+      await Scene.preload(triplanar: true);
+    },
+  ),
   // Text drawn in the scene from glyph outlines: a metallic line standing on
   // a floor that catches its glyph-shaped shadow, an unlit two-color line
   // above it with an underline, a strikethrough and an overline, a label

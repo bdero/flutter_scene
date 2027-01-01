@@ -21,6 +21,9 @@ import 'package:scene3d/src/generated_assets/standard_entries.dart'
     show SurfacePass;
 import 'package:scene3d/src/material/surface_layout.dart';
 import 'package:scene3d/src/material/triplanar_shaders.dart';
+import 'package:scene3d/src/material/triplanar_space.dart';
+import 'package:scene3d/src/material/vertex_attributes.dart';
+import 'package:scene3d/src/geometry/geometry.dart';
 import 'package:scene3d/src/material/parallax_shaders.dart';
 import 'package:scene3d/src/material/parallax_silhouette.dart';
 import 'package:scene3d/src/shader_variants/engine_sources.dart';
@@ -683,8 +686,8 @@ class PhysicallyBasedMaterial extends Material {
   /// one. A texture reads upright and unmirrored from outside the surface,
   /// its top toward +Y on walls and toward -Z on floors and ceilings. The
   /// slots' UV transforms are not applied, and anisotropy is off, since its
-  /// direction comes from the mesh's tangents. The projection is fixed in the
-  /// world, so a texture slides across a mesh that moves.
+  /// direction comes from the mesh's tangents. [triplanarSpace] says whether
+  /// the projection is fixed in the world or to the mesh.
   ///
   /// The effect lives in its own shaders, which load the first time a
   /// material turns it on (a scene holds its previous frame meanwhile, and
@@ -708,6 +711,23 @@ class PhysicallyBasedMaterial extends Material {
     final variant = (clamped > 0.0) != (_triplanarScale > 0.0);
     _triplanarScale = clamped;
     _markMaterialDataDirty(variant: variant);
+  }
+
+  /// The space the triplanar mapping is fixed in. Defaults to
+  /// [TriplanarSpace.world], where textures line up across meshes that touch
+  /// and slide across a mesh that moves.
+  ///
+  /// [TriplanarSpace.object] fixes it to the mesh, so the textures follow a
+  /// mesh as it moves, each instance of an instanced mesh, and a skinned or
+  /// morphed mesh from its rest pose. A mesh whose geometry builds its
+  /// vertices in a shader of its own has no rest pose to read and is mapped
+  /// wrongly. Unused while [triplanarScale] is `0`.
+  TriplanarSpace get triplanarSpace => _triplanarSpace;
+  TriplanarSpace _triplanarSpace = TriplanarSpace.world;
+  set triplanarSpace(TriplanarSpace value) {
+    if (value == _triplanarSpace) return;
+    _triplanarSpace = value;
+    _markMaterialDataDirty();
   }
 
   /// How tightly the three triplanar projections blend where the surface
@@ -1990,6 +2010,7 @@ class PhysicallyBasedMaterial extends Material {
     parallaxSilhouette: parallaxSilhouette,
     triplanarScale: triplanarScale,
     triplanarSharpness: triplanarSharpness,
+    triplanarSpace: triplanarSpace,
     alphaMode: alphaMode,
     alphaCutoff: alphaCutoff,
     doubleSided: doubleSided,
@@ -2158,6 +2179,7 @@ class PhysicallyBasedMaterial extends Material {
     _parallaxSilhouette = d.parallaxSilhouette;
     _triplanarScale = math.max(d.triplanarScale, 0.0);
     _triplanarSharpness = d.triplanarSharpness.clamp(1.0, 64.0);
+    _triplanarSpace = d.triplanarSpace;
   }
 
   void _applyTexture(
@@ -2451,8 +2473,37 @@ class PhysicallyBasedMaterial extends Material {
     transientsBuffer,
     scale: triplanarScale,
     sharpness: triplanarSharpness,
+    objectSpace: _triplanarSpace == TriplanarSpace.object,
     near: near,
   );
+
+  // A surface mapped in the mesh's own space draws with the vertex stage
+  // that passes the rest pose. The position-only depth path reads no slot,
+  // so it keeps the engine's.
+  @internal
+  @override
+  gpu.Shader? vertexShaderForGeometry(Geometry geometry, {bool depth = false}) {
+    if (depth ||
+        _triplanarSpace != TriplanarSpace.object ||
+        !_usesTriplanarVariant) {
+      return null;
+    }
+    return triplanarRestPoseVertexShader(geometry);
+  }
+
+  // That vertex stage reads the standard streams alone.
+  @internal
+  @override
+  VertexAttributeSchema? vertexAttributesFor(gpu.Shader? materialVertex) =>
+      VertexAttributeSchema.none;
+
+  @internal
+  @override
+  void bindVertexStage(
+    gpu.RenderPass pass,
+    gpu.Shader vertexShader,
+    TransientWriter transientsBuffer,
+  ) => bindTriplanarVertexStage(pass, vertexShader, transientsBuffer);
 
   void _bindParallaxInfo(
     gpu.RenderPass pass,

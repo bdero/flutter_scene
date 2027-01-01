@@ -60,4 +60,12 @@ out vec4 v_tangent;
 #ifndef HAS_MATERIAL_VERTEX
 // The default hook: leave every vertex unchanged.
 void Vertex(inout VertexInputs vertex) {}
+
+#ifdef FLUTTER_SCENE_REST_POSE_VARYINGS
+// Bound to zero. The variants that write the rest pose into the UV and
+// tangent varyings multiply the attributes they no longer read by it, so a
+// compiler cannot strip them.
+uniform VertexKeepAlive { vec4 keep_alive; }
+vertex_keep_alive;
+#endif
 #endif
