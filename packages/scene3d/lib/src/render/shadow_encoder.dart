@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:scene3d/src/clipping.dart' show clipInUse;
 import 'package:scene3d/src/render/clip_state.dart';
 import 'package:scene3d/src/render/depth_raster.dart';
 import 'package:scene3d/src/render/uniform_slots.dart';
@@ -335,7 +336,9 @@ class ShadowEncoder {
         : item.material.depthSurfaceShader(DepthSurfaceKind.shadow);
     // The user clip planes cut a caster in the masked fragment too.
     final clipped =
-        !_coloredTransmissionOnly && clipCutsDraw(geometry, item.material);
+        clipInUse &&
+        !_coloredTransmissionOnly &&
+        clipCutsDraw(geometry, item.material);
     final cutout = surfaceShader != null || item.material.depthAlphaMasked;
     final masked = !_coloredTransmissionOnly && (cutout || clipped);
     // A clipped caster takes the masked shader's twin that tests the planes,
@@ -687,7 +690,8 @@ class ShadowEncoder {
         fragmentShader,
         _transientsBuffer,
       );
-    } else if (masked) {
+    } else if (clipInUse && masked) {
+      // Masked for its clip planes alone.
       bindNoAlphaMask(_renderPass, fragmentShader, _transientsBuffer);
     }
     // A clip twin and a material's own depth fragment declare the planes.
@@ -697,7 +701,7 @@ class ShadowEncoder {
         fragmentShader,
         item.material,
         _transientsBuffer,
-        cut: _drawClipped,
+        cut: clipInUse && _drawClipped,
       );
     }
   }

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene3d/src/render/viewport_camera.dart';
 import 'package:scene3d/src/render/depth_raster.dart';
+import 'package:scene3d/src/clipping.dart' show clipInUse;
 import 'package:scene3d/src/render/clip_state.dart';
 import 'package:scene3d/src/fmat/fmat_ast.dart' show DepthSurfaceKind;
 import 'package:scene3d/src/mesh_draw.dart';
@@ -197,7 +198,7 @@ class DepthPrepass extends RenderGraphPass {
     if (hasMeshDrawSelector(item)) return false;
     if (item.instanceTransforms != null) return false;
     if (item.material.depthAlphaMasked) return false;
-    if (clipCutsDraw(geometry, item.material)) return false;
+    if (clipInUse && clipCutsDraw(geometry, item.material)) return false;
     if (item.material.depthSurfaceShader(DepthSurfaceKind.linearDepth) !=
         null) {
       return false;
@@ -1090,7 +1091,7 @@ class _DepthPrepassEncoder {
                 : DepthSurfaceKind.linearDepth,
           );
     // The user clip planes cut a draw in the masked fragments too.
-    final clipped = clipCutsDraw(geometry, item.material);
+    final clipped = clipInUse && clipCutsDraw(geometry, item.material);
     final masked =
         surfaceShader != null || item.material.depthAlphaMasked || clipped;
     // A clipped draw takes the masked shader's twin that tests the planes,
@@ -1309,7 +1310,7 @@ class _DepthPrepassEncoder {
         fragmentShader,
         _transientsBuffer,
       );
-    } else if (masked) {
+    } else if (clipInUse && masked) {
       _bindClipOnlyMask(fragmentShader, item.material);
     }
     // A clip twin and a material's own depth fragment declare the planes.
