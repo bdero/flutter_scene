@@ -68,6 +68,25 @@ void main() {
     expect(await resolveScenecBinary(Directory.systemTemp.uri), local.path);
   });
 
+  test('a binary says what it can compile', () async {
+    if (Platform.isWindows) return;
+    final directory = Directory.systemTemp.createTempSync('scenec_format');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    Future<String> binary(String name, String script) async {
+      final file = File('${directory.path}/$name')..writeAsStringSync(script);
+      await Process.run('chmod', ['+x', file.path]);
+      return file.path;
+    }
+
+    final second = await binary(
+      'second',
+      '#!/bin/sh\necho "scenec format 2"\necho "glslang abc"\n',
+    );
+    expect(await scenecFormat(second), 2);
+    final other = await binary('other', '#!/bin/sh\necho "something else"\n');
+    expect(() => scenecFormat(other), throwsA(isA<ScenecBinaryException>()));
+  });
+
   test('every host the release was built for is pinned', () {
     expect(kScenecBinaries.keys, {
       'darwin-arm64',

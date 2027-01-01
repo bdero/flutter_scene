@@ -135,6 +135,24 @@ Future<String> resolveScenecBinary(Uri cacheDirectory) async {
   return file.path;
 }
 
+final Map<String, int> _formats = {};
+
+/// The format version the scenec at [binary] writes, which says what it can
+/// compile. Version 1 has vertex and fragment shaders for GLSL ES and
+/// Vulkan. Version 2 adds compute shaders and the Metal and HLSL targets.
+Future<int> scenecFormat(String binary) async {
+  final known = _formats[binary];
+  if (known != null) return known;
+  final result = await Process.run(binary, ['--version']);
+  final match = RegExp(r'^scenec format (\d+)').firstMatch('${result.stdout}');
+  if (result.exitCode != 0 || match == null) {
+    throw ScenecBinaryException(
+      '$binary did not answer --version as scenec does.\n${result.stderr}',
+    );
+  }
+  return _formats[binary] = int.parse(match.group(1)!);
+}
+
 String _sha256(List<int> bytes) => sha256.convert(bytes).toString();
 
 // TODO(pinned-binaries): share this and the cache logic above with the Tint
