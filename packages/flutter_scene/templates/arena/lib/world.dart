@@ -151,6 +151,12 @@ class World {
   void Function(DrawList2D list)? drawOnSign;
   void Function(DrawList2D list)? drawOnGlass;
 
+  /// Told as a foot of the keeper lands, with how fast it walks from 0 to 1.
+  void Function(double pace)? onStep;
+
+  /// Told as the letter of a growth lands on its stone, with where that is.
+  void Function(Vector2 at)? onWoken;
+
   static const double _startReach = 5;
   static const double floorHeight = 0.115;
   static const double _chain = 0.42;
@@ -327,6 +333,9 @@ class World {
 
   /// How much flame the lantern holds, from 0 to 1.
   double get life => saturate(_life);
+
+  /// The lantern itself, for what goes along with it.
+  Node get lantern => _lantern;
 
   /// Where the lantern hangs, and how far it has swung.
   Vector3 get lanternAt => _lanternAt;
@@ -793,10 +802,10 @@ class World {
       case GameEvent.waveBegan:
         _waveAge = 0;
         _shake(heave: math.min(0.75, 0.42 + 0.05 * game.wave));
+      case GameEvent.threw:
+        break;
       case GameEvent.banished:
-        final big = game.shades.any(
-          (shade) => shade.big && shade.fading && shade.position == at,
-        );
+        final big = game.lastBanished!.big;
         _marks.add(_Mark(at.x, at.y, big, _random.nextDouble() * 6));
         _burst(at.x, at.y, big ? 16 : 6, big ? 3.6 : 2.4);
         _fell(big);
@@ -914,6 +923,7 @@ class World {
       final stone = _runes[waking.index];
       _burst(stone.middle.x, stone.middle.y, 9, 2.2);
       _shake(knock: 0.42, heave: 0.5);
+      onWoken?.call(stone.middle);
     }
     wakings.removeWhere((waking) => waking.age > Waking.life);
     for (final waking in wakings) {
@@ -1076,6 +1086,7 @@ class World {
     _stride += dt * 10 * pace;
     if ((before / math.pi).floor() != (_stride / math.pi).floor()) {
       // Each footfall settles the head and jolts the lantern a little.
+      onStep?.call(pace);
       _nod.impulse(1.6 * pace);
       _swing.impulse(Vector2(velocity.y, -velocity.x)..scale(0.03));
     }
