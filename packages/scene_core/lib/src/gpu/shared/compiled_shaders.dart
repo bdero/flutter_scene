@@ -250,14 +250,17 @@ fb.BackendShaderObjectBuilder? _backend(
   CompiledTarget? target,
 ) {
   if (target == null) return null;
+  // The bundle compiler leaves an empty list out, and so does this, so the
+  // two write the same bytes.
+  List<T>? listed<T>(List<T> list) => list.isEmpty ? null : list;
   return fb.BackendShaderObjectBuilder(
     stage: shader.isFragment
         ? fb.ShaderStage.kFragment
         : fb.ShaderStage.kVertex,
     entrypoint: target.entry,
     shader: target.code,
-    uniformStructs: [for (final block in target.blocks) _struct(block)],
-    uniformTextures: [
+    uniformStructs: listed([for (final block in target.blocks) _struct(block)]),
+    uniformTextures: listed([
       for (final texture in target.textures)
         fb.ShaderUniformTextureObjectBuilder(
           name: texture.name,
@@ -265,9 +268,9 @@ fb.BackendShaderObjectBuilder? _backend(
           $set: texture.set,
           binding: texture.binding,
         ),
-    ],
+    ]),
     // A bundle lists inputs for the vertex stage alone.
-    inputs: shader.isFragment ? const [] : _inputs(target.inputs),
+    inputs: shader.isFragment ? null : listed(_inputs(target.inputs)),
   );
 }
 
