@@ -9,6 +9,7 @@ import 'package:vector_math/vector_math.dart' hide Colors;
 
 import 'game.dart';
 import 'interface.dart';
+import 'ragdoll.dart';
 
 /// Every color that does not change with the hour.
 abstract final class Palette {
@@ -385,7 +386,7 @@ class World {
   final Matrix4 _scratch = Matrix4.identity();
   double _crashAge = 0;
   Phase _shown = Phase.title;
-  int _lastShards = 0, _lastMark = 0;
+  int _lastShards = 0, _lastMark = 0, _lastThud = 0;
   bool _wasGrounded = true;
 
   Future<void> load() async {
@@ -397,7 +398,7 @@ class World {
     _buildCanyon();
     _buildPools();
     _runner = _RunnerFigure();
-    scene.addAll([_runner.node, _runner.scarf.node]);
+    scene.addAll([_runner.node, _runner.fallen.node, _runner.scarf.node]);
     await Lettering.load();
     _art = CanvasArt(this);
     scene.renderQuality
@@ -650,7 +651,7 @@ class World {
       return;
     }
     _crashAge += dt / scene.timeScale;
-    ending = Ease.inOutCubic(remap(_crashAge, 0.7, 2, 0, 1));
+    ending = Ease.inOutCubic(remap(_crashAge, 0.25, 1.7, 0, 1));
     if (calm) return;
     final slow = Ease.inQuad(remap(_crashAge, 0.35, 1.2, 0, 1));
     scene.timeScale = _crashAge < 0.1 ? 0.04 : _mix(0.28, 1, slow);
@@ -679,9 +680,20 @@ class World {
     }
     if (run.phase == Phase.over && _shown == Phase.playing) {
       _shake.addTrauma(kick);
-      _art.kickDust(fidelity.puffs * 4, spread: 3);
+      _art.kickDust(fidelity.puffs * 3, spread: 3);
       beat(Moment.crash);
     }
+    final thuds = run.body?.thuds ?? const <Thud>[];
+    for (final Thud(:at, :speed) in thuds.skip(_lastThud)) {
+      final weight = math.min(1.0, speed / 7);
+      _shake.addTrauma(0.35 * weight * kick);
+      _art.kickDust(
+        (fidelity.puffs * 2 * weight).ceil(),
+        spread: 1 + weight / 2,
+        place: Vector2(at.x, at.z - run.distance),
+      );
+    }
+    _lastThud = thuds.length;
     _lastShards = run.shards;
     _lastMark = run.distance ~/ milestone;
     _wasGrounded = run.grounded;
@@ -817,9 +829,10 @@ class World {
 
   void _placeRun(double z) {
     for (final rock in run.obstacles) {
-      // A passed rock sinks away before it can fill the view. Turning every
-      // other one around hides that each kind is one mesh.
-      final sunk = (-z - rock.at - 0.4).clamp(0.0, 1.0) * 3.5;
+      // A passed rock sinks away before it can fill the view, but the one that
+      // ends a run stays. Turning every other one around hides that each kind
+      // is one mesh.
+      final sunk = (run.reached - rock.at - 0.8).clamp(0.0, 1.0) * 3.5;
       final turn = rock.at.floor().isEven ? math.pi : 0.0;
       _obstacles[rock.kind]!.add(_place(rock.x, -sunk, -rock.at, turn, 1));
     }
@@ -864,34 +877,50 @@ class World {
         }
       }
       for (final rock in run.obstacles) {
-        if (rock.at < d - 0.4) continue;
+        if (rock.at < run.reached - 0.8) continue;
         for (final shape in _shadows[rock.kind]!) {
           cast(shape, rock.x + shape.x, d - rock.at);
         }
       }
-      cast(
-        (
-          x: 0,
-          z: 0,
-          steps: 7,
-          edge: (t, second) {
-            final at = (t * 7).round() * 2;
-            final half = _runnerOutline[at + 1];
-            return Vector2(second ? half : -half, _runnerOutline[at]);
-          },
-        ),
-        run.x,
-        0,
-        lift: run.height,
-      );
+      if (run.phase == Phase.over) {
+        final path = CanvasPath();
+        _runner.fallen.outline((a, b, thick) {
+          Vector2 fall(Vector3 at) => Vector2(
+            at.x + reach.x * at.y,
+            d - run.distance + at.z + reach.y * at.y,
+          );
+          path.addCapsule(fall(a), fall(b), thick);
+        });
+        list.drawCanvasPath(path, paint);
+      } else {
+        cast(
+          (
+            x: 0,
+            z: 0,
+            steps: 7,
+            edge: (t, second) {
+              final at = (t * 7).round() * 2;
+              final half = _runnerOutline[at + 1];
+              return Vector2(second ? half : -half, _runnerOutline[at]);
+            },
+          ),
+          run.x,
+          0,
+          lift: run.height,
+        );
+      }
     }
     // A soft contact that shrinks as the runner leaves the ground.
+    final body = run.body?.middle;
+    final x = body?.x ?? run.x;
+    final y = body == null ? 0.0 : d - run.distance + body.z;
+    final high = body == null ? run.height : math.max(0, body.y - 0.2);
     for (final size in const [0.42, 0.3, 0.18]) {
-      final near = size / (1 + run.height);
+      final near = size / (1 + high);
       final soft = this.paint(const Color(0xFF33306E), 0.16);
       list.box(
-        run.x - near,
-        -near * 0.7,
+        x - near,
+        y - near * 0.7,
         near * 2,
         near * 1.4,
         soft,
@@ -935,7 +964,7 @@ class World {
     Vector3.mix(eye, _eye.value, follow, eye);
     Vector3.mix(aim, _aim.value, follow, aim);
     Vector3.mix(eye, Vector3(x - 1.6, 6.5 + tall, 4.5 + tall), ending, eye);
-    Vector3.mix(aim, Vector3(x + 0.2, 0, -3.4), ending, aim);
+    Vector3.mix(aim, Vector3(x + 0.2, 0, -4.2), ending, aim);
 
     final shake = _shake.update(dt);
     final offset = Vector3(0, 0, z) + shake.translation;
@@ -970,6 +999,7 @@ class _RunnerFigure {
     const tube = [0.0, -0.13, 0.05, -0.1, 0.065, 0.0, 0.05, 0.1, 0.0, 0.13];
     final trousers = lathe(tube, Palette.navy);
     final sleeve = lathe(tube, Palette.teal);
+    final collar = lathe(wrap, Palette.cream);
     Node segment(Mesh mesh) => Node(mesh: mesh)..position = Vector3(0, -0.1, 0);
     for (var i = 0; i < 2; i++) {
       final side = i == 0 ? -1.0 : 1.0;
@@ -1005,10 +1035,15 @@ class _RunnerFigure {
       _hood
         ..mesh = hood
         ..position = Vector3(0, 1.24, 0),
-      Node(name: 'Collar', mesh: lathe(wrap, Palette.cream))
-        ..position = Vector3(0, 1.07, 0),
+      Node(name: 'Collar', mesh: collar)..position = Vector3(0, 1.07, 0),
     ]);
-    // The body turns about its middle, so a tumble stays above the ground.
+    fallen = _Fallen(
+      cloak: cloak,
+      hood: hood,
+      collar: collar,
+      trousers: trousers,
+      sleeve: sleeve,
+    );
     _body.position = Vector3(0, -_middle, 0);
     node.add(_pivot..add(_body));
   }
@@ -1016,6 +1051,7 @@ class _RunnerFigure {
   static const double _middle = 0.65;
 
   final Node node = Node(name: 'Runner');
+  late final _Fallen fallen;
   final _Scarf scarf = _Scarf();
   final Node _pivot = Node(), _body = Node();
   final Node _cloak = Node(name: 'Cloak'), _hood = Node(name: 'Hood');
@@ -1027,14 +1063,13 @@ class _RunnerFigure {
   // that drives them, so they swing past it and settle.
   final Spring _lean = Spring.withResponse(response: 0.22, dampingRatio: 0.55);
   final Spring _sway = Spring.withResponse(response: 0.5, dampingRatio: 0.35);
-  final Spring _tuck = Spring.withResponse(response: 0.2, dampingRatio: 0.8);
   final Spring _squash = Spring.withResponse(
     response: 0.26,
     dampingRatio: 0.42,
     value: 1,
   );
   final Wiggle _breath = Wiggle(seed: 4, frequency: 0.7, amplitude: 0.04);
-  double _stride = 0, _tumble = 0;
+  Stride _stride = const Stride(0);
   bool _grounded = true;
 
   void pose(
@@ -1043,66 +1078,195 @@ class _RunnerFigure {
     double dt, {
     required void Function() onStep,
   }) {
+    if (run.phase == Phase.over) {
+      if (node.visible) _fall(run);
+      fallen.pose(run);
+      scarf.stream(run, fallen.nape, dt, over: fallen);
+      return;
+    }
+    node.visible = true;
+    fallen.node.visible = false;
     final running = run.phase == Phase.playing;
-    final fallen = run.phase == Phase.over;
     if (run.grounded && !_grounded) _squash.impulse(-4.5);
     _grounded = run.grounded;
     if (run.windup > 0) _squash.impulse(-110 * dt);
     _squash.target = 1 + (run.climb * 0.012).clamp(-0.05, 0.1);
-    _tuck.target = running && !run.grounded ? 1 : 0;
     _lean.target = -run.sideSpeed * 0.026;
     _sway.target = -run.sideSpeed * 0.02;
     final squash = _squash.update(dt);
-    final tuck = _tuck.update(dt);
     final lean = _lean.update(dt);
     final sway = _sway.update(dt);
     final breath = _breath.update(dt);
 
-    final before = _stride;
-    if (running) _stride += dt * (7 + run.speed * 0.42) * (1 - 0.7 * tuck);
+    final before = _stride.beat;
+    final stride = _stride = run.stride;
+    final Stride(beat: time, :tuck, :gait) = stride;
     // A foot lands each time a leg swings through its furthest reach.
-    if (((before - 1.6) / math.pi).floor() !=
-            ((_stride - 1.6) / math.pi).floor() &&
+    if (((before - 1.6) / math.pi).floor() < ((time - 1.6) / math.pi).floor() &&
         run.grounded) {
       onStep();
     }
-    final beat = math.cos(_stride);
-    final gait = running ? 1 - tuck : 0.0;
+    final beat = math.cos(time);
     final bob = beat.abs() * 0.1 * gait + (running ? 0 : breath * 0.4);
     node.position = Vector3(run.x, run.height + bob, z);
 
-    // The crash sends it head over heels and leaves it lying on its side.
-    _tumble = fallen ? math.min(1, _tumble + dt * 1.7) : 0;
-    final fall = Ease.outQuad(_tumble);
-    final pitch = running ? -0.2 - 0.3 * tuck : fall * 2 * math.pi;
     _pivot
-      ..position = Vector3(0, _middle - 0.3 * _tumble, 0)
-      ..rotation =
-          _turn(0, 0, 1, lean + fall * math.pi * 0.46) * _turn(1, 0, 0, pitch);
+      ..position = Vector3(0, _middle, 0)
+      ..rotation = _turn(0, 0, 1, lean) * _turn(1, 0, 0, stride.pitch);
     _body.scale = Vector3(2 - squash, squash, 2 - squash);
 
     // The shoulders turn against the hips.
     _cloak.rotation =
-        _turn(0, 1, 0, math.sin(_stride) * 0.22 * gait) *
+        _turn(0, 1, 0, math.sin(time) * 0.22 * gait) *
         _turn(0, 0, 1, sway - lean + beat * 0.07 * gait + breath);
     _hood.rotation =
         _turn(0, 0, 1, (sway - lean) * 0.8 - breath) *
         _turn(1, 0, 0, 0.28 + 0.15 * tuck);
     for (var i = 0; i < 2; i++) {
-      final phase = _stride + i * math.pi;
-      final swing = math.sin(phase);
-      // The knee folds while its leg comes forward.
-      final fold = 0.25 + 1.25 * math.max(0, math.cos(phase));
-      final hip = swing * 0.95 * gait + (i == 0 ? 1.35 : 0.5) * tuck;
-      final knee = fold * gait + (i == 0 ? 1.7 : 1.2) * tuck + 0.5 * fall;
-      _hips[i].rotation = _turn(1, 0, 0, hip);
-      _knees[i].rotation = _turn(1, 0, 0, -knee);
-      final reach = -swing * 1.05 * gait + 0.7 * tuck;
+      _hips[i].rotation = _turn(1, 0, 0, stride.hip(i));
+      _knees[i].rotation = _turn(1, 0, 0, -stride.knee(i));
       _shoulders[i].rotation =
-          _turn(0, 0, 1, (i == 0 ? -1 : 1) * (0.25 + 0.7 * tuck + fall)) *
-          _turn(1, 0, 0, reach);
+          _turn(0, 0, 1, (i == 0 ? -1 : 1) * stride.spread) *
+          _turn(1, 0, 0, stride.arm(i));
     }
-    scarf.stream(run, node.position, z, dt);
+    scarf.stream(run, node.position + Vector3(0.1, 1.08, 0.15 - z), dt);
+  }
+
+  // The figure leans, squashes and breathes a little beside the pose the fall
+  // starts from. What is left between the two fades out on the way down.
+  void _fall(SundownRun run) {
+    Vector3 on(Node part, double x, double y, double z) =>
+        part.globalTransform.transformed3(Vector3(x, y, z)) - node.position;
+    final drawn = [
+      for (final hip in _hips) on(hip, 0, 0, 0),
+      for (final knee in _knees) on(knee, 0, 0, 0),
+      for (final knee in _knees) on(knee, 0, -0.21, 0),
+      for (final shoulder in _shoulders) on(shoulder, 0, 0, 0),
+      for (final shoulder in _shoulders) on(shoulder, 0, -0.18, 0),
+      for (final shoulder in _shoulders) on(shoulder, 0, -0.25, -0.2),
+      on(_cloak, 0, 0.01, 0),
+      on(_hood, 0, 0.02, 0),
+      for (final (x, z) in const [(-1, 0), (1, 0), (0, -1), (0, 1)])
+        on(_cloak, x * 0.31, -0.6, z * 0.31),
+    ];
+    final posed = _stride.joints();
+    fallen.offsets = [
+      for (var i = 0; i < drawn.length; i++) drawn[i] - posed[i],
+    ];
+    _grounded = true;
+    node.visible = false;
+    fallen.node.visible = true;
+    scarf.letGo();
+  }
+}
+
+/// The same figure hung on the points of a [Ragdoll].
+class _Fallen {
+  _Fallen({
+    required this.cloak,
+    required this.hood,
+    required this.collar,
+    required this.trousers,
+    required this.sleeve,
+  }) {
+    node.visible = false;
+  }
+
+  final Mesh cloak, hood, collar, trousers, sleeve;
+  final Node node = Node(name: 'Fallen runner');
+  late final Node _cloak = _part(cloak);
+  late final Node _hood = _part(hood), _collar = _part(collar);
+  late final List<Node> _thighs = _pair(trousers), _shins = _pair(trousers);
+  late final List<Node> _feet = _pair(trousers);
+  late final List<Node> _arms = _pair(sleeve), _forearms = _pair(sleeve);
+
+  /// How far the running figure was from the start of the fall, by point.
+  List<Vector3> offsets = const [];
+  List<Vector3> _points = const [];
+
+  /// Where the scarf is tied, and the line down the trunk it lies over.
+  Vector3 nape = Vector3.zero(), neck = Vector3.zero(), spine = Vector3.zero();
+
+  Node _part(Mesh mesh) {
+    final part = Node(mesh: mesh);
+    node.add(part);
+    return part;
+  }
+
+  List<Node> _pair(Mesh mesh) => [_part(mesh), _part(mesh)];
+
+  void pose(SundownRun run) {
+    node.position = Vector3(0, 0, -run.distance);
+    final fade = 1 - smoothstep(0, 0.15, run.body!.age);
+    final p = _points = [
+      for (final (i, point) in run.fallen.indexed) point + offsets[i] * fade,
+    ];
+    const hip = Ragdoll.hip, knee = Ragdoll.knee, foot = Ragdoll.foot;
+    const shoulder = Ragdoll.shoulder, elbow = Ragdoll.elbow;
+    const hand = Ragdoll.hand, hem = Ragdoll.hem;
+    neck = p[Ragdoll.neck];
+    final waist = p[hip + 1] - p[hip], chest = p[shoulder + 1] - p[shoulder];
+    for (var i = 0; i < 2; i++) {
+      Vector3 along(int from, int to, double reach) =>
+          p[from + i] + (p[to + i] - p[from + i]).normalized() * reach;
+      _thighs[i].localTransform = _bone(
+        along(hip, knee, 0.1),
+        p[hip + i] - p[knee + i],
+        waist,
+      );
+      final shin = p[knee + i] - p[foot + i];
+      _shins[i].localTransform = _bone(along(knee, foot, 0.1), shin, waist);
+      // The ankle gives, so a toe never points into the ground.
+      final toe = waist.cross(shin).normalized() * -1;
+      toe.y = math.max(toe.y, (0.06 - p[foot + i].y) / 0.18);
+      _feet[i].localTransform = _bone(p[foot + i] + toe * 0.05, toe, waist);
+      _arms[i].localTransform = _bone(
+        along(shoulder, elbow, 0.1),
+        p[shoulder + i] - p[elbow + i],
+        chest,
+      );
+      _forearms[i].localTransform = _bone(
+        (p[elbow + i] + p[hand + i]) / 2,
+        p[elbow + i] - p[hand + i],
+        chest,
+      );
+    }
+    final nod = p[Ragdoll.head] - neck;
+    spine = (p[hip] + p[hip + 1]) / 2 - neck;
+    final tie = _bone(neck, nod.normalized() - spine.normalized(), chest);
+    _collar.localTransform = tie;
+    nape = tie.transformed3(Vector3(0.1, 0.03, 0.2));
+    _hood.localTransform = _bone(neck + nod * 0.9, nod, chest)..rotateX(0.28);
+    // The cloak is stretched between the neck and the four points of its hem,
+    // so it swings late, billows and lies down flat.
+    final skirt = (p[hem] + p[hem + 1] + p[hem + 2] + p[hem + 3]) / 4;
+    final tall = (neck - skirt) / 0.61;
+    final wide = (p[hem + 1] - p[hem]) / 0.62;
+    final deep = (p[hem + 3] - p[hem + 2]) / 0.62;
+    _cloak.localTransform = _basis(wide, tall, deep, neck - tall * 0.01);
+  }
+
+  // Turns a part's own up to point [up], with its right side toward [right].
+  static Matrix4 _bone(Vector3 at, Vector3 up, Vector3 right) {
+    final y = up.normalized();
+    final z = right.cross(y).normalized();
+    return _basis(y.cross(z), y, z, at);
+  }
+
+  static Matrix4 _basis(Vector3 x, Vector3 y, Vector3 z, Vector3 at) =>
+      Matrix4.identity()
+        ..setColumn(0, Vector4(x.x, x.y, x.z, 0))
+        ..setColumn(1, Vector4(y.x, y.y, y.z, 0))
+        ..setColumn(2, Vector4(z.x, z.y, z.z, 0))
+        ..setTranslation(at);
+
+  /// Gives every limb as a line with a thickness, for the print's shadow.
+  void outline(void Function(Vector3 a, Vector3 b, double thick) limb) {
+    final p = _points;
+    if (p.isEmpty) return;
+    for (final (a, b) in Ragdoll.bones) {
+      limb(p[a], p[b], math.min(Ragdoll.girth[a], Ragdoll.girth[b]));
+    }
   }
 }
 
@@ -1147,34 +1311,71 @@ class _Scarf {
     for (var i = 0; i < _count; i++)
       Spring3.withResponse(response: 0.06 + 0.006 * i, dampingRatio: 0.5),
   ];
-  double _phase = 0;
+  double _phase = 0, _pace = 0;
+  bool _fell = false;
 
-  void stream(SundownRun run, Vector3 at, double z, double dt) {
+  /// Carries the scarf on at the speed of the run once the runner is stopped.
+  void letGo() {
+    for (final joint in _joints) {
+      joint.impulse(Vector3(0, 0, -_pace));
+    }
+  }
+
+  // Keeps the cloth outside the cloak, which widens from the neck down.
+  void _drape(Vector3 joint, _Fallen over) {
+    final down = (joint - over.neck).dot(over.spine) / over.spine.length2;
+    if (down < 0 || down > 1.1) return;
+    final out = joint - (over.neck + over.spine * down);
+    final apart = out.length, wide = 0.14 + 0.14 * down;
+    if (apart < wide) joint.addScaled(out, wide / math.max(apart, 0.01) - 1);
+  }
+
+  /// Trails it from [nape], which is placed along the track from where the run
+  /// has got to.
+  void stream(SundownRun run, Vector3 nape, double dt, {_Fallen? over}) {
     final running = run.phase == Phase.playing;
     // Wind lifts it from hanging down to streaming level at full speed.
     final wind = running ? 0.72 + 0.28 * run.difficulty : 0.12;
     _phase += dt * (running ? 11 : 2);
-    node.position = Vector3(0, 0, z);
-    _joints.first.snap(Vector3(at.x + 0.1, at.y + 1.08, 0.15));
+    _pace = run.speed;
+    node.position = Vector3(0, 0, -run.reached);
+    // A new run starts far from where the last body fell.
+    if (_fell && over == null) {
+      final jump = nape - _joints.first.value;
+      for (final joint in _joints) {
+        joint.value.add(jump);
+      }
+    }
+    _fell = over != null;
+    _joints.first.snap(nape);
     // It blows off to one side, so the runner's back stays in view.
     final aside = _mix(0.008, 0.032, wind) + 0.01 * math.sin(_phase * 0.13);
     for (var i = 1; i < _count; i++) {
       final from = _joints[i - 1].value;
+      final spring = _joints[i], joint = spring.value;
       final wave = _phase - i * 0.55, loose = i / _count * (0.4 + 0.6 * wind);
       final rest = Vector3(
         aside + math.sin(wave * 0.8) * 0.045 * loose,
         math.cos(wave) * 0.05 * loose - _mix(0.075, 0.012, wind),
         _mix(0.018, 0.07, wind),
       );
-      final joint = _joints[i]..target.setFrom(from + rest);
-      joint.update(dt);
+      // On the ground it lies the way it fell.
+      if (!running && joint.y < 0.1) {
+        rest
+          ..setFrom(joint - from)
+          ..y = -0.02;
+        rest.scale(_reach / math.max(rest.length, 0.01));
+      }
+      spring.target.setFrom(from + rest);
+      spring.update(dt);
       // Cloth does not stretch, so a joint left behind is pulled along.
-      final trail = joint.value - from;
+      final trail = joint - from;
       final length = trail.length;
       if (length > _reach) {
-        joint.value.setFrom(from + trail * (_reach / length));
+        joint.setFrom(from + trail * (_reach / length));
       }
-      joint.value.y = math.max(0.04, joint.value.y);
+      if (over != null) _drape(joint, over);
+      joint.y = math.max(0.04, joint.y);
     }
     for (var i = 0; i < _count; i++) {
       final here = _joints[i].value;
@@ -1255,6 +1456,31 @@ extension on DrawList2D {
   }
 }
 
+extension on CanvasPath {
+  /// A line from [a] to [b] with round ends, wound the same way whichever way
+  /// it points, so overlapping ones fill as one shape.
+  void addCapsule(Vector2 a, Vector2 b, double radius) {
+    final along = math.atan2(b.y - a.y, b.x - a.x);
+    for (var i = 0; i < 12; i++) {
+      final turn = along + math.pi * (0.5 + (i < 6 ? i : i - 1) / 5);
+      final end = i < 6 ? a : b;
+      final x = end.x + math.cos(turn) * radius;
+      final y = end.y + math.sin(turn) * radius;
+      i == 0 ? moveTo(x, y) : lineTo(x, y);
+    }
+    close();
+  }
+}
+
+/// Dust that hangs where it was kicked up.
+class _Cloud {
+  final Node node = Node(name: 'Dust cloud');
+  final List<_Puff> puffs = [];
+
+  /// Across the track and back from its start, or null to stay with the run.
+  Vector2? place;
+}
+
 class _Puff {
   _Puff(this.x, this.vx, this.vy, this.size, this.life);
   final double x, vx, vy, size, life;
@@ -1288,7 +1514,9 @@ class CanvasArt {
     layer(_skyNode, _drawSky);
     layer(_roadNode..rotation = _turn(1, 0, 0, -math.pi / 2), _drawRoad);
     layer(_bannerNode, _drawBanner, cutOut: true);
-    layer(_frontNode, _drawFront);
+    for (final cloud in _clouds) {
+      layer(cloud.node, (list) => _drawDust(list, cloud));
+    }
     _buildSign(layer);
     for (final hint in _hints) {
       layer(hint.node, (list) => _drawHint(list, hint));
@@ -1328,12 +1556,11 @@ class CanvasArt {
   final Node _skyNode = Node(name: 'Sky art');
   final Node _roadNode = Node(name: 'Road art');
   final Node _bannerNode = Node(name: 'Banner');
-  final Node _frontNode = Node(name: 'Runner art');
   final Node2D _screen = Node2D(name: 'Screen art');
   bool _screenShown = true;
   final SignPainter _painter = SignPainter();
   final List<_Hint> _hints = [for (var i = 0; i < 3; i++) _Hint()];
-  final List<_Puff> _puffs = [];
+  final List<_Cloud> _clouds = [for (var i = 0; i < 4; i++) _Cloud()];
   final math.Random _random = math.Random(9);
   final Spring _streak = Spring.withResponse(response: 0.35, dampingRatio: 0.6);
   final Spring _flap = Spring.withResponse(response: 1.4, dampingRatio: 0.18);
@@ -1359,25 +1586,37 @@ class CanvasArt {
     _bestAt = world.bestLine;
   }
 
-  /// Puffs of dust at the runner's feet, as flat discs that swell and thin.
-  void kickDust(int count, {double spread = 1}) {
+  /// Puffs of dust, as flat discs that swell and thin. They rise at the
+  /// runner's feet or at a [place] of their own.
+  void kickDust(int count, {double spread = 1, Vector2? place}) {
     if (spread > 1) _landAge = 0;
+    var cloud = _clouds.first;
+    if (place != null) {
+      final free = _clouds.skip(1).where((cloud) => cloud.puffs.isEmpty);
+      if (free.isEmpty) return;
+      cloud = free.first..place = place;
+    }
     double any() => _random.nextDouble() * spread;
     for (var i = 0; i < count; i++) {
       final x = (any() - spread / 2) * 0.35;
       final drift = (any() - spread / 2) * 1.6;
-      final size = 0.06 + any() * 0.08, life = 0.35 + any() * 0.3;
-      _puffs.add(_Puff(_run.x + x, drift, 0.3 + any() * 0.5, size, life));
+      final size = 0.06 + any() * 0.08;
+      final life = 0.35 + _random.nextDouble() * 0.3;
+      final from = place?.x ?? _run.x;
+      cloud.puffs.add(_Puff(from + x, drift, 0.3 + any() * 0.5, size, life));
     }
   }
 
   void update(double dt, double z) {
     _bestAge += dt;
     _landAge += dt;
-    for (final puff in _puffs) {
-      puff.age += dt;
+    for (final _Cloud(:node, :puffs, :place) in _clouds) {
+      for (final puff in puffs) {
+        puff.age += dt;
+      }
+      puffs.removeWhere((puff) => puff.age >= puff.life);
+      node.position = Vector3(0, 0, (place?.y ?? -_run.reached) + 0.32);
     }
-    _puffs.removeWhere((puff) => puff.age >= puff.life);
     _streak
       ..target = math.min(1, _run.streak / 12)
       ..update(dt);
@@ -1396,7 +1635,6 @@ class CanvasArt {
     );
     _skyNode.position = Vector3(0, 0, z - _skyDistance);
     _roadNode.position = Vector3(0, 0.025, z);
-    _frontNode.position = Vector3(0, 0, z + 0.32);
     _bannerNode
       ..position = Vector3(0, 0, -bannerAt)
       ..visible = bannerAt + z < 170;
@@ -1673,13 +1911,13 @@ class CanvasArt {
     }
   }
 
-  // Stands in the runner's own plane, facing the camera.
-  void _drawFront(DrawList2D list) {
-    for (final puff in _puffs) {
+  // Stands upright, facing the camera.
+  void _drawDust(DrawList2D list, _Cloud cloud) {
+    for (final puff in cloud.puffs) {
       final t = puff.age / puff.life;
       final x = puff.x + puff.vx * puff.age;
-      final y = -0.06 - puff.vy * puff.age;
       final size = puff.size * (0.4 + 1.6 * Ease.outCubic(t));
+      final y = -0.8 * size - puff.vy * puff.age;
       final paint = _paint(Palette.sandWorn, 0.42 * (1 - t), _daylight);
       list.box(x - size, y - size, size * 2, size * 2, paint, size);
     }
