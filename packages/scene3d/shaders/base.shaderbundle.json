@@ -395,5 +395,9 @@
   "UpscaleFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_upscale.frag"
+  },
+  "OitCompositeFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_oit_composite.frag"
   }
 }

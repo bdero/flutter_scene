@@ -54,6 +54,24 @@ const _onlyScene = String.fromEnvironment('SMOKE_ONLY');
 /// Whether this web build renders through the WebGPU backend, which the
 /// WebXR runtime cannot draw with.
 const _webGpuBackend = bool.fromEnvironment('flutter_scene.webgpu');
+
+/// Whether each capture is also printed to the console, base64 in chunks
+/// (`PNGCHUNK <name> <index> <count> <data>`), for a run in a headless
+/// browser with no driver to hand the frames to.
+const _printCaptures = bool.fromEnvironment('SMOKE_PRINT_PNG');
+
+void _printCapture(String name, List<int> png) {
+  if (!_printCaptures) return;
+  const chunk = 6000;
+  final encoded = base64Encode(png);
+  final count = (encoded.length / chunk).ceil();
+  for (var i = 0; i < count; i++) {
+    final end = math.min(encoded.length, (i + 1) * chunk);
+    // ignore: avoid_print
+    print('PNGCHUNK $name $i $count ${encoded.substring(i * chunk, end)}');
+  }
+}
+
 final Set<String> _onlyScenes = _onlyScene.isEmpty
     ? const {}
     : _onlyScene.split(',').toSet();
@@ -198,6 +216,7 @@ void main() {
       final pngBytes = png.buffer.asUint8List();
       captures['${smoke.id}.png'] = base64Encode(pngBytes);
       await storeCapture('${smoke.id}.png', pngBytes);
+      _printCapture(smoke.id, pngBytes);
 
       final stats = _frameStats(rgba, image.width, image.height);
       final colorPass = _colorPassCounters(scene);
@@ -1766,12 +1785,14 @@ void main() {
         ),
       )..position = vm.Vector3(0, 0, -0.5),
     );
-    const modeY = [1.0, 0.6, 0.2, -0.2, -0.6];
+    // One strip a mode. A strip alone blends the same in the order
+    // independent and depth pre-pass modes as in the normal one.
+    const modeY = [1.1, 0.8, 0.5, 0.2, -0.1, -0.4, -0.7];
     for (final (i, mode) in MaterialBlending.values.indexed) {
       scene.add(
         Node(
           mesh: Mesh(
-            CuboidGeometry(vm.Vector3(0.6, 0.3, 0.01)),
+            CuboidGeometry(vm.Vector3(0.6, 0.2, 0.01)),
             UnlitMaterial()
               ..alphaMode = AlphaMode.blend
               ..setBaseColor(source.toRgba())
@@ -1806,7 +1827,7 @@ void main() {
           ByteData.sublistView(Uint8List.fromList([255, 255, 255, 255])),
         );
     vm.Vector4 straight(Color c) => vm.Vector4(c.r, c.g, c.b, c.a);
-    const spriteY = [1.6, 0.8, 0.0, -0.8, -1.6];
+    const spriteY = [1.8, 1.2, 0.6, 0.0, -0.6, -1.2, -1.8];
     scene.add(
       Node2D()
         ..addComponent(CanvasLayer(followFactor: 0))
@@ -1824,7 +1845,7 @@ void main() {
             Node2D(position: vm.Vector2(1.4, spriteY[i]))..addComponent(
               Sprite2D(
                 white,
-                size: vm.Vector2.all(0.5),
+                size: vm.Vector2.all(0.4),
                 color: straight(source),
                 blending: mode,
               ),
@@ -1914,7 +1935,9 @@ void main() {
         final src = decode(sc) * alpha;
         expected.add(
           encode(switch (mode) {
-            MaterialBlending.normal => src + dst * (1 - alpha),
+            MaterialBlending.normal ||
+            MaterialBlending.orderIndependent ||
+            MaterialBlending.depthPrepass => src + dst * (1 - alpha),
             MaterialBlending.additive => src + dst,
             MaterialBlending.multiply => src * dst + dst * (1 - alpha),
             MaterialBlending.screen => src + dst * (1 - src),
@@ -1942,7 +1965,9 @@ void main() {
       ]) {
         final src = sc * alpha;
         final value = switch (mode) {
-          MaterialBlending.normal => src + dst * (1 - alpha),
+          MaterialBlending.normal ||
+          MaterialBlending.orderIndependent ||
+          MaterialBlending.depthPrepass => src + dst * (1 - alpha),
           MaterialBlending.additive => src + dst,
           MaterialBlending.multiply => src * dst + dst * (1 - alpha),
           MaterialBlending.screen => src + dst * (1 - src),
@@ -1983,6 +2008,211 @@ void main() {
         reason: 'the last tied quad in tree order is not on top',
       );
     }
+  });
+
+  // Pairs of translucent panes that cross each other, a red one and a blue
+  // one over an opaque wall, under linear tone mapping. No draw order is
+  // right for a crossing pair, since each pane is in front on one side of the
+  // crossing. The top two rows blend order independently and must come out
+  // the same whichever pane is added first, on both sides of the crossing,
+  // and equal to the layer computed in linear light. The bottom two rows
+  // blend sorted, where the pane added last lands on top everywhere and the
+  // two orders disagree. Runs alone with SMOKE_ONLY=order_independent.
+  testWidgets('order independent blending ignores the draw order', (
+    tester,
+  ) async {
+    if (_onlyScenes.isNotEmpty && !_onlyScenes.contains('order_independent')) {
+      return;
+    }
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+    await Scene.preload(smaa: true);
+
+    const background = Color(0xFFA08060);
+    const red = Color(0x80E02020);
+    const blue = Color(0x802030E0);
+    final scene = Scene()
+      ..environment = EnvironmentMap.empty()
+      ..toneMapping = ToneMappingMode.linear;
+    scene.add(
+      Node(
+        mesh: Mesh(
+          CuboidGeometry(vm.Vector3(6, 4, 0.01)),
+          UnlitMaterial()..setBaseColor(background.toRgba()),
+        ),
+      )..position = vm.Vector3(0, 0, -1.5),
+    );
+    Node pane(Color color, double turn, double y, MaterialBlending blending) =>
+        Node(
+            mesh: Mesh(
+              CuboidGeometry(vm.Vector3(2.0, 0.36, 0.01)),
+              UnlitMaterial()
+                ..alphaMode = AlphaMode.blend
+                ..setBaseColor(color.toRgba())
+                ..blending = blending,
+            ),
+          )
+          ..localTransform =
+              vm.Matrix4.translation(vm.Vector3(0, y, 0)) *
+              vm.Matrix4.rotationY(turn);
+    // Each row is a pair crossing along x = 0. (blend mode, red first)
+    const rowY = [0.9, 0.3, -0.3, -0.9];
+    const rows = [
+      (MaterialBlending.orderIndependent, true),
+      (MaterialBlending.orderIndependent, false),
+      (MaterialBlending.normal, true),
+      (MaterialBlending.normal, false),
+    ];
+    for (final (i, (blending, redFirst)) in rows.indexed) {
+      final pair = [
+        pane(red, math.pi / 4, rowY[i], blending),
+        pane(blue, -math.pi / 4, rowY[i], blending),
+      ];
+      scene.addAll(redFirst ? pair : pair.reversed);
+    }
+
+    final boundaryKey = GlobalKey();
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          backgroundColor: kSmokeClear,
+          body: Center(
+            child: RepaintBoundary(
+              key: boundaryKey,
+              child: SizedBox(
+                width: kSmokeSize.toDouble(),
+                height: kSmokeSize.toDouble(),
+                child: SceneView(
+                  scene,
+                  camera: PerspectiveCamera(position: vm.Vector3(0, 0, 3)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final isAndroid =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    await _settleGpu();
+    var paced = false;
+    for (var i = 0; i < (isAndroid ? 2 : 10); i++) {
+      paced = await _pumpSettled(
+        tester,
+        scene,
+        const Duration(milliseconds: 50),
+      );
+    }
+    await _capturableFrame(
+      tester,
+      scene,
+      const Duration(milliseconds: 50),
+      paced,
+      null,
+    );
+    final boundary =
+        boundaryKey.currentContext!.findRenderObject() as RenderRepaintBoundary;
+    final ui.Image image = await boundary.toImage(pixelRatio: 1.0);
+    final png = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+    final rgba = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+    final width = image.width;
+    final height = image.height;
+    image.dispose();
+    final pngBytes = png.buffer.asUint8List();
+    captures['order_independent.png'] = base64Encode(pngBytes);
+    await storeCapture('order_independent.png', pngBytes);
+    _printCapture('order_independent', pngBytes);
+
+    // The camera sees 3 tan(22.5 deg) units above and below the z = 0 plane.
+    final half = 3 * math.tan(22.5 * math.pi / 180);
+    // A pixel [side] of the crossing (-1 left, 1 right), well inside both
+    // panes of the row at [y].
+    List<int> pixelAt(double y, int side) {
+      final px = (width / 2 + side * width * 0.12).round();
+      final py = (height / 2 - y / half * height / 2).round();
+      final o = (py * width + px) * 4;
+      return [rgba.getUint8(o), rgba.getUint8(o + 1), rgba.getUint8(o + 2)];
+    }
+
+    double decode(double c) => c <= 0.04045
+        ? c / 12.92
+        : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
+    int encode(double l) {
+      final c = l.clamp(0.0, 1.0);
+      final e = c <= 0.0031308
+          ? c * 12.92
+          : 1.055 * math.pow(c, 1 / 2.4) - 0.055;
+      return (e * 255).round();
+    }
+
+    List<double> linear(Color c) => [decode(c.r), decode(c.g), decode(c.b)];
+    final wall = linear(background);
+    final surfaces = [(linear(red), red.a), (linear(blue), blue.a)];
+
+    // The layer: the alpha-weighted average color at the joint coverage.
+    final sumAlpha = surfaces.fold(0.0, (sum, s) => sum + s.$2);
+    final revealage = surfaces.fold(1.0, (r, s) => r * (1 - s.$2));
+    final layered = [
+      for (var c = 0; c < 3; c++)
+        encode(
+          surfaces.fold(0.0, (sum, s) => sum + s.$1[c] * s.$2) /
+                  sumAlpha *
+                  (1 - revealage) +
+              wall[c] * revealage,
+        ),
+    ];
+    // Source over, the last of [order] on top.
+    List<int> over(List<(List<double>, double)> order) => [
+      for (var c = 0; c < 3; c++)
+        encode(
+          order.fold(
+            wall[c],
+            (under, s) => s.$1[c] * s.$2 + under * (1 - s.$2),
+          ),
+        ),
+    ];
+
+    bool near(List<int> a, List<int> b, int tolerance) {
+      for (var c = 0; c < 3; c++) {
+        if ((a[c] - b[c]).abs() > tolerance) return false;
+      }
+      return true;
+    }
+
+    final report = <String>[];
+    final mismatches = <String>[];
+    for (final (i, (blending, redFirst)) in rows.indexed) {
+      final left = pixelAt(rowY[i], -1);
+      final right = pixelAt(rowY[i], 1);
+      final expected = blending == MaterialBlending.orderIndependent
+          ? layered
+          : over(redFirst ? surfaces : surfaces.reversed.toList());
+      report.add(
+        '${blending.name} ${redFirst ? 'red,blue' : 'blue,red'} '
+        '$expected->$left|$right',
+      );
+      for (final pixel in [left, right]) {
+        if (!near(pixel, expected, 3)) {
+          mismatches.add(
+            '${blending.name} row $i expected $expected, got $pixel',
+          );
+        }
+      }
+    }
+    debugPrint('SMOKE order_independent: ${report.join('  ')}');
+    expect(mismatches, isEmpty);
+    // The two sorted orders must differ, or the rows above prove nothing.
+    expect(
+      near(over(surfaces), over(surfaces.reversed.toList()), 12),
+      isFalse,
+      reason: 'the sorted orders blend alike, so the scene tests nothing',
+    );
   });
 
   // Opaque sprites of distinct colors across a zoomed, offset camera, a

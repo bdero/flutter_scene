@@ -16,6 +16,7 @@ import 'package:scene3d/src/geometry/vertex_layout.dart';
 import 'package:scene3d/src/light.dart';
 import 'package:scene3d/src/fmat/material_registry.dart' show fmatSourcePathOf;
 import 'package:scene3d/src/material/blend_state.dart';
+import 'package:scene3d/src/material/material_blending.dart';
 import 'package:scene3d/src/material/instance_attributes.dart';
 import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/material/engine_lighting.dart';
@@ -862,10 +863,12 @@ base class SceneEncoder {
     DebugViewFrame? debugView,
     bool primaryView = true,
     Frustum? cullingFrustum,
+    bool orderIndependentLayer = false,
   }) : _renderPass = renderPass,
        _transientsBuffer = transientsBuffer,
        _debugView = debugView,
-       _primaryView = primaryView {
+       _primaryView = primaryView,
+       _orderIndependentLayer = orderIndependentLayer {
     currentSceneEncoderViewport = _dimensions;
     // Read once. A camera's getters may allocate, and both feed every draw.
     _cameraPosition = _camera.position;
@@ -989,6 +992,12 @@ base class SceneEncoder {
   final List<_OpaqueRecord> _opaqueRecords = [];
   final List<_TranslucentRecord> _translucentRecords = [];
   final List<_TranslucentRecord> _displayReferredRecords = [];
+
+  // Whether the pass keeps a layer for `MaterialBlending.orderIndependent`
+  // surfaces, and the draws recorded for it. Without one they sort and blend
+  // like any other translucent surface.
+  final bool _orderIndependentLayer;
+  final List<_TranslucentRecord> _orderIndependentRecords = [];
   static final List<_OpaqueRecord> _opaqueRecordPool = [];
   static final DrawSorter _drawSorter = DrawSorter();
   static final List<_OpaqueRecord> _sortedOpaque = [];
@@ -1211,6 +1220,21 @@ base class SceneEncoder {
       return;
     }
 
+    if (_orderIndependentLayer &&
+        material.blending == MaterialBlending.orderIndependent &&
+        material.blendState == null &&
+        !_readsSceneColor(material)) {
+      _addDepthSortedRecord(
+        item,
+        geometry,
+        material,
+        fade,
+        pipeline,
+        _orderIndependentRecords,
+      );
+      return;
+    }
+
     _addDepthSortedRecord(
       item,
       geometry,
@@ -1218,6 +1242,31 @@ base class SceneEncoder {
       fade,
       pipeline,
       _translucentRecords,
+    );
+  }
+
+  // The pipeline of the depth draw a `MaterialBlending.depthPrepass` surface
+  // makes ahead of its color, or null when it cannot be made, in which case
+  // the surface blends as `MaterialBlending.normal`.
+  gpu.RenderPipeline? _depthPrepassPipeline(
+    Material material,
+    Geometry geometry,
+  ) {
+    if (material.blending != MaterialBlending.depthPrepass ||
+        material.blendState != null) {
+      return null;
+    }
+    final materialVertex = material.vertexShaderForGeometry(geometry);
+    return tryResolvePipeline(
+      materialVertex ?? geometry.vertexShader,
+      material.coverageSurfaceShader ?? _coverageShader,
+      vertexLayout: geometry.instancedVertexLayoutFor(
+        material.instanceAttributes,
+        material.vertexAttributesFor(materialVertex),
+      ),
+      debugContext: () =>
+          'depth pre-draw for '
+          '${fmatSourcePathOf(material) ?? material.runtimeType}',
     );
   }
 
@@ -2822,27 +2871,34 @@ base class SceneEncoder {
   /// Encodes a blended [record]. A double-sided mesh that culls no face draws
   /// its back faces and then its front faces, so its near side blends over its
   /// far side.
-  void _encodeBlended(_TranslucentRecord record) {
+  // Draws [record], with [pipeline] in place of its own when given.
+  void _encodeBlended(
+    _TranslucentRecord record, {
+    gpu.RenderPipeline? pipeline,
+  }) {
     if (!record.material.doubleSided ||
         record.material.renderCullMode != gpu.CullMode.none) {
-      _encodeBlendedFaces(record);
+      _encodeBlendedFaces(record, pipeline);
       return;
     }
     try {
       _faceCull = gpu.CullMode.frontFace;
-      _encodeBlendedFaces(record);
+      _encodeBlendedFaces(record, pipeline);
       _faceCull = gpu.CullMode.backFace;
-      _encodeBlendedFaces(record);
+      _encodeBlendedFaces(record, pipeline);
     } finally {
       _faceCull = null;
     }
   }
 
-  void _encodeBlendedFaces(_TranslucentRecord record) {
+  void _encodeBlendedFaces(
+    _TranslucentRecord record,
+    gpu.RenderPipeline? pipeline,
+  ) {
     final instances = record.item.instanceTransforms;
     if (instances != null) {
       _encodeInstanced(
-        record.pipeline,
+        pipeline ?? record.pipeline,
         record.worldTransform,
         record.geometry,
         record.material,
@@ -2868,7 +2924,7 @@ base class SceneEncoder {
       );
     } else {
       _encode(
-        record.pipeline,
+        pipeline ?? record.pipeline,
         record.worldTransform,
         record.geometry,
         record.material,
@@ -2877,6 +2933,55 @@ base class SceneEncoder {
         item: record.item,
       );
     }
+  }
+
+  // Prepares [record]'s material and geometry for its draw.
+  void _prepareBlended(_TranslucentRecord record, bool froxelLighting) {
+    record.material.lightListOffset = froxelLighting
+        ? 0
+        : record.lightListOffset;
+    record.material.lightListCount = froxelLighting ? 0 : record.lightListCount;
+    record.material.lightChannelMask = record.item.lightChannelMask;
+    record.material.drawReceivesShadows = record.item.receivesShadows;
+    record.material.setModelScaleFromTransform(record.item.worldTransform);
+    record.item.applyJointsTexture(record.geometry);
+    record.item.applyMorphWeights(record.geometry);
+  }
+
+  /// Whether any recorded draw is order independent (see
+  /// `MaterialBlending.orderIndependent`).
+  bool get hasOrderIndependent => _orderIndependentRecords.isNotEmpty;
+
+  /// Draws every order-independent surface into [pass] with [blend], in no
+  /// particular order and without writing depth. The layer takes two such
+  /// draws, and the one with [last] set forgets the records.
+  void flushOrderIndependent(
+    gpu.RenderPass pass,
+    MaterialBlendState blend, {
+    required bool last,
+  }) {
+    if (_orderIndependentRecords.isEmpty) return;
+    _phase = DrawPhase.translucent;
+    _renderPass = pass;
+    invalidateBoundState();
+    _renderPass.setDepthWriteEnable(false);
+    _renderPass.setColorBlendEnable(true);
+    applyMaterialBlendState(_renderPass, blend);
+    final froxelLighting = _lighting.froxels != null;
+    for (final record in _orderIndependentRecords) {
+      _renderPass.setDepthCompareOperation(
+        _raster.compare(record.material.depthCompare),
+      );
+      _prepareBlended(record, froxelLighting);
+      _encodeBlended(record);
+    }
+    if (!last) return;
+    for (final record in _orderIndependentRecords) {
+      if (_translucentRecordPool.length == _recordPoolLimit) break;
+      record.release();
+      _translucentRecordPool.add(record);
+    }
+    _orderIndependentRecords.clear();
   }
 
   void _flushTranslucentThrough(int end, {gpu.RenderPass? translucentPass}) {
@@ -2928,18 +3033,31 @@ base class SceneEncoder {
       _renderPass.setDepthCompareOperation(
         _raster.compare(record.material.depthCompare),
       );
-      record.material.lightListOffset = froxelLighting
-          ? 0
-          : record.lightListOffset;
-      record.material.lightListCount = froxelLighting
-          ? 0
-          : record.lightListCount;
-      record.material.lightChannelMask = record.item.lightChannelMask;
-      record.material.drawReceivesShadows = record.item.receivesShadows;
-      record.material.setModelScaleFromTransform(record.item.worldTransform);
-      record.item.applyJointsTexture(record.geometry);
-      record.item.applyMorphWeights(record.geometry);
+      _prepareBlended(record, froxelLighting);
+      final depthDraw = _depthPrepassPipeline(record.material, record.geometry);
+      if (depthDraw == null) {
+        _encodeBlended(record);
+        continue;
+      }
+      // The mesh's nearest layer goes to depth first, marked in stencil and
+      // leaving color alone, and the color draw then shades that layer only.
+      _coveragePass = true;
+      applyMaterialBlendState(_renderPass, MaterialBlendState.keepDestination);
+      _renderPass.setStencilReference(1);
+      _renderPass.setStencilConfig(_markCoverage);
+      _renderPass.setDepthWriteEnable(true);
+      _encodeBlended(record, pipeline: depthDraw);
+      _coveragePass = false;
+      invalidateBoundState();
+      _renderPass.setStencilConfig(_testCoverage);
+      _renderPass.setDepthCompareOperation(gpu.CompareFunction.equal);
+      _renderPass.setDepthWriteEnable(false);
+      applyMaterialBlendState(
+        _renderPass,
+        desiredBlend ?? MaterialBlendState.premultiplied,
+      );
       _encodeBlended(record);
+      _renderPass.setStencilConfig(_noStencil);
     }
     encodeWatch?.stop();
     _translucentEncodeMicros += encodeWatch?.elapsedMicroseconds ?? 0;

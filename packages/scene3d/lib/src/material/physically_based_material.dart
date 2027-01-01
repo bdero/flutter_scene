@@ -13,6 +13,7 @@ import 'package:scene3d/src/material/fmat_material.dart';
 import 'package:scene3d/src/material/fragment_variants.dart';
 import 'package:scene3d/src/material/shader_features.dart';
 import 'package:scene3d/src/material/material.dart';
+import 'package:scene3d/src/material/material_blending.dart';
 import 'package:scene3d/src/material/physical_material.dart';
 import 'package:scene3d/src/material/texture_transform_cache.dart';
 import 'package:scene3d/src/fmat/fmat_ast.dart' show DepthSurfaceKind;
@@ -2560,7 +2561,9 @@ class PhysicallyBasedMaterial extends Material {
   }
 
   bool get _cutsCoverage =>
-      alphaMode == AlphaMode.mask || alphaMode == AlphaMode.hash;
+      alphaMode == AlphaMode.mask ||
+      alphaMode == AlphaMode.hash ||
+      _blendsAfterDepth;
 
   @internal
   @override
@@ -2660,7 +2663,7 @@ class PhysicallyBasedMaterial extends Material {
     required Vector3 cameraForward,
     required bool orthographic,
   }) {
-    if (alphaMode == AlphaMode.mask || alphaMode == AlphaMode.hash) {
+    if (_cutsCoverage) {
       bindDepthAlphaMask(pass, shader, transientsBuffer);
     } else {
       final sampleBaseColorForSsr =
@@ -2810,6 +2813,13 @@ class PhysicallyBasedMaterial extends Material {
   // too.
   bool get depthAlphaMasked => _cutsCoverage && _surfacePassLayout == null;
 
+  // Whether this blends only its nearest layer, whose depth draw cuts at
+  // [alphaCutoff] like a masked material's.
+  bool get _blendsAfterDepth =>
+      alphaMode == AlphaMode.blend &&
+      blending == MaterialBlending.depthPrepass &&
+      blendState == null;
+
   @override
   bool get lodCrossFades => true;
 
@@ -2826,7 +2836,9 @@ class PhysicallyBasedMaterial extends Material {
     // texture.a * weighted vertex-color alpha * baseColorFactor alpha.
     final params = _maskInfoScratch
       ..[0] = alphaCutoff
-      ..[1] = baseColorFactor.a
+      // The cutoff shapes a blended surface by its texture, and the color
+      // factor then fades all of it, so a fade never cuts the surface away.
+      ..[1] = _blendsAfterDepth ? 1.0 : baseColorFactor.a
       ..[2] = vertexColorWeight
       ..[3] = alphaMode == AlphaMode.hash ? 1.0 : 0.0;
     packTextureTransformRecord(

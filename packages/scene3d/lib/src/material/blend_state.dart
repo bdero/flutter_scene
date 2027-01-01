@@ -162,6 +162,34 @@ class MaterialBlendState {
   );
 
   /// Component-wise minimum (`min(src, dst)`, destination alpha preserved).
+  /// Adds color and alpha alike, for the sums an order-independent layer
+  /// accumulates.
+  @internal
+  static const MaterialBlendState accumulate = MaterialBlendState(
+    sourceColorFactor: MaterialBlendFactor.one,
+    destinationColorFactor: MaterialBlendFactor.one,
+    sourceAlphaFactor: MaterialBlendFactor.one,
+    destinationAlphaFactor: MaterialBlendFactor.one,
+  );
+
+  /// Scales what is there by one minus the source alpha, in every channel.
+  @internal
+  static const MaterialBlendState reveal = MaterialBlendState(
+    sourceColorFactor: MaterialBlendFactor.zero,
+    destinationColorFactor: MaterialBlendFactor.oneMinusSourceAlpha,
+    sourceAlphaFactor: MaterialBlendFactor.zero,
+    destinationAlphaFactor: MaterialBlendFactor.oneMinusSourceAlpha,
+  );
+
+  /// Leaves what is there untouched, for a draw that writes depth alone.
+  @internal
+  static const MaterialBlendState keepDestination = MaterialBlendState(
+    sourceColorFactor: MaterialBlendFactor.zero,
+    destinationColorFactor: MaterialBlendFactor.one,
+    sourceAlphaFactor: MaterialBlendFactor.zero,
+    destinationAlphaFactor: MaterialBlendFactor.one,
+  );
+
   static const MaterialBlendState min = MaterialBlendState(
     colorOperation: MaterialBlendOperation.min,
     sourceColorFactor: MaterialBlendFactor.one,
