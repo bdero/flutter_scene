@@ -388,7 +388,7 @@ void main() {
               prev_t = t;
               prev_ray_z = ray_z;
 
-              vec4 scene_sample = texture(linear_depth, DepthTextureUv(uv));
+              vec4 scene_sample = textureLod(linear_depth, DepthTextureUv(uv), 0.0);
               float last_scene_z = prev_scene_z;
               prev_scene_z = scene_sample.r;
               if (scene_sample.r < far &&
@@ -405,7 +405,7 @@ void main() {
                   vec2 mid_uv = mix(uv_start, uv_end, mid);
                   float mid_z =
                       DepthFromScreenLinear(mix(inv_z_start, inv_z_end, mid));
-                  vec4 mid_sample = texture(linear_depth, DepthTextureUv(mid_uv));
+                  vec4 mid_sample = textureLod(linear_depth, DepthTextureUv(mid_uv), 0.0);
                   if (mid_sample.r < far &&
                       StepHitsSurface(lo_z, mid_z, lo_scene_z, mid_sample.r) &&
                       -dot(reflection, OctDecode(mid_sample.gb)) > 0.0) {
@@ -419,7 +419,7 @@ void main() {
                 }
                 vec2 candidate_uv = mix(uv_start, uv_end, hi);
                 vec4 cand_sample =
-                    texture(linear_depth, DepthTextureUv(candidate_uv));
+                    textureLod(linear_depth, DepthTextureUv(candidate_uv), 0.0);
                 // The refined point has to lie in the slab itself.
                 if (cand_sample.r >= far ||
                     !StepHitsSurface(lo_z, hi_z, cand_sample.r, cand_sample.r)) {
@@ -491,7 +491,7 @@ void main() {
                     // single clean hit tap instead of adding screen-space blur halos.
                     vec3 reflected_rgb;
                     if (blur <= 0.0 || stochastic) {
-                      reflected_rgb = Unpremultiply(texture(input_color, hit_uv));
+                      reflected_rgb = Unpremultiply(textureLod(input_color, hit_uv, 0.0));
                     } else {
                       float radius = blur * (0.004 + 0.03 * hit_t);
                       vec3 sum = vec3(0.0);
@@ -500,7 +500,7 @@ void main() {
                             sqrt((float(k) + 0.5) / float(SSR_BLUR_TAPS)) * radius;
                         float theta = float(k) * kGoldenAngle;
                         vec2 offset = vec2(cos(theta), sin(theta)) * tap_radius;
-                        sum += Unpremultiply(texture(input_color, hit_uv + offset));
+                        sum += Unpremultiply(textureLod(input_color, hit_uv + offset, 0.0));
                       }
                       reflected_rgb = sum / float(SSR_BLUR_TAPS);
                     }

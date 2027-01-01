@@ -34,7 +34,7 @@ float MarchContactShadow(vec3 origin, float noise) {
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
       break;
     }
-    float scene_z = texture(linear_depth, DepthTextureUv(uv)).r;
+    float scene_z = textureLod(linear_depth, DepthTextureUv(uv), 0.0).r;
     float delta = p.z - scene_z;
     if (delta > bias && delta < thickness) {
       // Taper by march distance so contact shadows fade out instead of
