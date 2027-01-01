@@ -654,9 +654,9 @@ jobs:
         run: tools/shader_variants/run_web.sh --dart-define=SHADERS_ON_FIRST_USE=true
 
   # scene_native draws through the machine's own GPU with no Flutter, so its
-  # device tests run on a real Metal device and on Mesa's software Vulkan.
-  # TODO(native-ci-windows): add a Windows lane once the Vulkan shim builds
-  # there, and iOS and Android lanes once those hosts exist.
+  # device tests run on a real Metal device, on Mesa's software Vulkan and on
+  # Windows' software Direct3D 11.
+  # TODO(native-ci-mobile): add iOS and Android lanes once those hosts exist.
   native_test:
     name: scene_native device tests (${{ matrix.api }})
     runs-on: ${{ matrix.os }}
@@ -668,6 +668,11 @@ jobs:
             os: macos-latest
           - api: vulkan
             os: ubuntu-latest
+          - api: d3d11
+            os: windows-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
       # The SDK cache turns over daily, so runs stay on a recent master.
@@ -688,6 +693,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y mesa-vulkan-drivers libvulkan-dev vulkan-validationlayers
+          echo "SCENE_NATIVE_VALIDATION=1" >> "$GITHUB_ENV"
+      # The runner has no GPU, so Direct3D draws on Windows' software
+      # rasterizer.
+      - name: Use the software Direct3D device
+        if: matrix.api == 'd3d11'
+        run: |
+          echo "SCENE_NATIVE_WARP=1" >> "$GITHUB_ENV"
           echo "SCENE_NATIVE_VALIDATION=1" >> "$GITHUB_ENV"
       - name: Resolve workspace dependencies
         run: flutter pub get
