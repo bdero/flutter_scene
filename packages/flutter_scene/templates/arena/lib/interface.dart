@@ -243,10 +243,10 @@ class Compositor {
   bool keeps = false;
 
   Future<void> load() async {
-    final data = await rootBundle.load('assets/fonts/IMFellEnglish-Italic.ttf');
+    final data = await rootBundle.load('assets/fonts/Junicode-Italic.ttf');
     _fonts.add(
       data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-      family: 'IM Fell English',
+      family: 'Junicode',
     );
   }
 
@@ -260,7 +260,7 @@ class Compositor {
     return _layouts[(text, size)] ??= TextLayout(_fonts, [
       StyledText(
         text,
-        TextRunStyle(family: 'IM Fell English', italic: true, size: size),
+        TextRunStyle(family: 'Junicode', italic: true, size: size),
       ),
     ]);
   }

@@ -4,11 +4,7 @@ dependencies:
 assets:
   - assets/fonts/
 fonts:
-  - family: Grenze Gotisch
+  - family: Junicode
     fonts:
-      - asset: assets/fonts/GrenzeGotisch.ttf
-  - family: IM Fell English
-    fonts:
-      - asset: assets/fonts/IMFellEnglish-Regular.ttf
-      - asset: assets/fonts/IMFellEnglish-Italic.ttf
+      - asset: assets/fonts/Junicode-Italic.ttf
         style: italic
