@@ -48,6 +48,8 @@ import 'package:scene3d/src/scene_encoder.dart'
         resolvePipelineOrDefer,
         withPipelineBuildBudget,
         withUnreadyPipelinesHeld;
+import 'package:scene3d/src/chunked_shader_library.dart';
+import 'package:scene3d/src/shader_chunks.dart';
 import 'package:scene3d/src/shaders.dart';
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
@@ -687,8 +689,38 @@ void main() {
         final settings = PostProcessSettings();
         enable(settings);
         expect(drawn(resolve(settings)).last, full);
+        expect(resolve(settings).shaderChunks, [ShaderChunk.resolveEffects]);
       });
     }
+
+    test('a frame with every effect off waits on no chunk', () {
+      expect(resolve(PostProcessSettings()).shaderChunks, isEmpty);
+    });
+
+    test('bloom waits on the full shader before its texture exists', () {
+      final settings = PostProcessSettings()..bloom.enabled = true;
+      expect(resolve(settings).shaderChunks, [ShaderChunk.resolveEffects]);
+    });
+
+    test('a full shader still to be fetched is not drawn or asked for', () {
+      final whole = baseShaderLibrary;
+      final asked = <String>[];
+      addTearDown(() => debugResetBaseShaderLibrary(whole));
+      debugResetBaseShaderLibrary(
+        ChunkedShaderLibrary(
+          core: whole,
+          chunkKeys: {ShaderChunk.resolveEffects: 'resolve.shaderbundle'},
+          chunkOf: (entry) => engineShaderChunkOf('base', entry),
+          load: (key) async {
+            asked.add(key);
+            return whole;
+          },
+        ),
+      );
+      backend.pipelinesReady = true;
+      expect(drawn(resolve(PostProcessSettings())), [plain]);
+      expect(asked, isEmpty);
+    });
 
     test('is full for bloom once it has a texture', () {
       final settings = PostProcessSettings()..bloom.enabled = true;

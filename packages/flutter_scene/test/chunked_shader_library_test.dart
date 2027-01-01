@@ -62,7 +62,7 @@ final class _Loads {
 }
 
 ChunkedShaderLibrary _library(_Loads loads) => ChunkedShaderLibrary(
-  core: _FakeLibrary(['UnskinnedVertex', 'ResolveFragment']),
+  core: _FakeLibrary(['UnskinnedVertex', 'ResolvePlainFragment']),
   chunkKeys: {
     'StandardCubeFragment': 'cube.shaderbundle',
     'StandardLeanCubeFragment': 'lean_cube.shaderbundle',

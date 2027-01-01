@@ -34,7 +34,8 @@ void main() {
       _shader('FxaaFragment', 4),
       _shader('SmaaEdgesFragment', 5),
       _shader('SmaaBlendFragment', 6),
-      _shader('ResolveFragment', 7),
+      _shader('ResolvePlainFragment', 7),
+      _shader('ResolveFragment', 8),
     ],
   ).toBytes('IPSB');
   final sidecar = jsonEncode({
@@ -52,13 +53,14 @@ void main() {
       null,
       (entry) => engineShaderChunkOf('base', entry),
     );
-    expect(_names(split.core), ['UnskinnedVertex', 'ResolveFragment']);
+    expect(_names(split.core), ['UnskinnedVertex', 'ResolvePlainFragment']);
     expect(split.coreWgsl, isNull);
     expect(split.chunks.keys, {
       'StandardCubeFragment',
       'StandardLeanCubeFragment',
       ShaderChunk.fxaa,
       ShaderChunk.smaa,
+      ShaderChunk.resolveEffects,
     });
     expect(_names(split.chunks[ShaderChunk.smaa]!.bundle), [
       'SmaaEdgesFragment',
@@ -80,7 +82,7 @@ void main() {
     final core = jsonDecode(split.coreWgsl!) as Map;
     expect((core['shaders'] as Map).keys, [
       'UnskinnedVertex',
-      'ResolveFragment',
+      'ResolvePlainFragment',
     ]);
     expect(core['bundle'], sidecarBundleHash(split.core));
     expect(core['translator'], 'test');
