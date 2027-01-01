@@ -2,8 +2,9 @@
 #define CLIP_PLANES_GLSL_
 
 // User clip planes and section boxes, for the shaders that cut a surface out
-// (the coverage pre-draw and the masked depth passes). The scene's planes, a
-// material's own, and the six faces of each section box arrive as one list.
+// (the clip twins of the coverage pre-draw and the masked depth passes, and a
+// material's own depth passes). The scene's planes, a material's own, and the
+// six faces of each section box arrive as one list.
 
 uniform ClipInfo {
   // World-space planes. A position is kept where dot(xyz, position) + w is
@@ -14,13 +15,24 @@ uniform ClipInfo {
 }
 clip_info;
 
-// Rows are read by literal index, since OpenGL ES misreads a uniform array
-// indexed by a variable.
+// The least signed distance from [position] to a clip plane, negative where
+// the position is cut away. 1 with no planes set.
+#if defined(IMPELLER_TARGET_METAL) || defined(IMPELLER_TARGET_VULKAN)
+highp float ClipDistance(highp vec3 position) {
+  highp float nearest = 1.0;
+  int count = int(clip_info.count.x);
+  for (int i = 0; i < 24; i++) {
+    if (i >= count) break;
+    nearest = min(nearest, dot(clip_info.planes[i].xyz, position) + clip_info.planes[i].w);
+  }
+  return nearest;
+}
+#else
+// OpenGL ES misreads a uniform array indexed by a variable, so the rows are
+// read by literal index there.
 #define FLUTTER_SCENE_CLIP_ROW(i) \
   nearest = min(nearest, dot(clip_info.planes[i].xyz, position) + clip_info.planes[i].w);
 
-// The least signed distance from [position] to a clip plane, negative where
-// the position is cut away. 1 with no planes set.
 highp float ClipDistance(highp vec3 position) {
   highp float nearest = 1.0;
   if (clip_info.count.x > 0.5) {
@@ -55,5 +67,6 @@ highp float ClipDistance(highp vec3 position) {
   }
   return nearest;
 }
+#endif
 
 #endif  // CLIP_PLANES_GLSL_

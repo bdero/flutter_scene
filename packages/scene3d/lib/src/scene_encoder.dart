@@ -34,6 +34,7 @@ import 'package:scene3d/src/render/render_scene.dart';
 import 'package:scene3d/src/render/render_profile.dart';
 import 'package:scene3d/src/render/render_stats.dart';
 import 'package:scene3d/src/render/viewport_camera.dart';
+import 'package:scene3d/src/clipping.dart' show clipInUse;
 import 'package:scene3d/src/render/clip_state.dart';
 import 'package:scene3d/src/render/frame_transients.dart';
 import 'package:scene3d/src/render/draw_sorter.dart';
@@ -946,6 +947,7 @@ base class SceneEncoder {
     Material material,
     gpu.Shader? materialVertex,
   ) =>
+      clipInUse &&
       FrameClip.current.clips(material) &&
       materialTakesClip(material) &&
       (materialVertex != null || geometry.emitsStandardVaryings);
@@ -1204,14 +1206,23 @@ base class SceneEncoder {
       return;
     }
 
+    // A draw the clip planes cut takes the twin of the coverage shader that
+    // tests them, which a page may still be fetching.
+    final clipped = !fallback && _clipped(geometry, material, materialVertex);
+    final clipCoverage = clipped
+        ? material.coverageSurfaceShader ??
+              clipTwinShader('CoverageClipFragment')
+        : null;
+    if (clipped && clipCoverage == null) {
+      shaderChunkMissed = true;
+      return;
+    }
     if (material.drawsOpaque) {
       gpu.RenderPipeline? coveragePipeline;
-      if (!fallback &&
-          (_cutsOut(material, fade) ||
-              _clipped(geometry, material, materialVertex))) {
+      if (!fallback && (_cutsOut(material, fade) || clipped)) {
         coveragePipeline = tryResolvePipeline(
           materialVertex ?? geometry.vertexShader,
-          material.coverageSurfaceShader ?? _coverageShader,
+          clipCoverage ?? material.coverageSurfaceShader ?? _coverageShader,
           vertexLayout: geometry.instancedVertexLayoutFor(
             material.instanceAttributes,
             material.vertexAttributesFor(materialVertex),
@@ -1241,10 +1252,6 @@ base class SceneEncoder {
       return;
     }
 
-    // A blended draw the clip planes cut gets a pre-draw too, which writes
-    // its nearest kept depth for the color draw to match.
-    final clipped = !fallback && _clipped(geometry, material, materialVertex);
-
     // A cut surface blends in sorted order, since its pre-draw writes depth.
     // TODO(clip): Cut order-independent surfaces in their own layer, which
     // needs the clip test in the lit shaders.
@@ -1264,11 +1271,13 @@ base class SceneEncoder {
       return;
     }
 
+    // A blended draw the clip planes cut gets a pre-draw too, which writes
+    // its nearest kept depth for the color draw to match.
     gpu.RenderPipeline? clipPipeline;
-    if (clipped) {
+    if (clipCoverage != null) {
       clipPipeline = tryResolvePipeline(
         materialVertex ?? geometry.vertexShader,
-        material.coverageSurfaceShader ?? _coverageShader,
+        clipCoverage,
         vertexLayout: geometry.instancedVertexLayoutFor(
           material.instanceAttributes,
           material.vertexAttributesFor(materialVertex),
@@ -1788,22 +1797,25 @@ base class SceneEncoder {
   // the material's alpha mask, or a mask that keeps everything.
   void _bindCoverage(Material material, double fade) {
     final surface = material.coverageSurfaceShader;
-    final shader = surface ?? _coverageShader;
+    // The pipeline was resolved with the plain shader or its clip twin.
+    final shader = _boundPipeline!.fragmentShader;
     _coverageInfoScratch[0] = fade;
     _renderPass.bindUniform(
       shader.getUniformSlot('CoverageInfo'),
       _transientsBuffer.emplace(_coverageInfoBytes),
     );
-    if (_capRow >= 0) {
-      _clipBinding.bindRow(_renderPass, shader, _transientsBuffer, _capRow);
-    } else {
-      _clipBinding.bind(
-        _renderPass,
-        shader,
-        material,
-        _transientsBuffer,
-        cut: materialTakesClip(material),
-      );
+    if (clipInUse) {
+      if (_capRow >= 0) {
+        _clipBinding.bindRow(_renderPass, shader, _transientsBuffer, _capRow);
+      } else {
+        _clipBinding.bind(
+          _renderPass,
+          shader,
+          material,
+          _transientsBuffer,
+          cut: materialTakesClip(material),
+        );
+      }
     }
     // A material's own coverage shader binds its mask with the rest of what
     // it reads.
@@ -1947,7 +1959,7 @@ base class SceneEncoder {
         material: material,
         vertexShader: materialVertex ?? geometry.vertexShader,
         fragmentShader: _coveragePass
-            ? material.coverageSurfaceShader ?? _coverageShader
+            ? pipeline.fragmentShader
             : material.fragmentShaderForLighting(_lighting),
         pipeline: pipeline,
         batchedItems: batchedItems,
@@ -2499,7 +2511,7 @@ base class SceneEncoder {
       index = end;
     }
     if (_capRuns.isNotEmpty) {
-      _encodeSectionCaps(froxelLighting);
+      sectionCapPass?.call(this, froxelLighting);
       _capRuns.clear();
     }
     encodeWatch?.stop();
@@ -2552,9 +2564,20 @@ base class SceneEncoder {
 
   // Whether this flush fills the faces the scene's clip planes cut.
   bool get _capsSections {
+    if (sectionCapPass == null) return false;
     final clip = FrameClip.current;
     return clip.caps != null && clip.capMaterial != null && _debugView == null;
   }
+
+  /// The pass that fills cut faces, installed the first time a scene is
+  /// given a cap material, so an app that never caps a section carries none
+  /// of it.
+  static void Function(SceneEncoder encoder, bool froxelLighting)?
+  sectionCapPass;
+
+  /// What [sectionCapPass] is set to.
+  static void encodeSectionCaps(SceneEncoder encoder, bool froxelLighting) =>
+      encoder._encodeSectionCaps(froxelLighting);
 
   // Where each run that takes part in section caps starts in the records.
   final List<int> _capRuns = [];

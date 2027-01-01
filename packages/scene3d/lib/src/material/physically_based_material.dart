@@ -5,6 +5,8 @@ import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/fmat/fmat_definition.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene3d/src/clipping.dart' show clipInUse;
+import 'package:scene3d/src/render/clip_state.dart' show FrameClip;
 import 'package:scene3d/src/light.dart';
 import 'package:scene3d/src/material/physical_material_variant.dart';
 import 'package:scene3d/src/material/engine_lighting.dart';
@@ -2549,7 +2551,8 @@ class PhysicallyBasedMaterial extends Material {
       ? SurfaceLayout.parallax
       : null;
 
-  // That family's entry of [pass], from its bundle.
+  // That family's entry of [pass], from its bundle, or the entry's twin that
+  // also tests the clip planes while they cut this material.
   gpu.Shader? _surfacePassShader(SurfacePass pass) {
     final layout = _surfacePassLayout;
     final library = switch (layout) {
@@ -2557,7 +2560,10 @@ class PhysicallyBasedMaterial extends Material {
       SurfaceLayout.triplanar => triplanarShaderBundle.library,
       _ => null,
     };
-    return library?[pass.entryName(layout!.suffix)];
+    return library?[pass.entryName(
+      layout!.suffix,
+      clip: clipInUse && FrameClip.current.clips(this),
+    )];
   }
 
   bool get _cutsCoverage =>

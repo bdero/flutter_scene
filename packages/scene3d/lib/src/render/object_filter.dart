@@ -251,8 +251,14 @@ class _ObjectMaskEncoder {
         ownMask == null &&
         (clipped || (_fullVertex && item.material.depthAlphaMasked)) &&
         (materialVertex != null || geometry.emitsStandardVaryings);
+    // A clipped item takes the masked shader's twin that tests the planes,
+    // which a page may still be fetching.
+    final clipTwin = masked && clipped
+        ? clipTwinShader('MaskMaskedClipFragment')
+        : null;
+    if (masked && clipped && clipTwin == null) return;
     final fragmentShader =
-        ownMask ?? (masked ? _maskedMaskShader : _maskShader);
+        ownMask ?? clipTwin ?? (masked ? _maskedMaskShader : _maskShader);
     final pipeline = resolvePipeline(
       activeVertex,
       fragmentShader,
@@ -295,13 +301,14 @@ class _ObjectMaskEncoder {
       } else {
         bindNoAlphaMask(_renderPass, fragmentShader, _transientsBuffer);
       }
-      _clipBinding.bind(
-        _renderPass,
-        fragmentShader,
-        item.material,
-        _transientsBuffer,
-        cut: clipped,
-      );
+      if (clipped) {
+        _clipBinding.bind(
+          _renderPass,
+          fragmentShader,
+          item.material,
+          _transientsBuffer,
+        );
+      }
     }
     if (ownMask != null) {
       item.material.bindObjectMask(

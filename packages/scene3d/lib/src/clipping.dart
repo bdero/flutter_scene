@@ -7,10 +7,11 @@ import 'package:vector_math/vector_math.dart';
 /// {@category Rendering}
 const int kMaxClipPlanes = 6;
 
-/// Whether any material has been given clip planes or a section box of its
-/// own, so culling only looks for them once one exists.
+/// Whether a scene or a material has ever been given clip planes or a
+/// section box. Only their setters turn it on, and everything that cuts is
+/// behind it, so an app that never clips carries none of that code.
 @internal
-bool materialClipInUse = false;
+bool clipInUse = false;
 
 /// An oriented box that cuts away everything outside it.
 ///

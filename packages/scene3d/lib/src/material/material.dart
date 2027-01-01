@@ -575,7 +575,7 @@ abstract class Material {
   List<Plane> _clipPlanes = const [];
   set clipPlanes(List<Plane> value) {
     _clipPlanes = value;
-    materialClipInUse = true;
+    clipInUse = true;
   }
 
   /// A box that cuts away whatever of this material's draws lies outside it,
@@ -584,7 +584,7 @@ abstract class Material {
   SectionBox? _sectionBox;
   set sectionBox(SectionBox? value) {
     _sectionBox = value;
-    if (value != null) materialClipInUse = true;
+    if (value != null) clipInUse = true;
   }
 
   /// Whether `Scene.clipPlanes` and `Scene.sectionBox` cut this material's

@@ -338,9 +338,17 @@ class ShadowEncoder {
         !_coloredTransmissionOnly && clipCutsDraw(geometry, item.material);
     final cutout = surfaceShader != null || item.material.depthAlphaMasked;
     final masked = !_coloredTransmissionOnly && (cutout || clipped);
+    // A clipped caster takes the masked shader's twin that tests the planes,
+    // which a page may still be fetching.
+    final clipTwin = clipped && surfaceShader == null
+        ? clipTwinShader('DepthOnlyMaskedClipFragment')
+        : null;
+    if (clipped && surfaceShader == null && clipTwin == null) return;
     final fragmentShader = _coloredTransmissionOnly
         ? _transmissionShader
-        : (surfaceShader ?? (masked ? _maskedDepthShader : _depthShader));
+        : (surfaceShader ??
+              clipTwin ??
+              (masked ? _maskedDepthShader : _depthShader));
     // A double-sided caster records every face regardless of the light's
     // caster-face mode or the material's culling, which is what closes the
     // light leak through single-sided geometry. A double-sided material casts
@@ -682,7 +690,8 @@ class ShadowEncoder {
     } else if (masked) {
       bindNoAlphaMask(_renderPass, fragmentShader, _transientsBuffer);
     }
-    if (masked) {
+    // A clip twin and a material's own depth fragment declare the planes.
+    if (_drawClipped || surfaceShader != null) {
       _clipBinding.bind(
         _renderPass,
         fragmentShader,

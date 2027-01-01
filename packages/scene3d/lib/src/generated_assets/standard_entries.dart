@@ -38,9 +38,14 @@ enum SurfacePass {
   /// The source every entry of the pass includes, relative to the package.
   final String sourceFile;
 
-  /// The entry of this pass in the surface feature family named [family].
-  String entryName(String family) => '$family${stem}Fragment';
+  /// The entry of this pass in the surface feature family named [family], or
+  /// with [clip] its twin that also tests the user clip planes.
+  String entryName(String family, {bool clip = false}) =>
+      '$family$stem${clip ? 'Clip' : ''}Fragment';
 }
+
+/// The define that adds the user clip plane test to a cutting fragment.
+const String clipPlanesDefine = 'FLUTTER_SCENE_CLIP_PLANES';
 
 /// The define that cuts a parallax silhouette into the surface passes.
 const String parallaxSilhouetteDefine = 'FLUTTER_SCENE_PARALLAX_SILHOUETTE';
@@ -91,17 +96,24 @@ Map<String, Object?> restPoseVertexManifestEntries(String family) => {
 };
 
 /// The surface pass entries of the feature family named [family], by entry
-/// name, each the pass's source under [defines].
+/// name, each the pass's source under [defines], and each one's twin that
+/// also tests the user clip planes.
 Map<String, Object?> surfacePassManifestEntries(
   String family,
   List<String> defines,
 ) => {
-  for (final pass in SurfacePass.values)
+  for (final pass in SurfacePass.values) ...{
     pass.entryName(family): <String, Object?>{
       'type': 'fragment',
       'file': pass.sourceFile,
       manifestDefinesKey: defines,
     },
+    pass.entryName(family, clip: true): <String, Object?>{
+      'type': 'fragment',
+      'file': pass.sourceFile,
+      manifestDefinesKey: [...defines, clipPlanesDefine],
+    },
+  },
 };
 
 /// The surface pass entries of the engine bundle [bundle], by entry name. The
