@@ -257,6 +257,18 @@ void main() {
     expect(silhouette.debugDepthAlphaMask, isNull);
   });
 
+  test('only a mapping fixed in the world bakes into a static batch', () {
+    final material = _material({PhysicallyBasedFeature.triplanar});
+    expect(material.bakesIntoStaticBatch, isTrue);
+    material.triplanarScale = 1.0;
+    expect(material.bakesIntoStaticBatch, isTrue);
+    // A batch is baked in world space, which loses each mesh's rest pose.
+    material.triplanarSpace = TriplanarSpace.object;
+    expect(material.bakesIntoStaticBatch, isFalse);
+    material.triplanarScale = 0.0;
+    expect(material.bakesIntoStaticBatch, isTrue);
+  });
+
   test('the triplanar bundle twins the standard entries and the surface '
       'passes', () {
     enterEngineRoot();
