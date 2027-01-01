@@ -72,6 +72,68 @@ void main() {
     expect(a.mesh!.primitives.single, isNot(same(b.mesh!.primitives.single)));
   });
 
+  test('a clone keeps the settings of every node', () {
+    Node authored() => Node()
+      ..visible = false
+      ..layers = 4
+      ..lightChannelMask = 2
+      ..renderOrder = 7
+      ..shadowStatic = true
+      ..raycastable = false
+      ..frustumCulled = false;
+
+    final copy = (authored()..add(authored())).clone();
+    for (final node in [copy, copy.children.single]) {
+      expect(node.visible, isFalse);
+      expect(node.layers, 4);
+      expect(node.lightChannelMask, 2);
+      expect(node.renderOrder, 7);
+      expect(node.shadowStatic, isTrue);
+      expect(node.raycastable, isFalse);
+      expect(node.frustumCulled, isFalse);
+    }
+  });
+
+  test('changing a clone leaves the original', () {
+    final original = Node(mesh: Mesh(_StubGeometry(), _StubMaterial()))
+      ..visible = false;
+    original.mesh!.primitives.single.visible = false;
+
+    final copy = original.clone()..visible = true;
+    copy.mesh!.primitives.single.visible = true;
+    expect(original.visible, isFalse);
+    expect(original.mesh!.primitives.single.visible, isFalse);
+  });
+
+  test('a clone keeps which parts of a mesh draw and cast', () {
+    final mesh = Mesh.primitives(
+      primitives: [
+        for (var i = 0; i < 3; i++)
+          MeshPrimitive(_StubGeometry(), _StubMaterial()),
+      ],
+    );
+    mesh.primitives[1].visible = false;
+    mesh.primitives[2].castsShadow = false;
+
+    final copy = Node(mesh: mesh).clone().mesh!;
+    expect([for (final p in copy.primitives) p.visible], [true, false, true]);
+    expect(
+      [for (final p in copy.primitives) p.castsShadow],
+      [true, true, false],
+    );
+  });
+
+  test('a clone is not highlighted or debugged', () {
+    final original = Node()
+      ..highlightColor = Vector4(1, 0, 0, 1)
+      ..debugView = DebugView.none;
+    addTearDown(() => original.debugView = null);
+
+    final copy = original.clone();
+    expect(copy.highlightColor, isNull);
+    expect(copy.debugView, isNull);
+  });
+
   test('a clone keeps its levels of detail', () {
     final levels = [
       for (final size in [0.4, 0.1, 0.0])

@@ -81,6 +81,7 @@
 * The camera controllers (`CameraController`, `OrbitCameraController`, `FlyCameraController`, `FollowCameraController`) take `Vector2` and `Size2D` in place of `Offset` and `Size`, and `handleKeyEvent(int usage, {required bool isDown})` takes a `KeyUsage` in place of a Flutter `KeyEvent`. Convert an `Offset` with `toVector2()`. **Breaking.**
 * `KeyUsage` names keyboard keys by physical position, and `FlyCameraController` moves on them, so its movement keys stay in place on every keyboard layout.
 * A camera controller that is still easing keeps a `SceneRenderMode.onDemand` view drawing until it settles.
+* Fix `Node.clone` resetting `visible`, `layers`, `lightChannelMask`, `renderOrder`, `shadowStatic`, `raycastable` and `frustumCulled`, and a `MeshPrimitive`'s `visible` and `castsShadow`. A copy of a hidden node is now hidden until it is shown, and `SceneModel` no longer shows the parts its model hides.
 
 ## 0.25.3
 

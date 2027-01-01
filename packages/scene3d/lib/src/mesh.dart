@@ -157,7 +157,10 @@ base class Mesh {
   Mesh clone() => Mesh.primitives(
     primitives: [
       for (final p in primitives)
-        MeshPrimitive(p.geometry, p.material)..drawSelector = p.drawSelector,
+        MeshPrimitive(p.geometry, p.material)
+          ..visible = p.visible
+          ..castsShadow = p.castsShadow
+          ..drawSelector = p.drawSelector,
     ],
   );
 
