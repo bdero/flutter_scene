@@ -34,6 +34,8 @@ import 'package:scene3d/src/render/instance_packing.dart'
     show invalidateRetainedInstanceData, updateRetainedInstanceRanges;
 import 'package:scene3d/src/mesh_draw.dart';
 import 'package:scene3d/src/render/lod.dart';
+import 'package:scene3d/src/render/occluder_polygons.dart';
+import 'package:scene3d/src/render/occlusion_buffer.dart';
 import 'package:scene3d/src/render/static_batch.dart';
 import 'package:scene3d/src/render/render_layers.dart';
 import 'package:scene3d/src/render_view.dart';
@@ -82,6 +84,10 @@ class RenderItem {
   /// The items this one draws in place of, when it is a batch's own item.
   @internal
   List<RenderItem>? batchMembers;
+
+  /// The batch this item is the drawn item of.
+  @internal
+  StaticBatch? batchOf;
 
   /// The batcher's frame at which this item's node was last seen settled, or
   /// -1 while it is not.
@@ -1186,6 +1192,174 @@ class RenderScene {
   /// The automatic batches of still meshes.
   late final StaticBatcher staticBatches = StaticBatcher(this);
 
+  /// The occluders of the view whose passes are being encoded, or null.
+  /// [cull] asks it on behalf of any pass whose frustum it serves.
+  OcclusionBuffer? occlusion;
+
+  final OcclusionBuffer _occlusionBuffer = OcclusionBuffer();
+  static final Float32List _occluderCorners = Float32List(12);
+  // Occluder polygons drawn for one view, which bounds the CPU cost.
+  static const int _maxOccluderPolygons = 256;
+  // An occluder must be at least this wide for its distance to be drawn, a
+  // radius a quarter of how far off it is.
+  static const double _minOccluderSize = 0.25;
+  // Occluders covering less of the image than this are not worth asking.
+  static const double _minOcclusionCoverage = 0.05;
+
+  // Frames left to sit out after occluders hid next to nothing, and how many
+  // to sit out the next time, so a view with a floor and open sky stops
+  // paying for the question.
+  int _occlusionIdleFrames = 0;
+  int _occlusionBackoff = 1;
+  // Items the occluders were asked about and hid, in the view's color pass.
+  int _occlusionAsked = 0;
+  int _occlusionHid = 0;
+
+  /// Draws the large opaque meshes in front of [eye] into the occlusion
+  /// buffer for a perspective view with [viewProjection] and [frustum], and
+  /// makes it [occlusion] until [endOcclusion]. Items outside [layerMask]
+  /// are not drawn by the view, so they hide nothing.
+  void beginOcclusion(
+    Matrix4 viewProjection,
+    Frustum frustum,
+    Vector3 eye,
+    int layerMask,
+  ) {
+    occlusion = null;
+    if (!OcclusionBuffer.enabled) return;
+    // What the last frame's occluders were worth decides this frame's.
+    if (_occlusionAsked > 0) {
+      if (_occlusionHid * 20 < _occlusionAsked) {
+        _occlusionIdleFrames = _occlusionBackoff;
+        if (_occlusionBackoff < 64) _occlusionBackoff *= 2;
+      } else {
+        _occlusionBackoff = 1;
+      }
+      _occlusionAsked = 0;
+      _occlusionHid = 0;
+    }
+    if (_occlusionIdleFrames > 0) {
+      _occlusionIdleFrames--;
+      return;
+    }
+    final m = viewProjection.storage;
+    // An orthographic view has no depth in clip w to compare.
+    if (m[3] == 0 && m[7] == 0 && m[11] == 0) return;
+    final buffer = _occlusionBuffer..begin(viewProjection);
+    final clip = FrameClip.current;
+    var polygons = 0;
+    void consider(RenderItem item) {
+      if (polygons >= _maxOccluderPolygons) return;
+      final batch = item.batchOf;
+      if (batch != null) {
+        // A batch keeps no readable copy, but the meshes it stands in for
+        // do. They are looked at largest first, down to the first that is
+        // too small from anywhere in the batch's bounds.
+        final bounds = item.worldBounds!;
+        final dx = eye.x < bounds.min.x
+            ? bounds.min.x - eye.x
+            : (eye.x > bounds.max.x ? eye.x - bounds.max.x : 0.0);
+        final dy = eye.y < bounds.min.y
+            ? bounds.min.y - eye.y
+            : (eye.y > bounds.max.y ? eye.y - bounds.max.y : 0.0);
+        final dz = eye.z < bounds.min.z
+            ? bounds.min.z - eye.z
+            : (eye.z > bounds.max.z ? eye.z - bounds.max.z : 0.0);
+        final nearest = math.sqrt(dx * dx + dy * dy + dz * dz);
+        final radii = batch.radii;
+        final members = batch.largestFirst;
+        for (var i = 0; i < members.length; i++) {
+          final radius = radii[i];
+          if (radius < _minOccluderSize * nearest) break;
+          final member = members[i];
+          final box = member.worldBounds!;
+          final cx = (box.min.x + box.max.x) * 0.5 - eye.x;
+          final cy = (box.min.y + box.max.y) * 0.5 - eye.y;
+          final cz = (box.min.z + box.max.z) * 0.5 - eye.z;
+          final limit = radius / _minOccluderSize;
+          if (cx * cx + cy * cy + cz * cz <= limit * limit) consider(member);
+        }
+        return;
+      }
+      final material = item.material;
+      final geometry = item.geometry;
+      if (!item.visible ||
+          !item.primitiveVisible ||
+          item.shadowCastingMode == ShadowCastingMode.shadowsOnly ||
+          (item.layers & layerMask) == 0 ||
+          item.lod != null ||
+          item.instanceTransforms != null ||
+          item.jointsTexture != null ||
+          item.morphWeights != null ||
+          item.drawSource?.drawSelector != null ||
+          !material.drawsOpaque ||
+          material.drawsNothing ||
+          material.depthAlphaMasked ||
+          material.coverageSurfaceShader != null ||
+          material.overridesDepth ||
+          material.displayReferred ||
+          clip.clips(material) ||
+          geometry.vertexSpace != VertexSpace.model ||
+          material.vertexShaderForGeometry(geometry) != null) {
+        return;
+      }
+      final source = OccluderPolygons.of(geometry);
+      if (source == null) return;
+      final cull = material.renderCullMode;
+      final world = item.worldTransform.storage;
+      final flipped = item.windingFlipped;
+      final local = source.positions;
+      final out = _occluderCorners;
+      for (var p = 0; p < source.count; p++) {
+        final o = p * 12;
+        for (var c = 0; c < 4; c++) {
+          final x = local[o + c * 3];
+          final y = local[o + c * 3 + 1];
+          final z = local[o + c * 3 + 2];
+          out[c * 3] = world[0] * x + world[4] * y + world[8] * z + world[12];
+          out[c * 3 + 1] =
+              world[1] * x + world[5] * y + world[9] * z + world[13];
+          out[c * 3 + 2] =
+              world[2] * x + world[6] * y + world[10] * z + world[14];
+        }
+        if (cull != gpu.CullMode.none) {
+          // A face the material culls from here is not drawn, so it hides
+          // nothing. Counter-clockwise corners face along their normal.
+          final ux = out[3] - out[0],
+              uy = out[4] - out[1],
+              uz = out[5] - out[2];
+          final vx = out[6] - out[0],
+              vy = out[7] - out[1],
+              vz = out[8] - out[2];
+          final nx = uy * vz - uz * vy;
+          final ny = uz * vx - ux * vz;
+          final nz = ux * vy - uy * vx;
+          final toward =
+              nx * (eye.x - out[0]) +
+              ny * (eye.y - out[1]) +
+              nz * (eye.z - out[2]);
+          final front = flipped ? toward < 0 : toward > 0;
+          if (front != (cull == gpu.CullMode.backFace)) continue;
+        }
+        final triangle =
+            out[9] == out[6] && out[10] == out[7] && out[11] == out[8];
+        buffer.addPolygon(out, 0, triangle ? 3 : 4);
+        polygons++;
+      }
+    }
+
+    _bvh.visitLarge(eye, _minOccluderSize, consider);
+    for (final item in _alwaysVisible) {
+      if (item.worldBounds != null) consider(item);
+    }
+    if (buffer.coverage < _minOcclusionCoverage) return;
+    buffer.serve(frustum);
+    occlusion = buffer;
+  }
+
+  /// Ends the view [beginOcclusion] was called for.
+  void endOcclusion() => occlusion = null;
+
   /// Takes [item] out of the drawn set because a batch now draws it.
   @internal
   void removeBatched(RenderItem item) => _remove(item);
@@ -1297,6 +1471,12 @@ class RenderScene {
     // pass at once. One that opts out of the scene's planes stays.
     final clip = FrameClip.current;
     var clipped = 0;
+    // The view's occluders hide whole groups of items, for the passes that
+    // look out of that view.
+    final held = occlusion;
+    final occluders = held != null && !held.isEmpty && held.serves(frustum)
+        ? held
+        : null;
     final visited = _bvh.query(
       frustum,
       identical(clip, FrameClip.none) && !materialClipInUse
@@ -1310,7 +1490,13 @@ class RenderScene {
               visit(item);
             },
       additionalPlanes: additionalPlanes,
+      occlusion: occluders,
     );
+    if (occluders != null) {
+      OcclusionBuffer.lastCulled = _bvh.occlusionCulled;
+      _occlusionAsked += _bvh.occlusionAsked;
+      _occlusionHid += _bvh.occlusionCulled;
+    }
     for (final item in _alwaysVisible) {
       visit(item);
     }

@@ -3,7 +3,10 @@ import 'dart:js_interop_unsafe';
 
 import 'package:scene3d/browser.dart';
 import 'package:scene3d/scene.dart';
-// The switch that turns batching off for a before-and-after run.
+// The switches that turn batching and occlusion culling off for a
+// before-and-after run, and the counts the page reports.
+// ignore: implementation_imports
+import 'package:scene3d/src/render/occlusion_buffer.dart' show OcclusionBuffer;
 // ignore: implementation_imports
 import 'package:scene3d/src/render/static_batch.dart' show StaticBatcher;
 import 'package:stress_scenes/stress_scenes.dart';
@@ -12,10 +15,15 @@ import 'package:web/web.dart' as web;
 /// One stress scene filling the page, for comparing the engine on a plain
 /// page with the same scene inside Flutter
 /// (examples/stress_bench/lib/web_compare.dart). `?scenario=` picks the scene,
-/// and `?batch=0` draws every still mesh on its own.
+/// `?batch=0` draws every still mesh on its own, and `?occlusion=0` draws
+/// everything the frustum keeps.
 Future<void> main() async {
   installBrowserHost();
   if (Uri.base.queryParameters['batch'] == '0') StaticBatcher.enabled = false;
+  if (Uri.base.queryParameters['occlusion'] == '0') {
+    OcclusionBuffer.enabled = false;
+  }
+  final status = web.document.querySelector('#status');
   final canvas = web.document.querySelector('#scene')! as web.HTMLCanvasElement;
 
   // Before the first scene, since WebGPU acquires its device here.
@@ -45,6 +53,12 @@ Future<void> main() async {
     camera: scenario.camera,
     onFrame: (_) {
       scenario.perFrame(frame++);
+      // What the engine did on its own, for the probe's report.
+      if (status != null && frame % 30 == 0) {
+        status.textContent =
+            'batches ${scene.renderScene.staticBatches.batches.length} '
+            'occlusion culled ${OcclusionBuffer.lastCulled}';
+      }
       if (!reported && view.frameCount >= settle) {
         reported = true;
         // The first frame is on screen. The probe reads both of these.
