@@ -2,21 +2,28 @@ import 'dart:math' as math;
 
 import 'package:vector_math/vector_math.dart';
 
+import 'ragdoll.dart';
+
 enum Phase { title, playing, over }
 
 /// What stands in the way. Only [low] can be jumped, and a [slab] fills two
 /// lanes.
 enum ObstacleKind {
-  low(halfWidth: 0.8, clearance: 0.55),
-  pillar(halfWidth: 0.7),
-  slab(halfWidth: 2);
+  low(halfWidth: 0.8, height: 0.68, clearance: 0.55),
+  pillar(halfWidth: 0.7, height: 3.3),
+  slab(halfWidth: 2, height: 1.9);
 
   const ObstacleKind({
     required this.halfWidth,
+    required this.height,
     this.clearance = double.infinity,
   });
 
+  /// How far a rock reaches along the track from its middle.
+  static const double halfDepth = 0.55;
+
   final double halfWidth;
+  final double height;
 
   /// The height the runner's feet must clear.
   final double clearance;
@@ -90,9 +97,15 @@ class SundownRun {
   double bestDistance = 0;
   bool newBest = false;
 
-  /// How far the crash has thrown the runner back. It is kept apart from
-  /// [distance] so the final score holds still.
-  double knockback = 0;
+  double _beat = 0, _tuck = 0, _tuckSpeed = 0;
+
+  /// The runner's body once it has crashed.
+  Ragdoll? body;
+
+  /// How far the fall has carried the runner on, or back when below zero. It is
+  /// kept apart from [distance] so the final score holds still.
+  double carry = 0;
+  double _carrySpeed = 0;
 
   final List<Obstacle> obstacles = [];
   final List<Shard> track = [];
@@ -113,9 +126,26 @@ class SundownRun {
   double get difficulty =>
       ((speed - startSpeed) / (topSpeed - startSpeed)).clamp(0.0, 1.0);
 
-  /// The distance to draw. It fills in the part of a step that has not been
-  /// simulated yet, so motion stays smooth at any refresh rate.
-  double get viewDistance => distance + speed * _accumulator - knockback;
+  /// The distance of the run to draw. It fills in the part of a step that has
+  /// not been simulated yet, so motion stays smooth at any refresh rate.
+  double get reached => distance + speed * _accumulator;
+
+  /// Where the view follows the runner to, which goes on through a fall.
+  double get viewDistance => reached + carry + _carrySpeed * _accumulator;
+
+  /// The pose of the running legs and arms.
+  Stride get stride => Stride(
+    _beat + _cadence * _accumulator,
+    tuck: _tuck,
+    running: phase != Phase.title,
+  );
+
+  /// The points of the fallen body, [distance] along the track, to draw.
+  List<Vector3> get fallen => body!.between(_accumulator / timeStep);
+
+  /// How fast the legs go, in radians a second. They hang in a jump.
+  double get _cadence =>
+      phase == Phase.playing ? (7 + speed * 0.42) * (1 - 0.7 * _tuck) : 0;
 
   /// Begins a run from any phase. Without a [seed], the title starts on the
   /// track it is showing and a retry gets a fresh one. [from] skips ahead to a
@@ -160,12 +190,10 @@ class SundownRun {
   void step(double dt) {
     if (phase == Phase.title) return;
     time += dt;
+    if (phase == Phase.over) return _fall(dt);
     _moveSideways(dt);
     _moveUp(dt);
-    if (phase == Phase.over) {
-      knockback += (2.4 - knockback) * (1 - math.exp(-4 * dt));
-      return;
-    }
+    _swingLimbs(dt);
     speed = speedAt(time);
     distance += speed * dt;
     _collect();
@@ -183,10 +211,12 @@ class SundownRun {
 
   void _reset([double from = 0]) {
     _random = math.Random(seed);
-    time = distance = knockback = 0;
+    time = distance = carry = _carrySpeed = 0;
     x = sideSpeed = height = climb = 0;
     lane = shards = streak = longestStreak = 0;
     newBest = false;
+    body = null;
+    _beat = _tuck = _tuckSpeed = 0;
     _accumulator = _jumpWish = _windup = 0;
     for (; distance < from; time += timeStep) {
       distance += speedAt(time) * timeStep;
@@ -225,6 +255,15 @@ class SundownRun {
     if (height <= 0) height = climb = 0;
   }
 
+  // The legs draw up in a jump, on a spring like the one across the track.
+  void _swingLimbs(double dt) {
+    const stiffness = 30.0;
+    final offset = _tuck - (grounded ? 0 : 1);
+    _tuckSpeed -= stiffness * (stiffness * offset + 1.6 * _tuckSpeed) * dt;
+    _tuck += _tuckSpeed * dt;
+    _beat += _cadence * dt;
+  }
+
   void _collect() {
     for (final shard in track) {
       final at = shard.position;
@@ -248,12 +287,61 @@ class SundownRun {
       height < rock.kind.clearance;
 
   void _crash() {
+    _dropBody();
     phase = Phase.over;
     newBest = score > bestScore;
     bestScore = math.max(bestScore, score);
     bestDistance = math.max(bestDistance, distance);
-    speed = _jumpWish = _windup = 0;
-    climb = 4.6;
+    _carrySpeed = speed;
+    speed = height = climb = _jumpWish = _windup = 0;
+  }
+
+  // The body starts in the pose and at the speed of this very step. The view
+  // looks down -Z, so a rock ahead has a smaller z.
+  void _dropBody() {
+    final now = Stride(_beat, tuck: _tuck).joints();
+    final next = Stride(_beat + _cadence * timeStep, tuck: _tuck).joints();
+    final place = Vector3(x, height, 0);
+    // A low rock takes the feet and tosses the rest of the body on over it.
+    final trips = obstacles.firstWhere(_hits).kind == ObstacleKind.low;
+    final lift = trips ? math.max(climb, 3.2) : climb;
+    // Lanes change faster than a body could fly, so the fall keeps less of it.
+    final aside = sideSpeed.clamp(-5.0, 5.0);
+    Vector3 pace(int joint) => switch (joint ~/ 2 * 2) {
+      Ragdoll.foot when trips => Vector3(0, climb, 0.2 * speed),
+      Ragdoll.knee when trips => Vector3(aside, climb, -0.3 * speed),
+      _ => Vector3(aside, lift, -speed),
+    };
+    body = Ragdoll(
+      [for (final joint in now) joint + place],
+      [
+        for (var i = 0; i < now.length; i++)
+          (next[i] - now[i]) / timeStep + pace(i),
+      ],
+      rocks: [
+        for (final Obstacle(:kind, :x, :at) in obstacles)
+          if ((at - distance).abs() < 30)
+            (
+              x: x,
+              z: distance - at,
+              halfWidth: kind.halfWidth,
+              halfDepth: ObstacleKind.halfDepth,
+              height: kind.height,
+            ),
+      ],
+    );
+  }
+
+  // The view keeps the speed of the run and eases to a stop by the body.
+  void _fall(double dt) {
+    const stiffness = 20.0;
+    final body = this.body!..step(dt);
+    final middle = body.middle;
+    sideSpeed -= stiffness * (stiffness * (x - middle.x) + 2 * sideSpeed) * dt;
+    x += sideSpeed * dt;
+    _carrySpeed -=
+        stiffness * (stiffness * (carry + middle.z) + 2 * _carrySpeed) * dt;
+    carry += _carrySpeed * dt;
   }
 
   void _recycle() {

@@ -436,7 +436,7 @@ class Shell {
     final t = _phaseTime, before = _ticketTime;
     if (over) _ticketTime += dt;
     // The drums wind back when a new run starts from an old distance.
-    final there = math.max(0.0, _run.viewDistance + _run.knockback);
+    final there = _run.reached;
     if ((there - _odometer).abs() > 5) _rewind += _odometer - there;
     _odometer = there;
     _rewind = damp(_rewind, 0, 0.09, dt);
