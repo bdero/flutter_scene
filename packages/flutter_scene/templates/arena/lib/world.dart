@@ -8,6 +8,8 @@ import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'game.dart';
+import 'lettering.dart';
+import 'runes.dart';
 
 /// Every surface color in the game. One warm light and cool stone.
 abstract final class Palette {
@@ -19,6 +21,8 @@ abstract final class Palette {
   static const bark = Color(0xFF3B4152);
   static const cloak = Color(0xFF5C6A86);
   static const scarf = Color(0xFFB04A20);
+  static const gold = Color(0xFFD9A441);
+  static const garnet = Color(0xFF7A1020);
   static const shade = Color(0xFF1C2136);
   static const amber = Color(0xFFFF9F42);
   static const moon = Color(0xFF8FB4FF);
@@ -74,7 +78,7 @@ class Ink {
   final Rgba numeral;
   final Rgba paper;
 
-  static const groove = Rgba(0.015, 0.025, 0.07, 0.55);
+  static const groove = Rgba(0.015, 0.025, 0.07, 0.72);
   static const shadow = Rgba(0.01, 0.015, 0.05, 0.85);
 }
 
@@ -154,7 +158,9 @@ class World {
   static final Vector3 _hook = Vector3(0.4, 2.12, 0.46);
 
   late QualityLook _look = QualityLook(scene.renderQuality.effectiveTier);
-  final List<_Rune> _runes = [];
+  final List<_Rune> _runes = [
+    for (var i = 0; i < futhorc.length; i++) _Rune(i),
+  ];
 
   final Node _camera = Node(name: 'Camera');
   final Node _keeper = Node(name: 'Keeper');
@@ -182,6 +188,7 @@ class World {
   final List<_Spark> _sparks = List.generate(200, (_) => _Spark());
   final List<_Mark> _marks = [];
   final Expando<_ShadeLook> _shadeLooks = Expando();
+  final Expando<_EmberLook> _emberLooks = Expando();
   final math.Random _random = math.Random();
   final TimelineComponent _show = TimelineComponent();
 
@@ -224,12 +231,31 @@ class World {
   final Spring _bank = Spring.withResponse(response: 0.4, dampingRatio: 0.5);
   final Spring _nod = Spring.withResponse(response: 0.45, dampingRatio: 0.35);
   final Spring _filled = Spring.withResponse(response: 0.35, dampingRatio: 0.5);
-  final CameraShake _shake = CameraShake(
+  // How the lantern swells as it swallows an ember.
+  final Spring _gulp = Spring.withResponse(response: 0.34, dampingRatio: 0.3);
+
+  // Three ways the ground can move. A hurt rattles every way at once, a heavy
+  // thing falling knocks it down, and what is old and great heaves it slowly.
+  final CameraShake _rattle = CameraShake(
     decayRate: 1.6,
-    frequency: 14,
-    maxTranslation: Vector3(0.4, 0.4, 0.2),
-    maxRotation: Vector3(0.012, 0.012, 0.018),
+    frequency: 13,
+    maxTranslation: Vector3(0.8, 0.8, 0.3),
+    maxRotation: Vector3(0.012, 0.012, 0.03),
   );
+  final CameraShake _knock = CameraShake(
+    decayRate: 2.2,
+    frequency: 15,
+    maxTranslation: Vector3(0.08, 0.9, 0.2),
+    maxRotation: Vector3(0.012, 0.002, 0.004),
+  );
+  final CameraShake _heave = CameraShake(
+    decayRate: 0.5,
+    frequency: 1.9,
+    maxTranslation: Vector3(0.9, 0.55, 0.8),
+    maxRotation: Vector3(0.006, 0.008, 0.045),
+  );
+  // A heave gathers before it is felt.
+  double _heaveComing = 0;
   final Wiggle _flicker = Wiggle(seed: 4, frequency: 7, amplitude: 0.09);
   final Wiggle _draftX = Wiggle(seed: 5, frequency: 0.5, amplitude: 0.13);
   final Wiggle _draftZ = Wiggle(seed: 6, frequency: 0.4, amplitude: 0.1);
@@ -256,17 +282,24 @@ class World {
   double _ringAge = 10;
   double _ringSize = 5;
   double _closeAge = 10;
+  double _closeSize = 0.5;
   double _hud = 0;
+
+  /// How hot a run of embers has the lantern burning, from 0 to 1.
+  double _heat = 0;
+
+  /// How many shades fell in the last moment, a great one counting for more.
+  double _felled = 0;
   int _nextSpark = 0;
-  Timeline _growth = Timeline();
   late final DrawList2DComponent _engraving;
 
   /// The layer over the view, taken off the scene while nothing shows in it.
   late final Node glass;
 
   double _sweep = 0;
-  double _run = 0;
-  int _runFrom = 0;
+
+  /// The letters the lantern is waking now.
+  final List<Waking> wakings = [];
 
   Future<void> load() async {
     await Scene.preload(canvas: true);
@@ -610,6 +643,28 @@ class World {
         casts: false,
       );
     }
+    // A disc brooch at the throat, gold around a garnet.
+    final pin = Matrix4.translationValues(-0.1, 0.66 - neck, 0.29)
+      ..rotateY(-0.3)
+      ..rotateX(math.pi / 2 - 0.35);
+    for (final (size, height, color) in const [
+      (0.085, 0.03, Palette.gold),
+      (0.045, 0.05, Palette.garnet),
+    ]) {
+      final disc = CylinderGeometry(
+        bottomRadius: size,
+        topRadius: size * 0.86,
+        height: height,
+        radialSegments: 16,
+      );
+      final metal = _matte(color)
+        ..metallicFactor = 0.6
+        ..roughnessFactor = 0.3;
+      final node = Node(mesh: Mesh(disc, metal), localTransform: pin)
+        ..shadowCastingMode = ShadowCastingMode.off;
+      _litOnly.add(node);
+      _head.add(node);
+    }
     for (final node in [_robe, _head]) {
       node.position = Vector3(0, neck, 0);
     }
@@ -671,10 +726,6 @@ class World {
   // Every drawing here is the engine's own 2D. Most of it lies on the stone
   // or stands in the scene, so 3D hides it and it glows with everything else.
   void _buildDrawings() {
-    final random = math.Random(3);
-    for (var i = 0; i < _Rune.count; i++) {
-      _runes.add(_Rune(i, random));
-    }
     Node layer(
       String name,
       void Function(DrawList2D list) draw, {
@@ -741,16 +792,16 @@ class World {
         _begin();
       case GameEvent.waveBegan:
         _waveAge = 0;
+        _shake(heave: math.min(0.75, 0.42 + 0.05 * game.wave));
       case GameEvent.banished:
         final big = game.shades.any(
           (shade) => shade.big && shade.fading && shade.position == at,
         );
         _marks.add(_Mark(at.x, at.y, big, _random.nextDouble() * 6));
         _burst(at.x, at.y, big ? 16 : 6, big ? 3.6 : 2.4);
+        _fell(big);
       case GameEvent.collected:
-        _filled.target += 1;
-        _flare = math.max(_flare, 0.16);
-        _nod.impulse(1.2);
+        _take(at);
       case GameEvent.grew:
         _grow();
       case GameEvent.flameLost:
@@ -764,8 +815,7 @@ class World {
   void _begin() {
     // A new run starts from a clean stone.
     _filled.snap(0);
-    _show.remove(_growth);
-    _run = 0;
+    wakings.clear();
     _marks.clear();
     for (final rune in _runes) {
       rune.glow = 0;
@@ -805,41 +855,100 @@ class World {
     }
   }
 
-  void _grow() {
-    final level = game.growths;
-    _flare = 0.9;
+  // An ember lands in the lantern. Each one of a run lands harder than the last
+  // and leaves the lantern burning hotter.
+  void _take(Vector2 from) {
+    final heat = math.min(1.0, game.chain / 8);
+    _filled.target += 1;
     _closeAge = 0;
-    _filled.snap(0);
-    _ring(game.lightReach);
-    final first = (level * 5) % _Rune.count;
-    // Light runs once around the engraving from the newest mark, which then
-    // stays lit as a record.
-    _show.play(
-      _growth = Timeline()
-        ..tween(
-          duration: calm ? 0.8 : 1.7,
-          ease: Ease.inOutCubic,
-          onUpdate: (t) {
-            _run = t;
-            _runFrom = first;
-            final reached = (t * _Rune.count).floor();
-            for (var i = 0; i <= reached && i < _Rune.count; i++) {
-              final rune = _runes[(first + i) % _Rune.count];
-              if (i > reached - 3) rune.glow = 1.5;
-            }
-          },
-        )
-        ..then(() => _run = 0),
+    _closeSize = 0.22 + 0.3 * heat;
+    _flare = math.max(_flare, 0.3 + 0.45 * heat);
+    _gulp.impulse(5 + 5 * heat);
+    _nod.impulse(1.6 + heat);
+    _burst(
+      _lanternAt.x,
+      _lanternAt.z,
+      (3 + 5 * heat).round(),
+      0.9 + 0.5 * heat,
+      height: _lanternAt.y,
     );
+    if (calm) return;
+    final way = (game.keeper.position - from)..normalize();
+    _swing.impulse(way * (1.3 + heat));
+    _zoom.impulse(-0.05 - 0.07 * heat);
+  }
+
+  // Five embers are a letter. It is told at the keeper's feet and sent to its
+  // stone, and light runs once around the row from there.
+  void _grow() {
+    _flare = 1.1;
+    _closeAge = 0;
+    _closeSize = 1.1;
+    _filled.snap(0);
+    _gulp.impulse(13);
+    _ring(game.lightReach);
+    wakings.add(
+      Waking(
+        game.growths,
+        game.lastGrowth,
+        _lanternAt.clone(),
+        calm ? 0.8 : 1.7,
+      ),
+    );
+    _shake(knock: 0.5);
+    if (calm) return;
+    _hitStop = 0.06;
+    _zoom.impulse(0.28);
+  }
+
+  void _updateWakings(double dt) {
+    for (final waking in wakings) {
+      final flying = waking.flight < 1;
+      waking.age += dt;
+      if (!flying) continue;
+      if (waking.flight < 1) {
+        final at = waking.at;
+        if (dt > 0) _spark(at.x, at.y, at.z, 0.35, 0.3);
+        continue;
+      }
+      final stone = _runes[waking.index];
+      _burst(stone.middle.x, stone.middle.y, 9, 2.2);
+      _shake(knock: 0.42, heave: 0.5);
+    }
+    wakings.removeWhere((waking) => waking.age > Waking.life);
+    for (final waking in wakings) {
+      final reached = (waking.run * futhorc.length).floor();
+      if (waking.flight < 1 || waking.run >= 1) continue;
+      for (var i = math.max(0, reached - 2); i <= reached; i++) {
+        _runes[(waking.index + i) % futhorc.length].glow = 1.5;
+      }
+    }
+  }
+
+  // One shade more or less is nothing. A great one is felt, and so are many
+  // that fall together.
+  void _fell(bool great) {
+    _felled += great ? 2 : 1;
+    if (great) _shake(knock: 0.62);
+    if (_felled < 5) return;
+    _felled = 0;
+    _shake(knock: 0.5, rattle: 0.2);
+  }
+
+  void _shake({double rattle = 0, double knock = 0, double heave = 0}) {
+    if (calm) return;
+    _rattle.addTrauma(rattle);
+    _knock.addTrauma(knock);
+    _heaveComing = math.max(_heaveComing, heave);
   }
 
   void _hit(Vector2 at, double force) {
     _flare = 1.4 * force;
     _ring(5);
     _burst(at.x, at.y, (18 * force).round(), 4.6);
+    _shake(rattle: 0.55 * force);
     if (calm) return;
     _hitStop = 0.09 * force;
-    _shake.addTrauma(0.55 * force);
     _focus.impulse(Vector3(0, -5 * force, 0));
     _swing.impulse(Vector2(4 * force, -5 * force));
     if (!_look.shockwave) return;
@@ -871,13 +980,18 @@ class World {
             _life = (1 - Ease.inQuad(t)) * (t < 0.12 ? 1 : flutter);
           },
         )
+        // The dark comes down like a door.
+        ..at(1.2, () => _shake(knock: 0.8, heave: 0.7))
         ..stagger(
-          game.isNewBest ? _Rune.count : 0,
+          game.isNewBest ? futhorc.length : 0,
           0.035,
           (i, t) => _runes[i].glow = math.max(_runes[i].glow, 1.6 * t),
           start: 2.9,
           duration: 0.3,
-        ),
+        )
+        ..at(2.9, () {
+          if (game.isNewBest) _shake(heave: 0.8);
+        }),
     );
   }
 
@@ -886,10 +1000,17 @@ class World {
     _ringSize = size;
   }
 
-  void _burst(double x, double y, int count, double force) {
+  void _burst(
+    double x,
+    double y,
+    int count,
+    double force, {
+    double height = 0.65,
+  }) {
     for (var i = 0; i < count * _look.sparks; i++) {
       final push = force * (0.35 + _random.nextDouble());
-      _spark(x, 0.4 + _random.nextDouble() * 0.5, y, push, 1.2 + push * 0.5);
+      final from = height + (_random.nextDouble() - 0.5) * 0.5;
+      _spark(x, from, y, push, 1.2 + push * 0.5);
     }
   }
 
@@ -1026,7 +1147,13 @@ class World {
     // A richer tier eases in here rather than popping.
     _bloom = damp(_bloom, _look.bloom, 0.4, dt);
     _hazeNow = damp(_hazeNow, _look.haze, 0.4, dt);
-    final alive = _life * (1 + _flicker.update(dt)) * (1 + _flare * 0.6);
+    _gulp.update(dt);
+    _heat = damp(_heat, math.min(1, game.chain / 8), 0.14, dt);
+    final alive =
+        _life *
+        (1 + _flicker.update(dt)) *
+        (1 + _flare * 0.6) *
+        (1 + 0.3 * _heat);
     final grown = math.pow(_reach / _startReach, 1.3);
     _light
       ..range = _reach * 2.8
@@ -1044,7 +1171,11 @@ class World {
       ..intensity = _bloom;
     _halo.position = _lanternAt;
     if (_life > 0.03) {
-      final size = 0.12 * _life * (1 + _flare * 0.35);
+      final size =
+          0.12 *
+          _life *
+          (1 + _flare * 0.35 + 0.4 * _heat) *
+          math.max(0.5, 1 + _gulp.value);
       _glows.add(Glow.lantern)
         ..translateByVector3(_lanternAt)
         ..scaleByDouble(size, size * 1.25, size, 1);
@@ -1106,6 +1237,8 @@ class World {
     _closeAge += dt;
     _waveAge += dt;
     _filled.update(dt);
+    _felled = math.max(0, _felled - 6 * dt);
+    _updateWakings(dt);
     final playing = game.phase == Phase.playing;
     _hud = damp(_hud, playing ? 1 : 0, 0.12, dt);
     for (final mark in _marks) {
@@ -1114,9 +1247,11 @@ class World {
     _marks.removeWhere((mark) => mark.age > mark.life);
     // The grooves drink the light as it passes and give it back slowly.
     for (final (i, rune) in _runes.indexed) {
-      // One mark stays lit for each growth, spread around the circle.
-      final turn = i * 17 % _Rune.count;
-      rune.kept = playing && turn > 0 && turn <= game.growths ? 1 : 0;
+      // A letter stays lit for each growth, from when its light has landed.
+      final landed = !wakings.any(
+        (waking) => waking.index == i && waking.flight < 1,
+      );
+      rune.kept = playing && landed && rune.order < game.growths ? 1 : 0;
       final away = rune.middle.distanceTo(Vector2(_lanternAt.x, _lanternAt.z));
       final lit = 0.85 * smoothstep(2.7, 0.9, away) * _life;
       final rest = 0.5 * rune.kept * _life;
@@ -1189,7 +1324,10 @@ class World {
   }
 
   void _placeEmbers(double blend) {
+    final keeper = game.keeper;
+    final (kx, kz) = (keeper.xAt(blend), keeper.yAt(blend));
     for (final ember in game.embers) {
+      final look = _emberLooks[ember] ??= _EmberLook();
       final age = ember.age;
       // Out in a hop, one smaller bounce, then it hovers.
       final hop = switch (age) {
@@ -1198,12 +1336,50 @@ class World {
         _ => 0.11 * Ease.smooth((age - 0.68) / 0.5),
       };
       final bob = math.sin(_clock * 3 + ember.position.x * 5);
-      final left = saturate((Game.emberLifetime - age) / 4);
-      final size = 0.085 * Ease.outBack(age / 0.3) * left * _life;
+      final (x, z) = (ember.xAt(blend), ember.yAt(blend));
+      // Caught, it swells as it draws back, then leaves the floor for the
+      // lantern and is there when it is taken.
+      final caught = ember.sinceCaught ?? 0;
+      final held = caught == 0 ? 0.0 : saturate(caught / ember.wait);
+      final ready = math.sin(math.pi * 0.5 * Ease.smooth(held));
+      final (dx, dz) = (x - kx, z - kz);
+      final near = 1 - (math.sqrt(dx * dx + dz * dz) - 0.45) / 1.4;
+      final drawn = Ease.inQuad(near) * Ease.smooth(caught / 0.24);
+      final at = Vector3(
+        x,
+        0.13 + hop + 0.04 * bob * saturate(age - 0.7) + 0.16 * ready,
+        z,
+      )..addScaled(_lanternAt - Vector3(x, 0.3, z), drawn);
+      look.face(at);
+      // It sheds a spark now and then on the way.
+      if (_step > 0 && drawn > 0.1 && _random.nextDouble() < 0.4) {
+        _spark(at.x, at.y, at.z, 0.3, 0.2);
+      }
+      final left = caught > 0 ? 1.0 : saturate((Game.emberLifetime - age) / 4);
+      final size =
+          0.085 * Ease.outBack(age / 0.3) * left * _life * (1 + 0.4 * ready);
       if (size < 0.004) continue;
-      final height = 0.13 + hop + 0.04 * bob * saturate(age - 0.7);
-      _glows.add(Glow.ember, 1 + 0.25 * bob)
-        ..translateByDouble(ember.xAt(blend), height, ember.yAt(blend), 1)
+      // Speed draws it out into a streak.
+      final long = 1 + 0.16 * ember.velocity.length * Ease.smooth(caught / 0.3);
+      final thin = 1 / math.sqrt(long);
+      final glow = Glow.ember * (1 - drawn) + Glow.lantern * drawn;
+      _glows.add(glow, 1 + 0.25 * bob + 0.9 * ready)
+        ..translateByVector3(at)
+        ..rotateY(look.yaw)
+        ..rotateX(look.pitch)
+        ..scaleByDouble(size * thin, size * thin, size * long, 1);
+    }
+    for (final waking in wakings) {
+      if (waking.flight >= 1) continue;
+      final end = _runes[waking.index].middle;
+      final t = Ease.inQuad(waking.flight);
+      waking.at
+        ..setFrom(waking.from)
+        ..addScaled(Vector3(end.x, 0.2, end.y) - waking.from, t)
+        ..y += 1.5 * math.sin(math.pi * t);
+      final size = 0.13 * Ease.outBack(waking.flight / 0.25);
+      _glows.add(Glow.lantern)
+        ..translateByVector3(waking.at)
         ..scaleByDouble(size, size, size, 1);
     }
   }
@@ -1301,6 +1477,10 @@ class World {
     final focus = _focus.update(dt);
     if (_look.frugal) _comeToRest();
 
+    final coming = math.min(_heaveComing, dt * 2.4);
+    _heaveComing -= coming;
+    _heave.addTrauma(coming);
+
     // Far enough for the height on a wide screen, and for the pool of light
     // to fit the width on a tall one.
     final aspect = view.width / math.max(1, view.height);
@@ -1313,7 +1493,10 @@ class World {
         focus +
         Vector3(0, math.sin(angle) * distance, math.cos(angle) * distance);
     _camera.localTransform =
-        Node.lookAtTransform(eye, focus) * _shake.update(dt).toMatrix4();
+        Node.lookAtTransform(eye, focus) *
+        _heave.update(dt).toMatrix4() *
+        _knock.update(dt).toMatrix4() *
+        _rattle.update(dt).toMatrix4();
     scene.fog
       ..start = distance + 3
       ..end = distance + remap(_hazeNow, 0, 1, 60, 24);
@@ -1348,31 +1531,64 @@ class World {
     );
   }
 
-  // Strokes cut into the stone, drawn again only for another look.
+  // Strokes cut into the stone, drawn again only for another look. Every one
+  // of them stops short of a joint.
   void _drawEngraving(DrawList2D list) {
     list.scale(100);
+    final (letters, lines) = (CanvasPath(), CanvasPath());
     for (final rune in _runes) {
-      list.drawCanvasPath(rune.mark, Ink.groove, strokeWidth: 0.055);
+      rune
+        ..carve(letters)
+        ..rule(lines);
     }
-    for (final (radius, width) in const [
-      (_Rune.inner, 0.05),
-      (_Rune.outer, 0.05),
-      (0.82, 0.04),
-      (2.12, 0.05),
-      (2.2, 0.02),
-    ]) {
-      _hoop(list, Vector2.zero(), radius, Ink.groove, width);
+    for (var i = 0; i < _Hours.count; i++) {
+      for (final radius in const [_Hours.lower, _Hours.upper]) {
+        final from = _Hours.start(i) + RuneRing.inset(radius);
+        _curve(lines, radius, from, _Hours.sector - 2 * RuneRing.inset(radius));
+      }
+      for (var k = 1; k < 6; k++) {
+        final angle = _Hours.start(i) + _Hours.sector * k / 6;
+        final from = _Hours.upper - (k == 3 ? 0.34 : 0.16);
+        lines
+          ..moveTo(math.cos(angle) * from, math.sin(angle) * from)
+          ..lineTo(
+            math.cos(angle) * _Hours.upper,
+            math.sin(angle) * _Hours.upper,
+          );
+      }
     }
-    final ticks = CanvasPath();
-    for (var i = 0; i < 48; i++) {
-      final angle = i * math.pi / 24;
-      final from = i % 4 == 0 ? 1.8 : 1.98;
-      ticks
-        ..moveTo(math.cos(angle) * from, math.sin(angle) * from)
-        ..lineTo(math.cos(angle) * 2.1, math.sin(angle) * 2.1);
-    }
-    list.drawCanvasPath(ticks, Ink.groove, strokeWidth: 0.03);
+    list
+      ..drawCanvasPath(letters, Ink.groove, strokeWidth: 0.07)
+      ..drawCanvasPath(lines, Ink.groove, strokeWidth: 0.036)
+      ..drawCanvasPath(
+        wreath(0.74, 0.13, waves: 8),
+        Ink.groove,
+        strokeWidth: 0.038,
+      )
+      ..drawCanvasPath(_boss, Ink.groove, strokeWidth: 0.034);
   }
+
+  // The cross of a brooch on the middle stone, its four arms splayed.
+  static final CanvasPath _boss = () {
+    final path = CanvasPath()..addCircle(0, 0, 0.1);
+    for (var i = 0; i < 4; i++) {
+      Vector2 at(double out, double aside) {
+        final angle = i * math.pi / 2 + aside;
+        return Vector2(math.cos(angle) * out, math.sin(angle) * out);
+      }
+
+      final (a, b) = (at(0.17, -0.3), at(0.48, -0.5));
+      final (c, d) = (at(0.48, 0.5), at(0.17, 0.3));
+      final (p, q) = (at(0.32, -0.22), at(0.32, 0.22));
+      path
+        ..moveTo(a.x, a.y)
+        ..quadraticBezierTo(p.x, p.y, b.x, b.y)
+        ..lineTo(c.x, c.y)
+        ..quadraticBezierTo(q.x, q.y, d.x, d.y)
+        ..close();
+    }
+    return path;
+  }();
 
   // The woodcut's shadows, wedges of ink cast straight from the lantern. They
   // cost one shape each, where the other looks render six maps of the scene.
@@ -1486,21 +1702,8 @@ class World {
         ..drawCanvasPath(rune.mark, ink, strokeWidth: cut)
         ..drawCanvasPath(rune.rules, ink, strokeWidth: cut);
     }
-    if (_run > 0 && _run < 1) {
-      // The head of the light running around both rules, trailing off.
-      final head = (_runFrom + _run * _Rune.count) * _Rune.sector;
-      for (var i = 0; i < 5; i++) {
-        for (final radius in const [_Rune.inner, _Rune.outer]) {
-          _arc(
-            list,
-            radius,
-            head - 0.16 * (i + 1),
-            0.17,
-            0.09 - 0.014 * i,
-            _look.ink.hot.withAlpha(1 - i * 0.18),
-          );
-        }
-      }
+    for (final waking in wakings) {
+      _drawRun(list, waking);
     }
     _drawWave(list);
     for (final mark in _marks) {
@@ -1509,6 +1712,30 @@ class World {
     _drawRing(list, x, y);
     if (_hud > 0.02) _drawProgress(list, x, y);
     drawOnFloor?.call(list);
+  }
+
+  // The light that runs around the row, filling the rules of one stone after
+  // another and trailing off behind.
+  void _drawRun(DrawList2D list, Waking waking) {
+    final run = waking.run;
+    if (run <= 0 || run >= 1) return;
+    final head = run * futhorc.length;
+    for (var back = 0; back < 6; back++) {
+      final stone = head.floor() - back;
+      if (stone < 0) break;
+      final lead = head - stone;
+      final fade = (1 - lead / 6) * smoothstep(1, 0.9, run);
+      final rules = CanvasPath();
+      _runes[(waking.index + stone) % futhorc.length].rule(
+        rules,
+        share: saturate(lead),
+      );
+      list.drawCanvasPath(
+        rules,
+        _look.ink.hot.withAlpha(fade),
+        strokeWidth: 0.03 + 0.06 * fade,
+      );
+    }
   }
 
   void _arc(
@@ -1608,13 +1835,21 @@ class World {
     );
   }
 
-  // Five arcs around the keeper's feet, one an ember.
+  // Five arcs around the keeper's feet, one an ember. A run of them burns
+  // hotter and wider.
   void _drawProgress(DrawList2D list, double x, double y) {
     list
       ..save()
       ..translate(x, y);
     const count = Game.embersPerGrowth;
     const sector = math.pi * 2 / count;
+    final (lit, hot) = (_look.ink.lit, _look.ink.hot);
+    final ink = Rgba(
+      lit.r + (hot.r - lit.r) * _heat,
+      lit.g + (hot.g - lit.g) * _heat,
+      lit.b + (hot.b - lit.b) * _heat,
+      _hud,
+    );
     for (var i = 0; i < count; i++) {
       final from = i * sector - math.pi / 2 + 0.09;
       final full = saturate(_filled.value - i);
@@ -1629,24 +1864,18 @@ class World {
       if (full < 0.02) continue;
       // The spring's overshoot swells the newest arc.
       final swell = 1 + 0.8 * math.max(0, _filled.value - i - 1);
-      final width = 0.05 * (i + 1 > _filled.value - 1 ? swell : 1);
-      _arc(
-        list,
-        0.78,
-        from,
-        (sector - 0.18) * full,
-        width,
-        _look.ink.lit.withAlpha(_hud),
-      );
+      final width =
+          (0.05 + 0.03 * _heat) * (i + 1 > _filled.value - 1 ? swell : 1);
+      _arc(list, 0.78, from, (sector - 0.18) * full, width, ink);
     }
     final flare = Ease.outCubic(_closeAge / 0.5);
     if (flare < 1) {
       _hoop(
         list,
         Vector2.zero(),
-        0.78 + 0.5 * flare,
+        0.78 + _closeSize * flare,
         _look.ink.hot.withAlpha(1 - flare),
-        0.12 * (1 - flare),
+        (0.06 + 0.06 * _closeSize) * (1 - flare),
       );
     }
     list.restore();
@@ -1713,49 +1942,81 @@ class World {
   }
 }
 
-/// One mark of the great circle, with its share of the two rules around it.
+/// One letter of the great ring, with the two rules of its stone.
 class _Rune {
-  _Rune(int index, math.Random random) {
-    final center = (index + 0.5) * sector;
-    // Strokes run between points on a small grid, so every mark looks like it
-    // belongs to one alphabet.
-    void to(int column, int row, {bool lift = false}) {
-      final angle = center + (column - 1) * 0.055;
-      final radius = 5.64 + row * 0.22;
-      final (x, y) = (math.cos(angle) * radius, math.sin(angle) * radius);
-      lift ? mark.moveTo(x, y) : mark.lineTo(x, y);
-    }
-
-    final stem = random.nextInt(3);
-    to(stem, 0, lift: true);
-    to(stem, 3);
-    for (var i = 0; i < 2 + random.nextInt(2); i++) {
-      final row = random.nextInt(4);
-      to(stem, row, lift: true);
-      to((stem + 1 + random.nextInt(2)) % 3, random.nextInt(4));
-    }
-    for (final radius in const [inner, outer]) {
-      rules.addArc(
-        Rect2D.fromLTRB(-radius, -radius, radius, radius),
-        center - sector / 2,
-        sector,
-      );
-    }
-    middle = Vector2(math.cos(center) * 6, math.sin(center) * 6);
+  _Rune(this.index) {
+    carve(mark);
+    rule(rules);
+    final center = RuneRing.center(index);
+    const radius = (RuneRing.lower + RuneRing.upper) / 2;
+    middle = Vector2(math.cos(center) * radius, math.sin(center) * radius);
   }
 
-  static const int count = 28;
-  static const double sector = math.pi * 2 / count;
-  static const double inner = 5.46;
-  static const double outer = 6.48;
-
+  final int index;
   final CanvasPath mark = CanvasPath();
   final CanvasPath rules = CanvasPath();
   late final Vector2 middle;
+
+  /// How many growths come before the one that wakes it.
+  late final int order = wakingOrder.indexOf(index);
   double glow = 0;
 
-  /// 1 once a growth has claimed it, for the rest of the run.
+  /// 1 once a growth has woken it, for the rest of the run.
   double kept = 0;
+
+  void carve(CanvasPath path) {
+    for (final stroke in futhorc[index].strokes) {
+      for (final (i, (x, y)) in stroke.indexed) {
+        final (px, py) = RuneRing.place(index, x, y);
+        i == 0 ? path.moveTo(px, py) : path.lineTo(px, py);
+      }
+    }
+  }
+
+  /// The first [share] of both rules.
+  void rule(CanvasPath path, {double share = 1}) {
+    for (final radius in const [RuneRing.lower, RuneRing.upper]) {
+      final inset = RuneRing.inset(radius);
+      final sweep = (RuneRing.sector - 2 * inset) * share;
+      _curve(path, radius, RuneRing.start(index) + inset, sweep);
+    }
+  }
+}
+
+/// The ring around the middle stone, cut like the face of a sundial with the
+/// day in eight.
+abstract final class _Hours {
+  static const int count = 8;
+  static const double sector = math.pi * 2 / count;
+  static const double inner = 1.05;
+  static const double outer = 2.3;
+  static const double lower = inner + 0.18;
+  static const double upper = outer - 0.18;
+  static double start(int index) => (index - 0.5) * sector;
+}
+
+void _curve(CanvasPath path, double radius, double from, double sweep) =>
+    path.addArc(Rect2D.fromLTRB(-radius, -radius, radius, radius), from, sweep);
+
+/// A letter on its way from the lantern to its stone, and the light that runs
+/// around the row once it is there.
+class Waking {
+  Waking(this.growth, this.brings, this.from, this.runTime)
+    : index = runeOf(growth);
+
+  static const double flightTime = 0.62;
+  static const double life = 2.8;
+
+  final int growth;
+  final Growth brings;
+  final int index;
+  final Vector3 from;
+  final double runTime;
+  late final Vector3 at = from.clone();
+  double age = 0;
+
+  double get flight => saturate(age / flightTime);
+  double get run => Ease.inOutCubic((age - flightTime) / runTime);
 }
 
 /// The ink a banished shade leaves on the stone.
@@ -1768,6 +2029,24 @@ class _Mark {
   final double turn;
   double age = 0;
   double get life => big ? 1.7 : 0.8;
+}
+
+/// Which way an ember is going as it is seen, which is not only along the
+/// floor.
+class _EmberLook {
+  Vector3? _was;
+  double yaw = 0;
+  double pitch = 0;
+
+  void face(Vector3 at) {
+    final way = at - (_was ?? at);
+    final (flat, long) = (math.sqrt(way.x * way.x + way.z * way.z), way.length);
+    if (_was != null && long < 1e-4) return;
+    _was = at;
+    if (long == 0) return;
+    yaw = math.atan2(way.x, way.z);
+    pitch = -math.atan2(way.y, flat);
+  }
 }
 
 class _ShadeLook {
@@ -1916,24 +2195,45 @@ class _Swarm {
 
 /// Rings of worn flagstones around a middle stone. Each sits at its own
 /// height, so no two faces share a plane and every edge catches the light.
+/// The rings with something cut in them are laid to fit it, and stand just
+/// under where it is drawn.
 ///
 /// The woodcut leaves out the worn edge and prints the joints dark.
 Geometry _flagstones(math.Random random, QualityLook look) {
-  final steps = math.max(2, look.detail ~/ 5);
   final worn = !look.woodcut;
-  const rings = [0.0, 1.05, 2.3, 3.5, 4.0, 5.3, 6.6, 7.1, 8.4, 9.7, 10.2, 11.6];
+  const rings = [
+    0.0,
+    _Hours.inner,
+    _Hours.outer,
+    3.5,
+    4.0,
+    RuneRing.inner,
+    RuneRing.outer, //
+    7.1, 8.4, 9.7, 10.2, 11.6,
+  ];
   final shape = GeometryBuilder(deduplicate: false);
   for (var ring = 0; ring + 1 < rings.length; ring++) {
     final (inner, outer) = (rings[ring], rings[ring + 1]);
     // The narrow rings are raised, darker courses that divide the floor.
     final course = outer - inner < 0.6;
     final length = math.pi * (inner + outer);
-    final count = ring == 0 ? 1 : (length / (course ? 1.7 : 1.45)).round();
-    final turn = random.nextDouble() * 6;
+    final free = random.nextDouble() * 6;
+    final (count, turn) = switch (inner) {
+      0.0 => (1, free),
+      _Hours.inner => (_Hours.count, _Hours.start(0)),
+      RuneRing.inner => (RuneRing.count, RuneRing.start(0)),
+      _ => ((length / (course ? 1.7 : 1.45)).round(), free),
+    };
+    final carved = inner <= _Hours.inner || inner == RuneRing.inner;
+    // A long stone needs more corners to follow its ring.
+    final steps = math.max(look.detail ~/ 5, 2 + 8 ~/ count * 2);
     for (var i = 0; i < count; i++) {
       // A few of the outermost stones are missing.
       if (ring > 8 && random.nextDouble() < 0.16) continue;
-      final height = (course ? 0.05 : -0.02) + random.nextDouble() * 0.05;
+      final rise = random.nextDouble();
+      final height = carved
+          ? 0.07 + rise * 0.02
+          : (course ? 0.05 : -0.02) + rise * 0.05;
       final color = worn
           ? (course ? Palette.darkStone : Palette.stone)
           : (course ? Print.course : Print.stone).$1;
@@ -1944,7 +2244,7 @@ Geometry _flagstones(math.Random random, QualityLook look) {
 
       // The outline walks the outer edge and comes back along the inner one.
       List<Vector3> outline(double inset, double y) {
-        final trim = 0.035 + inset;
+        final trim = RuneRing.joint + inset;
         Vector3 at(int step, double radius) {
           final edge = ring == 0 ? 0.0 : trim / radius;
           final span = math.pi * 2 / count - 2 * edge;
@@ -1970,7 +2270,7 @@ Geometry _flagstones(math.Random random, QualityLook look) {
       _loft(shape, [
         outline(0, -0.22),
         if (worn) outline(0, height - 0.045),
-        outline(worn ? 0.06 : 0, height),
+        outline(worn ? RuneRing.wear : 0, height),
       ], beforeTop: paint);
     }
   }

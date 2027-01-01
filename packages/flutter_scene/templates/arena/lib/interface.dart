@@ -9,6 +9,8 @@ import 'package:scene_text/scene_text.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'game.dart';
+import 'lettering.dart';
+import 'runes.dart';
 import 'shell.dart';
 import 'world.dart';
 
@@ -22,6 +24,7 @@ class Inks {
     required this.umber,
     required this.vellum,
     required this.vermilion,
+    required this.garnet,
     required this.gold,
     required this.amber,
     required this.shadeBlue,
@@ -35,6 +38,7 @@ class Inks {
     umber: Rgba(0.43, 0.3, 0.188),
     vellum: Rgba(0.922, 0.847, 0.682),
     vermilion: Rgba(0.788, 0.227, 0.126),
+    garnet: Rgba(0.4, 0.05, 0.085),
     gold: Rgba(0.867, 0.651, 0.251),
     amber: Rgba(1, 0.624, 0.259),
     shadeBlue: Rgba(0.56, 0.851, 0.949),
@@ -48,6 +52,7 @@ class Inks {
     umber: Rgba(0.48, 0.32, 0.19),
     vellum: Rgba(0.89, 0.737, 0.525),
     vermilion: Rgba(0.84, 0.3, 0.13),
+    garnet: Rgba(0.5, 0.09, 0.1),
     gold: Rgba(0.93, 0.68, 0.28),
     amber: Rgba(1, 0.6, 0.24),
     shadeBlue: Rgba(0.42, 0.82, 1),
@@ -62,6 +67,7 @@ class Inks {
     umber: blend(a.umber, b.umber, t),
     vellum: blend(a.vellum, b.vellum, t),
     vermilion: blend(a.vermilion, b.vermilion, t),
+    garnet: blend(a.garnet, b.garnet, t),
     gold: blend(a.gold, b.gold, t),
     amber: blend(a.amber, b.amber, t),
     shadeBlue: blend(a.shadeBlue, b.shadeBlue, t),
@@ -74,6 +80,7 @@ class Inks {
   final Rgba umber;
   final Rgba vellum;
   final Rgba vermilion;
+  final Rgba garnet;
   final Rgba gold;
   final Rgba amber;
   final Rgba shadeBlue;
@@ -110,6 +117,22 @@ String ordinal(int n) {
     3 => 'rd',
     _ => 'th',
   }}';
+}
+
+/// [n] in the numerals of the time.
+String roman(int n) {
+  const steps = [
+    (100, 'C'), (90, 'XC'), (50, 'L'), (40, 'XL'), (10, 'X'), (9, 'IX'), //
+    (5, 'V'), (4, 'IV'), (1, 'I'),
+  ];
+  final said = StringBuffer();
+  for (final (worth, letters) in steps) {
+    while (n >= worth) {
+      said.write(letters);
+      n -= worth;
+    }
+  }
+  return '$said';
 }
 
 /// A fixed random number from 0 to 1 for item [i].
@@ -198,76 +221,48 @@ extension on DrawList2D {
   );
 }
 
-/// A typeface as the book uses it.
+/// A hand the book is written in, the cut capitals or the running one.
 class Face {
-  const Face.black(this.weight) : family = 'Grenze Gotisch', italic = false;
-  const Face.italic() : family = 'IM Fell English', italic = true, weight = 400;
-  const Face.roman() : family = 'IM Fell English', italic = false, weight = 400;
+  const Face.cut([this.weight = 1]) : isCut = true;
+  const Face.running() : isCut = false, weight = 1;
 
-  final String family;
-  final bool italic;
-  final int weight;
+  final bool isCut;
+
+  /// How heavy the nib of the cut hand is.
+  final double weight;
 }
 
-/// Sets type from the book's fonts, a letter at a time so each can be moved
-/// and inked on its own.
+/// Sets lines in either hand, a letter at a time so each can be moved and
+/// inked on its own.
 class Compositor {
   final FontCollection _fonts = FontCollection();
   final Map<Object, TextLayout> _layouts = {};
-  final Map<Object, Trace> _traces = {};
 
   /// Whether words that hold still are kept as pixels, since cutting letters
   /// from their curves again is dear on a weak GPU.
   bool keeps = false;
 
   Future<void> load() async {
-    for (final (file, family) in const [
-      ('GrenzeGotisch', 'Grenze Gotisch'),
-      ('IMFellEnglish-Regular', 'IM Fell English'),
-      ('IMFellEnglish-Italic', 'IM Fell English'),
-    ]) {
-      final data = await rootBundle.load('assets/fonts/$file.ttf');
-      _fonts.add(
-        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-        family: family,
-      );
-    }
+    final data = await rootBundle.load('assets/fonts/IMFellEnglish-Italic.ttf');
+    _fonts.add(
+      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      family: 'IM Fell English',
+    );
   }
 
-  TextLayout set(String text, Face face, double size) {
+  /// How wide [text] stands.
+  double wide(String text, Face face, double size) =>
+      face.isCut ? Hand.width(text, size) : _set(text, size).width;
+
+  TextLayout _set(String text, double size) {
     // A resized window leaves old sizes behind.
     if (_layouts.length > 600) _layouts.clear();
-    return _layouts[(
-      text,
-      face.family,
-      face.italic,
-      face.weight,
-      size,
-    )] ??= TextLayout(_fonts, [
+    return _layouts[(text, size)] ??= TextLayout(_fonts, [
       StyledText(
         text,
-        TextRunStyle(
-          family: face.family,
-          italic: face.italic,
-          size: size,
-          weight: face.weight,
-          variations: face.italic || face.weight == 400
-              ? const {}
-              : {'wght': face.weight.toDouble()},
-        ),
+        TextRunStyle(family: 'IM Fell English', italic: true, size: size),
       ),
     ]);
-  }
-
-  /// The outlines of [text], its baseline on y 0 and its left edge on x 0.
-  Trace trace(String text, Face face, double size) {
-    if (_traces.length > 200) _traces.clear();
-    return _traces[(text, face.family, face.weight, size)] ??= () {
-      final layout = set(text, face, size);
-      return Trace(
-        CanvasPath()..addText(layout, y: -layout.lines.first.baseline),
-      );
-    }();
   }
 
   /// Writes [text] with its baseline on [y], [align] of its width left of [x].
@@ -289,11 +284,14 @@ class Compositor {
     if (shown <= 0.001 || text.isEmpty) return;
     final kept = keeps && still && shown >= 0.999;
     if (kept) list.saveLayer();
-    _write(list, text, x, y, face, size, ink, shown, align);
+    face.isCut
+        ? _cut(list, text, x, y, face, size, ink, shown, align)
+        : _write(list, text, x, y, size, ink, shown, align);
     if (kept) list.restore();
   }
 
-  void _write(
+  // Each letter is cut stroke by stroke as the line reaches it.
+  void _cut(
     DrawList2D list,
     String text,
     double x,
@@ -304,7 +302,32 @@ class Compositor {
     double shown,
     double align,
   ) {
-    final layout = set(text, face, size);
+    final (letters, wide) = Hand.set(text);
+    final k = size * Hand.rise;
+    for (final (letter, along) in letters) {
+      final cut = span(shown * 1.5 - along / math.max(1, wide), 0, 0.5);
+      if (cut <= 0.004) continue;
+      final at = x + (along - wide * align) * k;
+      list
+        ..save()
+        ..translate(at, y)
+        ..scale(k)
+        ..drawCanvasPath(letter.part(cut, weight: face.weight), ink(at, y))
+        ..restore();
+    }
+  }
+
+  void _write(
+    DrawList2D list,
+    String text,
+    double x,
+    double y,
+    double size,
+    Rgba Function(double x, double y) ink,
+    double shown,
+    double align,
+  ) {
+    final layout = _set(text, size);
     final baseline = layout.lines.first.baseline;
     final left = x - layout.width * align;
     if (shown >= 1 && layout.width < size * 2) {
@@ -321,7 +344,7 @@ class Compositor {
         // A soft front half the line wide travels along it.
         final wet = span(shown * 1.5 - across, 0, 0.5);
         if (wet <= 0.004) continue;
-        final letter = set(cut, face, size);
+        final letter = _set(cut, size);
         final at = left + run.positions[i * 2];
         final color = ink(at, y);
         final tone = color.withAlpha(color.a * wet);
@@ -341,8 +364,8 @@ class Compositor {
   }
 }
 
-/// A number cut in blackletter. A digit that changes has its strokes drawn
-/// back and the new ones cut in their place.
+/// A number cut by hand. A digit that changes has its strokes drawn back and
+/// the new ones cut in their place.
 class Tally {
   final List<_Digit> _digits = [];
 
@@ -376,19 +399,12 @@ class Tally {
 
   /// Draws the number centered on x 0 with its feet on y 0, [size] being the
   /// type's. [shown] cuts all of it at once.
-  void draw(
-    DrawList2D list,
-    Compositor type,
-    double size,
-    Rgba ink, {
-    double shown = 1,
-  }) {
-    const face = Face.black(800);
+  void draw(DrawList2D list, double size, Rgba ink, {double shown = 1}) {
     var total = 0.0;
     for (final digit in _digits) {
       digit.wide.target = digit.next.isEmpty
           ? 0
-          : type.set(digit.next, face, size).width / size;
+          : Hand.width(digit.next, 1) + 0.09;
       total += digit.wide.value * size;
     }
     var x = -total / 2;
@@ -401,7 +417,7 @@ class Tally {
         list
           ..save()
           ..translate(x, 0);
-        inscribe(list, type, text, face, size, ink, math.min(cut, shown));
+        inscribe(list, text, size, ink, math.min(cut, shown), weight: 1.1);
         list.restore();
       }
       x += digit.wide.value * size;
@@ -434,41 +450,27 @@ class _Digit {
   }
 }
 
-/// Cuts [text] with its left foot at the origin. The outline is drawn on, then
-/// the ink floods it and bleeds a hair past the line. A [solid] line thins away
-/// where another fades, which a cheap look over the view needs.
+/// Cuts [text] with its left foot at the origin, every letter at once.
 void inscribe(
   DrawList2D list,
-  Compositor type,
   String text,
-  Face face,
   double size,
   Rgba ink,
   double cut, {
-  bool solid = false,
+  double weight = 1,
 }) {
-  final line = span(cut, 0, 0.75);
-  final flood = span(cut, 0.4, 1);
-  if (flood > 0.004) {
-    final layout = type.set(text, face, size);
-    list.drawText(
-      layout,
-      y: -layout.lines.first.baseline,
-      color: ink.withAlpha(ink.a * flood),
-    );
+  if (cut <= 0.004) return;
+  list
+    ..save()
+    ..scale(size * Hand.rise);
+  for (final (letter, along) in Hand.set(text).$1) {
+    list
+      ..save()
+      ..translate(along, 0)
+      ..drawCanvasPath(letter.part(cut, weight: weight), ink)
+      ..restore();
   }
-  // Once flooded the line is under the ink, and is lifted away.
-  final edge = line * (1 - span(cut, 0.8, 1));
-  final width = size * 0.022 * (solid ? edge : 1);
-  // A line under a pixel wide is let through too, so a solid one stops there.
-  if (edge > 0.004 && (!solid || width > 1.05)) {
-    list.drawCanvasPath(
-      type.trace(text, face, size).part(line),
-      solid ? ink : ink.withAlpha(ink.a * edge),
-      strokeWidth: width,
-      cap: StrokeCap2D.round,
-    );
-  }
+  list.restore();
 }
 
 /// Something on the interface that can be chosen.
@@ -563,20 +565,23 @@ class Interface {
   final Tally _tally = Tally();
   final Tally _epitaph = Tally();
   final Spring _carved = Spring.withResponse(response: 0.34);
-  Vector2 _site = Vector2(0, -3.9);
+  Vector2 _site = Vector2(0, -3.5);
 
   // The floor tally's place on the glass, kept for when it lifts off.
   List<double> _floorPose = const [60, 0, 0, 45, 0, 0];
 
   final List<double> _eyes = List.filled(24, 0);
 
-  // The thumb's compass rose, or the ghost of one while it teaches.
-  final Spring _rose = Spring.withResponse(response: 0.38, dampingRatio: 0.55);
+  // The brooch under the thumb, or the ghost of one while it teaches.
+  final Spring _brooch = Spring.withResponse(
+    response: 0.38,
+    dampingRatio: 0.55,
+  );
   final Spring2 _needle = Spring2.withResponse(
     response: 0.16,
     dampingRatio: 0.6,
   );
-  final Vector2 _roseAt = Vector2.zero();
+  final Vector2 _broochAt = Vector2.zero();
   final Spring _lesson = Spring.withResponse(response: 0.5);
   double _lessonClock = 0;
   bool _taught = false;
@@ -891,16 +896,16 @@ class Interface {
   /// The player has begun to play, so there is nothing left to teach.
   void learned() => _taught = true;
 
-  /// Puts the compass rose under a thumb at [at].
+  /// Puts the brooch under a thumb at [at].
   void hold(Vector2 at, Vector2 push) {
-    _roseAt.setFrom(at);
+    _broochAt.setFrom(at);
     _needle.target.setFrom(push);
-    _rose.target = 1;
+    _brooch.target = 1;
   }
 
   void release() {
     _needle.target.setZero();
-    _rose.target = 0;
+    _brooch.target = 0;
   }
 
   // --- Every frame ---
@@ -954,7 +959,7 @@ class Interface {
         _play.value > 0.004 ||
         _play.target > 0 ||
         _lesson.value > 0.01 ||
-        _rose.value > 0.01 ||
+        _brooch.value > 0.01 ||
         _over.value > 0.004 ||
         _iris.value > 0.002 ||
         _page.value > 0.004 ||
@@ -1048,7 +1053,7 @@ class Interface {
       ..target = teaching ? 1 : 0
       ..update(dt);
     if (_lesson.value > 0.02) _lessonClock += dt;
-    _rose.update(dt);
+    _brooch.update(dt);
     _needle.update(dt);
     _updateEyes(dt);
   }
@@ -1057,7 +1062,7 @@ class Interface {
   // flagstones ahead of the keeper, and moves on only when another is well
   // nearer.
   static final List<Vector2> _sites = [
-    for (final (radius, count) in const [(3.9, 8), (7.9, 14)])
+    for (final (radius, count) in const [(3.5, 8), (8.1, 14)])
       for (var i = 0; i < count; i++)
         Vector2(
           math.cos(i * math.pi * 2 / count) * radius,
@@ -1198,7 +1203,7 @@ class Interface {
       text,
       0,
       0,
-      const Face.italic(),
+      const Face.running(),
       size.roundToDouble(),
       (dx, dy) => ink(x + dx * k, y + dy * k),
       shown: shown,
@@ -1213,7 +1218,7 @@ class Interface {
   void _drawGlass(DrawList2D list) {
     final title = saturate(_title.value);
     if (title > 0.004) {
-      _drawVine(list, title);
+      _drawCorners(list, title);
       _drawTitleFoot(list, title);
     }
     if (_play.value > 0.004 || _play.target > 0) {
@@ -1223,8 +1228,8 @@ class Interface {
     }
     _drawChapter(list);
     _drawLesson(list);
-    if (_rose.value > 0.01) {
-      _drawRose(list, _roseAt.x, _roseAt.y, _rose.value, _needle.value);
+    if (_brooch.value > 0.01) {
+      _drawBrooch(list, _broochAt.x, _broochAt.y, _brooch.value, _needle.value);
     }
     if (_over.value > 0.004) _drawOver(list, saturate(_over.value));
     if (_iris.value > 0.002) _drawIris(list);
@@ -1596,6 +1601,12 @@ class Interface {
   void _drawFloor(DrawList2D list) {
     _drawWaveNumeral(list);
     _drawTally(list);
+    final wakings = world.wakings;
+    for (final (i, waking) in wakings.indexed) {
+      // A new one hushes the one before it.
+      final next = i + 1 < wakings.length ? wakings[i + 1].age : 0.0;
+      _drawWaking(list, waking, 1 - span(next, 0, 0.3));
+    }
     _drawSteps(list);
   }
 
@@ -1609,16 +1620,16 @@ class Interface {
         (1 - span(age, 2.5, 3.5)) *
         span(_play.value, 0.3, 0.8);
     if (cut < 0.004) return;
-    const face = Face.black(900);
-    const size = 5.2;
-    final text = '$_chapter';
+    final text = roman(_chapter);
+    // A long one is cut smaller, to stay on the middle stones.
+    final size = math.min(4.6, 4.6 * 3.4 / Hand.width(text, 4.6));
     list
       ..save()
-      ..translate(-type.set(text, face, size).width / 2, 1.45);
+      ..translate(-Hand.width(text, size) / 2, size * Hand.rise / 2);
     final ink = world.look.ink.numeral;
     final kept = _frugal && cut >= 1;
     if (kept) list.saveLayer();
-    inscribe(list, type, text, face, size, ink.withAlpha(0.92), cut);
+    inscribe(list, text, size, ink.withAlpha(_frugal ? 0.92 : 0.3), cut);
     if (kept) list.restore();
     list.restore();
   }
@@ -1640,13 +1651,13 @@ class Interface {
       list
         ..save()
         ..translate(_site.x + shift, _site.y + shift);
-      _tally.draw(list, type, _tallySize, number, shown: shown);
+      _tally.draw(list, _tallySize, number, shown: shown);
       type.write(
         list,
         watch,
         0,
         0.66,
-        const Face.italic(),
+        const Face.running(),
         0.58,
         _plain(words),
         shown: said,
@@ -1674,25 +1685,85 @@ class Interface {
     }
     cut(
       0,
-      ink.withAlpha(math.max(0.62 + 0.36 * near, flat)),
+      ink.withAlpha(math.max(0.58 + 0.24 * near, flat)),
       ink.withAlpha(math.max(0.55 + 0.35 * near, flat)),
     );
   }
+
+  // The letter a growth wakes, cut in light at the keeper's feet with its name
+  // and what it brings, and gone once the lantern has sent it to its stone.
+  void _drawWaking(DrawList2D list, Waking waking, double voice) {
+    final age = waking.age;
+    final cut = voice * span(age, 0, 0.45) * (1 - span(age, 1.7, 2.5));
+    if (cut < 0.004) return;
+    final rune = futhorc[waking.index];
+    final letter = _runeTraces[waking.index] ??= Trace(() {
+      final path = CanvasPath();
+      for (final stroke in rune.strokes) {
+        for (final (i, (x, y)) in stroke.indexed) {
+          final (px, py) = (x - rune.width / 2, -y);
+          i == 0 ? path.moveTo(px, py) : path.lineTo(px, py);
+        }
+      }
+      return path;
+    }());
+    final ink = world.look.ink.hot;
+    list
+      ..save()
+      ..translate(waking.from.x, waking.from.z + 2.35)
+      ..save()
+      ..scale(1.5)
+      ..drawCanvasPath(
+        letter.part(cut),
+        ink,
+        strokeWidth: 0.1 * cut,
+        cap: StrokeCap2D.round,
+        join: StrokeJoin2D.round,
+      )
+      ..restore();
+    final gloss = rune.gloss;
+    for (final (y, words) in [
+      (0.66, gloss == null ? rune.name : '${rune.name}, $gloss'),
+      (1.28, _bringings[waking.brings]!),
+    ]) {
+      type.write(
+        list,
+        words,
+        0,
+        y,
+        const Face.running(),
+        0.56,
+        _plain(world.look.ink.numeral),
+        shown: voice * span(age, 0.15, 0.6) * (1 - span(age, 1.8, 2.5)),
+        still: false,
+      );
+    }
+    list.restore();
+  }
+
+  final Map<int, Trace> _runeTraces = {};
+
+  static const Map<Growth, String> _bringings = {
+    Growth.fasterBolts: 'the light strikes sooner',
+    Growth.moreBolts: 'the light strikes more at once',
+    Growth.widerLight: 'the light reaches further',
+  };
 
   // How much of the tally the glass has taken over from the stone.
   double get _handed => span(_lift.value, 0, 0.12);
 
   // --- A new watch ---
 
-  static const List<String> _tales = [
-    'in which a lantern is lit',
-    'in which the dark takes notice',
-    'in which something larger stirs',
-    'in which they come on together',
-    'in which the stones lean in',
-    'in which no one sleeps',
-    'in which the oil runs low',
-    'in which the night will not end',
+  // The parts of the night as the English once named them, and what follows
+  // when no morning comes.
+  static const List<(String, String)> _watchNames = [
+    ('Æfen', 'evening'),
+    ('Niht', 'night'),
+    ('Midniht', 'midnight'),
+    ('Hancred', 'cockcrow'),
+    ('Uhta', 'the time before dawn'),
+    ('Dægred', 'daybreak'),
+    ('Wyrd', 'fate, and no morning'),
   ];
 
   // Each watch opens like a chapter. An illuminated initial is drawn stroke by
@@ -1705,12 +1776,13 @@ class Interface {
     final gone = game.phase == Phase.playing ? 0.0 : 1 - saturate(_play.value);
     final burn = math.max(span(age, 3.2, 4.4), gone);
     if (burn >= 1) return;
-    final name = '${ordinal(_chapter)} watch';
-    final tale = _tales[math.min(_chapter, _tales.length) - 1];
-    const black = Face.black(600);
+    final (name, gloss) =
+        _watchNames[math.min(_chapter, _watchNames.length) - 1];
+    final tale = '$gloss, the ${ordinal(_chapter)} watch';
+    const cut = Face.cut(1.05);
     final words = math.max(
-      type.set(name.substring(1), black, 54).width,
-      type.set(tale, const Face.italic(), 22).width * _voice,
+      type.wide(name.substring(1), cut, 58),
+      type.wide(tale, const Face.running(), 22) * _voice,
     );
     final wide = 104 + words + 34;
     final left = -wide / 2;
@@ -1739,14 +1811,14 @@ class Interface {
         ..drawCanvasPath(strip, _seen(_inks.vellum, 0, 0, least: 0.86))
         ..restore();
     }
-    _drawInitial(list, left + 48, -8, name[0].toUpperCase(), age);
+    _drawInitial(list, left + 48, -8, name[0], age);
     type.write(
       list,
       name.substring(1),
       left + 104,
-      -1,
-      black,
-      54,
+      -5,
+      cut,
+      58,
       _plain(_inks.ironGall),
       shown: span(age, 0.55, 1.25),
       align: 0,
@@ -1826,9 +1898,9 @@ class Interface {
         path.close();
       });
 
-  // Words on a ribbon of vellum, which unrolls from its middle. [size] is the
-  // type's and [ink] its color.
-  void _drawBanner(
+  // Words on a slip of vellum, ruled for the scribe, which unrolls from its
+  // middle. [size] is the type's and [ink] its color.
+  void _drawSlip(
     DrawList2D list,
     String says,
     double x,
@@ -1838,43 +1910,20 @@ class Interface {
     double shown,
   ) {
     if (shown < 0.004) return;
-    final wide = type.set(says, const Face.italic(), 20).width * _voice + 30;
-    final half = wide / 2;
+    final wide = type.wide(says, const Face.running(), 20) * _voice + 62;
     final cloth = _seen(_inks.vellum, x, y, least: 0.86);
-    final tails = _kept(('tails', wide), (path) {
+    final strip = _deckled(wide, 31);
+    final marks = _kept(('marks', wide), (path) {
       for (final side in const [-1.0, 1.0]) {
-        path
-          ..moveTo(side * (half - 14), -6)
-          ..lineTo(side * (half + 19), -9)
-          ..lineTo(side * (half + 11), 5)
-          ..lineTo(side * (half + 21), 19)
-          ..lineTo(side * (half - 14), 20)
-          ..close();
+        _triad(path, side * (wide / 2 - 15), 0, 2);
       }
     });
-    final folds = _kept(('folds', wide), (path) {
-      for (final side in const [-1.0, 1.0]) {
+    final rules = _kept(('rules', wide), (path) {
+      for (final y in const [-9.5, 9.5]) {
         path
-          ..moveTo(side * half, 12)
-          ..lineTo(side * (half - 14), 20)
-          ..lineTo(side * (half - 14), 13)
-          ..close();
+          ..moveTo(-wide / 2 + 5, y)
+          ..lineTo(wide / 2 - 5, y);
       }
-    });
-    final band = _kept(('band', wide), (path) {
-      path
-        ..moveTo(-half, -15)
-        ..quadraticBezierTo(0, -10, half, -15)
-        ..lineTo(half, 12)
-        ..quadraticBezierTo(0, 17, -half, 12)
-        ..close();
-    });
-    final hem = _kept(('hem', wide), (path) {
-      path
-        ..moveTo(-half + 4, -11.5)
-        ..quadraticBezierTo(0, -6.5, half - 4, -11.5)
-        ..moveTo(-half + 4, 8.5)
-        ..quadraticBezierTo(0, 13.5, half - 4, 8.5);
     });
     list
       ..save()
@@ -1882,18 +1931,23 @@ class Interface {
       ..scale(size / 20)
       ..save()
       ..scale(span(shown, 0, 0.8), 1)
-      ..translate(2, 3.5)
-      ..drawCanvasPath(tails, _inks.lampblack)
-      ..drawCanvasPath(band, _inks.lampblack)
+      ..translate(-wide / 2 + 2, 3.5)
+      ..drawCanvasPath(strip, _inks.lampblack)
       ..translate(-2, -3.5)
-      ..drawCanvasPath(tails, blend(cloth, _inks.umber, 0.5))
-      ..drawCanvasPath(folds, blend(_inks.umber, _inks.lampblack, 0.6))
-      ..drawCanvasPath(band, cloth)
-      ..drawCanvasPath(hem, blend(cloth, _inks.umber, 0.6), strokeWidth: 1)
+      ..drawCanvasPath(strip, cloth)
+      ..translate(wide / 2, 0)
+      ..drawCanvasPath(rules, blend(cloth, _inks.umber, 0.45), strokeWidth: 1)
+      ..drawCanvasPath(marks, _inks.vermilion)
       ..restore();
-    _say(list, says, 0, 7, 20, _plain(ink), shown: span(shown, 0.4, 1));
+    _say(list, says, 0, 6, 20, _plain(ink), shown: span(shown, 0.4, 1));
     list.restore();
   }
+
+  // Three dots, the way scribes ended a thought.
+  static void _triad(CanvasPath path, double x, double y, double dot) => path
+    ..addCircle(x, y - dot * 1.5, dot)
+    ..addCircle(x - dot * 1.5, y + dot * 1.1, dot)
+    ..addCircle(x + dot * 1.5, y + dot * 1.1, dot);
 
   // The ragged line a fire leaves, moving from the right edge to the left. A
   // [close]d one goes on to hold what is left of it, or what is right of it.
@@ -1934,23 +1988,27 @@ class Interface {
       ..close(),
   );
 
-  static final Trace _initialVine = Trace(
-    CanvasPath()
-      ..moveTo(-36, 34)
-      ..cubicTo(-20, 10, -34, -10, -18, -30)
-      ..curl(-18, -30, 9, 0.4, 1.3)
-      ..moveTo(36, -34)
-      ..cubicTo(20, -10, 34, 10, 18, 30)
-      ..curl(18, 30, 9, 3.5, 1.3)
-      ..moveTo(-28, 4)
-      ..curl(-28, 4, 8, 2.6, -1.2)
-      ..moveTo(28, -4)
-      ..curl(28, -4, 8, -0.5, -1.2)
-      ..moveTo(-24, 34)
-      ..cubicTo(-8, 26, 2, 38, 14, 34)
-      ..moveTo(24, -34)
-      ..cubicTo(8, -26, -2, -38, -14, -34),
-  );
+  // A wreath of interlace for a letter to stand on.
+  static final Trace _initialKnot = Trace(wreath(27, 7.5, waves: 7));
+
+  // The red dots around a great initial, set one after another. They are on
+  // the letter's own scale.
+  void _drawDots(DrawList2D list, Glyph letter, double shown, Rgba ink) {
+    final set = letter.dots.length * shown;
+    if (set < 0.01) return;
+    CanvasPath dot(CanvasPath path) {
+      for (var i = 0; i < set; i++) {
+        final at = letter.dots[i];
+        path.addCircle(at.x, at.y, 0.024 * math.min(1, set - i));
+      }
+      return path;
+    }
+
+    list.drawCanvasPath(
+      shown < 1 ? dot(CanvasPath()) : _kept(('dots', letter), dot),
+      ink,
+    );
+  }
 
   void _drawInitial(
     DrawList2D list,
@@ -1959,26 +2017,26 @@ class Interface {
     String letter,
     double age,
   ) {
-    final ground = span(age, 0.35, 0.95);
+    final rubbed = span(age, 0.35, 0.95);
     final frame = span(age, 0, 0.6);
-    final vine = span(age, 0.2, 1.1);
+    final knot = span(age, 0.2, 1.1);
     list
       ..save()
       ..translate(x, y);
-    final red = _seen(_inks.vermilion, x, y, least: 0.8);
-    if (ground > 0.004) {
+    final ground = _seen(_inks.garnet, x, y, least: 0.8);
+    if (rubbed > 0.004) {
       // The red is rubbed in from the middle out.
-      final side = 88 * (_frugal ? ground : 0.3 + 0.7 * ground);
+      final side = 88 * (_frugal ? rubbed : 0.3 + 0.7 * rubbed);
       list.inkRect(
         _box(0, 0, side, side),
-        _frugal ? red : red.withAlpha(ground),
+        _frugal ? ground : ground.withAlpha(rubbed),
       );
     }
     list
       ..drawCanvasPath(
-        _initialVine.part(vine),
-        blend(_inks.vermilion, _inks.vellum, 0.62),
-        strokeWidth: 1.7 * _bold,
+        _initialKnot.part(knot),
+        blend(_inks.garnet, _inks.vermilion, 0.75),
+        strokeWidth: 2.6 * _bold,
         cap: StrokeCap2D.round,
       )
       ..drawCanvasPath(
@@ -1987,31 +2045,22 @@ class Interface {
         strokeWidth: 2.4 * _bold,
         cap: StrokeCap2D.round,
       );
-    const face = Face.black(900);
-    list.translate(-type.set(letter, face, 96).width / 2, 30);
-    inscribe(
-      list,
-      type,
-      letter,
-      face,
-      96,
-      _frugal
-          ? blend(red, _inks.lampblack, 0.55)
-          : _inks.lampblack.withAlpha(0.55),
-      span(age, 0.5, 1.2),
-      solid: _frugal,
-    );
-    list.translate(-2.5, -2.5);
-    inscribe(
-      list,
-      type,
-      letter,
-      face,
-      96,
-      _gilt(0.4),
-      span(age, 0.45, 1.15),
-      solid: _frugal,
-    );
+    final glyph = Hand.glyph(letter)!;
+    final cut = span(age, 0.45, 1.15);
+    if (cut > 0.004) {
+      const tall = 46.0;
+      list
+        ..translate(-glyph.width * tall / 2, tall / 2)
+        ..scale(tall)
+        ..translate(0.05, 0.05)
+        ..drawCanvasPath(
+          glyph.part(cut),
+          blend(_inks.garnet, _inks.lampblack, 0.7),
+        )
+        ..translate(-0.05, -0.05)
+        ..drawCanvasPath(glyph.part(cut), _gilt(0.4));
+      _drawDots(list, glyph, span(age, 0.9, 1.7), _inks.vellum);
+    }
     list.restore();
   }
 
@@ -2025,8 +2074,8 @@ class Interface {
     );
   }
 
-  // A woodcut rule that grows from its middle, a lozenge between two tapered
-  // cuts with a leaf on each.
+  // A rule that grows from its middle, a lozenge between two tapered cuts with
+  // three dots over each.
   void _drawRule(
     DrawList2D list,
     double x,
@@ -2052,23 +2101,13 @@ class Interface {
         ..lineTo(x + side * reach, y)
         ..lineTo(x + side * 12, y + 1.6)
         ..close();
-      final leaf = 11 * span(shown, 0.45, 0.9);
-      final root = x + side * reach * 0.42;
-      path
-        ..moveTo(root, y)
-        ..quadraticBezierTo(
-          root + side * leaf * 0.2,
-          y - leaf,
-          root + side * leaf * 1.5,
-          y - leaf * 0.9,
-        )
-        ..quadraticBezierTo(root + side * leaf * 1.1, y - leaf * 0.1, root, y)
-        ..close();
+      final dot = 2.3 * span(shown, 0.45, 0.9);
+      if (dot > 0.01) _triad(path, x + side * reach * 0.5, y - 9, dot);
     }
     list.drawCanvasPath(path, color);
   }
 
-  // --- The compass rose, and the lesson ---
+  // --- The brooch, and the lesson ---
 
   // One loop of the lesson, as where the ghost pushes and how firmly.
   static (double, double, double) _ghost(double at) {
@@ -2079,29 +2118,44 @@ class Interface {
     return (way - 1.6 * turn, -0.75 * turn, press);
   }
 
-  static final CanvasPath _roseLight = _points(0);
-  static final CanvasPath _roseDark = _points(1);
+  static final CanvasPath _garnets = _cells(0, 41, 0.3);
+  static final CanvasPath _enamels = _cells(math.pi / 4, 30, 0.2);
 
-  // Half of each of eight points, so a rose is two inks.
-  static CanvasPath _points(int half) {
+  // Four cells of a brooch, splayed toward the rim.
+  static CanvasPath _cells(double turn, double long, double splay) {
     final path = CanvasPath();
-    for (var i = 0; i < 8; i++) {
-      final angle = i * math.pi / 4;
-      final long = i.isEven ? 44.0 : 27.0;
-      final side = angle + (half == 0 ? 1 : -1) * math.pi / 8;
-      path
-        ..moveTo(0, 0)
-        ..lineTo(math.cos(angle) * long, math.sin(angle) * long)
-        ..lineTo(math.cos(side) * 13, math.sin(side) * 13)
-        ..close();
+    for (var i = 0; i < 4; i++) {
+      final angle = turn + i * math.pi / 2;
+      for (final (k, (out, aside)) in [
+        (11.0, 0.5),
+        (long, splay),
+        (long + 4, 0.0),
+        (long, -splay),
+        (11.0, -0.5),
+      ].indexed) {
+        final at = angle + aside;
+        final (x, y) = (math.cos(at) * out, math.sin(at) * out);
+        k == 0 ? path.moveTo(x, y) : path.lineTo(x, y);
+      }
+      path.close();
     }
     return path;
   }
 
-  /// How far a thumb pushes for a full stride.
-  static const double roseReach = 56;
+  // The beaded wire around its rim.
+  static final CanvasPath _beads = () {
+    final path = CanvasPath();
+    for (var i = 0; i < 40; i++) {
+      final angle = i * math.pi / 20;
+      path.addCircle(math.cos(angle) * 52, math.sin(angle) * 52, 1.9);
+    }
+    return path;
+  }();
 
-  void _drawRose(
+  /// How far a thumb pushes for a full stride.
+  static const double broochReach = 56;
+
+  void _drawBrooch(
     DrawList2D list,
     double x,
     double y,
@@ -2119,23 +2173,14 @@ class Interface {
       ..scale(shown.clamp(0, 1.3))
       ..rotate((1 - shown) * 1.2)
       ..inkCircle(Vector2.zero(), 58, _inks.lampblack.withAlpha(0.5 * alpha))
-      ..inkCircle(Vector2.zero(), 58, line(0.85), strokeWidth: 1.6 * _bold);
-    for (var i = 0; i < 32; i++) {
-      final angle = i * math.pi / 16;
-      final (dx, dy) = (math.cos(angle), math.sin(angle));
-      final from = i % 4 == 0 ? 49.0 : 53.0;
-      list.inkLine(
-        Vector2(dx * from, dy * from),
-        Vector2(dx * 56, dy * 56),
-        line(0.7),
-        width: 1.2 * _bold,
-      );
-    }
-    // The rose leans the way it is pushed, and its needle runs ahead.
+      ..inkCircle(Vector2.zero(), 58, line(0.85), strokeWidth: 2 * _bold)
+      ..drawCanvasPath(_beads, line(0.8));
+    // Its cross leans the way it is pushed, and a needle runs ahead.
     list
       ..translate(push.x * 9, push.y * 9)
-      ..drawCanvasPath(_roseDark, _inks.umber.withAlpha(0.95 * alpha))
-      ..drawCanvasPath(_roseLight, _inks.vellum.withAlpha(0.95 * alpha));
+      ..drawCanvasPath(_enamels, _inks.verdigris.withAlpha(0.95 * alpha))
+      ..drawCanvasPath(_garnets, _inks.garnet.withAlpha(0.95 * alpha))
+      ..drawCanvasPath(_garnets, line(0.95), strokeWidth: 1.8 * _bold);
     final far = push.length;
     if (far > 0.02) {
       final (ux, uy) = (push.x / far, push.y / far);
@@ -2147,7 +2192,7 @@ class Interface {
           ..lineTo(-ux * 14, -uy * 14)
           ..lineTo(uy * 7, -ux * 7)
           ..close(),
-        _inks.vermilion.withAlpha(alpha * saturate(far * 3)),
+        _inks.vellum.withAlpha(alpha * saturate(far * 3)),
       );
     }
     list
@@ -2156,15 +2201,15 @@ class Interface {
   }
 
   // The first run teaches walking by showing it. A thumb gets a ghost of the
-  // rose, and a keyboard gets four printer's sorts that press themselves.
+  // brooch, and a keyboard gets four lettered tiles that press themselves.
   void _drawLesson(DrawList2D list) {
     final shown = _lesson.value;
     if (shown < 0.01) return;
     final (x, y, press) = _ghost(_lessonClock);
     if (touch) {
       final at = Vector2(_tall ? 0 : _w * 0.26, _h * 0.24);
-      if (_rose.value < 0.3) {
-        _drawRose(list, at.x, at.y, shown * press, Vector2(x, y));
+      if (_brooch.value < 0.3) {
+        _drawBrooch(list, at.x, at.y, shown * press, Vector2(x, y));
       }
       return;
     }
@@ -2190,35 +2235,35 @@ class Interface {
         ..rotate((i.isEven ? 1.5 : -1.5) * (1 - up));
       final seen = saturate(up * 2.5);
       if (_frugal) list.scale(seen);
-      _drawSort(list, letter, down * press, _frugal ? 1 : seen);
+      _drawTile(list, letter, down * press, _frugal ? 1 : seen);
       list.restore();
     }
   }
 
   // A small illuminated block like the ones that open each watch. It sinks as
   // it is pressed and its ground takes the red.
-  void _drawSort(DrawList2D list, String letter, double down, double alpha) {
+  void _drawTile(DrawList2D list, String letter, double down, double alpha) {
     list
       ..drawCanvasPath(
-        _sortBody,
+        _tileBody,
         blend(_inks.ironGall, _inks.lampblack, 0.5).withAlpha(alpha),
       )
       ..save()
       ..translate(0, 6 * down)
       ..scale(0.5)
       ..drawCanvasPath(
-        _sortFace,
-        blend(_inks.ironGall, _inks.vermilion, down).withAlpha(alpha),
+        _tileFace,
+        blend(_inks.ironGall, _inks.garnet, down).withAlpha(alpha),
       );
     if (_print.value < 0.96) {
       list.drawCanvasPath(
-        _initialVine.whole,
+        _initialKnot.whole,
         blend(
           _inks.umber,
           blend(_inks.vermilion, _inks.vellum, 0.5),
           down,
         ).withAlpha(alpha),
-        strokeWidth: 2.4 * (1 - saturate(_print.value)),
+        strokeWidth: 3 * (1 - saturate(_print.value)),
         cap: StrokeCap2D.round,
       );
     }
@@ -2231,22 +2276,22 @@ class Interface {
       list,
       letter,
       0,
-      23,
-      const Face.black(900),
-      70,
+      21,
+      const Face.cut(1.1),
+      68,
       _plain(blend(_inks.gold, _inks.vellum, 0.35).withAlpha(alpha)),
       still: down == 0,
     );
     list.restore();
   }
 
-  static final CanvasPath _sortBody = CanvasPath()
+  static final CanvasPath _tileBody = CanvasPath()
     ..moveTo(-22, -20)
     ..lineTo(22, -20)
     ..lineTo(23, 30)
     ..lineTo(-23, 30)
     ..close();
-  static final CanvasPath _sortFace = CanvasPath()
+  static final CanvasPath _tileFace = CanvasPath()
     ..moveTo(-44, -44)
     ..lineTo(44, -44)
     ..lineTo(44, 44)
@@ -2286,15 +2331,24 @@ class Interface {
 
   // --- The title page ---
 
-  static const double _titleSize = 210;
+  static const double _titleSize = 190;
+  static const double _capitalSize = _titleSize * 1.5;
+  static const double _titleTall = _capitalSize * Hand.rise;
+  static final double _titleWide =
+      Hand.width(_word[0], _capitalSize) +
+      _titleSpace +
+      Hand.width(_word.substring(1), _titleSize);
+  static const double _titleSpace = 42;
+
+  /// How far the title is drawn in on a narrow view.
+  double get _titleFit => math.min(1, 800 * _w / _h * 0.8 / _titleWide);
 
   // The word stands behind the keeper, so the lantern swings in front of it.
-  // The capital is drawn and gilded, and the rest is written after it.
+  // The capital is cut, gilded and dotted, and the rest is written after it.
   void _drawTitle(DrawList2D list) {
     final shown = saturate(_title.value);
     if (shown < 0.004) return;
-    final wide = 800 * _w / _h;
-    final fit = math.min(1.0, wide / 820);
+    final fit = _titleFit;
     // Once the lantern hangs still the page takes its light from where it rests,
     // so the words can be kept.
     final rest = _frugal ? span(_titleAge, 2, 5) : 0.0;
@@ -2306,57 +2360,85 @@ class Interface {
       return math.exp(-(dx * dx + dy * dy) / (330 * 330)) * world.life;
     }
 
-    const capital = Face.black(800);
-    const body = Face.black(600);
-    const size = _titleSize * 1.45;
-    final first = type.set(_word[0], capital, size).width;
-    final others = type.set(_word.substring(1), body, _titleSize).width;
-    final left = -(first + others) / 2;
+    final capital = Hand.glyph(_word[0])!;
+    final left = -_titleWide / 2;
+    final warm = near(left + 60, -60);
     list
       ..save()
       ..translate(0, -190)
-      ..scale(fit);
+      ..scale(fit)
+      ..save()
+      ..translate(left + 52, -62)
+      ..scale(3.1)
+      ..drawCanvasPath(
+        _initialKnot.part(span(shown, 0.15, 0.95)),
+        blend(
+          blend(_inks.lampblack, _inks.garnet, 0.8),
+          blend(_inks.garnet, _inks.vermilion, 0.6),
+          warm,
+        ),
+        strokeWidth: 2.3 * _bold,
+        cap: StrokeCap2D.round,
+      )
+      ..restore();
     final gold = blend(
       blend(_inks.umber, _inks.gold, 0.35),
       _gilt(0.2),
-      0.25 + 0.75 * near(left + 60, -60),
+      0.25 + 0.75 * warm,
     );
+    final cut = span(shown, 0, 0.75);
+    final letter = capital.part(cut);
     list
       ..save()
-      ..translate(left + 66, -66)
-      ..scale(2.75)
-      ..drawCanvasPath(
-        _initialVine.part(span(shown, 0.15, 0.95)),
-        blend(
-          blend(_inks.lampblack, _inks.vermilion, 0.45),
-          _inks.vermilion,
-          near(left + 60, -60),
-        ),
-        strokeWidth: 1.5 * _bold,
-        cap: StrokeCap2D.round,
-      )
-      ..restore()
-      ..save()
-      ..translate(left, 26);
-    final cut = span(shown, 0, 0.75);
-    list.translate(6, 6);
-    inscribe(list, type, _word[0], capital, size, _inks.lampblack, cut);
-    list.translate(-6, -6);
-    inscribe(list, type, _word[0], capital, size, gold, cut);
-    // Two cuts of the graver down the gilding.
-    list.drawCanvasPath(
-      _engraved.part(span(shown, 0.6, 1)),
-      blend(gold, _inks.ironGall, 0.6),
-      strokeWidth: 2.2 * _bold,
-      cap: StrokeCap2D.round,
+      ..translate(left, 30)
+      ..scale(_titleTall);
+    if (cut > 0.004) {
+      list
+        ..translate(0.035, 0.035)
+        ..drawCanvasPath(letter, _inks.lampblack)
+        ..translate(-0.035, -0.035)
+        ..drawCanvasPath(letter, gold);
+    }
+    _drawDots(
+      list,
+      capital,
+      span(shown, 0.5, 1),
+      blend(
+        blend(_inks.lampblack, _inks.vermilion, 0.6),
+        blend(_inks.vermilion, _inks.amber, 0.3),
+        warm,
+      ),
     );
+    // Garnets set down its stave.
+    final set = span(shown, 0.6, 1);
+    if (set > 0.004) {
+      final gems = CanvasPath();
+      for (var i = 0; i < 5; i++) {
+        final size = span(set, i * 0.14, 0.44 + i * 0.14);
+        final (x, y) = (0.078, -0.26 - i * 0.135);
+        gems
+          ..moveTo(x, y - 0.052 * size)
+          ..lineTo(x + 0.037 * size, y)
+          ..lineTo(x, y + 0.052 * size)
+          ..lineTo(x - 0.037 * size, y)
+          ..close();
+      }
+      list.drawCanvasPath(
+        gems,
+        blend(
+          _inks.garnet,
+          _inks.vermilion,
+          0.15 + 0.35 * warm * (0.5 + 0.5 * math.sin(world.swing.x * 6)),
+        ),
+      );
+    }
     list.restore();
     type.write(
       list,
       _word.substring(1),
-      left + first,
+      left + Hand.width(_word[0], _capitalSize) + _titleSpace,
       0,
-      body,
+      const Face.cut(),
       _titleSize,
       (x, y) => blend(
         blend(_inks.ironGall, _inks.shadeBlue, 0.22),
@@ -2369,13 +2451,11 @@ class Interface {
     );
     type.write(
       list,
-      _tall
-          ? 'a book of the night watch'
-          : 'or the keeper\u2019s book of the night watch',
-      0,
-      76,
-      const Face.italic(),
-      _tall ? 58 : 42,
+      'leohtfæt, a vessel for light',
+      _titleSize * 0.25,
+      74,
+      const Face.running(),
+      _tall ? 56 : 44,
       (x, y) => blend(
         blend(_inks.umber, _inks.shadeBlue, 0.3),
         _inks.vellum,
@@ -2385,20 +2465,6 @@ class Interface {
       still: rest == 1,
     );
     list.restore();
-  }
-
-  // Graver's marks on the capital, in the same units as its outline.
-  static final Trace _engraved = Trace(_graverMarks());
-
-  static CanvasPath _graverMarks() {
-    final path = CanvasPath();
-    for (var i = 0; i < 13; i++) {
-      final y = -128.0 + i * 8.4;
-      path
-        ..moveTo(35 - scatter(i, 2) * 3, y + 6)
-        ..lineTo(51 + scatter(i, 3) * 6, y - 3);
-    }
-    return path;
   }
 
   // The lantern in the sign's own units, whose view is 800 of them tall.
@@ -2411,79 +2477,70 @@ class Interface {
       if (!going) _shed[i] = _title.value < 0.5;
       if (!going || _shed[i] || _title.value > 0.92 - i * 0.09) continue;
       _shed[i] = true;
-      final width = 640 * math.min<double>(1, 800 * _w / _h / 820);
+      final width = _titleWide * _titleFit;
       world.shed((i + 0.5) / _word.length - 0.5, 230, width);
     }
   }
 
-  static final Trace _vine = Trace(
-    CanvasPath()
-      ..moveTo(4, 190)
-      ..cubicTo(-6, 120, 26, 86, 14, 46)
-      ..cubicTo(8, 22, 22, 6, 46, 14)
-      ..cubicTo(86, 26, 120, -6, 190, 4)
-      ..curl(14, 46, 21, 0.5, 1.4)
-      ..curl(46, 14, 21, 1.07, -1.4),
-  );
-
-  // Its finer shoots, which the print leaves out.
-  static final Trace _tendrils = Trace(
-    CanvasPath()
-      ..curl(11, 104, 15, -0.2, 1.3)
-      ..curl(104, 11, 15, 1.77, -1.3)
-      ..curl(3, 160, 10, 0.1, -1.2)
-      ..curl(160, 3, 10, 1.47, 1.2),
-  );
-
-  // Two mirrored leaves at each fork of the vine.
-  static final CanvasPath _leaves = () {
-    final path = CanvasPath();
-    for (final (x, y, turn, long) in const [
-      (13.0, 74.0, 2.5, 19.0),
-      (6.0, 134.0, 0.4, 16.0),
-      (2.0, 186.0, 1.5, 22.0),
-      (15.0, 44.0, 3.6, 15.0),
-    ]) {
-      for (final flip in const [false, true]) {
-        Vector2 at(double along, double aside) {
-          final px = x + math.cos(turn) * along - math.sin(turn) * aside;
-          final py = y + math.sin(turn) * along + math.cos(turn) * aside;
-          return flip ? Vector2(py, px) : Vector2(px, py);
-        }
-
-        final (root, tip) = (at(0, 0), at(long, 0));
-        final (one, two) = (
-          at(long * 0.4, long * 0.42),
-          at(long * 0.4, -long * 0.3),
-        );
-        path
-          ..moveTo(root.x, root.y)
-          ..quadraticBezierTo(one.x, one.y, tip.x, tip.y)
-          ..quadraticBezierTo(two.x, two.y, root.x, root.y)
-          ..close();
+  // A band of interlace that turns the corner of a page, a beast's head at
+  // either end of it.
+  static final Trace _corner = Trace(() {
+    final (bend, far, half) = (34.0, 168.0, 7.0);
+    final arc = bend * math.pi / 2;
+    final long = 2 * (far - bend) + arc;
+    return interlace(waves: 13, (along, aside) {
+      final went = along * long;
+      final out = half * aside;
+      if (went < far - bend) return Vector2(out, far - went);
+      if (went > far - bend + arc) {
+        return Vector2(went - arc - far + 2 * bend, out);
       }
-    }
-    return path;
-  }();
-
-  // A woodcut border that inks itself in from the corners of the page.
-  void _growVine(DrawList2D list, double shown, Rgba ink, double width) {
-    final fine = width * (1 - saturate(_print.value));
-    for (final (trace, wide) in [(_vine, width * _bold), (_tendrils, fine)]) {
-      if (wide < 0.05) continue;
-      list.drawCanvasPath(
-        trace.part(shown),
-        ink,
-        strokeWidth: wide,
-        cap: StrokeCap2D.round,
-        join: StrokeJoin2D.round,
+      final turn = (went - far + bend) / bend;
+      final reach = bend - out;
+      return Vector2(
+        bend - math.cos(turn) * reach,
+        bend - math.sin(turn) * reach,
       );
+    });
+  }());
+
+  // [beasts] is the color of the heads.
+  void _growCorner(
+    DrawList2D list,
+    double shown,
+    Rgba ink,
+    Rgba beasts,
+    double width,
+  ) {
+    list.drawCanvasPath(
+      _corner.part(span(shown, 0, 0.9)),
+      ink,
+      strokeWidth: width * (1 + 0.25 * saturate(_print.value)),
+      cap: StrokeCap2D.round,
+      join: StrokeJoin2D.round,
+    );
+    final head = 0.72 * Ease.outBack(span(shown, 0.6, 1));
+    if (head < 0.01) return;
+    for (final flip in const [false, true]) {
+      list
+        ..save()
+        ..transform(
+          flip ? 0 : 1,
+          flip ? 1 : 0,
+          flip ? 1 : 0,
+          flip ? 0 : 1,
+          0,
+          0,
+        )
+        ..translate(168, 0)
+        ..scale(head)
+        ..drawCanvasPath(beastHead, beasts)
+        ..restore();
     }
   }
 
-  void _drawVine(DrawList2D list, double shown) {
-    final u = _u * (_tall ? 0.56 : 0.95);
-    final leaf = span(shown, 0.55, 1);
+  void _drawCorners(DrawList2D list, double shown) {
+    final u = _u * (_tall ? 0.6 : 0.95);
     // A tall page has its candle and book where the lower corners would be.
     for (final (sx, sy) in [
       (1.0, 1.0),
@@ -2491,15 +2548,14 @@ class Interface {
       if (!_tall) (1.0, -1.0),
       if (!_tall) (-1.0, -1.0),
     ]) {
-      final x = -sx * (_w / 2 - insets.left - 20 * _u);
-      final y = sy > 0 ? _top + 20 * _u : _bottom - 20 * _u;
+      final x = -sx * (_w / 2 - insets.left - 24 * _u);
+      final y = sy > 0 ? _top + 24 * _u : _bottom - 24 * _u;
       final ink = _seen(_inks.gold, x * 0.72, y * 0.72, least: 0.42);
       list
         ..save()
         ..translate(x, y)
         ..scale(sx * u, sy * u);
-      _growVine(list, span(shown, 0.1, 0.95), ink, 2.6);
-      if (leaf > 0.004) list.drawCanvasPath(_leaves, ink.withAlpha(leaf));
+      _growCorner(list, span(shown, 0.1, 1), ink, ink, 3.4);
       list.restore();
     }
   }
@@ -2527,10 +2583,10 @@ class Interface {
       }
       list.restore();
       final ink = blend(_inks.ironGall, _inks.vermilion, saturate(lit));
-      _drawBanner(list, says, x, y + 48 * u, 21 * u, ink, up);
+      _drawSlip(list, says, x, y + 48 * u, 21 * u, ink, up);
     }
     if (game.best <= 0) return;
-    _drawBanner(
+    _drawSlip(
       list,
       'The longest night so far, ${game.best} turned',
       0,
@@ -2545,9 +2601,9 @@ class Interface {
   void _drawBook(DrawList2D list, double lit) {
     final lift = 13 * lit;
     final cover = blend(
-      _inks.verdigris,
+      blend(_inks.garnet, _inks.vermilion, 0.2 + 0.25 * saturate(lit)),
       _inks.lampblack,
-      0.32 - 0.24 * saturate(lit),
+      0.25 - 0.2 * saturate(lit),
     );
     CanvasPath board(double rise) => CanvasPath()
       ..moveTo(-30, -26)
@@ -2608,54 +2664,66 @@ class Interface {
   void _drawOver(DrawList2D list, double shown) {
     final u = _u;
     final voice = blend(_inks.vellum, _inks.gold, 0.12);
-    final small = 27 * u;
+    final small = 26 * u;
     _say(
       list,
-      'Here the light went out',
+      'Gæð a wyrd swa hio scel',
       0,
-      -178 * u,
+      -184 * u,
       36 * u,
       _plain(voice),
       shown: span(shown, 0.4, 0.8),
     );
+    _say(
+      list,
+      'Fate goes ever as she must',
+      0,
+      -148 * u,
+      23 * u,
+      _plain(blend(_inks.vellum, _inks.vermilion, 0.42)),
+      shown: span(shown, 0.5, 0.9),
+    );
     _drawRule(
       list,
       0,
-      -146 * u,
+      -124 * u,
       300 * u,
       span(shown, 0.25, 0.7),
       _inks.vermilion,
     );
     _drawLifted(list);
-    final watches = _watches == 1
-        ? 'shades turned away in a single watch'
-        : 'shades turned away in ${_count(_watches)} watches';
-    _say(
-      list,
-      _final == 1 ? watches.replaceFirst('shades', 'shade') : watches,
-      0,
-      62 * u,
-      small,
-      _plain(voice),
-      shown: span(shown, 0.4, 0.85),
-    );
+    for (final (i, words) in [
+      _final == 1 ? 'nihtgenga, a night walker' : 'nihtgengan, night walkers',
+      _watches == 1
+          ? 'turned away in a single watch'
+          : 'turned away in ${_count(_watches)} watches',
+    ].indexed) {
+      _say(
+        list,
+        words,
+        0,
+        (54 + 28 * i) * u,
+        small,
+        _plain(voice),
+        shown: span(shown, 0.4 + 0.05 * i, 0.85),
+      );
+    }
     if (_best) {
-      final wide = type
-          .set('The longest night yet', const Face.black(700), 40 * u)
-          .width;
+      const cut = Face.cut(1.1);
+      final wide = type.wide('The longest night yet', cut, 40 * u);
       type.write(
         list,
         'The longest night yet',
         0,
-        122 * u,
-        const Face.black(700),
+        130 * u,
+        cut,
         40 * u,
         _plain(blend(_inks.vermilion, _inks.amber, 0.25)),
         shown: span(shown, 0.55, 0.95),
       );
       list
         ..save()
-        ..translate(0, 138 * u)
+        ..translate(0, 143 * u)
         ..scale(wide / 240)
         ..drawCanvasPath(
           _flourish.part(span(shown, 0.65, 1)),
@@ -2670,7 +2738,7 @@ class Interface {
         list,
         'The longest night stands at ${game.best}',
         0,
-        112 * u,
+        124 * u,
         22 * u,
         _plain(blend(_inks.vellum, _inks.vermilion, 0.42)),
         shown: span(shown, 0.55, 0.95),
@@ -2711,17 +2779,7 @@ class Interface {
         ][n]
       : '$n';
 
-  static final Trace _flourish = Trace(
-    CanvasPath()
-      ..moveTo(0, 4)
-      ..cubicTo(40, 18, 70, -8, 112, 4)
-      ..curl(112, 4, 9, -1.2, -1.3)
-      ..moveTo(0, 4)
-      ..cubicTo(-40, 18, -70, -8, -112, 4)
-      ..curl(-112, 4, 9, 4.34, 1.3)
-      ..moveTo(0, 4)
-      ..cubicTo(14, 22, -14, 22, 0, 4),
-  );
+  static final Trace _flourish = Trace(plait(-112, 4, 224, 5, waves: 9));
 
   // The tally comes up off the stone it was cut in and stands to face us.
   void _drawLifted(DrawList2D list) {
@@ -2741,7 +2799,7 @@ class Interface {
       _gilt(0.5),
       t,
     );
-    _epitaph.draw(list, type, _tallySize, ink.withAlpha(_handed));
+    _epitaph.draw(list, _tallySize, ink.withAlpha(_handed));
     list.restore();
   }
 
@@ -2874,7 +2932,11 @@ class Interface {
     final ink = blend(_inks.shadeBlue, _inks.vellum, 0.45);
     for (final (side, figure, note) in [
       (-1, '$_toldWatches', _toldWatches == 1 ? 'watch kept' : 'watches kept'),
-      (1, '$_told', _told == 1 ? 'shade turned' : 'shades turned'),
+      (
+        1,
+        '$_told',
+        _told == 1 ? 'night walker turned' : 'night walkers turned',
+      ),
     ]) {
       final x = lamp.x + side * (_tall ? 78 * _u : aside);
       final y = _tall ? lamp.y - 226 * _u : lamp.y + 10 * _u;
@@ -2883,7 +2945,7 @@ class Interface {
         figure,
         x,
         y,
-        const Face.black(700),
+        const Face.cut(),
         (76 * _u).roundToDouble(),
         _plain(blend(ink, _inks.gold, 0.5)),
         shown: shown,
@@ -2926,9 +2988,9 @@ class Interface {
     final (lit, push) = (saturate(control.focus.value), control.push.value);
     final cold = blend(_inks.shadeBlue, _inks.soot, 0.38);
     final ink = blend(cold, blend(_inks.vellum, _inks.gold, 0.25), lit);
-    const face = Face.black(500);
-    final size = (38 * u).roundToDouble();
-    final wide = type.set(says, face, size).width + 54 * u;
+    const face = Face.cut();
+    final size = (37 * u).roundToDouble();
+    final wide = type.wide(says, face, size) + 54 * u;
     final (x, y) = (-wide / 2, control.place().center.y);
     list
       ..save()
@@ -2991,7 +3053,7 @@ class Interface {
 
   String _paceCaption() => switch (settings.frameRate) {
     null => 'as quick as it will go',
-    30 => 'thirty, to spare the oil',
+    30 => 'thirty, to spare the wax',
     _ => 'sixty, and steady',
   };
 
@@ -3088,8 +3150,8 @@ class Interface {
       'The keeper\u2019s book',
       0,
       -_pageTall / 2 + 68,
-      const Face.black(700),
-      46,
+      const Face.cut(),
+      math.min(50, (half * 2 - 104) / Hand.width('The keeper\u2019s book', 1)),
       _plain(ink),
       shown: wet,
     );
@@ -3098,7 +3160,7 @@ class Interface {
       ..translate(0, -_pageTall / 2 + 86);
     _drawPageRule(list, wet);
     list.restore();
-    // Marginalia in the corners the hand has not filled.
+    // Beasts in the corners the hand has not filled.
     for (final (sx, sy) in const [
       (1.0, 1.0),
       (-1.0, 1.0),
@@ -3107,13 +3169,15 @@ class Interface {
     ]) {
       list
         ..save()
-        ..translate(-sx * (half - 24), -sy * (_pageTall / 2 - 18))
-        ..scale(sx * 0.42, sy * 0.42);
-      _growVine(list, span(turn, 0.5, 1), _inks.verdigris, 4);
-      final leaf = span(turn, 0.8, 1);
-      if (leaf > 0) {
-        list.drawCanvasPath(_leaves, _inks.vermilion.withAlpha(leaf));
-      }
+        ..translate(-sx * (half - 27), -sy * (_pageTall / 2 - 21))
+        ..scale(sx * 0.46, sy * 0.46);
+      _growCorner(
+        list,
+        span(turn, 0.5, 1),
+        _inks.verdigris,
+        _inks.vermilion,
+        4,
+      );
       list.restore();
     }
     for (final y in _tall ? const [-56.0, 128.0] : const [-36.0, 94.0]) {
@@ -3132,8 +3196,8 @@ class Interface {
         name,
         x,
         y - 2,
-        const Face.black(650),
-        34,
+        const Face.cut(1.1),
+        35,
         _plain(_inks.vermilion),
         shown: row,
         align: 0,
@@ -3153,7 +3217,7 @@ class Interface {
           align: 0,
         );
       }
-      _drawManicule(list, control, -half + 38, y + 1);
+      _drawPointer(list, control, -half + 38, y + 1);
       if (row < 0.004) continue;
       list
         ..save()
@@ -3178,7 +3242,7 @@ class Interface {
   };
   static const Set<String> _paceWords = {
     'as quick as it will go',
-    'thirty, to spare the oil',
+    'thirty, to spare the wax',
     'sixty, and steady', //
   };
   static const Set<String> _handWords = {'felt in the hand', 'kept still'};
@@ -3208,22 +3272,40 @@ class Interface {
     );
   }
 
-  // A printer's hand in the margin points at the row that has the focus.
-  void _drawManicule(DrawList2D list, Control control, double x, double y) {
-    final lit = control.focus.value;
+  // An aestel, the jeweled pointer a reader follows the line with, lies in the
+  // margin of the row that has the focus.
+  void _drawPointer(DrawList2D list, Control control, double x, double y) {
+    final lit = saturate(control.focus.value);
     if (lit < 0.01) return;
     final nudge = math.sin(_clock * 3.2) * 1.6;
-    type.write(
-      list,
-      '\u261e',
-      x - 16 * (1 - lit) + nudge - 5 * control.push.value,
-      y,
-      const Face.roman(),
-      34,
-      _plain(_inks.ironGall.withAlpha(saturate(lit))),
-      still: false,
-    );
+    list
+      ..save()
+      ..translate(x - 16 * (1 - lit) + nudge - 5 * control.push.value, y - 10)
+      ..scale(lit)
+      ..inkLine(
+        Vector2(4, 0),
+        Vector2(17, 0),
+        _inks.umber,
+        width: 2.4 * _bold,
+        cap: StrokeCap2D.round,
+      )
+      ..drawCanvasPath(_jewel, _inks.gold)
+      ..drawCanvasPath(
+        _jewel,
+        _inks.ironGall,
+        strokeWidth: 1.4 * _bold,
+        join: StrokeJoin2D.round,
+      )
+      ..inkOval(_box(-8, 0, 9, 7), _inks.garnet)
+      ..restore();
   }
+
+  static final CanvasPath _jewel = CanvasPath()
+    ..moveTo(7, 0)
+    ..cubicTo(1, -3, -2, -9, -9, -9)
+    ..cubicTo(-19, -8, -19, 8, -9, 9)
+    ..cubicTo(-2, 9, 1, 3, 7, 0)
+    ..close();
 
   // One, two or three candles of rising height, and beside them the lantern
   // that will choose for you.
@@ -3325,7 +3407,7 @@ class Interface {
         mark,
         (i - 1) * 84,
         33,
-        const Face.black(700),
+        const Face.cut(1.15),
         25,
         _plain(blend(blend(_inks.umber, ink, 0.3), _inks.vermilion, near)),
         shown: shown,

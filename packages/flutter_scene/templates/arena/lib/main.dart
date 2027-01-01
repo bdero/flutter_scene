@@ -132,6 +132,8 @@ class _LanternGameState extends State<LanternGame> with WidgetsBindingObserver {
 
   void _feel(GameEvent event) {
     switch (event) {
+      case GameEvent.collected:
+        _settings.buzz(HapticFeedback.selectionClick);
       case GameEvent.grew:
         _settings.buzz(HapticFeedback.lightImpact);
       case GameEvent.flameLost:
@@ -239,12 +241,12 @@ class _LanternGameState extends State<LanternGame> with WidgetsBindingObserver {
     _begin();
   }
 
-  // The compass rose appears wherever the drag begins. Its center trails a
+  // The brooch appears wherever the drag begins. Its center trails a
   // long drag, so turning around never means dragging all the way back.
   void _pointerMove(PointerMoveEvent event) {
     if (event.pointer != _pointer || _onControl) return;
     if (_game.phase != Phase.playing || _interface.sheet != Sheet.none) return;
-    const reach = Interface.roseReach;
+    const reach = Interface.broochReach;
     var push = event.localPosition - _anchor;
     if (push.distance > reach) {
       push = push / push.distance * reach;
@@ -389,6 +391,8 @@ class _LanternGameState extends State<LanternGame> with WidgetsBindingObserver {
     'flames': _game.flames,
     'time': _game.time,
     'growths': _game.growths,
+    'embers': _game.embers.length,
+    'chain': _game.chain,
     'shades': _game.shades.length,
     'keeper': [_game.keeper.position.x, _game.keeper.position.y],
     'tier': _world.scene.renderQuality.effectiveTier.name,
@@ -446,10 +450,10 @@ class _LanternGameState extends State<LanternGame> with WidgetsBindingObserver {
     yield Semantics(
       liveRegion: true,
       label: switch (_game.phase) {
-        Phase.title => 'Lantern, the keeper\u2019s book of the night watch.',
+        Phase.title => 'Lantern. Leohtfæt, a vessel for light.',
         Phase.playing => 'Watch ${_game.wave}. ${_game.score} turned.',
         Phase.over =>
-          'The light went out. ${_game.score} shades turned away. '
+          'The light went out. ${_game.score} night walkers turned away. '
               'The longest night is ${_game.best}.',
       },
       child: const SizedBox.expand(),

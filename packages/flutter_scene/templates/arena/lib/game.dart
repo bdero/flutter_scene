@@ -90,6 +90,19 @@ class Shade extends Mover {
   }
 }
 
+/// What a banished shade leaves. Once the keeper is near it is caught, draws
+/// back for a breath and then flies to the lantern, and nothing lets it go.
+class Ember extends Mover {
+  Ember(super.x, super.y);
+
+  /// Seconds since it was caught, or null before that.
+  double? sinceCaught;
+
+  /// How long it draws back first. Those caught together leave one after
+  /// another, so they land as a run and not as one.
+  double wait = 0;
+}
+
 class Bolt extends Mover {
   Bolt(super.x, super.y, this._target);
 
@@ -120,6 +133,9 @@ class Game {
   static const int maxFlames = 3;
   static const int embersPerGrowth = 5;
   static const double emberLifetime = 30;
+
+  /// How long after an ember the next still counts as the same run of them.
+  static const double chainTime = 1.1;
   static const double waveLength = 20;
   static const double keeperSpeed = 4.3;
   static const double _stepTime = 1 / 60;
@@ -139,7 +155,7 @@ class Game {
   Mover keeper = Mover();
   final List<Shade> shades = [];
   final List<Bolt> bolts = [];
-  final List<Mover> embers = [];
+  final List<Ember> embers = [];
 
   Phase phase = Phase.title;
   int score = 0;
@@ -147,6 +163,12 @@ class Game {
   bool isNewBest = false;
   int flames = maxFlames;
   int embersHeld = 0;
+
+  /// How many embers have been taken in quick succession, 0 once the run of
+  /// them is over. It has the new count when [GameEvent.collected] is told.
+  int chain = 0;
+  double _sinceTaken = 0;
+
   int growths = 0;
   double time = 0;
 
@@ -174,6 +196,7 @@ class Game {
 
   bool get canRestart => phase == Phase.over && overTime >= dyingTime;
 
+  /// What the last growth brought, for whoever hears [GameEvent.grew].
   Growth get lastGrowth => Growth.values[(growths - 1) % 3];
 
   int _growthsOf(Growth kind) => (growths + 2 - kind.index) ~/ 3;
@@ -198,7 +221,7 @@ class Game {
     this.seed = seed ?? this.seed;
     _random = math.Random(this.seed ?? DateTime.now().microsecondsSinceEpoch);
     phase = Phase.playing;
-    score = embersHeld = growths = _spawned = _announced = 0;
+    score = embersHeld = chain = growths = _spawned = _announced = 0;
     isNewBest = false;
     time = overTime = safeTime = _pending = 0;
     _untilSpawn = 0.6;
@@ -406,7 +429,7 @@ class Game {
       if (embers.length >= maxEmbers) embers.removeAt(0);
       // It hops out sideways and settles before the keeper can draw it in.
       final angle = _random.nextDouble() * math.pi * 2;
-      final ember = Mover(shade.position.x, shade.position.y);
+      final ember = Ember(shade.position.x, shade.position.y);
       ember.velocity
         ..setValues(math.cos(angle), math.sin(angle))
         ..scale(3.4);
@@ -416,33 +439,55 @@ class Game {
   }
 
   void _gather(double dt) {
+    _sinceTaken += dt;
+    if (_sinceTaken > chainTime) chain = 0;
     for (var i = embers.length - 1; i >= 0; i--) {
       final ember = embers[i];
       _steer
         ..setFrom(keeper.position)
         ..sub(ember.position);
       final distance = _steer.length;
-      if (distance < 0.45) _collect();
-      if (distance < 0.45 || ember.age > emberLifetime) {
+      if (distance < 0.45) {
         embers.removeAt(i);
+        _collect(ember);
         continue;
       }
-      // Embers drift in when the keeper is close and settle again otherwise.
-      const pull = 2.1;
-      ember.velocity.scale(math.exp(-5 * dt));
-      if (distance < pull && ember.age > 0.35) {
-        final force = (14 + 40 * (1 - distance / pull)) * dt / distance;
-        ember.velocity.addScaled(_steer, force);
-        // A sideways share bends the path into a curve around the keeper.
+      final caught = ember.sinceCaught;
+      if (caught == null) {
+        if (ember.age > emberLifetime) {
+          embers.removeAt(i);
+          continue;
+        }
+        ember.velocity.scale(math.exp(-5 * dt));
+        if (distance < 2.1 && ember.age > 0.35) {
+          final before = embers.where((other) => other.sinceCaught != null);
+          ember
+            ..wait = 0.13 + math.min(0.3, 0.06 * before.length)
+            ..sinceCaught = 0;
+        }
+      } else {
+        ember.sinceCaught = caught + dt;
+        final flown = caught - ember.wait;
+        // Back a little, then in ever faster, along a path that starts aslant.
+        final pace = flown < 0 ? -1.5 : math.min(20.0, 3 + 38 * flown);
+        final slant = flown < 0 ? 0 : 0.8 * math.max(0, 1 - flown / 0.2);
         _away.setValues(-_steer.y, _steer.x);
-        ember.velocity.addScaled(_away, force * 0.45);
+        _steer
+          ..addScaled(_away, slant.toDouble())
+          ..scale(pace / math.max(0.001, _steer.length));
+        final ease = 1 - math.exp(-22 * dt);
+        ember.velocity
+          ..scale(1 - ease)
+          ..addScaled(_steer, ease);
       }
       ember._move(dt);
     }
   }
 
-  void _collect() {
-    onEvent?.call(GameEvent.collected, keeper.position);
+  void _collect(Ember ember) {
+    chain++;
+    _sinceTaken = 0;
+    onEvent?.call(GameEvent.collected, ember.position);
     if (++embersHeld < embersPerGrowth) return;
     embersHeld = 0;
     growths++;
@@ -477,6 +522,7 @@ class Game {
 
     // Bolts in the air go out with the lantern, so the score is final.
     bolts.clear();
+    chain = 0;
     phase = Phase.over;
     keeper = Mover(keeper.position.x, keeper.position.y);
     move.setZero();
