@@ -2382,23 +2382,29 @@ class PhysicallyBasedMaterial extends Material {
       shader.cachedUniformSlot("FragInfo"),
       transientsBuffer.emplace(_fragInfoBytes),
     );
-    pass.bindUniform(
-      shader.cachedUniformSlot('TextureTransforms'),
-      transientsBuffer.emplace(
-        _textureTransforms.packFive(
-          baseColorTextureTransform,
-          baseColorTextureTexCoord,
-          metallicRoughnessTextureTransform,
-          metallicRoughnessTextureTexCoord,
-          normalTextureTransform,
-          normalTextureTexCoord,
-          emissiveTextureTransform,
-          emissiveTextureTexCoord,
-          occlusionTextureTransform,
-          occlusionTextureTexCoord,
+    // A shader that reads no slot by UVs (a triplanar one) has no use for the
+    // transforms, and a backend whose compiler drops the unread block has no
+    // slot to bind it to.
+    final transforms = shader.cachedUniformSlot('TextureTransforms');
+    if (transforms.sizeInBytes != null) {
+      pass.bindUniform(
+        transforms,
+        transientsBuffer.emplace(
+          _textureTransforms.packFive(
+            baseColorTextureTransform,
+            baseColorTextureTexCoord,
+            metallicRoughnessTextureTransform,
+            metallicRoughnessTextureTexCoord,
+            normalTextureTransform,
+            normalTextureTexCoord,
+            emissiveTextureTransform,
+            emissiveTextureTexCoord,
+            occlusionTextureTransform,
+            occlusionTextureTexCoord,
+          ),
         ),
-      ),
-    );
+      );
+    }
 
     _bindSlot(pass, shader, 'base_color_texture', baseColorTexture);
     _bindSlot(pass, shader, 'emissive_texture', emissiveTexture);
