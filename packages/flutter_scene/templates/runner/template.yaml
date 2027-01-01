@@ -1,8 +1,10 @@
 dependencies:
+  flutter_scene_soloud: ^0.3.1
   scene_text: ^0.1.0
   shared_preferences: ^2.3.0
 assets:
   - assets/fonts/
+  - assets/sounds/
 fonts:
   - family: Bungee
     fonts:
@@ -19,3 +21,5 @@ fonts:
         weight: 500
       - asset: assets/fonts/BarlowCondensed-SemiBold.ttf
         weight: 600
+web_scripts:
+  - assets/packages/flutter_soloud/web/init_soloud.js

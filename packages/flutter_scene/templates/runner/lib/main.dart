@@ -4,10 +4,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/kit.dart';
 import 'package:flutter_scene/scene.dart';
+import 'package:flutter_scene_soloud/flutter_scene_soloud.dart';
 
 import 'game.dart';
 import 'interface.dart';
 import 'shell.dart';
+import 'sound.dart';
 import 'world.dart';
 
 void main() => runApp(
@@ -40,6 +42,8 @@ class _GameViewState extends State<GameView> with WidgetsBindingObserver {
     seed: DateTime.now().millisecondsSinceEpoch % 100000,
   );
   late final World world = World(run)..onMoment = _onMoment;
+  // At full speed a line of shards rings over the one before it.
+  late final Sound sound = Sound(world, SoloudAudioEngine(maxActiveVoices: 48));
   late final Shell shell = Shell(world, settings, onChanged: _refresh);
 
   /// Repaints the boot screen as the shaders get ready.
@@ -68,6 +72,7 @@ class _GameViewState extends State<GameView> with WidgetsBindingObserver {
       if (!mounted) return;
       _ready = true;
       _applySettings();
+      sound.load(world.scene.root);
     });
   }
 
@@ -76,7 +81,10 @@ class _GameViewState extends State<GameView> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     settings.removeListener(_applySettings);
     settings.dispose();
-    if (_ready) world.dispose();
+    if (_ready) {
+      sound.dispose();
+      world.dispose();
+    }
     _warmth.dispose();
     super.dispose();
   }
@@ -91,6 +99,8 @@ class _GameViewState extends State<GameView> with WidgetsBindingObserver {
     run
       ..bestScore = settings.bestScore
       ..bestDistance = settings.bestDistance;
+    // A player who turned the sound off hears none before that is read.
+    sound.on = settings.loaded && settings.sound;
     world
       ..teachSides = !settings.knowsSides
       ..teachJump = !settings.knowsJump;
@@ -118,6 +128,7 @@ class _GameViewState extends State<GameView> with WidgetsBindingObserver {
     if (!world.paused) run.advance(dt);
     world.update(dt);
     shell.update(realTime);
+    sound.update(realTime);
     _sinceBoot += dt;
     if (_booting && _sinceBoot >= 0.7) setState(() => _booting = false);
     if (_booting) _warmth.value = 1 + _sinceBoot / 0.7;
@@ -125,6 +136,7 @@ class _GameViewState extends State<GameView> with WidgetsBindingObserver {
 
   void _onMoment(Moment moment) {
     shell.notice(moment);
+    sound.notice(moment);
     if (moment == Moment.crash) {
       settings.update((settings) {
         settings
@@ -138,8 +150,9 @@ class _GameViewState extends State<GameView> with WidgetsBindingObserver {
       Moment.land => HapticFeedback.lightImpact,
       Moment.milestone || Moment.best => HapticFeedback.mediumImpact,
       Moment.crash => HapticFeedback.heavyImpact,
+      Moment.step || Moment.jump || Moment.swerve => null,
     };
-    buzz();
+    buzz?.call();
   }
 
   void _begin() {
@@ -339,6 +352,9 @@ class _GameViewState extends State<GameView> with WidgetsBindingObserver {
     const seed = SceneDevArgument('seed', SceneDevArgumentType.integer);
     const from = SceneDevArgument('from', SceneDevArgumentType.number);
     const key = SceneDevArgument('action', SceneDevArgumentType.string);
+    SceneDevCommands.register(
+      SceneDevCommand('game.sound', handler: (_) => sound.describe()),
+    );
     final commands = <String, (List<SceneDevArgument>, _Command)>{
       'game.state': ([], (_) {}),
       'game.pause': ([], (_) => shell.back()),

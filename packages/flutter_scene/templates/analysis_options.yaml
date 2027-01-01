@@ -1,0 +1,6 @@
+include: ../analysis_options.yaml
+
+linter:
+  rules:
+    # Each template names its own packages in its template.yaml.
+    depend_on_referenced_packages: false
