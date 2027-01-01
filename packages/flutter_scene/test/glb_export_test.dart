@@ -563,9 +563,10 @@ void main() {
 
   test('importing the export gives the source document back', () {
     final reimported = _import(exported);
+    // Latin-1, since the payloads after the text are binary.
     expect(
-      utf8.decode(_fingerprint(reimported), allowMalformed: true),
-      utf8.decode(_fingerprint(source), allowMalformed: true),
+      latin1.decode(_fingerprint(reimported)),
+      latin1.decode(_fingerprint(source)),
     );
     expect(exportGlb(reimported, onWarning: fail), exported);
   });
