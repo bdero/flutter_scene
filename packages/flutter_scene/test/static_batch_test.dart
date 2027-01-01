@@ -8,6 +8,8 @@ import 'package:flutter_scene/scene.dart' as scene show Material;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene3d/src/geometry/geometry.dart' show StaticBatchSource;
 import 'package:scene3d/src/render/render_scene.dart';
+import 'package:scene3d/src/render/scale_library.dart';
+import 'package:scene3d/src/render/scene_scale.dart';
 import 'package:scene3d/src/render/static_batch.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu show RenderPass, Shader;
 import 'package:vector_math/vector_math.dart';
@@ -101,19 +103,21 @@ RenderItem _item(Geometry geometry, scene.Material material, Vector3 at) {
 void main() {
   late RenderScene renderScene;
   late StaticBatcher batcher;
-  final wait = StaticBatcher.settleFrames;
+  final wait = SceneScale.settleFrames;
 
   setUp(() {
+    // The library a large scene would fetch, put in place directly.
+    installSceneScale();
     StaticBatcher.debugGeometryBuilder = _Merged.new;
     renderScene = RenderScene();
-    batcher = renderScene.staticBatches;
+    batcher = sceneScaleStateOf(renderScene).batcher;
   });
 
   /// Adds [items], tells the batcher they settled, and runs it [frames].
   void settle(List<RenderItem> items, {int? frames}) {
     for (final item in items) {
       if (item.sceneSlot < 0) renderScene.add(item);
-      batcher.noteSettled(item);
+      renderScene.noteSettled(item);
     }
     for (var i = 0; i < (frames ?? wait + 2); i++) {
       batcher.update(paused: false);
@@ -200,7 +204,7 @@ void main() {
     settle(items);
     expect(batcher.batches, hasLength(1));
     final mover = items[2];
-    batcher.noteChanged(mover);
+    renderScene.noteChanged(mover);
     expect(batcher.batches, isEmpty);
     expect(renderScene.items, unorderedEquals(items));
     expect(mover.staticBatch, isNull);
@@ -309,6 +313,35 @@ void main() {
     expect(batcher.batches.map((b) => b.members.length), [16, 16, 8]);
     expect(batcher.bakedVertices, 40 * 1500);
     expect(renderScene.items, hasLength(3));
+  });
+
+  test('a scene settled before the library arrives is adopted', () {
+    final geometry = _Triangle();
+    final material = _Still();
+    final items = [
+      for (var i = 0; i < 5; i++)
+        _item(geometry, material, Vector3(i * 2.0, 0, 0)),
+    ];
+    final hooks = (
+      SceneScale.updateBatches,
+      SceneScale.dissolveBatch,
+      SceneScale.beginOcclusion,
+    );
+    SceneScale.updateBatches = null;
+    final late = RenderScene();
+    for (final item in items) {
+      late.add(item);
+      late.noteSettled(item);
+    }
+    // Nothing is queued while there is no one to read it.
+    expect(late.settling, isEmpty);
+    SceneScale.updateBatches = hooks.$1;
+    final adopted = sceneScaleStateOf(late).batcher;
+    for (var i = 0; i < wait + 2; i++) {
+      adopted.update(paused: false);
+    }
+    expect(adopted.batches.single.members, unorderedEquals(items));
+    expect(late.batchCount, 1);
   });
 
   test('pausing takes every batch apart', () {

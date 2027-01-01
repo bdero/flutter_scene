@@ -107,6 +107,7 @@ import 'node.dart';
 import 'clipping.dart';
 import 'raycast.dart';
 import 'render/clip_state.dart';
+import 'render/scene_scale.dart';
 import 'render/section_caps.dart';
 import 'scene_tick_listener.dart';
 import 'physics/physics_world.dart';
@@ -4087,9 +4088,15 @@ base class Scene implements SceneGraph {
 
     // Meshes that have held still join a batch here, and a debug view takes
     // the batches apart so it shows each mesh as itself.
-    renderScene.staticBatches.update(
-      paused: debug.isActive || Node.debugViewOverrideCount > 0,
-    );
+    // The library that does it is asked for once a scene is large enough
+    // to want it.
+    final batch = SceneScale.updateBatches;
+    if (batch != null) {
+      batch(renderScene, debug.isActive || Node.debugViewOverrideCount > 0);
+    } else if (SceneScale.compiled &&
+        renderScene.items.length >= SceneScale.itemThreshold) {
+      SceneScale.request();
+    }
     // Rebuild the spatial culling structure once if the pre-pass changed the
     // scene, before the views' render passes query it.
     renderScene.rebuildIfDirty();
@@ -5942,10 +5949,11 @@ base class Scene implements SceneGraph {
       _renderMetadataStructureRevision = structureRevision;
     }
     // Clip planes cut casters, so a moved plane redraws the cached maps.
-    final staticShadowSignature =
-        _cachedStaticShadowSignature ^
-        FrameClip.current.sceneSignature ^
-        (0x3fffffff & (FrameClip.ownEpoch * 2654435));
+    final staticShadowSignature = clipInUse
+        ? _cachedStaticShadowSignature ^
+              FrameClip.current.sceneSignature ^
+              (0x3fffffff & (FrameClip.ownEpoch * 2654435))
+        : _cachedStaticShadowSignature;
     final hasStaticShadowCasters = _cachedHasStaticShadowCasters;
     // A display-referred surface pays for an extra layer and forces the
     // scene depth to be stored, so the frame checks for one up front. A world

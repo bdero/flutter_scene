@@ -6,50 +6,9 @@ import 'package:scene3d/src/geometry/geometry.dart';
 import 'package:scene3d/src/light.dart' show ShadowCastingMode;
 import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/render/render_scene.dart';
+import 'package:scene3d/src/render/scene_scale.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:vector_math/vector_math.dart';
-
-/// Many still meshes drawn as one: their vertices placed in world space on
-/// shared vertex and index buffers, each mesh a range of the indices.
-final class StaticBatch {
-  StaticBatch._(
-    this.owner,
-    this.item,
-    this.members,
-    this.firstIndex,
-    this.vertexCount,
-  );
-
-  /// The batcher that built this batch and takes it apart.
-  final StaticBatcher owner;
-
-  /// The item the passes draw in place of [members].
-  final RenderItem item;
-
-  /// The items this batch stands in for, in index order. They stay out of
-  /// the render scene while batched.
-  final List<RenderItem> members;
-
-  /// Where each member's indices start in the shared index buffer, with one
-  /// more entry for the end.
-  final List<int> firstIndex;
-
-  /// Vertices the batch holds.
-  final int vertexCount;
-
-  /// The members largest first, with the radius of each one's bounds, so a
-  /// search for the big ones stops at the first that is too small.
-  late final List<RenderItem> largestFirst = List.of(members)
-    ..sort((a, b) => _radiusOf(b).compareTo(_radiusOf(a)));
-  late final Float32List radii = Float32List.fromList([
-    for (final member in largestFirst) _radiusOf(member),
-  ]);
-
-  static double _radiusOf(RenderItem item) {
-    final bounds = item.worldBounds!;
-    return bounds.max.distanceTo(bounds.min) * 0.5;
-  }
-}
 
 /// The merged vertex data of a batch: every member's attributes placed in
 /// world space, end to end, with the indices rebased. An attribute no member
@@ -104,13 +63,6 @@ final class StaticBatcher {
 
   final RenderScene _scene;
 
-  /// Turns batching off everywhere, for comparing against drawing each mesh
-  /// on its own.
-  static bool enabled = true;
-
-  /// Frames a mesh holds still before it joins a batch.
-  static int settleFrames = 30;
-
   /// Stands in for the geometry upload in tests without a GPU. Left null
   /// everywhere else, so the compiler sees the one geometry type a batch
   /// really draws.
@@ -155,43 +107,23 @@ final class StaticBatcher {
   // Whether a ripe group may have changed since it was last looked at, so a
   // scene full of meshes that never find company is not scanned every frame.
   bool _ripeChanged = false;
-  int _frame = 0;
+  bool _adopted = false;
   int _bakedVertices = 0;
 
   /// Vertices baked into batches.
   int get bakedVertices => _bakedVertices;
 
-  /// Notes that [item]'s node went a walk of the scene with nothing changed.
-  void noteSettled(RenderItem item) {
-    if (item.settledFrame >= 0 || item.staticBatch != null) return;
-    item.settledFrame = _frame;
-    _settling.add(item);
-  }
-
-  /// Notes that [item] moved, hid, left the scene or changed what it draws.
-  /// Its batch, if it is in one, is taken apart.
-  void noteChanged(RenderItem item) {
-    final batch = item.staticBatch;
-    if (batch != null) {
-      // A mesh that keeps breaking its batch waits longer each time.
-      if (item.settleWait < 3600) item.settleWait *= 4;
-      dissolve(batch);
-    }
-    // It may be waiting in a ripe group, which the next scan then drops.
-    if (item.settledFrame >= 0) _ripeChanged = true;
-    item.settledFrame = -1;
-  }
-
   /// Takes [batch] apart, putting its members back in the render scene.
   void dissolve(StaticBatch batch) {
     if (!batches.remove(batch)) return;
+    _scene.batchCount = batches.length;
     _bakedVertices -= batch.vertexCount;
-    _scene.remove(batch.item);
+    _scene.removeBatched(batch.item);
     for (final member in batch.members) {
       member.staticBatch = null;
       _scene.restoreBatched(member);
       // Still settled as far as the walk knows, so it is not told again.
-      member.settledFrame = _frame;
+      member.settledFrame = _scene.scaleFrame;
       _settling.add(member);
     }
   }
@@ -207,8 +139,25 @@ final class StaticBatcher {
   /// up to date: moves items that have held still into batches, one batch a
   /// frame.
   void update({required bool paused}) {
-    _frame++;
-    if (!enabled || paused) {
+    final frame = ++_scene.scaleFrame;
+    // The walk noted these since the last look. The first look adopts what
+    // settled before this library arrived.
+    if (!_adopted) {
+      _adopted = true;
+      for (final item in _scene.items) {
+        if (item.settledFrame >= 0 && item.staticBatch == null) {
+          _settling.add(item);
+        }
+      }
+    } else {
+      _settling.addAll(_scene.settling);
+    }
+    _scene.settling.clear();
+    if (_scene.settledChanged) {
+      _scene.settledChanged = false;
+      _ripeChanged = true;
+    }
+    if (!SceneScale.batching || paused) {
       dissolveAll();
       return;
     }
@@ -223,7 +172,7 @@ final class StaticBatcher {
         _settling.removeFirst();
         continue;
       }
-      if (_frame - item.settledFrame < item.settleWait) break;
+      if (frame - item.settledFrame < item.settleWait) break;
       _settling.removeFirst();
       if (!_eligible(item)) continue;
       (_ripe[_keyOf(item)] ??= []).add(item);
@@ -377,7 +326,7 @@ final class StaticBatcher {
           ..shadowStatic = key.shadowStatic
           ..primitiveCastsShadow = key.castsShadow
           ..worldBounds = Aabb3.copy(batchBounds);
-    final batch = StaticBatch._(this, item, members, firstIndex, vertices);
+    final batch = StaticBatch(_scene, item, members, firstIndex, vertices);
     item.batchOf = batch;
     for (final member in members) {
       member.staticBatch = batch;
@@ -385,6 +334,7 @@ final class StaticBatcher {
     }
     _scene.add(item);
     batches.add(batch);
+    _scene.batchCount = batches.length;
     _bakedVertices += vertices;
   }
 

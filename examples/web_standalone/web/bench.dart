@@ -6,9 +6,7 @@ import 'package:scene3d/scene.dart';
 // The switches that turn batching and occlusion culling off for a
 // before-and-after run, and the counts the page reports.
 // ignore: implementation_imports
-import 'package:scene3d/src/render/occlusion_buffer.dart' show OcclusionBuffer;
-// ignore: implementation_imports
-import 'package:scene3d/src/render/static_batch.dart' show StaticBatcher;
+import 'package:scene3d/src/render/scene_scale.dart' show SceneScale;
 import 'package:stress_scenes/stress_scenes.dart';
 import 'package:web/web.dart' as web;
 
@@ -19,9 +17,9 @@ import 'package:web/web.dart' as web;
 /// everything the frustum keeps.
 Future<void> main() async {
   installBrowserHost();
-  if (Uri.base.queryParameters['batch'] == '0') StaticBatcher.enabled = false;
+  if (Uri.base.queryParameters['batch'] == '0') SceneScale.batching = false;
   if (Uri.base.queryParameters['occlusion'] == '0') {
-    OcclusionBuffer.enabled = false;
+    SceneScale.occlusion = false;
   }
   final status = web.document.querySelector('#status');
   final canvas = web.document.querySelector('#scene')! as web.HTMLCanvasElement;
@@ -56,8 +54,8 @@ Future<void> main() async {
       // What the engine did on its own, for the probe's report.
       if (status != null && frame % 30 == 0) {
         status.textContent =
-            'batches ${scene.renderScene.staticBatches.batches.length} '
-            'occlusion culled ${OcclusionBuffer.lastCulled}';
+            'batches ${scene.renderScene.batchCount} '
+            'occlusion culled ${SceneScale.lastOcclusionCulled}';
       }
       if (!reported && view.frameCount >= settle) {
         reported = true;

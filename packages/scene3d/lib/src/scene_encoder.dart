@@ -3290,7 +3290,7 @@ base class SceneEncoder {
       _prepareBlended(record, froxelLighting);
       // The clip planes' pre-draw is the depth pre-pass's draw too.
       final depthDraw =
-          record.coveragePipeline ??
+          (clipInUse ? record.coveragePipeline : null) ??
           _depthPrepassPipeline(record.material, record.geometry);
       if (depthDraw == null) {
         _encodeBlended(record);

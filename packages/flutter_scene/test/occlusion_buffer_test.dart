@@ -10,6 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:scene3d/src/render/occluder_polygons.dart';
 import 'package:scene3d/src/render/occlusion_buffer.dart';
 import 'package:scene3d/src/render/render_scene.dart';
+import 'package:scene3d/src/render/scale_library.dart';
+import 'package:scene3d/src/render/scene_scale.dart';
 import 'package:scene_core/src/gpu/gpu.dart'
     as gpu
     show CullMode, IndexType, RenderPass, Shader;
@@ -368,7 +370,9 @@ void main() {
     final prop = _Box(Vector3.all(0.5));
 
     setUp(() {
-      OcclusionBuffer.enabled = true;
+      // The library a large scene would fetch, put in place directly.
+      installSceneScale();
+      SceneScale.occlusion = true;
       renderScene = RenderScene();
     });
 
@@ -415,7 +419,7 @@ void main() {
       final frustum = Frustum.matrix(viewProjection);
       expect(draw(frustum), hasLength(81));
       renderScene.beginOcclusion(viewProjection, frustum, eye, 0xFFFFFFFF);
-      expect(renderScene.occlusion, isNotNull);
+      expect(renderScene.occlusionHides, isNotNull);
       final drawn = draw(frustum);
       expect(drawn, contains(built.wall));
       expect(drawn, containsAll(built.beside));
@@ -423,7 +427,7 @@ void main() {
       // also holds something in sight is drawn whole.
       final leaked = drawn.where(built.behind.contains).length;
       expect(leaked, lessThan(24));
-      expect(OcclusionBuffer.lastCulled, 64 - leaked);
+      expect(SceneScale.lastOcclusionCulled, 64 - leaked);
       // A pass with another view, a shadow map say, draws everything.
       final other = Frustum.matrix(
         _viewProjection(Vector3(0, 12, -6), Vector3(0, 0, -6)),
@@ -446,7 +450,7 @@ void main() {
       final built = build();
       built.wall.layers = 2;
       renderScene.beginOcclusion(viewProjection, frustum, eye, 1);
-      expect(renderScene.occlusion, isNull);
+      expect(renderScene.occlusionHides, isNull);
       expect(draw(frustum), hasLength(81));
     });
 
@@ -456,13 +460,13 @@ void main() {
           makeOrthographicMatrix(-12, 12, -8, 8, 0.1, 100) *
           makeViewMatrix(eye, Vector3.zero(), Vector3(0, 1, 0));
       renderScene.beginOcclusion(ortho, Frustum.matrix(ortho), eye, 0xFFFFFFFF);
-      expect(renderScene.occlusion, isNull);
-      OcclusionBuffer.enabled = false;
+      expect(renderScene.occlusionHides, isNull);
+      SceneScale.occlusion = false;
       final frustum = Frustum.matrix(viewProjection);
       renderScene.beginOcclusion(viewProjection, frustum, eye, 0xFFFFFFFF);
-      expect(renderScene.occlusion, isNull);
+      expect(renderScene.occlusionHides, isNull);
       expect(draw(frustum), hasLength(81));
-      OcclusionBuffer.enabled = true;
+      SceneScale.occlusion = true;
     });
   });
 }

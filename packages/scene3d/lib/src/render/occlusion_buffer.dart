@@ -55,13 +55,6 @@ final class OcclusionBuffer {
   static const double _nearW = 1e-3;
   static const double _farther = 1.0 - 1e-6;
 
-  /// Turns occlusion culling off everywhere, for comparing against drawing
-  /// what the frustum keeps.
-  static bool enabled = true;
-
-  /// Items the last view's color pass left out because occluders hid them.
-  static int lastCulled = 0;
-
   // The four side planes of the frustum the buffer was drawn for, a unit
   // normal and a constant each.
   final Float64List _sides = Float64List(16);
