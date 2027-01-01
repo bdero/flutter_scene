@@ -1,0 +1,31 @@
+name: flutter_scene_starters
+description: Complete starter games for Flutter Scene, each with its own drawn interface, typefaces and recorded sound. Installed by flutter_scene's init command.
+repository: https://github.com/bdero/flutter_scene
+homepage: https://fscene.dev
+# Shares flutter_scene's major and minor. A release carries the version of the
+# oldest flutter_scene it runs on, which is how init picks one.
+version: 0.25.3
+
+topics:
+  - gamedev
+  - game-engine
+  - templates
+
+environment:
+  sdk: ^3.11.0
+  flutter: ">=3.47.6"
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_scene: ^0.25.3
+  flutter_scene_soloud: ^0.3.1
+  scene_text: ^0.1.1
+  shared_preferences: ^2.3.0
+  vector_math: ^2.1.4
+
+dev_dependencies:
+  flutter_lints: ^5.0.0
+  flutter_test:
+    sdk: flutter

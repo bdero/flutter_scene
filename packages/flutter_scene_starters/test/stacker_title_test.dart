@@ -7,16 +7,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_text/scene_text.dart';
 
 // ignore: avoid_relative_lib_imports
-import '../../templates/stacker/lib/title.dart';
+import '../templates/stacker/lib/title.dart';
 
 void main() {
   late final TitleStones title;
 
   setUpAll(() {
-    // A workspace run can start in a sibling package.
-    final font = ['', '../flutter_scene/']
-        .map((at) => File('${at}templates/stacker/assets/fonts/Fraunces.ttf'))
-        .firstWhere((file) => file.existsSync());
+    final font = File('templates/stacker/assets/fonts/Fraunces.ttf');
     final fonts = FontCollection()..add(font.readAsBytesSync());
     title = TitleStones(
       (text) => TextLayout(fonts, [

@@ -141,6 +141,7 @@ jobs:
           - { package: packages/flutter_scene_soloud, os: ubuntu-latest }
           - { package: packages/flutter_scene_xr, os: ubuntu-latest }
           - { package: packages/flutter_scene_svg, os: ubuntu-latest }
+          - { package: packages/flutter_scene_starters, os: ubuntu-latest }
           - { package: packages/scene_text, os: ubuntu-latest }
           - { package: packages/scene_formats, os: ubuntu-latest }
     steps:

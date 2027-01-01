@@ -16,7 +16,7 @@ enum StarterTemplateStatus {
   /// written.
   wouldOverwrite,
 
-  /// The bundled templates could not be found.
+  /// The starters package is not in the project and could not be fetched.
   sourceMissing,
 }
 
@@ -34,10 +34,14 @@ const String _agentsEnd = '<!-- flutter_scene:end -->';
 // What `flutter create` leaves in lib/main.dart, which is safe to replace.
 const String _stockAppMarker = "MyHomePage(title: 'Flutter Demo Home Page')";
 
+/// The package the starter games ship in.
+const String startersPackage = 'flutter_scene_starters';
+
 /// The names of the starter templates `flutter_scene:init --template`
-/// installs, sorted. Empty when the bundled templates cannot be found.
+/// installs, sorted. Empty when [templatesRoot] is not given and the project
+/// does not have the starters package.
 Future<List<String>> starterTemplateNames({Uri? templatesRoot}) async {
-  final root = templatesRoot ?? await _resolveBundledTemplatesRoot();
+  final root = templatesRoot ?? await locateStarterPackage();
   if (root == null) return const [];
   final directory = Directory.fromUri(root);
   if (!directory.existsSync()) return const [];
@@ -50,8 +54,17 @@ Future<List<String>> starterTemplateNames({Uri? templatesRoot}) async {
   return names..sort();
 }
 
+/// Downloads the starters package into a directory and returns its
+/// `templates/`, or a line saying why it could not.
+typedef StarterFetcher =
+    Future<({Uri? templates, String? error})> Function(Directory into);
+
 /// Copies the starter template [name] into [projectRoot] and adds a
 /// flutter_scene section to its `AGENTS.md`.
+///
+/// The templates come from [templatesRoot], else from where [locate] finds
+/// the starters package in the project, else from a copy [fetch] downloads
+/// and this deletes again.
 ///
 /// A file the template would replace is left alone when it has been edited,
 /// and then nothing is written, unless [force] is set. The stock entry point
@@ -61,13 +74,107 @@ Future<StarterTemplateResult> installStarterTemplate(
   Directory? projectRoot,
   Uri? templatesRoot,
   bool force = false,
+  Future<Uri?> Function() locate = locateStarterPackage,
+  StarterFetcher fetch = fetchStarterPackage,
 }) async {
-  final templates = templatesRoot ?? await _resolveBundledTemplatesRoot();
+  final local = templatesRoot ?? await locate();
+  if (local != null) {
+    return _install(name, local, projectRoot: projectRoot, force: force);
+  }
+  final scratch = Directory.systemTemp.createTempSync(startersPackage);
+  try {
+    final fetched = await fetch(scratch);
+    final templates = fetched.templates;
+    if (templates == null) {
+      return StarterTemplateResult(
+        StarterTemplateStatus.sourceMissing,
+        fetched.error ?? 'Could not fetch $startersPackage.',
+      );
+    }
+    return await _install(
+      name,
+      templates,
+      projectRoot: projectRoot,
+      force: force,
+    );
+  } finally {
+    scratch.deleteSync(recursive: true);
+  }
+}
+
+/// The versions of the starters package that run on flutter_scene
+/// [engineVersion], as a pub constraint. They share its major and minor, and
+/// none is newer than it.
+String starterVersionsFor(String engineVersion) {
+  final core = engineVersion.split(RegExp('[-+]')).first.split('.');
+  final first = '${core[0]}.${core[1]}.0';
+  // Only a prerelease engine takes prerelease starters.
+  final floor = engineVersion.contains('-') ? '$first-0' : first;
+  return '>=$floor <=$engineVersion';
+}
+
+/// Downloads the release of the starters package that matches the project's
+/// flutter_scene into [into], with `dart pub unpack`.
+Future<({Uri? templates, String? error})> fetchStarterPackage(
+  Directory into,
+) async {
+  final engine = await _engineVersion();
+  if (engine == null) {
+    return (
+      templates: null,
+      error:
+          'Could not read the version of flutter_scene this project uses, '
+          'to pick the $startersPackage release that matches it.',
+    );
+  }
+  final wanted = '$startersPackage@${starterVersionsFor(engine)}';
+  final ProcessResult pub;
+  try {
+    pub = await Process.run(Platform.resolvedExecutable, [
+      'pub',
+      'unpack',
+      wanted,
+      '--no-resolve',
+      '--output',
+      into.path,
+    ]);
+  } on ProcessException catch (error) {
+    return (templates: null, error: _fetchFailed(wanted, error.message));
+  }
+  final unpacked = into.existsSync()
+      ? into.listSync().whereType<Directory>().where(
+          (directory) => directory.uri.pathSegments
+              .lastWhere((segment) => segment.isNotEmpty)
+              .startsWith('$startersPackage-'),
+        )
+      : const <Directory>[];
+  if (pub.exitCode != 0 || unpacked.isEmpty) {
+    final said = '${pub.stderr}'.trim().split('\n').last.trim();
+    return (templates: null, error: _fetchFailed(wanted, said));
+  }
+  return (templates: unpacked.first.uri.resolve('templates/'), error: null);
+}
+
+// [why] is the line pub gave, which may or may not end its sentence.
+String _fetchFailed(String wanted, String why) {
+  final reason = why.isEmpty || why.endsWith('.') ? why : '$why.';
+  return 'Could not fetch $wanted.${reason.isEmpty ? '' : ' $reason'} The '
+      'starter games ship in that package, which init downloads from '
+      'pub.dev. Check the connection, or add $startersPackage to '
+      'dev_dependencies and run this again.';
+}
+
+Future<StarterTemplateResult> _install(
+  String name,
+  Uri templates, {
+  Directory? projectRoot,
+  required bool force,
+}) async {
   final names = await starterTemplateNames(templatesRoot: templates);
-  if (templates == null || names.isEmpty) {
+  if (names.isEmpty) {
     return const StarterTemplateResult(
       StarterTemplateStatus.sourceMissing,
-      'Could not locate the bundled flutter_scene starter templates.',
+      'The $startersPackage package holds no starter games.',
     );
   }
   if (!names.contains(name)) {
@@ -321,9 +428,26 @@ void _writeAgentsSection(File file, String section) {
   file.writeAsStringSync('${existing.substring(0, start)}$block$after');
 }
 
-Future<Uri?> _resolveBundledTemplatesRoot() async {
+/// The starters package's `templates/` when the project has the package, as
+/// a dependency or beside it in a workspace, and null otherwise.
+Future<Uri?> locateStarterPackage() async {
+  final lib = await Isolate.resolvePackageUri(
+    Uri.parse('package:$startersPackage/'),
+  );
+  final templates = lib?.resolve('../templates/');
+  if (templates == null) return null;
+  return Directory.fromUri(templates).existsSync() ? templates : null;
+}
+
+// The version of the flutter_scene package this program is running from.
+Future<String?> _engineVersion() async {
   final lib = await Isolate.resolvePackageUri(
     Uri.parse('package:flutter_scene/scene.dart'),
   );
-  return lib?.resolve('../templates/');
+  if (lib == null) return null;
+  final pubspec = File.fromUri(lib.resolve('../pubspec.yaml'));
+  if (!pubspec.existsSync()) return null;
+  final content = loadYaml(pubspec.readAsStringSync());
+  final version = content is YamlMap ? content['version'] : null;
+  return version is String ? version : null;
 }

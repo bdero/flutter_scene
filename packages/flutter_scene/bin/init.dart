@@ -24,11 +24,14 @@ Future<void> main(List<String> args) async {
       'flutter_scene:skills instead.',
     );
     stdout.writeln('');
+    final names = await starterTemplateNames();
     stdout.writeln(
       '--template <name> also writes a starter game under lib/ and a '
       'flutter_scene section to AGENTS.md. The templates are '
-      '${(await starterTemplateNames()).join(', ')}. Files that have been '
-      'edited are left alone unless --force is passed.',
+      '${names.isEmpty ? 'stacker, runner and arena' : names.join(', ')}. '
+      'They ship in the $startersPackage package, which init downloads from '
+      'pub.dev unless the project already depends on it. Files that have '
+      'been edited are left alone unless --force is passed.',
     );
     stdout.writeln('');
     stdout.writeln(manualInstallInstructions);
