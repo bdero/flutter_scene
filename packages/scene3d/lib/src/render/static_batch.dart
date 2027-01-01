@@ -37,6 +37,19 @@ final class StaticBatch {
 
   /// Vertices the batch holds.
   final int vertexCount;
+
+  /// The members largest first, with the radius of each one's bounds, so a
+  /// search for the big ones stops at the first that is too small.
+  late final List<RenderItem> largestFirst = List.of(members)
+    ..sort((a, b) => _radiusOf(b).compareTo(_radiusOf(a)));
+  late final Float32List radii = Float32List.fromList([
+    for (final member in largestFirst) _radiusOf(member),
+  ]);
+
+  static double _radiusOf(RenderItem item) {
+    final bounds = item.worldBounds!;
+    return bounds.max.distanceTo(bounds.min) * 0.5;
+  }
 }
 
 /// What a group of meshes must share to draw as one.
@@ -333,6 +346,7 @@ final class StaticBatcher {
       ..primitiveCastsShadow = key.castsShadow
       ..worldBounds = Aabb3.copy(batchBounds);
     final batch = StaticBatch._(this, item, members, firstIndex, vertices);
+    item.batchOf = batch;
     for (final member in members) {
       member.staticBatch = batch;
       _scene.removeBatched(member);

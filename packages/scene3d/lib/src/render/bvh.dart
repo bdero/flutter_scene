@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:scene3d/src/render/bvh_build.dart';
+import 'package:scene3d/src/render/occlusion_buffer.dart';
 import 'package:scene3d/src/render/render_scene.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -19,7 +20,25 @@ import 'package:vector_math/vector_math.dart';
 ///
 /// Engine-internal; rebuilt by [RenderScene] when the scene changes.
 class Bvh {
-  Bvh._(this._bounds, this._children, this._items, this._nodeCount);
+  Bvh._(this._bounds, this._children, this._items, this._nodeCount)
+    : _leafCounts = Int32List(_nodeCount) {
+    // Children precede parents, so one forward pass counts every subtree.
+    for (var node = 0; node < _nodeCount; node++) {
+      final left = _children[node * 2];
+      _leafCounts[node] = left < 0
+          ? 1
+          : _leafCounts[left] + _leafCounts[_children[node * 2 + 1]];
+    }
+  }
+
+  // Items under each node.
+  final Int32List _leafCounts;
+
+  /// Items the last [query] dropped because occluders hid them.
+  int occlusionCulled = 0;
+
+  /// Items the last [query] asked the occluders about and drew anyway.
+  int occlusionAsked = 0;
 
   /// Builds a BVH over [items]. Every item must have a non-null
   /// [RenderItem.worldBounds].
@@ -61,6 +80,45 @@ class Bvh {
   /// Items this tree was built over.
   int get itemCount => _items.length;
 
+  /// Calls [visit] for every item whose box, seen from [eye], is at least
+  /// [minSize] across as a fraction of its distance (its radius over the
+  /// distance to its middle). A node too small skips its whole subtree, so
+  /// this finds a scene's few large things without walking its many small
+  /// ones.
+  void visitLarge(
+    Vector3 eye,
+    double minSize,
+    void Function(RenderItem) visit,
+  ) {
+    if (_nodeCount == 0) return;
+    final bounds = _bounds;
+    final children = _children;
+    final stack = _stack;
+    final ex = eye.x, ey = eye.y, ez = eye.z;
+    final threshold2 = minSize * minSize;
+    var top = 0;
+    stack[top++] = _nodeCount - 1;
+    while (top > 0) {
+      final node = stack[--top];
+      final o = node * 6;
+      final hx = (bounds[o + 3] - bounds[o]) * 0.5;
+      final hy = (bounds[o + 4] - bounds[o + 1]) * 0.5;
+      final hz = (bounds[o + 5] - bounds[o + 2]) * 0.5;
+      final dx = bounds[o] + hx - ex;
+      final dy = bounds[o + 1] + hy - ey;
+      final dz = bounds[o + 2] + hz - ez;
+      final radius2 = hx * hx + hy * hy + hz * hz;
+      if (radius2 < threshold2 * (dx * dx + dy * dy + dz * dz)) continue;
+      final left = children[node * 2];
+      if (left < 0) {
+        visit(_items[~left]);
+        continue;
+      }
+      stack[top++] = left;
+      stack[top++] = children[node * 2 + 1];
+    }
+  }
+
   /// Grows [bounds] to hold every item. Returns false when the tree is
   /// empty.
   bool expandToInclude(Aabb3 bounds) {
@@ -98,12 +156,22 @@ class Bvh {
   /// A node wholly inside a plane keeps it from being tested below, and one
   /// inside every plane hands out its whole subtree. Planes past the first
   /// 30 are tested at every node.
+  ///
+  /// With [occlusion], a node holding at least [occlusionMinItems] items is
+  /// also dropped, subtree and all, when the occluders hide its whole box.
+  /// Smaller nodes are not asked, which bounds what the question costs a
+  /// view where little is hidden.
   int query(
     Frustum frustum,
     void Function(RenderItem) visit, {
     List<Plane> additionalPlanes = const [],
+    OcclusionBuffer? occlusion,
+    int occlusionMinItems = 8,
   }) {
+    occlusionCulled = 0;
+    occlusionAsked = 0;
     if (_nodeCount == 0) return 0;
+    final leafCounts = _leafCounts;
     final planeCount = 6 + additionalPlanes.length;
     if (_planes.length < planeCount * 4) {
       _planes = Float64List(planeCount * 4);
@@ -170,13 +238,28 @@ class Bvh {
             0;
       }
       if (outside) continue;
+      if (occlusion != null && leafCounts[node] >= occlusionMinItems) {
+        if (occlusion.hides(minX, minY, minZ, maxX, maxY, maxZ)) {
+          occlusionCulled += leafCounts[node];
+          continue;
+        }
+        // A group too small to be split and asked again counts as asked in
+        // vain.
+        if (leafCounts[node] < occlusionMinItems * 2) {
+          occlusionAsked += leafCounts[node];
+        }
+      }
       final left = children[node * 2];
       if (left < 0) {
         visit(_items[~left]);
         visited++;
         continue;
       }
-      if (crossed == 0 && unmaskedStart == unmaskedEnd) {
+      // With occlusion to ask, a subtree is only handed out whole once it
+      // is too small for the question.
+      if (crossed == 0 &&
+          unmaskedStart == unmaskedEnd &&
+          (occlusion == null || leafCounts[node] < occlusionMinItems * 2)) {
         // The build numbers a subtree's leaves in one run.
         var first = left;
         while (first >= 0) {

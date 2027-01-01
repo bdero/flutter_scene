@@ -5757,6 +5757,22 @@ base class Scene implements SceneGraph {
     // (multisampling stays, it never moves a value between pixels).
     final debugFrame = _debugViewFrame(pixelSize);
     final debugActive = debugFrame != null;
+    // The view's large occluders, drawn on the CPU, let its passes drop
+    // what they hide. A view that leaves nodes out, culls with a frustum of
+    // its own, or shows a debug view draws everything the frustum keeps.
+    if (excludeNodes == null && cullingFrustum == null && !debugActive) {
+      final viewProjection = view.camera.getViewTransform(
+        viewportSize ?? pixelSize,
+      );
+      renderScene.beginOcclusion(
+        viewProjection,
+        Frustum.matrix(viewProjection),
+        view.camera.position,
+        view.layerMask,
+      );
+    } else {
+      renderScene.endOcclusion();
+    }
     final wantDof = depthOfField.enabled && !debugActive;
     // Translucent depth-writing surfaces (glass, fish) join the linear depth
     // after the opaque-only consumers (occlusion, reflections) and before
@@ -5852,8 +5868,8 @@ base class Scene implements SceneGraph {
     // answer across movement, then cull per view only when at least one
     // material can need an attachment. Opaque occlusion remains a GPU
     // depth-test concern because an AABB cannot prove a mesh is hidden.
-    // TODO(occlusion-culling): use a previous-frame hierarchical depth buffer
-    // to reject fully hidden render items and scene-input requests.
+    // TODO(occlusion-culling): occluders also hide a material's scene-input
+    // request, which still reserves its attachment here.
     final structureRevision = renderScene.structureRevision;
     final materialRevision = materialSceneInputsRevision;
     if (_materialInputStructureRevision != structureRevision ||
