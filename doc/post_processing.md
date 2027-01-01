@@ -55,6 +55,23 @@ scene.postProcess.filmGrain
   ..intensity = 0.3;  // animated noise strength
 ```
 
+Motion blur follows the same shape.
+
+```dart
+scene.postProcess.motionBlur
+  ..enabled = true
+  ..shutter = 0.5        // fraction of the frame the shutter is open
+  ..maxBlur = 0.04       // longest blur, as a fraction of the image width
+  ..sampleCount = 8      // taps along each pixel's motion, up to 16
+  ..objectMotion = true; // blur moving objects by their own motion too
+```
+
+It rebuilds the camera's motion from depth, so it turns the depth prepass on.
+With `objectMotion` it also renders a velocity buffer, which keeps what moves
+with the camera sharp and blurs what moves on its own. Only the views a scene
+draws to the screen blur, and a view back from a pause skips the blur for a
+frame.
+
 A few effects that need more than a flat settings object, or that read
 scene geometry, live directly on `Scene` instead of `Scene.postProcess`:
 `Scene.depthOfField`, `Scene.godRays`, `Scene.screenSpaceReflections`,
@@ -149,6 +166,8 @@ them, you do not reorder them. From `Scene.render` for one view, in order:
 8. Depth of field defocuses the HDR image, when enabled.
 9. `PostEffect`s at `PostInsertion.beforeTonemap` run, in
    `postProcess.customEffects` list order.
+   Temporal anti-aliasing resolves next, then motion blur, when enabled
+   (`Scene.postProcess.motionBlur`).
 10. Auto exposure meters the HDR image and derives the correction factor the
    resolve applies, when enabled.
 11. Bloom runs in HDR and is composited back in by the resolve.
@@ -169,6 +188,93 @@ them, you do not reorder them. From `Scene.render` for one view, in order:
 
 Every step is skipped entirely when its settings are off (or, for the
 depth prepass, when nothing needs it), so an unused stage costs nothing.
+
+## Stylized effects
+
+The engine ships a pack of ready-made effects. Each is a `PostEffect`, so it
+goes in `scene.postProcess.customEffects` and runs in list order with any of
+your own. Their shaders load the first time one runs, and a scene holds its
+last frame for the moment that takes.
+
+```dart
+scene.postProcess.customEffects.addAll([
+  PixelationEffect(pixelSize: 6),
+  ScanlinesEffect(lineSpacing: 4, intensity: 0.35),
+]);
+```
+
+| Effect | What it does |
+| --- | --- |
+| `PixelationEffect` | Redraws the image in large square pixels. |
+| `HalftoneEffect` | A print screen of dots sized by brightness, one screen or one per color channel. |
+| `DotScreenEffect` | Pushes brightness through a rotated grid of soft dots, in black and white. |
+| `GlitchEffect` | Bands of rows jump sideways and the color channels pull apart. |
+| `EdgeDetectEffect` | Draws a line where brightness changes sharply, over the image or a flat color. |
+| `AfterimageEffect` | Leaves a fading trail behind anything bright that moves. |
+| `ScanlinesEffect` | Darkens the image between evenly spaced horizontal lines. |
+| `SceneTransitionEffect` | Moves from a start image to the live scene as a fade, wipe, circle or dissolve. |
+
+Each takes its values as fields, which can change every frame, plus `enabled`
+and `insertion`. They default to `PostInsertion.afterTonemap`, where sizes in
+pixels and colors mean what they say on screen. Sizes are in pixels of the
+view, so scale them by the device pixel ratio for the same look on every
+display.
+
+A transition starts from a color, a texture, or the frame it holds. To cut
+between two states of one scene, hold, change the scene, and run `progress`
+from 0 to 1.
+
+```dart
+final transition = SceneTransitionEffect(style: SceneTransitionStyle.wipe);
+scene.postProcess.customEffects.add(transition);
+
+transition
+  ..progress = 0
+  // Keeps the next frame's image, then runs the change.
+  ..hold(then: showNextLevel);
+
+// Each frame until it reaches 1, then disable it and release the frame.
+transition.progress += deltaSeconds / 0.6;
+```
+
+## Upscaling a low render scale
+
+`Scene.renderScale` below 1, or the adaptive scale of
+`RenderQualitySettings.adaptive`, renders fewer pixels, and the display
+stretches the image back up. `UpscaleFilter.spatial` does that step in a pass
+of its own that keeps edges steep and sharpens, which holds up far better at
+half resolution on a dense display.
+
+```dart
+scene.renderQuality
+  ..adaptive = true
+  ..upscaling = UpscaleFilter.spatial
+  ..upscaleSharpness = 0.5;
+```
+
+It costs nine texture reads a display pixel, runs after everything else in
+the chain, and does nothing at a scale of 1 or more.
+
+## Extended range output
+
+On the web, with the WebGPU backend and a frame shown on a canvas of the page
+(`BrowserSceneView`, or `SceneView` with `ScenePresentation.domCanvas`), a
+scene can draw brighter than the display's standard white.
+
+```dart
+if (HdrOutputSettings.isAvailable) {
+  scene.hdrOutput
+    ..enabled = true
+    ..headroom = 4.0; // the brightest it may go, in multiples of white
+}
+```
+
+The tone curve then leaves `headroom` above white in place of rolling every
+highlight off into it. Turn it on before the view's first frame, since a
+canvas keeps the range it started in. Where it cannot apply (another backend,
+Flutter's own canvas, a native build) the scene draws in standard range as
+before. PBR Neutral, Reinhard and linear tone mapping look the same below
+white in either range, while ACES and AgX shift.
 
 ## Custom effects: PostEffect
 
@@ -253,6 +359,21 @@ shadows, or motion vectors, write a `CustomRenderPass` instead.
 by name from Dart with `setUniformBlock` / `setTexture`, exactly like
 `ShaderMaterial`. The std140 packing rules are identical; see the uniform
 block packing section of [`materials.md`](materials.md).
+
+### Reading the previous frame
+
+An effect that builds on its own last result, a trail or an accumulation, sets
+`keepsHistory`. The engine then keeps what the effect drew and binds it the
+next frame as a second sampler, `previous_color`.
+
+```glsl
+uniform sampler2D input_color;
+uniform sampler2D previous_color;
+```
+
+On a view's first frame, and the frame after it resizes, there is no last
+result, and `previous_color` is the same image as `input_color`. History
+costs a pair of textures the size of the view while the effect runs.
 
 ### Insertion points and the output contract
 

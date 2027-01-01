@@ -1807,6 +1807,63 @@ and `blend_equation` overrides the individual color/alpha blend factors and
 operations. A translucent material also picks its depth write (`depth_write`)
 and depth test (`depth_test`).
 
+From Dart, `Material.blending` picks how any material combines with what is
+behind it. Two of its modes take sorting off the app's hands.
+
+```dart
+// Panes that cross or interlock blend the same in any draw order.
+glass.blending = MaterialBlending.orderIndependent;
+
+// Only the mesh's nearest layer blends, so it never shows through itself.
+hair
+  ..alphaMode = AlphaMode.blend
+  ..alphaCutoff = 0.3
+  ..blending = MaterialBlending.depthPrepass;
+```
+
+- **`orderIndependent`** shows the surfaces at a pixel as their alpha-weighted
+  average color, at the coverage they reach together. One surface alone matches
+  `normal` exactly. Several lose the cue of which is in front, they draw
+  twice, and they lie over every sorted translucent surface as one layer.
+- **`depthPrepass`** writes the mesh's depth first and then blends with an
+  equal depth test. On the built-in materials the depth draw cuts where the
+  texture's alpha is under `alphaCutoff`, and the color factor's alpha fades
+  the whole surface without cutting it.
+
+---
+
+# Built-in stylized materials
+
+Five materials ship ready to construct, with no shader of your own. Their
+shaders are in a bundle that loads the first time one is used, and
+`material_features: stylized: false` under the `flutter_scene` hook user
+defines leaves them out of a build.
+
+```dart
+final toon = ToonMaterial(baseColor: const Rgba(0.9, 0.3, 0.2))
+  ..bandCount = 3
+  ..rimStrength = 0.6;
+
+// The ink line is a second primitive over the same geometry.
+node.mesh = Mesh.primitives(
+  primitives: [
+    MeshPrimitive(geometry, toon),
+    MeshPrimitive(geometry, ToonOutlineMaterial(width: 0.005)),
+  ],
+);
+```
+
+| Material | What it draws |
+| --- | --- |
+| `ToonMaterial` | Cel shading lit by the scene's lights. Each light's diffuse term is cut into `bandCount` tones, or looked up in `rampTexture`, with a stepped highlight and a rim light. Shadows band with the terminator. |
+| `ToonOutlineMaterial` | An inverted hull, pushed out along the normals and drawn back faces only. `width` is a fraction of the distance to the camera, or world units with `screenSpace` off. Needs smooth normals to stay unbroken at hard edges. |
+| `MatcapMaterial` | A material capture, an image of a lit sphere looked up by the normal as the viewer sees it. No light in the scene affects it. |
+| `NormalDebugMaterial` | The world-space normal as a color, each axis mapped from -1..1 to 0..1. |
+| `DepthDebugMaterial` | The distance from the camera as a gradient between two colors. |
+
+Like every material, they output linear HDR color that the scene then exposes
+and tone maps, so read exact debug values with `ToneMappingMode.linear`.
+
 ---
 
 # Hot reload

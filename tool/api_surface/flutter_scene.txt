@@ -498,6 +498,7 @@ package:flutter_scene/physics.dart
   findAncestorWorld function
 package:flutter_scene/scene.dart
   AccelerationModule class
+  AfterimageEffect class
   AlphaMode enum
   AmbientOcclusionMethod enum
   AmbientOcclusionSettings class
@@ -571,6 +572,7 @@ package:flutter_scene/scene.dart
   DecodedHdr class
   DepthConflict class
   DepthConflictReport class
+  DepthDebugMaterial class
   DepthOfField class
   DepthOfFieldQuality enum
   DirectionalLight class
@@ -579,8 +581,10 @@ package:flutter_scene/scene.dart
   DiscGeometry class
   DispatchIndirectArgs class
   DistortionPulse class
+  DotScreenEffect class
   DrawPhase enum
   DrawSkipReason enum
+  EdgeDetectEffect class
   EmitterShape class
   EnvironmentMap class
   EnvironmentSettings class
@@ -619,6 +623,7 @@ package:flutter_scene/scene.dart
   GeometryBufferArena class
   GeometryBuilder class
   GeometryStorage enum
+  GlitchEffect class
   GlobalIlluminationSettings class
   GltfImportWarning class
   GltfResourceResolver type alias
@@ -634,7 +639,9 @@ package:flutter_scene/scene.dart
   GpuTextureSource class
   GradientColor class
   GradientSkySource class
+  HalftoneEffect class
   HdrFormatException class
+  HdrOutputSettings class
   HemisphereLight class
   HemisphereLightComponent class
   HighlightStyle class
@@ -672,6 +679,7 @@ package:flutter_scene/scene.dart
   MachineStateRuntime class
   MachineSwitchMode enum
   MachineTransitionRuntime class
+  MatcapMaterial class
   Material class
   MaterialBlendFactor enum
   MaterialBlendOperation enum
@@ -710,11 +718,13 @@ package:flutter_scene/scene.dart
   MorphTargetData class
   MorphedSkinnedGeometry class
   MorphedUnskinnedGeometry class
+  MotionBlurSettings class
   NetworkModelException class
   NetworkModelSource class
   Node class
   NodeCamera class
   NodeFilter class
+  NormalDebugMaterial class
   OffAxisProjection class
   OffsetToVector2 extension
   OrbitCameraController class
@@ -739,6 +749,7 @@ package:flutter_scene/scene.dart
   PhysicalSkySource class
   PhysicallyBasedFeature extension type
   PhysicallyBasedMaterial class
+  PixelationEffect class
   PlanarReflectionCamera class
   PlanarReflectionInput enum
   PlanarReflectorComponent class
@@ -807,6 +818,7 @@ package:flutter_scene/scene.dart
   RoundedBoxGeometry class
   SamplingQuality enum
   SamplingQualityToFilterQuality extension
+  ScanlinesEffect class
   Scene class
   SceneAnimationSpec class
   SceneCameraBuilder type alias
@@ -847,6 +859,8 @@ package:flutter_scene/scene.dart
   SceneSubtree class
   SceneTickCallback type alias
   SceneTickListener class
+  SceneTransitionEffect class
+  SceneTransitionStyle enum
   SceneValueListenable class
   SceneValueListenableForFlutter extension
   SceneValueNotifier class
@@ -954,6 +968,8 @@ package:flutter_scene/scene.dart
   TextureSource class
   TextureTransform class
   ToneMappingMode enum
+  ToonMaterial class
+  ToonOutlineMaterial class
   TorusGeometry class
   TrailComponent class
   TransientWriter class
@@ -970,6 +986,7 @@ package:flutter_scene/scene.dart
   UnskinnedGeometry class
   UnsupportedRequiredExtensionException class
   UnweldAttribute enum
+  UpscaleFilter enum
   Vector2ToOffset extension
   Vector3Lerp extension
   VertexAttributeDescriptor class
