@@ -9,6 +9,10 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 // The backend implements the engine's internal seam, as flutter_scene does.
 // ignore: implementation_imports
+import 'package:scene_core/src/base/geometry.dart';
+// ignore: implementation_imports
+import 'package:scene_core/src/base/view_presenter.dart';
+// ignore: implementation_imports
 import 'package:scene_core/src/generated_assets/generated_asset_fetch.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/gpu.dart';
@@ -25,6 +29,7 @@ import 'stream.dart';
 part 'backend_commands.dart';
 part 'backend_resources.dart';
 part 'backend_shaders.dart';
+part 'backend_window.dart';
 
 const int _errorCapacity = 1024;
 
@@ -182,6 +187,26 @@ final class NativeDevice {
     }
     if (done == null) return;
     _completions[token] = done;
+    _keepAlive();
+  }
+
+  /// Hands [arm] a callback and a token, and calls [done] when the shim
+  /// calls it back. Returns the token.
+  int _awaitCallback(
+    void Function(Pointer<NativeFunction<NativeCompletion>> callback, int token)
+    arm,
+    void Function(bool ok) done,
+  ) {
+    final token = ++_token;
+    _completions[token] = done;
+    _keepAlive();
+    arm(_completion.nativeFunction, token);
+    return token;
+  }
+
+  // Drops a callback the shim will now never make.
+  void _forget(int token) {
+    _completions.remove(token);
     _keepAlive();
   }
 

@@ -23,7 +23,7 @@
 extern "C" {
 #endif
 
-#define SN_ABI_VERSION 3
+#define SN_ABI_VERSION 4
 
 // What sn_api returns.
 enum { SN_API_METAL = 1, SN_API_VULKAN = 2, SN_API_D3D11 = 3 };
@@ -47,6 +47,9 @@ enum {
   SN_OP_DRAW = 15,
   SN_OP_DRAW_INDEXED = 16,
   SN_OP_COPY_BUFFER_TO_TEXTURE = 17,
+  // window, texture. Shows the texture in the window at the display's next
+  // refresh. Pixels map one to one from the top left.
+  SN_OP_PRESENT = 18,
 };
 
 // Texture usage bits.
@@ -116,6 +119,46 @@ SN_EXPORT void sn_shader_release(void* device, uint32_t shader);
 SN_EXPORT uint32_t sn_render_pipeline_create(void* device, const uint32_t* words,
                                    char* error, uint32_t error_capacity);
 SN_EXPORT void sn_render_pipeline_release(void* device, uint32_t pipeline);
+
+// A window event is five words, its kind and four values.
+enum {
+  // width, height, dots per inch, minimized.
+  SN_EVENT_RESIZE = 1,
+  SN_EVENT_CLOSE = 2,
+  // focused.
+  SN_EVENT_FOCUS = 3,
+  // down, the platform's key code, scan code, repeat.
+  SN_EVENT_KEY = 4,
+  // A UTF-16 code unit of typed text.
+  SN_EVENT_TEXT = 5,
+  // x, y, in pixels from the top left, as signed values.
+  SN_EVENT_POINTER_MOVE = 6,
+  // button (0 left, 1 right, 2 middle), down, x, y.
+  SN_EVENT_POINTER_BUTTON = 7,
+  // Horizontal and vertical wheel steps in 120ths, signed, then x, y.
+  SN_EVENT_SCROLL = 8,
+};
+
+#define SN_EVENT_WORDS 5
+
+// Opens a window the device presents to, sized in logical pixels. Returns 0
+// with a message in error where the shim has no window yet.
+SN_EXPORT uint32_t sn_window_create(void* device, const char* title,
+                                    uint32_t width, uint32_t height,
+                                    char* error, uint32_t error_capacity);
+// Closes the window. A pending sn_window_wait never calls back.
+SN_EXPORT void sn_window_destroy(void* device, uint32_t window);
+// out: width and height of the drawable in pixels, dots per inch, focused,
+// whether the display can take a frame, minimized.
+SN_EXPORT void sn_window_metrics(void* device, uint32_t window, uint32_t* out);
+// Moves queued events into out, whole events only, and returns the words
+// written.
+SN_EXPORT uint32_t sn_window_poll(void* device, uint32_t window, uint32_t* out,
+                                  uint32_t capacity);
+// Calls back once, when the display can take another frame or an event is
+// queued, whichever comes first.
+SN_EXPORT void sn_window_wait(void* device, uint32_t window,
+                              sn_completion_fn callback, uint64_t token);
 
 // Runs a stream. Returns 0 when it was committed, and callback then fires
 // once. A nonzero return leaves a message in error and never calls back.

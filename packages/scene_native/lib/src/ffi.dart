@@ -7,7 +7,7 @@ import 'dart:ffi';
 import 'package:ffi/ffi.dart';
 
 /// The ABI version these bindings were written against.
-const int abiVersion = 3;
+const int abiVersion = 4;
 
 /// What [snApi] returns.
 const int apiMetal = 1;
@@ -178,4 +178,65 @@ external int snSubmit(
   int token,
   Pointer<Utf8> error,
   int errorCapacity,
+);
+
+@Native<
+  Uint32 Function(
+    Pointer<Void>,
+    Pointer<Utf8>,
+    Uint32,
+    Uint32,
+    Pointer<Utf8>,
+    Uint32,
+  )
+>(symbol: 'sn_window_create', isLeaf: true)
+external int snWindowCreate(
+  Pointer<Void> device,
+  Pointer<Utf8> title,
+  int width,
+  int height,
+  Pointer<Utf8> error,
+  int errorCapacity,
+);
+
+@Native<Void Function(Pointer<Void>, Uint32)>(
+  symbol: 'sn_window_destroy',
+  isLeaf: true,
+)
+external void snWindowDestroy(Pointer<Void> device, int window);
+
+@Native<Void Function(Pointer<Void>, Uint32, Pointer<Uint32>)>(
+  symbol: 'sn_window_metrics',
+  isLeaf: true,
+)
+external void snWindowMetrics(
+  Pointer<Void> device,
+  int window,
+  Pointer<Uint32> out,
+);
+
+@Native<Uint32 Function(Pointer<Void>, Uint32, Pointer<Uint32>, Uint32)>(
+  symbol: 'sn_window_poll',
+  isLeaf: true,
+)
+external int snWindowPoll(
+  Pointer<Void> device,
+  int window,
+  Pointer<Uint32> out,
+  int capacity,
+);
+
+@Native<
+  Void Function(
+    Pointer<Void>,
+    Uint32,
+    Pointer<NativeFunction<NativeCompletion>>,
+    Uint64,
+  )
+>(symbol: 'sn_window_wait', isLeaf: true)
+external void snWindowWait(
+  Pointer<Void> device,
+  int window,
+  Pointer<NativeFunction<NativeCompletion>> callback,
+  int token,
 );

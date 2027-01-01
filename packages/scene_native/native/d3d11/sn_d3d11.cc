@@ -13,6 +13,7 @@
 // Clip space needs no adjustment. Direct3D's Y points up and its depth runs
 // from 0 to 1, as the engine's does.
 
+#define UNICODE
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -21,15 +22,19 @@
 #include <d3d11_1.h>
 #include <d3d11sdklayers.h>
 #include <d3dcompiler.h>
+#include <dxgi1_3.h>
+#include <windowsx.h>
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cfloat>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -175,9 +180,39 @@ struct Pipeline {
   std::vector<Binding> bindings;
 };
 
-// A callback owed to Dart, made once the GPU passes [query]. Dart takes
-// callbacks from another thread only, so none is made inside a call.
+// A window and the swap chain the device presents to it through. The window
+// lives on a thread of its own, which is the only one that touches it, and
+// the swap chain belongs to the thread that submits.
+struct Window {
+  HWND hwnd = nullptr;
+  std::thread thread;
+  ComPtr<IDXGISwapChain1> swap_chain;
+  UINT swap_flags = 0;
+  uint32_t buffer_width = 0;
+  uint32_t buffer_height = 0;
+  std::atomic<uint32_t> width{0};
+  std::atomic<uint32_t> height{0};
+  std::atomic<uint32_t> dpi{96};
+  std::atomic<bool> focused{false};
+  std::atomic<bool> minimized{false};
+
+  std::mutex mutex;
+  std::vector<uint32_t> events;
+  // Signaled each time the swap chain can take a frame, or null where the
+  // system has no such signal and a present waits for the display itself.
+  HANDLE frame_latency = nullptr;
+  bool frame_ready = false;
+  sn_completion_fn waiter = nullptr;
+  uint64_t waiter_token = 0;
+};
+
+// A callback owed to Dart, made once the GPU has finished the work it
+// reports. Dart takes callbacks from another thread only, so none is made
+// inside a call.
 struct Pending {
+  // Set by Windows when the GPU is done, or null where the driver cannot,
+  // and [query] is polled.
+  HANDLE done = nullptr;
   ComPtr<ID3D11Query> query;
   sn_completion_fn completion = nullptr;
   sn_readback_fn readback = nullptr;
@@ -189,6 +224,7 @@ struct Pending {
 struct Device {
   ComPtr<ID3D11Device> device;
   ComPtr<ID3D11DeviceContext1> context;
+  ComPtr<IDXGIDevice2> dxgi;
   // The debug layer's messages, when validation is on.
   ComPtr<ID3D11InfoQueue> messages;
   std::string name;
@@ -197,6 +233,7 @@ struct Device {
   Table<Texture> textures;
   Table<Shader> shaders;
   Table<Pipeline> pipelines;
+  Table<Window> windows;
   std::unordered_map<uint32_t, ComPtr<ID3D11SamplerState>> samplers;
   std::map<std::vector<uint32_t>, ComPtr<ID3D11DepthStencilState>> depth_states;
   std::unordered_map<uint32_t, ComPtr<ID3D11RasterizerState>> raster_states;
@@ -249,8 +286,13 @@ void RunReporter(Device* d) {
     d->pending.pop_front();
     lock.unlock();
     int32_t status = 0;
-    if (next.query != nullptr) {
-      // Direct3D 11 has no blocking wait, so the query is polled.
+    if (next.done != nullptr) {
+      if (WaitForSingleObject(next.done, 10000) != WAIT_OBJECT_0)
+        status = 1;
+      CloseHandle(next.done);
+    } else if (next.query != nullptr) {
+      // Polled with a sleep, which Windows rounds up to its timer tick, so
+      // this path reports late by up to 16 ms.
       for (;;) {
         BOOL done = FALSE;
         HRESULT result =
@@ -1221,6 +1263,339 @@ void ApplyDepthState(Device* d, PassState* pass, const uint32_t* a, UINT ref) {
   d->context->OMSetDepthStencilState(state.Get(), ref);
 }
 
+constexpr UINT kWakeMessage = WM_APP + 1;
+constexpr UINT kCloseMessage = WM_APP + 2;
+constexpr UINT_PTR kModalTimer = 1;
+const wchar_t kWindowClass[] = L"SceneNativeWindow";
+
+void PushEvent(Window* w,
+               uint32_t kind,
+               uint32_t a,
+               uint32_t b,
+               uint32_t c,
+               uint32_t d) {
+  std::lock_guard<std::mutex> lock(w->mutex);
+  // A caller that stopped polling does not grow the queue without bound.
+  if (w->events.size() >= SN_EVENT_WORDS * 4096)
+    return;
+  const uint32_t words[SN_EVENT_WORDS] = {kind, a, b, c, d};
+  w->events.insert(w->events.end(), words, words + SN_EVENT_WORDS);
+}
+
+// Calls the waiter back when the swap chain can take a frame or an event
+// is queued.
+void Service(Window* w) {
+  sn_completion_fn waiter = nullptr;
+  uint64_t token = 0;
+  {
+    std::lock_guard<std::mutex> lock(w->mutex);
+    if (!w->frame_ready &&
+        (w->frame_latency == nullptr ||
+         WaitForSingleObject(w->frame_latency, 0) == WAIT_OBJECT_0)) {
+      w->frame_ready = true;
+    }
+    if (w->waiter != nullptr && (w->frame_ready || !w->events.empty())) {
+      waiter = w->waiter;
+      token = w->waiter_token;
+      w->waiter = nullptr;
+    }
+  }
+  if (waiter != nullptr)
+    waiter(token, 0);
+}
+
+LRESULT CALLBACK WindowProc(HWND hwnd,
+                            UINT message,
+                            WPARAM wparam,
+                            LPARAM lparam) {
+  if (message == WM_NCCREATE) {
+    SetWindowLongPtrW(
+        hwnd, GWLP_USERDATA,
+        reinterpret_cast<LONG_PTR>(
+            reinterpret_cast<CREATESTRUCTW*>(lparam)->lpCreateParams));
+  }
+  Window* w = reinterpret_cast<Window*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+  if (w == nullptr)
+    return DefWindowProcW(hwnd, message, wparam, lparam);
+  auto x = static_cast<uint32_t>(GET_X_LPARAM(lparam));
+  auto y = static_cast<uint32_t>(GET_Y_LPARAM(lparam));
+  switch (message) {
+    case WM_SIZE:
+      w->width = LOWORD(lparam);
+      w->height = HIWORD(lparam);
+      w->minimized = wparam == SIZE_MINIMIZED;
+      PushEvent(w, SN_EVENT_RESIZE, LOWORD(lparam), HIWORD(lparam), w->dpi,
+                wparam == SIZE_MINIMIZED);
+      return 0;
+    case WM_DPICHANGED: {
+      // Windows names the rectangle that keeps the window its logical size.
+      w->dpi = HIWORD(wparam);
+      const RECT* to = reinterpret_cast<const RECT*>(lparam);
+      SetWindowPos(hwnd, nullptr, to->left, to->top, to->right - to->left,
+                   to->bottom - to->top, SWP_NOZORDER | SWP_NOACTIVATE);
+      return 0;
+    }
+    case WM_CLOSE:
+      // Closing is the caller's decision.
+      PushEvent(w, SN_EVENT_CLOSE, 0, 0, 0, 0);
+      return 0;
+    case kCloseMessage:
+      DestroyWindow(hwnd);
+      return 0;
+    case WM_DESTROY:
+      PostQuitMessage(0);
+      return 0;
+    case WM_SETFOCUS:
+    case WM_KILLFOCUS:
+      w->focused = message == WM_SETFOCUS;
+      PushEvent(w, SN_EVENT_FOCUS, message == WM_SETFOCUS, 0, 0, 0);
+      return 0;
+    case WM_KEYDOWN:
+    case WM_SYSKEYDOWN:
+    case WM_KEYUP:
+    case WM_SYSKEYUP:
+      PushEvent(w, SN_EVENT_KEY,
+                message == WM_KEYDOWN || message == WM_SYSKEYDOWN,
+                static_cast<uint32_t>(wparam), (lparam >> 16) & 0x1FF,
+                // The bit is always set on the way up.
+                (message == WM_KEYDOWN || message == WM_SYSKEYDOWN) &&
+                    ((lparam >> 30) & 1));
+      // System keys go on to Windows, which closes on Alt and F4.
+      break;
+    case WM_CHAR:
+      PushEvent(w, SN_EVENT_TEXT, static_cast<uint32_t>(wparam), 0, 0, 0);
+      return 0;
+    case WM_MOUSEMOVE:
+      PushEvent(w, SN_EVENT_POINTER_MOVE, x, y, 0, 0);
+      return 0;
+    case WM_LBUTTONDOWN:
+    case WM_RBUTTONDOWN:
+    case WM_MBUTTONDOWN:
+      // A drag keeps reporting after the pointer leaves the window.
+      SetCapture(hwnd);
+      PushEvent(w, SN_EVENT_POINTER_BUTTON,
+                message == WM_LBUTTONDOWN   ? 0
+                : message == WM_RBUTTONDOWN ? 1
+                                            : 2,
+                1, x, y);
+      return 0;
+    case WM_LBUTTONUP:
+    case WM_RBUTTONUP:
+    case WM_MBUTTONUP:
+      ReleaseCapture();
+      PushEvent(w, SN_EVENT_POINTER_BUTTON,
+                message == WM_LBUTTONUP   ? 0
+                : message == WM_RBUTTONUP ? 1
+                                          : 2,
+                0, x, y);
+      return 0;
+    case WM_MOUSEWHEEL:
+    case WM_MOUSEHWHEEL: {
+      // The wheel reports its place on the screen, not in the window.
+      POINT at = {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+      ScreenToClient(hwnd, &at);
+      auto steps = static_cast<uint32_t>(GET_WHEEL_DELTA_WPARAM(wparam));
+      bool sideways = message == WM_MOUSEHWHEEL;
+      PushEvent(w, SN_EVENT_SCROLL, sideways ? steps : 0, sideways ? 0 : steps,
+                static_cast<uint32_t>(at.x), static_cast<uint32_t>(at.y));
+      return 0;
+    }
+    case WM_ENTERSIZEMOVE:
+      // Windows runs its own loop while a window is dragged or sized, so a
+      // timer keeps frames coming.
+      SetTimer(hwnd, kModalTimer, USER_TIMER_MINIMUM, nullptr);
+      return 0;
+    case WM_EXITSIZEMOVE:
+      KillTimer(hwnd, kModalTimer);
+      return 0;
+    case WM_TIMER:
+      if (wparam == kModalTimer) {
+        Service(w);
+        return 0;
+      }
+      break;
+    case WM_ERASEBKGND:
+      return 1;
+    default:
+      break;
+  }
+  return DefWindowProcW(hwnd, message, wparam, lparam);
+}
+
+void RunWindow(Window* w,
+               std::wstring title,
+               uint32_t width,
+               uint32_t height,
+               std::promise<bool>* opened) {
+  SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+  WNDCLASSEXW window_class = {};
+  window_class.cbSize = sizeof(window_class);
+  window_class.lpfnWndProc = WindowProc;
+  window_class.hInstance = GetModuleHandleW(nullptr);
+  window_class.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+  window_class.lpszClassName = kWindowClass;
+  // A second window finds the class registered, which is fine.
+  RegisterClassExW(&window_class);
+  const DWORD style = WS_OVERLAPPEDWINDOW;
+  HWND hwnd =
+      CreateWindowExW(0, kWindowClass, title.c_str(), style, CW_USEDEFAULT,
+                      CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, nullptr,
+                      nullptr, window_class.hInstance, w);
+  if (hwnd == nullptr) {
+    opened->set_value(false);
+    return;
+  }
+  // The size asked for is in logical pixels of the display it opened on.
+  UINT dpi = GetDpiForWindow(hwnd);
+  w->dpi = dpi;
+  RECT frame = {0, 0, MulDiv(static_cast<int>(width), dpi, 96),
+                MulDiv(static_cast<int>(height), dpi, 96)};
+  AdjustWindowRectExForDpi(&frame, style, FALSE, 0, dpi);
+  SetWindowPos(hwnd, nullptr, 0, 0, frame.right - frame.left,
+               frame.bottom - frame.top,
+               SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+  w->hwnd = hwnd;
+  ShowWindow(hwnd, SW_SHOWNORMAL);
+  opened->set_value(true);
+
+  for (;;) {
+    Service(w);
+    HANDLE latency = nullptr;
+    {
+      std::lock_guard<std::mutex> lock(w->mutex);
+      if (w->waiter != nullptr && !w->frame_ready)
+        latency = w->frame_latency;
+    }
+    DWORD woke = MsgWaitForMultipleObjectsEx(
+        latency != nullptr ? 1 : 0, latency != nullptr ? &latency : nullptr,
+        INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+    if (latency != nullptr && woke == WAIT_OBJECT_0) {
+      std::lock_guard<std::mutex> lock(w->mutex);
+      w->frame_ready = true;
+      continue;
+    }
+    MSG message;
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+      if (message.message == WM_QUIT)
+        return;
+      TranslateMessage(&message);
+      DispatchMessageW(&message);
+    }
+  }
+}
+
+// Returns a message on failure.
+std::string CreateSwapChain(Device* d, Window* w) {
+  ComPtr<IDXGIDevice> dxgi;
+  ComPtr<IDXGIAdapter> adapter;
+  ComPtr<IDXGIFactory2> factory;
+  if (FAILED(d->device.As(&dxgi)) || FAILED(dxgi->GetAdapter(&adapter)) ||
+      FAILED(adapter->GetParent(IID_PPV_ARGS(&factory)))) {
+    return "The device has no DXGI factory for a swap chain.";
+  }
+  DXGI_SWAP_CHAIN_DESC1 desc = {};
+  desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+  desc.SampleDesc.Count = 1;
+  desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+  desc.BufferCount = 2;
+  desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+  desc.Scaling = DXGI_SCALING_STRETCH;
+  desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+  HRESULT result = E_FAIL;
+  for (UINT flags :
+       {static_cast<UINT>(DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT),
+        0u}) {
+    desc.Flags = flags;
+    result = factory->CreateSwapChainForHwnd(d->device.Get(), w->hwnd, &desc,
+                                             nullptr, nullptr, &w->swap_chain);
+    if (SUCCEEDED(result)) {
+      w->swap_flags = flags;
+      break;
+    }
+  }
+  if (result == DXGI_ERROR_NOT_CURRENTLY_AVAILABLE) {
+    return "Direct3D cannot present from a session with no desktop, such as "
+           "a service or a remote shell.";
+  }
+  if (FAILED(result)) {
+    char text[96];
+    std::snprintf(text, sizeof(text),
+                  "Direct3D could not make a swap chain for the window "
+                  "(0x%08lX).",
+                  static_cast<unsigned long>(result));
+    return text;
+  }
+  // The window's keys are the app's, full screen on Alt and Enter included.
+  factory->MakeWindowAssociation(w->hwnd, DXGI_MWA_NO_ALT_ENTER);
+  DXGI_SWAP_CHAIN_DESC1 made = {};
+  w->swap_chain->GetDesc1(&made);
+  w->buffer_width = made.Width;
+  w->buffer_height = made.Height;
+  ComPtr<IDXGISwapChain2> paced;
+  if (w->swap_flags != 0 && SUCCEEDED(w->swap_chain.As(&paced))) {
+    // One frame in flight keeps input a frame from the display.
+    paced->SetMaximumFrameLatency(1);
+    std::lock_guard<std::mutex> lock(w->mutex);
+    w->frame_latency = paced->GetFrameLatencyWaitableObject();
+  }
+  return "";
+}
+
+// Copies [texture] into the window's back buffer and shows it. Returns a
+// message on failure.
+std::string Present(Device* d, Window* w, Texture* texture) {
+  uint32_t width = w->width;
+  uint32_t height = w->height;
+  // A minimized window has nothing to draw on.
+  if (width == 0 || height == 0)
+    return "";
+  if (texture->format != DXGI_FORMAT_R8G8B8A8_UNORM || texture->samples != 1 ||
+      texture->type == 5) {
+    // TODO(native-d3d11-present-blit): draw the texture into the back
+    // buffer, which would take any format and scale it.
+    return "A window shows only a flat RGBA8 texture.";
+  }
+  if (width != w->buffer_width || height != w->buffer_height) {
+    if (FAILED(w->swap_chain->ResizeBuffers(
+            0, width, height, DXGI_FORMAT_UNKNOWN, w->swap_flags))) {
+      return "The swap chain could not take the window's new size.";
+    }
+    w->buffer_width = width;
+    w->buffer_height = height;
+  }
+  ComPtr<ID3D11Texture2D> back;
+  if (FAILED(w->swap_chain->GetBuffer(0, IID_PPV_ARGS(&back)))) {
+    return "The swap chain has no back buffer.";
+  }
+  if (texture->width != width || texture->height != height) {
+    // A frame drawn for the size before a resize leaves an edge uncovered.
+    ComPtr<ID3D11RenderTargetView> view;
+    if (SUCCEEDED(
+            d->device->CreateRenderTargetView(back.Get(), nullptr, &view))) {
+      const float black[4] = {0, 0, 0, 1};
+      d->context->ClearRenderTargetView(view.Get(), black);
+    }
+  }
+  D3D11_BOX box = {0,
+                   0,
+                   0,
+                   std::min(texture->width, width),
+                   std::min(texture->height, height),
+                   1};
+  d->context->CopySubresourceRegion(back.Get(), 0, 0, 0, 0,
+                                    texture->resource.Get(), 0, &box);
+  {
+    std::lock_guard<std::mutex> lock(w->mutex);
+    w->frame_ready = false;
+  }
+  HRESULT result = w->swap_chain->Present(1, 0);
+  if (result == DXGI_ERROR_DEVICE_REMOVED ||
+      result == DXGI_ERROR_DEVICE_RESET) {
+    return "The graphics device was lost while presenting.";
+  }
+  return "";
+}
+
 }  // namespace
 
 extern "C" {
@@ -1279,6 +1654,7 @@ void* sn_device_create(void) {
     return nullptr;
   }
   d->device = device;
+  device.As(&d->dxgi);
   if (validate && FAILED(device.As(&d->messages))) {
     std::fprintf(stderr,
                  "scene_native d3d11: the debug layer is not installed, so "
@@ -1760,6 +2136,99 @@ void sn_render_pipeline_release(void* device, uint32_t handle) {
   AsDevice(device)->pipelines.Remove(handle);
 }
 
+uint32_t sn_window_create(void* device,
+                          const char* title,
+                          uint32_t width,
+                          uint32_t height,
+                          char* error,
+                          uint32_t error_capacity) {
+  Device* d = AsDevice(device);
+  auto window = std::make_shared<Window>();
+  wchar_t wide[256] = L"";
+  MultiByteToWideChar(CP_UTF8, 0, title, -1, wide, 256);
+  std::promise<bool> opened;
+  std::future<bool> result = opened.get_future();
+  window->thread = std::thread(RunWindow, window.get(), std::wstring(wide),
+                               width, height, &opened);
+  if (!result.get()) {
+    window->thread.join();
+    SetError(error, error_capacity, "Windows could not create the window.");
+    return 0;
+  }
+  std::string failure = CreateSwapChain(d, window.get());
+  if (!failure.empty()) {
+    PostMessageW(window->hwnd, kCloseMessage, 0, 0);
+    window->thread.join();
+    SetError(error, error_capacity, failure);
+    return 0;
+  }
+  return d->windows.Add(std::move(window));
+}
+
+void sn_window_destroy(void* device, uint32_t handle) {
+  Device* d = AsDevice(device);
+  std::shared_ptr<Window> window = d->windows.Get(handle);
+  if (window == nullptr)
+    return;
+  d->windows.Remove(handle);
+  {
+    std::lock_guard<std::mutex> lock(window->mutex);
+    window->waiter = nullptr;
+  }
+  // Nothing of the swap chain may outlive the window it draws on.
+  d->context->ClearState();
+  window->swap_chain.Reset();
+  PostMessageW(window->hwnd, kCloseMessage, 0, 0);
+  window->thread.join();
+  if (window->frame_latency != nullptr)
+    CloseHandle(window->frame_latency);
+}
+
+void sn_window_metrics(void* device, uint32_t handle, uint32_t* out) {
+  std::shared_ptr<Window> window = AsDevice(device)->windows.Get(handle);
+  if (window == nullptr) {
+    std::memset(out, 0, 6 * sizeof(uint32_t));
+    return;
+  }
+  out[0] = window->width;
+  out[1] = window->height;
+  out[2] = window->dpi;
+  out[3] = window->focused;
+  out[5] = window->minimized;
+  std::lock_guard<std::mutex> lock(window->mutex);
+  out[4] = window->frame_ready;
+}
+
+uint32_t sn_window_poll(void* device,
+                        uint32_t handle,
+                        uint32_t* out,
+                        uint32_t capacity) {
+  std::shared_ptr<Window> window = AsDevice(device)->windows.Get(handle);
+  if (window == nullptr)
+    return 0;
+  std::lock_guard<std::mutex> lock(window->mutex);
+  size_t count = std::min<size_t>(window->events.size(),
+                                  capacity - capacity % SN_EVENT_WORDS);
+  std::memcpy(out, window->events.data(), count * sizeof(uint32_t));
+  window->events.erase(window->events.begin(), window->events.begin() + count);
+  return static_cast<uint32_t>(count);
+}
+
+void sn_window_wait(void* device,
+                    uint32_t handle,
+                    sn_completion_fn callback,
+                    uint64_t token) {
+  std::shared_ptr<Window> window = AsDevice(device)->windows.Get(handle);
+  if (window == nullptr)
+    return;
+  {
+    std::lock_guard<std::mutex> lock(window->mutex);
+    window->waiter = callback;
+    window->waiter_token = token;
+  }
+  PostMessageW(window->hwnd, kWakeMessage, 0, 0);
+}
+
 int32_t sn_submit(void* device,
                   const uint32_t* words,
                   uint64_t count,
@@ -1786,7 +2255,7 @@ int32_t sn_submit(void* device,
     const uint32_t* a = w + 1;
     if (opcode != SN_OP_BEGIN_RENDER_PASS &&
         opcode != SN_OP_COPY_BUFFER_TO_TEXTURE && opcode != SN_OP_END_PASS &&
-        !pass->open) {
+        opcode != SN_OP_PRESENT && !pass->open) {
       failure = "A pass command was recorded outside a render pass.";
       break;
     }
@@ -1940,6 +2409,17 @@ int32_t sn_submit(void* device,
             buffer->shadow + Wide(a + 1), row, row * a[7]);
         break;
       }
+      case SN_OP_PRESENT: {
+        EndRenderPass(d, pass.get());
+        std::shared_ptr<Window> window = d->windows.Get(a[0]);
+        std::shared_ptr<Texture> texture = d->textures.Get(a[1]);
+        if (window == nullptr || texture == nullptr) {
+          failure = "A present names a closed window or a released texture.";
+          break;
+        }
+        failure = Present(d, window.get(), texture.get());
+        break;
+      }
       default:
         failure = "Unknown opcode " + std::to_string(opcode) + ".";
         break;
@@ -1959,11 +2439,21 @@ int32_t sn_submit(void* device,
   Pending pending;
   pending.completion = callback;
   pending.token = token;
-  D3D11_QUERY_DESC query = {D3D11_QUERY_EVENT, 0};
-  if (SUCCEEDED(d->device->CreateQuery(&query, &pending.query))) {
-    d->context->End(pending.query.Get());
+  // Windows flushes and then signals the event once the GPU has finished
+  // everything sent so far.
+  HANDLE done = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+  if (done != nullptr && d->dxgi != nullptr &&
+      SUCCEEDED(d->dxgi->EnqueueSetEvent(done))) {
+    pending.done = done;
+  } else {
+    if (done != nullptr)
+      CloseHandle(done);
+    D3D11_QUERY_DESC query = {D3D11_QUERY_EVENT, 0};
+    if (SUCCEEDED(d->device->CreateQuery(&query, &pending.query))) {
+      d->context->End(pending.query.Get());
+    }
+    d->context->Flush();
   }
-  d->context->Flush();
   Report(d, std::move(pending));
   return 0;
 }

@@ -1540,6 +1540,46 @@ void sn_render_pipeline_release(void* device, uint32_t handle) {
   });
 }
 
+// TODO(native-window-vulkan): open a window and present to it.
+uint32_t sn_window_create(void* device, const char* title, uint32_t width,
+                          uint32_t height, char* error,
+                          uint32_t error_capacity) {
+  (void)device;
+  (void)title;
+  (void)width;
+  (void)height;
+  SetError(error, error_capacity, "The Vulkan shim has no window yet.");
+  return 0;
+}
+
+void sn_window_destroy(void* device, uint32_t window) {
+  (void)device;
+  (void)window;
+}
+
+void sn_window_metrics(void* device, uint32_t window, uint32_t* out) {
+  (void)device;
+  (void)window;
+  (void)out;
+}
+
+uint32_t sn_window_poll(void* device, uint32_t window, uint32_t* out,
+                        uint32_t capacity) {
+  (void)device;
+  (void)window;
+  (void)out;
+  (void)capacity;
+  return 0;
+}
+
+void sn_window_wait(void* device, uint32_t window, sn_completion_fn callback,
+                    uint64_t token) {
+  (void)device;
+  (void)window;
+  (void)callback;
+  (void)token;
+}
+
 int32_t sn_submit(void* device,
                   const uint32_t* words,
                   uint64_t count,

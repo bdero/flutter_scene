@@ -25,6 +25,7 @@ abstract final class Op {
   static const int draw = 15;
   static const int drawIndexed = 16;
   static const int copyBufferToTexture = 17;
+  static const int present = 18;
 }
 
 /// Texture usage bits, matching `SN_USAGE_*`.

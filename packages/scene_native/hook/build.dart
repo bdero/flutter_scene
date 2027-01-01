@@ -51,7 +51,7 @@ void main(List<String> args) async {
         includes: [spirvCross.path],
         // The translator reports a shader it cannot handle by throwing.
         flags: ['/EHsc', '/MP', '/nologo'],
-        libraries: ['d3d11', 'd3dcompiler', 'dxgi'],
+        libraries: ['d3d11', 'd3dcompiler', 'dxgi', 'user32'],
       ).run(input: input, output: output);
     } else {
       return;
