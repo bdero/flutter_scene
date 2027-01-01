@@ -2896,11 +2896,11 @@ base class Scene implements SceneGraph {
   // show it in extended range.
   bool _pageCanvasFrame = false;
   late final GodRaysPass _godRaysPass = GodRaysPass(godRays);
-  // When each screen view last had motion blur asked of it, so a view back
-  // from a pause or a warm-up never blurs against a camera it did not show.
-  final Map<int, int> _motionBlurLastFrame = {};
-  final Stopwatch _motionBlurClock = Stopwatch()..start();
-  static const int _motionBlurStaleMicros = 250000;
+  // When each screen view last had motion blur asked of it, on the scene's
+  // clock, so a view back from a pause or a warm-up never blurs against a
+  // camera it did not show.
+  final Map<int, double> _motionBlurLastFrame = {};
+  static const double _motionBlurStaleSeconds = 0.25;
 
   /// Parametric radial screen distortion pulses. Off by default; set
   /// [ScreenDistortionSettings.enabled] and add a [DistortionPulse] to turn
@@ -5747,10 +5747,10 @@ base class Scene implements SceneGraph {
     var motionBlurFresh = false;
     if (wantMotionBlur) {
       customInputs.addAll(motionBlurPass.inputs);
-      final now = _motionBlurClock.elapsedMicroseconds;
+      final now = _elapsedSeconds;
       final last = _motionBlurLastFrame[viewIndex];
       _motionBlurLastFrame[viewIndex] = now;
-      motionBlurFresh = last != null && now - last <= _motionBlurStaleMicros;
+      motionBlurFresh = last != null && now - last <= _motionBlurStaleSeconds;
     } else if (motionBlurPass == null) {
       _motionBlurLastFrame.clear();
     }
