@@ -50,6 +50,13 @@ class Drop {
 
   /// The part that fell, all of it on a miss, or null for a perfect drop.
   final Slab? offcut;
+
+  /// How much of the slab stayed on the cairn, from 0 to 1.
+  double get kept {
+    final piece = offcut;
+    if (piece == null) return 1;
+    return 1 - piece.width * piece.depth / (slab.width * slab.depth);
+  }
 }
 
 /// The rules of the game, with no knowledge of how any of it is drawn.

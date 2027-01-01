@@ -4,12 +4,14 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart';
+import 'package:flutter_scene_soloud/flutter_scene_soloud.dart';
 import 'package:vector_math/vector_math.dart' show Vector2;
 
 import 'game.dart';
 import 'interface.dart';
 import 'menu.dart';
 import 'shell.dart';
+import 'sound.dart';
 import 'world.dart';
 
 void main() {
@@ -49,6 +51,7 @@ class CairnApp extends StatefulWidget {
 class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
   final Game _game = Game();
   final SaveData _save = SaveData();
+  late final Sound _sound = Sound(_game, SoloudAudioEngine());
   final FocusNode _focus = FocusNode();
   World? _world;
   QualityChoice? _quality;
@@ -80,16 +83,21 @@ class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
     await Scene.preload(canvas: true);
     final type = await Lettering.load();
     if (!mounted) return;
-    setState(() {
-      _world = World(_game, type)..onImpact = _feel;
-      _world!.scene.renderQuality.changes.addListener(_onQualityChanged);
-    });
+    final world = World(_game, type, _sound)..onImpact = _feel;
+    // The opening is there to be heard, so it waits for the sounds a moment.
+    await _sound
+        .load(world.scene.root)
+        .timeout(const Duration(seconds: 2), onTimeout: () {});
+    if (!mounted) return;
+    world.scene.renderQuality.changes.addListener(_onQualityChanged);
+    setState(() => _world = world);
     _applySave();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _sound.dispose();
     _focus.dispose();
     super.dispose();
   }
@@ -107,6 +115,8 @@ class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
   void _applySave() {
     if (!mounted) return;
     setState(() {});
+    // A player who turned the sound off hears none before that is read.
+    _sound.on = _save.isLoaded && _save.sound;
     if (_save.best > _game.best) _game.best = _save.best;
     final world = _world;
     if (world == null) return;
@@ -145,6 +155,14 @@ class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
 
     register('game.start', 'Begins a run from any phase.', (_) => _start());
     register('game.pause', 'Opens or closes the pause menu.', (_) => _back());
+    SceneDevCommands.unregister('game.sound');
+    SceneDevCommands.register(
+      SceneDevCommand(
+        'game.sound',
+        summary: 'Returns the level of each bus and the last sounds played.',
+        handler: (_) => _sound.describe(),
+      ),
+    );
     register('game.state', 'Returns the phase, score and slab.', (_) {});
     register(
       'game.showcase',
@@ -172,6 +190,7 @@ class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
     'detail': _save.quality.name,
     'pace': _save.frameRate.name,
     'touch': _save.haptics,
+    'sound': _save.sound,
     if (_world case final world? when _items.isNotEmpty) ...{
       'focus': world.menuFocus,
       // Where to press each stone, from the top one down.
@@ -284,6 +303,14 @@ class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
       ),
       _pace(),
       _choice(
+        'Sound',
+        const [true, false],
+        _save.sound,
+        (isOn) =>
+            isOn ? ('Heard', Picture.ringing) : ('Hushed', Picture.sunken),
+        (isOn) => _save.sound = isOn,
+      ),
+      _choice(
         'Touch',
         const [true, false],
         _save.haptics,
@@ -388,6 +415,7 @@ class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
 
   void _feel(Drop drop) {
     final isMiss = _game.phase == Phase.over;
+    isMiss ? _sound.topple(drop) : _sound.setDown(drop);
     if (!isMiss && !_save.hasLearned) _save.hasLearned = true;
     if (!_save.haptics) return;
     if (isMiss) {

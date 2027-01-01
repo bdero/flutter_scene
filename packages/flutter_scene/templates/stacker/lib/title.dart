@@ -125,8 +125,8 @@ class TitleStones {
     );
   }
 
-  /// Called with how far along the word each stone lands, in ems.
-  void Function(double x)? onLand;
+  /// Called as each stone lands, and as it goes under.
+  void Function(LetterStone stone)? onLand, onSink;
 
   bool get isVisible => stones.any((stone) => stone.alpha.value > 0.004);
 
@@ -168,10 +168,10 @@ class TitleStones {
         ..height.update(dt)
         ..turn.update(dt)
         ..alpha.update(dt);
-      final isDown = from > 0.03 && stone.height.value <= 0.03;
-      if (isDown && stone._isStanding && stone.place.y == 0) {
-        onLand?.call(stone.place.x);
-      }
+      bool passes(double height) =>
+          from > height && stone.height.value <= height;
+      if (stone._isStanding && passes(0.03)) onLand?.call(stone);
+      if (!stone._isStanding && passes(-0.1)) onSink?.call(stone);
     }
   }
 

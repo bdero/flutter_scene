@@ -201,15 +201,19 @@ void main() {
         ..quality = QualityChoice.low
         ..frameRate = FrameRateChoice.thirty
         ..haptics = false
+        ..sound = false
         ..hasLearned = true
         ..best = 31;
       final data = SaveData(store);
       expect(data.quality, QualityChoice.auto);
+      expect(data.isLoaded, isFalse);
       await data.load();
+      expect(data.isLoaded, isTrue);
       expect(data.quality, QualityChoice.low);
       expect(data.quality.tier, isNotNull);
       expect(data.frameRate.limit, 30);
       expect(data.haptics, isFalse);
+      expect(data.sound, isFalse);
       expect(data.hasLearned, isTrue);
       expect(data.best, 31);
     });
@@ -229,9 +233,12 @@ void main() {
         FakeStore(isBroken: true),
         FakeStore(text: 'not json'),
         FakeStore(text: '{"quality": "ultra", "best": "many"}'),
+        FakeStore(),
       ]) {
         final data = SaveData(store);
         await data.load();
+        expect(data.isLoaded, isTrue);
+        expect(data.sound, isTrue);
         expect(data.quality, QualityChoice.auto);
         expect(data.best, 0);
         data.best = 5;
