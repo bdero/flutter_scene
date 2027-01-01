@@ -112,13 +112,16 @@ vec2 CanvasQuadVertex() {
   // scene's. Otherwise a depth-tested run keeps a translucent shape from
   // blending a sample twice where it overlaps itself. Record depths sit in
   // [0.75, 1) in steps of 2^-24, which a 24 bit and a float depth buffer
-  // both hold exactly. A ramp adds its coverage in 121 levels from the
+  // both hold exactly. A ramp adds its coverage in 115 levels from the
   // second up, and its color pass two more, so after the depth pass only
   // the fragment covering a sample most passes. Two, since interpolation
   // may round a pass a level either way, and one apart could tie and leave
-  // the sample undrawn. Scaled by w so a view with perspective keeps the
-  // depth through its divide.
-  float level = ramp * ((1.0 - corner.y) * 121.0 + 4.0 - 2.0 * depth_pass);
+  // the sample undrawn. A ramp with no depth pass sits at one level above
+  // those, so a sample takes the first such ramp to reach it. Scaled by w
+  // so a view with perspective keeps the depth through its divide.
+  float single_pass = mod(floor(flags * 0.00048828125), 2.0);
+  float level = ramp * mix((1.0 - corner.y) * 115.0 + 4.0 - 2.0 * depth_pass,
+                           123.0, single_pass);
   float record_depth = 0.75 + i_origin.w + level * 5.9604644775390625e-8;
   gl_Position.z = mix(record_depth * gl_Position.w, gl_Position.z, world);
   v_view_depth = dot(canvas_info.depth_row, vec4(p, 0.0, 1.0));

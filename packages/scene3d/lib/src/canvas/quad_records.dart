@@ -59,6 +59,11 @@ const int kQuadFlagRampDepthPass = 512;
 /// and half outside, as wide as a pixel is across along its normal.
 const int kQuadFlagCenteredRamp = 1024;
 
+/// With [kQuadFlagEdgeRamp], a ramp with no depth pass, for one that
+/// overlaps no other ramp of its draw. It sits at [kOverdrawSinglePassLevel],
+/// so a sample takes the first such ramp to reach it and no other.
+const int kQuadFlagRampSinglePass = 2048;
+
 /// Record flag for a coverage atlas texture: its red channel holds winding
 /// weighted area, filled non-zero, or even-odd with [kQuadFlagEvenOdd].
 const int kQuadFlagCoverage = 64;
@@ -94,10 +99,16 @@ const int kMaxOverdrawDepths = 32767;
 const double kOverdrawDepthLevel = 1 / 16777216;
 
 /// The depth between consecutive overdraw-prevented draws: 128 levels, which
-/// order what one draw's records cover. An edge ramp takes levels 2 to 125
-/// by its coverage, a record that the draw's ramps cover sits at 0, and one
-/// that covers them at [kOverdrawTopLevel].
+/// order what one draw's records cover. An edge ramp with a depth pass takes
+/// levels 2 to 119 by its coverage, one without sits at
+/// [kOverdrawSinglePassLevel], a record that the draw's ramps cover sits at
+/// 0, and one that covers them at [kOverdrawTopLevel].
 const double kOverdrawDepthStep = 128 * kOverdrawDepthLevel;
+
+/// The level within a draw's depth step of a ramp with no depth pass, clear
+/// of the coverage levels under it and [kOverdrawTopLevel] over it by more
+/// than interpolation rounds a level.
+const int kOverdrawSinglePassLevel = 123;
 
 /// The level within a draw's depth step of a record its ramps never cover.
 const int kOverdrawTopLevel = 127;
