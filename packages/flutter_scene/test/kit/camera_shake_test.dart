@@ -25,6 +25,33 @@ void main() {
       );
     });
 
+    test('frequency is the number of swings a second', () {
+      final shake = CameraShake(decayRate: 0, frequency: 10)..addTrauma(1);
+      // Count how often the sideways offset changes direction in one second.
+      var turns = 0;
+      double? last, before;
+      for (var i = 0; i < 1000; i++) {
+        final x = shake.update(0.001).translation.x;
+        if (last != null &&
+            before != null &&
+            (x - last) * (last - before) < 0) {
+          turns++;
+        }
+        before = last;
+        last = x;
+      }
+      expect(turns, inInclusiveRange(6, 40));
+    });
+
+    test('a frame of no time holds the offset', () {
+      final shake = CameraShake(decayRate: 0.1)..addTrauma(1);
+      shake.update(0.05);
+      final held = shake.update(0).translation.clone();
+      expect(held.length2, greaterThan(0));
+      expect(shake.update(0).translation, held);
+      expect(shake.trauma, closeTo(0.995, 1e-9));
+    });
+
     test('addTrauma clamps at 1.0', () {
       final shake = CameraShake();
       shake.addTrauma(1.5);

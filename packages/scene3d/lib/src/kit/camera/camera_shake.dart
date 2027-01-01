@@ -40,7 +40,7 @@ class CameraShake {
   /// Linear trauma decay rate per second.
   double decayRate;
 
-  /// Frequency multiplier for noise evaluation.
+  /// How fast the shake moves, in swings a second, roughly.
   double frequency;
 
   /// Maximum translational shake vector (in local units) at trauma = 1.0.
@@ -49,8 +49,10 @@ class CameraShake {
   /// Maximum rotational shake angles (in radians, pitch/yaw/roll) at trauma = 1.0.
   vm.Vector3 maxRotation;
 
+  // The noise's own frequency is 1, so [frequency] alone sets the rate.
   final FastNoiseLite _noise = FastNoiseLite(seed: 1337)
-    ..noiseType = NoiseType.openSimplex2;
+    ..noiseType = NoiseType.openSimplex2
+    ..frequency = 1;
 
   double _time = 0.0;
 
@@ -69,10 +71,12 @@ class CameraShake {
   }
 
   /// Advances the shake simulation by [deltaSeconds] and returns the offset.
+  ///
+  /// A zero [deltaSeconds] returns the offset the shake is holding, so a
+  /// paused frame keeps the camera where the shake left it.
   CameraShakeOffset update(double deltaSeconds) {
-    if (deltaSeconds <= 0.0 || trauma <= 0.0) {
-      return CameraShakeOffset.zero;
-    }
+    if (trauma <= 0.0) return CameraShakeOffset.zero;
+    if (deltaSeconds < 0.0) deltaSeconds = 0.0;
 
     _time += deltaSeconds * frequency;
     final shakePower = trauma * trauma;
