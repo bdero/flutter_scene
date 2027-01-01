@@ -96,6 +96,41 @@ void main() {
     expect(input.binding, 0);
   });
 
+  test('a name reads back as UTF-8, and a malformed one throws', () {
+    const name = 'caf\u00E9 \u20AC \u{1D11E}';
+    final bytes = fb.ShaderBundleObjectBuilder(
+      shaders: [fb.ShaderObjectBuilder(name: name)],
+    ).toBytes('IPSB');
+    expect(fb.ShaderBundle(bytes).shaders!.single.name, name);
+
+    // Each sequence below is one the decoder must refuse. A lone
+    // continuation byte, an overlong form, a surrogate, a code point past
+    // U+10FFFF, and a character cut short by the end of the string.
+    final at = _find(bytes, utf8.encode(name));
+    expect(at, isNonNegative);
+    for (final bad in const [
+      [0x80],
+      [0xC0, 0xAF],
+      [0xE0, 0x80, 0xAF],
+      [0xED, 0xA0, 0x80],
+      [0xF4, 0x90, 0x80, 0x80],
+      [0xF8, 0x88, 0x80, 0x80],
+    ]) {
+      final damaged = Uint8List.fromList(bytes)..setAll(at, bad);
+      expect(
+        () => fb.ShaderBundle(damaged).shaders!.single.name,
+        throwsFormatException,
+        reason: '$bad',
+      );
+    }
+    final cut = Uint8List.fromList(bytes)
+      ..setAll(at + utf8.encode(name).length - 4, [0x41, 0x41, 0x41, 0xF0]);
+    expect(
+      () => fb.ShaderBundle(cut).shaders!.single.name,
+      throwsFormatException,
+    );
+  });
+
   test('a bundle reads in place from the middle of a larger buffer', () {
     final bundle = _vector('real_wire');
     final padded = Uint8List(bundle.length + 23)
