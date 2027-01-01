@@ -1,6 +1,6 @@
 ---
 name: flutter_scene-kit
-version: 11
+version: 12
 description: Build interactive 3D gameplay, character controllers, camera rigs, dynamic day/night cycles, water surfaces, audio, pooling, motion (easing, springs, timelines), and debug overlays in flutter_scene. Use when creating game mechanics, animating titles, scores or hits, camera controls, NPC behaviors, atmospheric environments, or diagnostic HUDs.
 ---
 
@@ -218,6 +218,19 @@ final water = WaterSurfaceComponent();
 final surface = water.evaluateAt(vm.Vector2(playerPos.x, playerPos.z));
 final waterHeight = surface.displacement.y;
 final waterNormal = surface.normal;
+```
+
+## Repeated sounds
+
+`AudioTakes` holds several recordings of one sound (footsteps, impacts) and hands them out shuffled, every one before any comes back and never the same one twice running. `SoundManager.playOneShot` adds a small random change of pitch. Loading, buses and effects are in the flutter_scene-audio skill.
+
+```dart
+final steps = AudioTakes([
+  for (var i = 1; i <= 6; i++) await engine.loadClip('assets/step_$i.ogg'),
+]);
+
+// At each step.
+SoundManager.playOneShot(engine, steps.next(), volume: 0.3);
 ```
 
 ## Immediate-mode debug visualization

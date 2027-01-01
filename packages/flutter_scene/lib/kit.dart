@@ -4,7 +4,7 @@
 /// - [SpringArmComponent] and [CameraShake] for camera rigs.
 /// - [ThirdPersonControllerComponent] and [Steering] for character motion.
 /// - [DayNightCycleComponent] and [WaterSurfaceComponent] for atmospheric environments.
-/// - [SoundManager] and [SurfaceFootstepAudio] for game sound.
+/// - [SoundManager], [AudioTakes] and [SurfaceFootstepAudio] for game sound.
 /// - [NodePool] and [PoissonDiscSampler] for object recycling and spawning.
 /// - [DebugDraw] and [PerformanceOverlay3D] for immediate-mode visualization.
 library;

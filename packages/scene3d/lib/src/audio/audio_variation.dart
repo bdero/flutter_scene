@@ -5,6 +5,7 @@ import 'dart:math' as math;
 ///
 /// Used by `ClipAudioSource` (its `pitchVariation` and `volumeVariation`)
 /// and by `SoundManager`.
+/// {@category Audio}
 abstract final class AudioVariation {
   /// A play rate around `1.0`, at most [amount] above or below it: `0.05`
   /// gives a rate from 0.95 to 1.05. Zero gives `1.0`.

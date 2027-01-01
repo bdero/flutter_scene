@@ -20,5 +20,6 @@ export 'src/audio/audio_effect.dart'
 export 'src/audio/audio_engine.dart' show AudioEngine;
 export 'src/audio/audio_listener.dart' show AudioListener;
 export 'src/audio/audio_source.dart' show AudioSource;
+export 'src/audio/audio_variation.dart' show AudioVariation;
 export 'src/audio/audio_voice.dart' show AudioPriority, AudioVoice;
 export 'src/audio/clip_audio_source.dart' show ClipAudioSource;

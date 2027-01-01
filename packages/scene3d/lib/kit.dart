@@ -1,6 +1,7 @@
 /// The part of `kit.dart` this package provides.
 library;
 
+export 'src/kit/audio/audio_takes.dart' show AudioTakes;
 export 'src/kit/audio/sound_manager.dart' show SoundManager;
 export 'src/kit/audio/surface_footstep_audio.dart'
     show SurfaceFootstepAudio, SurfaceMaterialType;

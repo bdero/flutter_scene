@@ -250,6 +250,36 @@ void main() {
     expect(pubspec['dependency_overrides'], {'meta': 'any'});
   });
 
+  test('loads the scripts a template needs in the web page, once', () async {
+    const script = 'assets/packages/orbit/web/orbit.js';
+    const tag = '  <script src="$script" defer></script>\n';
+    write(templates, 'orbit/template.yaml', 'web_scripts:\n  - $script\n');
+
+    final noPage = await install('orbit');
+    expect(noPage.status, StarterTemplateStatus.installed);
+    expect(noPage.message, contains('To play it on the web, load $script'));
+    expect(at('web/index.html').existsSync(), isFalse);
+
+    const top = '<html>\n<head>\n  <title>app</title>\n';
+    const rest = '</head>\n<body></body>\n</html>\n';
+    write(project.uri, 'web/index.html', '$top$rest');
+    final result = await install('orbit');
+    expect(result.message, contains('Added $script to web/index.html'));
+    expect(result.message, isNot(contains('To play it on the web')));
+    expect(at('web/index.html').readAsStringSync(), '$top$tag$rest');
+
+    final again = await install('orbit');
+    expect(again.message, isNot(contains(script)));
+    expect(at('web/index.html').readAsStringSync(), '$top$tag$rest');
+  });
+
+  test('names a folder of assets once', () async {
+    write(templates, 'orbit/assets/sounds/a.txt', 'a');
+    write(templates, 'orbit/assets/sounds/b.txt', 'b');
+    final result = await install('orbit');
+    expect(result.message, contains('(assets/sounds/, lib/game.dart'));
+  });
+
   test('a project with no assets yet gains the list', () async {
     write(templates, 'orbit/template.yaml', 'assets:\n  - assets/fonts/\n');
     write(project.uri, 'pubspec.yaml', 'name: app\n');
