@@ -1468,11 +1468,12 @@ final class DrawList2D {
             _kSmoothedStrokeSliver / pixels,
           )
         : math.max(strokeWidth, kMinStrokePixels / basis);
-    final key = (width, join, cap, miterLimit, bucket);
+    final key = (width, join, cap, miterLimit, bucket, resolveEdges);
     if (drawn.strokeKey != key) {
       drawn
         ..strokeKey = key
         ..strokeRamps = null
+        ..strokeOutline = resolveEdges ? StrokeOutline() : null
         ..stroke = strokeContours(
           contours,
           width: width,
@@ -1480,6 +1481,7 @@ final class DrawList2D {
           cap: cap,
           miterLimit: miterLimit,
           scale: bucket,
+          outline: drawn.strokeOutline,
         );
     }
     final alpha = color.a * strokeAlphaCoverage(strokeWidth, basis);
@@ -1515,7 +1517,7 @@ final class DrawList2D {
       if (!_loadPathRamps(drawn.strokeRamps)) {
         final even = _rampTransformIsEven;
         _rampCount = 0;
-        _stripRamps(drawn.stroke!, inPathSpace: even);
+        _outlineRamps(drawn.strokeOutline!, inPathSpace: even);
         if (even) _loadPathRamps(drawn.strokeRamps = _copyRamps());
       }
       _addSmoothRamps(stroke, 0, depth);
@@ -1858,192 +1860,80 @@ final class DrawList2D {
     }
   }
 
-  // Collects a ramp along each edge of the triangle strip [xy] that may lie
-  // on its outline, normals pointing out of the strip: an edge only one
-  // triangle has, and an edge two triangles share from the same side, where
-  // the strip folds over itself (a miter's point). Ramps miter where two
-  // such edges meet turning outward, so a corner keeps its point, and
-  // overlap where they turn inward. An edge inside the strip can get a ramp
-  // too, which the strip drawn above it hides. In layer space, or with
-  // [inPathSpace] in the path's own.
-  // TODO(draw-list-stroke-outline): edges inside the strip cost a ramp each,
-  // and a depth pass on every outline ramp they meet, about half of a round
-  // joined stroke's. Take the ramps from the stroke's outline instead, which
-  // the stroker knows as it lays each side down.
-  void _stripRamps(Float64List xy, {bool inPathSpace = false}) {
+  // Collects a ramp along each edge of a stroke's [outline], normals
+  // pointing out of the stroke. Two edges that share a point miter there,
+  // so their ramps share an end. An edge that ends alone does so inside a
+  // join, where it crosses the next side, and its ramp may overlap that
+  // one's. In layer space, or with [inPathSpace] in the path's own.
+  void _outlineRamps(StrokeOutline outline, {bool inPathSpace = false}) {
     final s = _stack;
     final o = _o;
     var ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
     var tx = s[o + 4], ty = s[o + 5];
     if (inPathSpace) (ta, tb, tc, td, tx, ty) = (1, 0, 0, 1, 0, 0);
-    final count = xy.length ~/ 2;
-    if (count < 3) return;
+    final points = outline.points, edges = outline.edges;
+    final count = points.length ~/ 2, edgeCount = edges.length ~/ 2;
+    if (edgeCount == 0) return;
     if (_transformed.length < count * 2) {
       _transformed = Float64List(count * 2);
     }
     final t = _transformed;
     for (var i = 0; i < count; i++) {
-      final x = xy[i * 2], y = xy[i * 2 + 1];
+      final x = points[i * 2], y = points[i * 2 + 1];
       t[i * 2] = ta * x + tc * y + tx;
       t[i * 2 + 1] = tb * x + td * y + ty;
     }
-    // Vertices at one point share an id, so edges meet across the points a
-    // stroke repeats at its joins.
-    if (_stripIds.length < count) {
-      _stripIds = Int32List(count * 2);
-      _stripHeads = Int32List(count * 2);
+    // Each point's edge count, then the first two of its edges.
+    if (_outlineLinks.length < count * 3) {
+      _outlineLinks = Int32List(count * 6);
     }
-    final ids = _stripIds;
-    var idCount = 0;
-    for (var i = 0; i < count; i++) {
-      var id = -1;
-      for (var j = i - 1; j >= 0 && j >= i - 6; j--) {
-        if (t[j * 2] == t[i * 2] && t[j * 2 + 1] == t[i * 2 + 1]) {
-          id = ids[j];
-          break;
-        }
-      }
-      ids[i] = id < 0 ? idCount++ : id;
+    final links = _outlineLinks..fillRange(0, count * 3, 0);
+    for (var e = 0; e < edgeCount * 2; e++) {
+      final v = edges[e] * 3;
+      final degree = links[v]++;
+      if (degree < 2) links[v + 1 + degree] = e >> 1;
     }
-    // The unit normal out of the edge from vertex [a] to [b], away from
-    // vertex [c], or NaN when the three enclose no area.
-    (double, double) outOf(int a, int b, int c) {
-      final ex = t[b * 2] - t[a * 2], ey = t[b * 2 + 1] - t[a * 2 + 1];
-      final cross =
-          ex * (t[c * 2 + 1] - t[a * 2 + 1]) - ey * (t[c * 2] - t[a * 2]);
+    // Each edge's unit normal where it now lies: across the edge, on the
+    // side its own normal came through the transform on.
+    if (_outlineNormals.length < edgeCount * 2) {
+      _outlineNormals = Float64List(edgeCount * 4);
+    }
+    final normals = _outlineNormals;
+    for (var e = 0; e < edgeCount; e++) {
+      final a = edges[e * 2] * 2, b = edges[e * 2 + 1] * 2;
+      final ex = t[b] - t[a], ey = t[b + 1] - t[a + 1];
       final length = math.sqrt(ex * ex + ey * ey);
-      if (cross == 0 || length == 0) return (double.nan, 0);
-      // The third vertex is left of the edge when the cross is positive.
-      final sign = cross > 0 ? 1.0 : -1.0;
-      return (sign * ey / length, -sign * ex / length);
+      var nx = length == 0 ? 0.0 : ey / length;
+      var ny = length == 0 ? 0.0 : -ex / length;
+      final px = outline.normals[e * 2], py = outline.normals[e * 2 + 1];
+      if (nx * (ta * px + tc * py) + ny * (tb * px + td * py) < 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+      normals[e * 2] = nx;
+      normals[e * 2 + 1] = ny;
+    }
+    // The normal edge [e]'s ramp takes at point [v], at most four times as
+    // long, and whether the ramp may overlap another there.
+    (double, double, bool) normalAt(int e, int v) {
+      final nx = normals[e * 2], ny = normals[e * 2 + 1];
+      if (links[v * 3] != 2) return (nx, ny, true);
+      final f = links[v * 3 + 1] == e ? links[v * 3 + 2] : links[v * 3 + 1];
+      var mx = nx + normals[f * 2], my = ny + normals[f * 2 + 1];
+      final length = math.sqrt(mx * mx + my * my);
+      // Folded straight back, the two face opposite ways.
+      if (length < 1e-6) return (nx, ny, true);
+      mx /= length;
+      my /= length;
+      final scale = 1 / math.max(mx * nx + my * ny, 0.25);
+      return (mx * scale, my * scale, false);
     }
 
-    final triangles = count - 2;
-    bool hasArea(int i) =>
-        i >= 0 && i < triangles && !outOf(i, i + 1, i + 2).$1.isNaN;
-    // Outline edges, four values each: its two vertices and its normal.
-    final edges = _stripEdges..clear();
-    void edge(int a, int b, double nx, double ny) => edges
-      ..add(a.toDouble())
-      ..add(b.toDouble())
-      ..add(nx)
-      ..add(ny);
-    for (var i = 0; i < triangles; i++) {
-      if (!hasArea(i)) continue;
-      final (nx, ny) = outOf(i, i + 2, i + 1);
-      edge(i, i + 2, nx, ny);
-      if (!hasArea(i - 1)) {
-        final (cx, cy) = outOf(i, i + 1, i + 2);
-        edge(i, i + 1, cx, cy);
-      }
-      final (cx, cy) = outOf(i + 1, i + 2, i);
-      if (!hasArea(i + 1)) {
-        edge(i + 1, i + 2, cx, cy);
-        continue;
-      }
-      // Shared with the next triangle, which lies across it unless the
-      // strip folds there.
-      final (fx, fy) = outOf(i + 1, i + 2, i + 3);
-      if (cx * fx + cy * fy > 0) edge(i + 1, i + 2, cx, cy);
-    }
-    // Each point's edge ends, chained through [_stripNext].
-    final edgeCount = edges.length ~/ 4;
-    if (_stripNext.length < edgeCount * 2) {
-      _stripNext = Int32List(edgeCount * 4);
-    }
-    final heads = _stripHeads..fillRange(0, idCount, -1);
-    final next = _stripNext;
     for (var e = 0; e < edgeCount; e++) {
-      for (var end = 0; end < 2; end++) {
-        final id = ids[edges[e * 4 + end].toInt()];
-        next[e * 2 + end] = heads[id];
-        heads[id] = e * 2 + end;
-      }
-    }
-    // The normal edge [e]'s ramp takes at its [end]: its miter with an
-    // edge it meets there turning outward, at most four times as long, or
-    // its own. Of several such edges the gentlest turn is the outline's,
-    // the others crossing the strip. Also whether the ramp may overlap
-    // another there. It does not where it meets no edge, or one alone that
-    // it miters with or runs straight on into. Where more meet, one of
-    // them lies inside the strip, and its ramp can reach out past a thin
-    // stroke over this one's.
-    (double, double, bool) normalAt(int e, int end) {
-      final v = edges[e * 4 + end].toInt();
-      final w = edges[e * 4 + 1 - end].toInt();
-      final nx = edges[e * 4 + 2], ny = edges[e * 4 + 3];
-      final dx = t[w * 2] - t[v * 2], dy = t[w * 2 + 1] - t[v * 2 + 1];
-      var best = 0.0, bx = nx, by = ny;
-      var overlaps = false;
-      var met = 0;
-      for (var k = heads[ids[v]]; k >= 0; k = next[k]) {
-        final f = k >> 1;
-        if (f == e) continue;
-        met++;
-        final u = edges[f * 4 + 1 - (k & 1)].toInt();
-        final mx = edges[f * 4 + 2], my = edges[f * 4 + 3];
-        final fx = t[u * 2] - t[v * 2], fy = t[u * 2 + 1] - t[v * 2 + 1];
-        final d = 1 + nx * mx + ny * my;
-        // Each edge heads away from the other's outside.
-        final across = nx * fx + ny * fy, back = mx * dx + my * dy;
-        if (across >= 0 || back >= 0) {
-          // Straight on with the same outside, the two ramps share an end.
-          if (d < 1.999 ||
-              across > 1e-6 * (fx.abs() + fy.abs()) ||
-              back > 1e-6 * (dx.abs() + dy.abs())) {
-            overlaps = true;
-          }
-          continue;
-        }
-        if (d < 1e-6) {
-          overlaps = true;
-          continue;
-        }
-        if (d <= best) continue;
-        best = d;
-        final scale = 1 / math.max(d, 0.125);
-        bx = (nx + mx) * scale;
-        by = (ny + my) * scale;
-      }
-      return (bx, by, overlaps || met > 1);
-    }
-
-    // Edges that cross another away from any point they share, as the
-    // sides of two segments do inside the corner between them, at enough
-    // of an angle that their ramps cover a sample differently. A corner's
-    // edges sit near each other in the strip, so only those are tried.
-    if (_stripCrosses.length < edgeCount) {
-      _stripCrosses = Uint8List(edgeCount * 2);
-    }
-    final crosses = _stripCrosses..fillRange(0, edgeCount, 0);
-    for (var e = 0; e < edgeCount; e++) {
-      final a = edges[e * 4].toInt(), b = edges[e * 4 + 1].toInt();
-      final ax = t[a * 2], ay = t[a * 2 + 1];
-      final ux = t[b * 2] - ax, uy = t[b * 2 + 1] - ay;
-      final last = math.min(edgeCount, e + 1 + _kCrossingWindow);
-      for (var f = e + 1; f < last; f++) {
-        final c = edges[f * 4].toInt(), d = edges[f * 4 + 1].toInt();
-        final cx = t[c * 2] - ax, cy = t[c * 2 + 1] - ay;
-        final dx = t[d * 2] - ax, dy = t[d * 2 + 1] - ay;
-        // The other edge's ends on either side of this one, and this
-        // one's on either side of it.
-        if ((ux * cy - uy * cx) * (ux * dy - uy * dx) >= 0) continue;
-        final vx = dx - cx, vy = dy - cy;
-        if ((vy * cx - vx * cy) * (vx * (uy - cy) - vy * (ux - cx)) >= 0) {
-          continue;
-        }
-        final turn = ux * vy - uy * vx;
-        if (turn * turn <=
-            _kCrossingTurn * (ux * ux + uy * uy) * (vx * vx + vy * vy)) {
-          continue;
-        }
-        crosses[e] = crosses[f] = 1;
-      }
-    }
-    for (var e = 0; e < edgeCount; e++) {
-      final a = edges[e * 4].toInt(), b = edges[e * 4 + 1].toInt();
-      final (n0x, n0y, o0) = normalAt(e, 0);
-      final (n1x, n1y, o1) = normalAt(e, 1);
+      final a = edges[e * 2], b = edges[e * 2 + 1];
+      if (normals[e * 2] == 0 && normals[e * 2 + 1] == 0) continue;
+      final (n0x, n0y, o0) = normalAt(e, a);
+      final (n1x, n1y, o1) = normalAt(e, b);
       _ramp(
         t[a * 2],
         t[a * 2 + 1],
@@ -2053,24 +1943,13 @@ final class DrawList2D {
         n0y,
         n1x,
         n1y,
-        overlaps: o0 || o1 || crosses[e] != 0,
+        overlaps: o0 || o1,
       );
     }
   }
 
-  Int32List _stripIds = Int32List(64);
-  Int32List _stripHeads = Int32List(64);
-  Int32List _stripNext = Int32List(64);
-  Uint8List _stripCrosses = Uint8List(64);
-
-  // How many edges on in a strip an edge is tried against for a crossing.
-  static const int _kCrossingWindow = 64;
-
-  // The squared sine of the angle two crossing edges must exceed, about 18
-  // degrees, for their ramps to take a depth pass. Under it the two cover
-  // a sample nearly alike, and either may draw it.
-  static const double _kCrossingTurn = 0.1;
-  final List<double> _stripEdges = [];
+  Int32List _outlineLinks = Int32List(96);
+  Float64List _outlineNormals = Float64List(64);
 
   // Draws [drawn]'s path from the raster atlas at [bucket], filled or
   // stroked. Returns false when it does not fit a page.
@@ -3095,6 +2974,9 @@ final class _DrawnPath {
   fill;
   Object? strokeKey;
   Float64List? stroke;
+
+  // The stroke's outline, when its edges are smoothed.
+  StrokeOutline? strokeOutline;
 
   // The ramps of [fill] and of [stroke] in the path's own space, laid out
   // as [DrawList2D._ramps], once a smoothed draw has needed them.
