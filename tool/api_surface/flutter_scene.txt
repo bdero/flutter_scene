@@ -256,6 +256,23 @@ package:flutter_scene/fscene.dart
   ScalarKey class
   SceneDiff class
   SceneDocument class
+  SequenceAnchorException class
+  SequenceBlock class
+  SequenceBlockKinds class
+  SequenceBlockLoop enum
+  SequenceBlockTrack class
+  SequenceCue class
+  SequenceCurveTrack class
+  SequenceMarker class
+  SequenceMarkerKind enum
+  SequenceOutput class
+  SequenceResource class
+  SequenceRole class
+  SequenceRoleKinds class
+  SequenceSkipPolicy enum
+  SequenceTime class
+  SequenceTrack class
+  SequenceWord class
   SerializeContext class
   SkinSpec class
   SkyEnvironmentSpec class
@@ -321,7 +338,10 @@ package:flutter_scene/fscene.dart
   registerPhysicsBackend function
   registerWidgetSlot function
   reloadScene function
+  resolveSequenceTimes function
   resourceRefOf function
+  sequenceContentEnd function
+  sequenceDuration function
   serializeScene function
   serializeStage function
   serializeViews function
@@ -329,6 +349,7 @@ package:flutter_scene/fscene.dart
   supportedFeatures getter
   universalComponentProperties getter
   unloadSubtree function
+  validateSequence function
   widgetSlotBuilder function
   writeFscene function
   writeFsceneb function
@@ -495,6 +516,7 @@ package:flutter_scene/scene.dart
   CanvasViewPresenter class
   CapsuleGeometry class
   CapturedDraw class
+  CapturedFrame class
   CapturedPass class
   CapturedResource class
   CapturedSkip class
@@ -749,6 +771,7 @@ package:flutter_scene/scene.dart
   SceneAnimationSpec class
   SceneCameraBuilder type alias
   SceneCanvasRendering extension
+  SceneCapture class
   SceneDebugSettings class
   SceneErrorBuilder type alias
   SceneFeature extension type
@@ -785,6 +808,12 @@ package:flutter_scene/scene.dart
   ScreenDistortionSettings class
   ScreenSpaceReflectionsSettings class
   SemanticsComponent class
+  Sequence class
+  SequenceDirectorComponent class
+  SequenceEndBehavior enum
+  SequenceEvent class
+  SequenceEventKind enum
+  SequenceTimeDriven class
   ShDiffuseSummary class
   ShaderBackend enum
   ShaderBackendInfo class
