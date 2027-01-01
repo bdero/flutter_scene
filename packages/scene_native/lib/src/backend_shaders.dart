@@ -17,18 +17,20 @@ final class NativeShaderLibrary extends ShaderLibrary {
   final Map<String, NativeShader> _shaders = {};
 
   // TODO(native-ios): read the metalIos entry on iOS.
-  static Map<String, fb.BackendShader> _entriesOf(ByteData data) {
+  Map<String, fb.BackendShader> _entriesOf(ByteData data) {
     final bundle = fb.ShaderBundle(
       data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
     );
     final entries = {
       for (final entry in bundle.shaders ?? const <fb.Shader>[])
-        if ((entry.name, entry.metalDesktop) case (final name?, final backend?))
+        if ((entry.name, _device.isVulkan ? entry.vulkan : entry.metalDesktop)
+            case (final name?, final backend?))
           name: backend,
     };
     if (entries.isEmpty) {
-      throw const FormatException(
-        'The shader bundle has no Metal entries. Build it for macOS.',
+      throw FormatException(
+        'The shader bundle has no ${_device.isVulkan ? 'Vulkan' : 'Metal'} '
+        'entries. Build it for this platform.',
       );
     }
     return entries;
@@ -96,8 +98,8 @@ final class NativeShader extends Shader {
     _largestBlock = 0;
     for (final block in _structs.values) {
       final index = block.extRes0;
-      if (index >= 30) continue;
-      _blockMask |= 1 << index;
+      if (index >= _maxBinding) continue;
+      _blockMask |= 1 << (index & 63);
       if (block.sizeInBytes > _largestBlock) _largestBlock = block.sizeInBytes;
     }
     _textureTypes = null;
@@ -116,6 +118,9 @@ final class NativeShader extends Shader {
   Map<int, TextureType> get _sampledTypes {
     final cached = _textureTypes;
     if (cached != null) return cached;
+    if (_device.isVulkan) {
+      return _textureTypes = spirvSampledTypes(_backend.shader ?? const []);
+    }
     final types = <int, TextureType>{};
     final source = String.fromCharCodes(_backend.shader ?? const <int>[]);
     for (final match in _textureDeclaration.allMatches(source)) {
@@ -197,10 +202,10 @@ final class NativeUniformSlot extends UniformSlot {
   }
 }
 
-/// The Metal buffer index of vertex stream [slot]. Streams and uniform
-/// blocks share one index space, and the compiler numbers blocks from zero,
-/// so streams count down from the top.
-int _streamIndex(int slot) => 30 - slot;
+/// Binding indices stay below this. Metal's are per stage and small. The
+/// compiler numbers Vulkan's from 0 for the vertex stage and from 64 for the
+/// fragment stage, so one stage's fit a 64-bit mask by their low six bits.
+const int _maxBinding = 128;
 
 int _vertexFormatOf(fb.ShaderInput input) {
   final base = switch (input.type) {
@@ -255,7 +260,7 @@ final class NativeRenderPipeline extends RenderPipeline {
         ..addAll(
           inputs.isEmpty
               ? const []
-              : [_streamIndex(0), stride, VertexStepMode.vertex.index],
+              : [_device._streamIndex(0), stride, VertexStepMode.vertex.index],
         )
         ..add(inputs.length);
       for (final input in inputs) {
@@ -263,7 +268,7 @@ final class NativeRenderPipeline extends RenderPipeline {
           ..add(input.location)
           ..add(_vertexFormatOf(input))
           ..add(input.offset)
-          ..add(_streamIndex(0));
+          ..add(_device._streamIndex(0));
       }
       return words;
     }
@@ -275,7 +280,7 @@ final class NativeRenderPipeline extends RenderPipeline {
     for (var slot = 0; slot < layout.buffers.length; slot++) {
       final buffer = layout.buffers[slot];
       words
-        ..add(_streamIndex(slot))
+        ..add(_device._streamIndex(slot))
         ..add(buffer.strideInBytes)
         ..add(buffer.stepMode.index);
     }
@@ -290,7 +295,7 @@ final class NativeRenderPipeline extends RenderPipeline {
           ..add(location)
           ..add(attribute.format.index)
           ..add(attribute.offsetInBytes)
-          ..add(_streamIndex(slot));
+          ..add(_device._streamIndex(slot));
         count++;
       }
     }
@@ -298,6 +303,37 @@ final class NativeRenderPipeline extends RenderPipeline {
       ..add(count)
       ..addAll(attributes);
     return words;
+  }
+
+  // The uniform block and texture words of a pipeline descriptor, which an
+  // API with explicit layouts builds its layout from.
+  List<int> _resourceWords() {
+    final blocks = <int>[];
+    final textures = <int>[];
+    var blockCount = 0;
+    var textureCount = 0;
+    for (final shader in [vertexShader, fragmentShader]) {
+      for (final block in shader._structs.values) {
+        if (block.extRes0 == _optimizedOut) continue;
+        blocks
+          ..add(block.extRes0)
+          ..add(shader.stage.index)
+          ..add(block.sizeInBytes);
+        blockCount++;
+      }
+      for (final texture in shader._textures.values) {
+        if (texture.extRes0 == _optimizedOut) continue;
+        textures
+          ..add(texture.extRes0)
+          ..add(shader.stage.index)
+          ..add(
+            (shader._sampledTypes[texture.extRes0] ?? TextureType.texture2D)
+                .index,
+          );
+        textureCount++;
+      }
+    }
+    return [blockCount, ...blocks, textureCount, ...textures];
   }
 
   /// The variant for [key], whose descriptor head is [head].
@@ -319,6 +355,7 @@ final class NativeRenderPipeline extends RenderPipeline {
       fragmentShader._compiled,
       ...head,
       ..._vertexWords(),
+      ..._resourceWords(),
     ];
     final words = malloc<Uint32>(all.length);
     try {

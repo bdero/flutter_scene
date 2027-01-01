@@ -7,7 +7,11 @@ import 'dart:ffi';
 import 'package:ffi/ffi.dart';
 
 /// The ABI version these bindings were written against.
-const int abiVersion = 1;
+const int abiVersion = 2;
+
+/// What [snApi] returns.
+const int apiMetal = 1;
+const int apiVulkan = 2;
 
 typedef NativeCompletion = Void Function(Uint64 token, Int32 status);
 typedef NativeReadback =
@@ -20,6 +24,9 @@ typedef NativeReadback =
 
 @Native<Uint32 Function()>(symbol: 'sn_abi_version', isLeaf: true)
 external int snAbiVersion();
+
+@Native<Uint32 Function()>(symbol: 'sn_api', isLeaf: true)
+external int snApi();
 
 @Native<Void Function(Pointer<Void>)>(symbol: 'sn_free', isLeaf: true)
 external void snFree(Pointer<Void> memory);

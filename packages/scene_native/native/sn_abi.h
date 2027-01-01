@@ -17,7 +17,10 @@
 extern "C" {
 #endif
 
-#define SN_ABI_VERSION 1
+#define SN_ABI_VERSION 2
+
+// What sn_api returns.
+enum { SN_API_METAL = 1, SN_API_VULKAN = 2 };
 
 // Stream opcodes.
 enum {
@@ -59,6 +62,8 @@ typedef void (*sn_readback_fn)(uint64_t token, uint8_t* bytes, uint64_t length,
                                int32_t status);
 
 uint32_t sn_abi_version(void);
+// The graphics API this shim drives, one of SN_API_*.
+uint32_t sn_api(void);
 void sn_free(void* memory);
 
 void* sn_device_create(void);
@@ -90,11 +95,13 @@ uint32_t sn_shader_create(void* device, const uint8_t* source, uint64_t length,
 void sn_shader_release(void* device, uint32_t shader);
 
 // words: vertex shader, fragment shader, sample count, depth format, stencil
-// format, color count, then per color (format, blend enabled, source color,
+// format, topology class (0 triangles, 1 lines, 2 points), polygon mode,
+// color count, then per color (format, blend enabled, source color,
 // destination color, color operation, source alpha, destination alpha, alpha
 // operation), then buffer count and per buffer (index, stride, step mode),
 // then attribute count and per attribute (location, format, offset, buffer
-// index).
+// index), then uniform block count and per block (index, stage, size), then
+// texture count and per texture (index, stage, texture type).
 uint32_t sn_render_pipeline_create(void* device, const uint32_t* words,
                                    char* error, uint32_t error_capacity);
 void sn_render_pipeline_release(void* device, uint32_t pipeline);

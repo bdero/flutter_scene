@@ -10,16 +10,30 @@ void main(List<String> args) async {
   await build(args, (input, output) async {
     if (!input.config.buildCodeAssets) return;
     final os = input.config.code.targetOS;
-    // TODO(native-vulkan): build the Vulkan shim for Linux and Windows.
-    if (os != OS.macOS && os != OS.iOS) return;
-    await CBuilder.library(
-      name: 'scene_native_metal',
-      assetName: 'src/ffi.dart',
-      language: Language.objectiveC,
-      sources: ['native/metal/sn_metal.m'],
-      frameworks: ['Foundation', 'Metal'],
-      flags: ['-fobjc-arc'],
-    ).run(input: input, output: output);
+    if (os == OS.macOS || os == OS.iOS) {
+      await CBuilder.library(
+        name: 'scene_native_metal',
+        assetName: 'src/ffi.dart',
+        language: Language.objectiveC,
+        sources: ['native/metal/sn_metal.m'],
+        frameworks: ['Foundation', 'Metal'],
+        flags: ['-fobjc-arc'],
+      ).run(input: input, output: output);
+    } else if (os == OS.linux) {
+      // TODO(native-vulkan-loader): load the Vulkan loader at run time from
+      // vendored headers, so a build needs no Vulkan development package.
+      // TODO(native-vulkan-windows): build this for Windows and Android.
+      await CBuilder.library(
+        name: 'scene_native_vulkan',
+        assetName: 'src/ffi.dart',
+        language: Language.cpp,
+        std: 'c++17',
+        sources: ['native/vulkan/sn_vulkan.cc'],
+        libraries: ['vulkan'],
+      ).run(input: input, output: output);
+    } else {
+      return;
+    }
     output.dependencies.add(input.packageRoot.resolve('native/sn_abi.h'));
   });
 }

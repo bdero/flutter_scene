@@ -1,4 +1,4 @@
-@TestOn('mac-os')
+@TestOn('mac-os || linux')
 library;
 
 import 'dart:async';

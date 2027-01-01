@@ -237,6 +237,10 @@ uint32_t sn_abi_version(void) {
   return SN_ABI_VERSION;
 }
 
+uint32_t sn_api(void) {
+  return SN_API_METAL;
+}
+
 void sn_free(void* memory) {
   free(memory);
 }
@@ -492,6 +496,10 @@ uint32_t sn_render_pipeline_create(void* device, const uint32_t* words,
     if (descriptor.depthAttachmentPixelFormat == MTLPixelFormatStencil8) {
       descriptor.depthAttachmentPixelFormat = MTLPixelFormatInvalid;
     }
+    // Metal sets the fill mode on the encoder, and needs the topology class
+    // only for layered targets, so both words are skipped. The resource
+    // layout at the end of the descriptor is for APIs with layouts.
+    w += 2;
     uint32_t colorCount = *w++;
     for (uint32_t i = 0; i < colorCount; i++) {
       MTLRenderPipelineColorAttachmentDescriptor* color =

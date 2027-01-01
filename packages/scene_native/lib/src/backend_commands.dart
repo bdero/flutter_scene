@@ -151,6 +151,7 @@ final class NativeRenderPass extends RenderPass {
   StencilConfig? _stencilBack;
 
   PrimitiveType _primitive = PrimitiveType.triangle;
+  PolygonMode _polygonMode = PolygonMode.fill;
 
   // Names bound on purpose, as `stage:name`. A bind on one stage also serves
   // the other unless that one is in here.
@@ -180,7 +181,7 @@ final class NativeRenderPass extends RenderPass {
     _checkCurrent();
     _stream
       ..begin(Op.setVertexBuffer)
-      ..u32(_streamIndex(slot))
+      ..u32(_commands._device._streamIndex(slot))
       ..u32((bufferView.buffer as NativeBuffer)._id)
       ..u64(bufferView.offsetInBytes)
       ..end();
@@ -212,13 +213,14 @@ final class NativeRenderPass extends RenderPass {
 
   void _emitUniform(ShaderStage stage, int index, BufferView view) {
     if (index == _optimizedOut) return;
-    if (index < 30) _boundBlocks[stage.index] |= 1 << index;
+    if (index < _maxBinding) _boundBlocks[stage.index] |= 1 << (index & 63);
     _stream
       ..begin(Op.setUniform)
       ..u32(stage.index)
       ..u32(index)
       ..u32((view.buffer as NativeBuffer)._id)
       ..u64(view.offsetInBytes)
+      ..u32(view.lengthInBytes)
       ..end();
   }
 
@@ -258,7 +260,9 @@ final class NativeRenderPass extends RenderPass {
 
   void _emitTexture(ShaderStage stage, int index, Texture texture, int key) {
     if (index == _optimizedOut) return;
-    if (index < 30) _boundTextures[stage.index] |= 1 << index;
+    if (index < _maxBinding) {
+      _boundTextures[stage.index] |= 1 << (index & 63);
+    }
     _stream
       ..begin(Op.setTexture)
       ..u32(stage.index)
@@ -316,13 +320,17 @@ final class NativeRenderPass extends RenderPass {
         offsetInBytes: 0,
         lengthInBytes: shader._largestBlock,
       );
-      for (var index = 0; index < 30; index++) {
-        if (missing & (1 << index) != 0) _emitUniform(stage, index, zeros);
+      for (final block in shader._structs.values) {
+        final index = block.extRes0;
+        if (index < _maxBinding && missing & (1 << (index & 63)) != 0) {
+          _emitUniform(stage, index, zeros);
+        }
       }
     }
     for (final MapEntry(key: index, value: type)
         in shader._sampledTypes.entries) {
-      if (index >= 30 || _boundTextures[stage.index] & (1 << index) != 0) {
+      if (index >= _maxBinding ||
+          _boundTextures[stage.index] & (1 << (index & 63)) != 0) {
         continue;
       }
       _emitTexture(stage, index, _commands._device._blackTexture(type), 0);
@@ -398,12 +406,26 @@ final class NativeRenderPass extends RenderPass {
   @override
   void setPolygonMode(PolygonMode polygonMode) {
     _checkCurrent();
+    if (polygonMode == _polygonMode) return;
+    _polygonMode = polygonMode;
+    // Metal sets it on the encoder and Vulkan bakes it into the pipeline.
+    _pipelineDirty = true;
     _stream.op1(Op.setPolygonMode, polygonMode.index);
   }
 
+  static int _topologyClass(PrimitiveType type) => switch (type) {
+    PrimitiveType.triangle || PrimitiveType.triangleStrip => 0,
+    PrimitiveType.line || PrimitiveType.lineStrip => 1,
+    PrimitiveType.point => 2,
+  };
+
   @override
-  void setPrimitiveType(PrimitiveType primitiveType) =>
-      _primitive = primitiveType;
+  void setPrimitiveType(PrimitiveType primitiveType) {
+    if (_topologyClass(primitiveType) != _topologyClass(_primitive)) {
+      _pipelineDirty = true;
+    }
+    _primitive = primitiveType;
+  }
 
   @override
   void setWindingOrder(WindingOrder windingOrder) {
@@ -465,6 +487,8 @@ final class NativeRenderPass extends RenderPass {
         _sampleCount,
         _depthFormat,
         _stencilFormat,
+        _topologyClass(_primitive),
+        _polygonMode.index,
         colors.length,
       ];
       for (var i = 0; i < colors.length; i++) {

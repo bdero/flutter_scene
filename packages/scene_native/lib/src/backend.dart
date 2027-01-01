@@ -19,6 +19,7 @@ import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 
 import 'ffi.dart';
 import 'native_image.dart';
+import 'spirv.dart';
 import 'stream.dart';
 
 part 'backend_commands.dart';
@@ -27,9 +28,10 @@ part 'backend_shaders.dart';
 
 const int _errorCapacity = 1024;
 
-/// The shim's device, with the callbacks Metal's threads post back through.
+/// The shim's device, with the callbacks the GPU's threads post back
+/// through.
 final class NativeDevice {
-  NativeDevice._(this.handle) {
+  NativeDevice._(this.handle) : isVulkan = snApi() == apiVulkan {
     _completion = NativeCallable<NativeCompletion>.listener(_onCompletion)
       ..keepIsolateAlive = false;
     _readback = NativeCallable<NativeReadback>.listener(_onReadback)
@@ -53,6 +55,15 @@ final class NativeDevice {
   }
 
   final Pointer<Void> handle;
+
+  /// Whether the shim drives Vulkan. It drives Metal otherwise.
+  final bool isVulkan;
+
+  /// The buffer index of vertex stream [slot]. Metal's streams and uniform
+  /// blocks share one index space, and the compiler numbers blocks from
+  /// zero, so streams count down from the top. Vulkan keeps them apart.
+  int _streamIndex(int slot) => isVulkan ? slot : 30 - slot;
+
   final Pointer<Utf8> _error = malloc<Uint8>(_errorCapacity).cast();
   late final NativeCallable<NativeCompletion> _completion;
   late final NativeCallable<NativeReadback> _readback;
@@ -201,7 +212,7 @@ final class NativeGpuBackend extends GpuBackend {
   bool get isInitialized => _device != null;
 
   @override
-  String get name => 'metal';
+  String get name => _device?.isVulkan ?? false ? 'vulkan' : 'metal';
 
   @override
   GpuContext get context {
