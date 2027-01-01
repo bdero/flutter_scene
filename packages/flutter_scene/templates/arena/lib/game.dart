@@ -7,6 +7,7 @@ enum Phase { title, playing, over }
 enum GameEvent {
   began,
   waveBegan,
+  threw,
   banished,
   collected,
   grew,
@@ -168,6 +169,9 @@ class Game {
   /// them is over. It has the new count when [GameEvent.collected] is told.
   int chain = 0;
   double _sinceTaken = 0;
+
+  /// The shade that went out last, for whoever hears [GameEvent.banished].
+  Shade? lastBanished;
 
   int growths = 0;
   double time = 0;
@@ -380,11 +384,12 @@ class Game {
     _untilBolt = 0;
     for (var i = 0; i < boltsPerShot && bolts.length < maxBolts; i++) {
       final target = _nearestShade();
-      if (target == null) return;
+      if (target == null) break;
       target._incoming++;
       bolts.add(Bolt(keeper.position.x, keeper.position.y, target));
       _untilBolt = boltInterval;
     }
+    if (_untilBolt > 0) onEvent?.call(GameEvent.threw, keeper.position);
   }
 
   Shade? _nearestShade() {
@@ -435,6 +440,7 @@ class Game {
         ..scale(3.4);
       embers.add(ember);
     }
+    lastBanished = shade;
     onEvent?.call(GameEvent.banished, shade.position);
   }
 

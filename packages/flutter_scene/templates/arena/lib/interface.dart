@@ -598,6 +598,8 @@ class Interface {
       Spring.withResponse(response: 0.36 + 0.05 * i, dampingRatio: 0.45),
   ];
   final Spring _marker = Spring.withResponse(response: 0.5, dampingRatio: 0.6);
+  final Spring _taut = Spring.withResponse(response: 0.42, dampingRatio: 0.38);
+  double _strummed = 9;
   final Spring _seal = Spring.withResponse(response: 0.36, dampingRatio: 0.42);
   final Map<String, Spring> _captions = {};
 
@@ -650,19 +652,24 @@ class Interface {
   double get _pageH => _pageTall * _u;
   double _rowY(int i) =>
       _pageY +
-      (_tall ? const [-150.0, 46.0, 222.0] : const [-108.0, 32.0, 154.0])[i] *
+      (_tall
+              ? const [-162.0, 22.0, 156.0, 250.0]
+              : const [-120.0, -14.0, 76.0, 170.0])[i] *
           _u;
   Rect2D _row(int i) => _box(
     0,
     _rowY(i),
     (_pageHalf * 2 - 24) * _u,
-    (_tall ? const [186.0, 166.0, 166.0] : const [132.0, 110.0, 112.0])[i] * _u,
+    (_tall
+            ? const [178.0, 164.0, 92.0, 88.0]
+            : const [116.0, 88.0, 86.0, 90.0])[i] *
+        _u,
   );
-  // The devices stand in a column on the right, or under the words on a tall
-  // page.
+  // The devices stand in a column on the right. On a tall page the wide ones
+  // go under the words.
   double get _deviceX => _tall ? 0 : (_pageHalf - 34 - 128) * _u;
-  double get _down => _tall ? 34 : 0;
-  double _deviceY(int i) => _rowY(i) + _down * _u;
+  double _down(int i) => _tall && i < 2 ? 34 : 0;
+  double _deviceY(int i) => _rowY(i) + _down(i) * _u;
   double get _judgeX => _deviceX - 96 * _u;
   double _candleX(int i) => _deviceX + (i * 64 - 32) * _u;
   double _tickX(int i) => _deviceX + (i - 1) * 84 * _u;
@@ -742,9 +749,15 @@ class Interface {
         ),
     ],
   );
+  late final Control _voices = Control(
+    () => 'Sound, ${settings.sound ? 'on' : 'off'}',
+    () => _row(2),
+    () => settings.sound = !settings.sound,
+    adjust: (by) => settings.sound = by > 0,
+  );
   late final Control _hand = Control(
     () => 'Vibration, ${settings.haptics ? 'on' : 'off'}',
-    () => _row(2),
+    () => _row(3),
     () => settings.haptics = !settings.haptics,
     adjust: (by) => settings.haptics = by > 0,
   );
@@ -759,7 +772,7 @@ class Interface {
 
   /// What can be chosen now, in the order the keys walk through it.
   List<Control> get controls => switch (sheet) {
-    Sheet.settings => [_quality, _pace, _hand, _ribbon],
+    Sheet.settings => [_quality, _pace, _voices, _hand, _ribbon],
     Sheet.pause => [_resume, _again, _pauseBook],
     Sheet.none => switch (game.phase) {
       Phase.title => [_light, _titleBook],
@@ -770,7 +783,7 @@ class Interface {
 
   late final List<Control> _all = [
     _light, _titleBook, _shutter, _resume, _again, _pauseBook, _blow, //
-    _overBook, _quality, _pace, _hand, _ribbon,
+    _overBook, _quality, _pace, _voices, _hand, _ribbon,
   ];
 
   /// Moves the focus by [by] places. True when there was somewhere to go.
@@ -973,7 +986,7 @@ class Interface {
   void _comeToRest() {
     for (final spring in [
       _title, _play, _iris, _page, _over, _print, _lift, _carved, _saying, //
-      _lesson, _marker, _judge, _seal, ..._captions.values,
+      _lesson, _marker, _judge, _taut, _seal, ..._captions.values,
       for (final control in _all) ...[control.focus, control.push],
     ]) {
       if (spring.isSettled(epsilon: 5e-4)) spring.snap(spring.target);
@@ -1137,8 +1150,17 @@ class Interface {
       ease(candle, lit ? (chosen == null ? 0.62 : 1) : 0);
     }
     ease(_marker, _rates.indexOf(settings.frameRate).toDouble());
+    // A lyre that is strung again is tried with a stroke over its strings.
+    _strummed += dt;
+    if (settings.sound && _taut.target == 0 && !hidden) _strummed = 0;
+    ease(_taut, settings.sound ? 1 : 0);
     ease(_seal, settings.haptics ? 1 : 0);
-    final said = {_qualityCaption(), _paceCaption(), _handCaption()};
+    final said = {
+      _qualityCaption(),
+      _paceCaption(),
+      _voicesCaption(),
+      _handCaption(),
+    };
     for (final caption in said) {
       _captions[caption] ??= Spring.withResponse(response: 0.6);
     }
@@ -3057,6 +3079,9 @@ class Interface {
     _ => 'sixty, and steady',
   };
 
+  String _voicesCaption() =>
+      settings.sound ? 'the night is heard' : 'all is hushed';
+
   String _handCaption() => settings.haptics ? 'felt in the hand' : 'kept still';
 
   late CanvasPath _leaf;
@@ -3180,16 +3205,18 @@ class Interface {
       );
       list.restore();
     }
-    for (final y in _tall ? const [-56.0, 128.0] : const [-36.0, 94.0]) {
+    for (final y
+        in _tall ? const [-72.0, 107.0, 203.0] : const [-62.0, 31.0, 123.0]) {
       _drawPageDivider(list, y, half - 58, span(turn, 0.55, 1));
     }
     for (final (i, (name, captions, control)) in [
       ('Quality', _qualityWords, _quality),
       ('Frame rate', _paceWords, _pace),
+      ('Sound', _voicesWords, _voices),
       ('Vibration', _handWords, _hand),
     ].indexed) {
-      final row = span(turn, 0.45 + i * 0.1, 0.9 + i * 0.05);
-      final y = (_rowY(i) - _pageY) / u - 1.3 * _down;
+      final row = span(turn, 0.45 + i * 0.07, 0.9 + i * 0.03);
+      final y = (_rowY(i) - _pageY) / u - 1.3 * _down(i);
       final x = -half + 60;
       type.write(
         list,
@@ -3219,14 +3246,18 @@ class Interface {
       }
       _drawPointer(list, control, -half + 38, y + 1);
       if (row < 0.004) continue;
+      // The narrow ones keep to the right, clear of their words.
+      final aside = _tall && i > 1 ? half - 110 : _deviceX / u;
       list
         ..save()
-        ..translate(_deviceX / u, y + 2.3 * _down);
+        ..translate(aside, y + 2.3 * _down(i));
       switch (i) {
         case 0:
           _drawCandles(list, row);
         case 1:
           _drawMeasure(list, row);
+        case 2:
+          _drawLyre(list, row);
         case _:
           _drawSeal(list, row);
       }
@@ -3244,6 +3275,10 @@ class Interface {
     'as quick as it will go',
     'thirty, to spare the wax',
     'sixty, and steady', //
+  };
+  static const Set<String> _voicesWords = {
+    'the night is heard',
+    'all is hushed',
   };
   static const Set<String> _handWords = {'felt in the hand', 'kept still'};
 
@@ -3435,6 +3470,121 @@ class Interface {
     ..lineTo(-10, -11)
     ..cubicTo(-15, -30, 15, -30, 10, -11)
     ..close();
+
+  // A lyre laid on its side. Strung, its strings run straight and shiver when
+  // they are struck. Slackened, they hang and its gold goes dull.
+  void _drawLyre(DrawList2D list, double shown) {
+    final taut = _taut.value;
+    final lit = saturate(taut);
+    final ink = _inks.ironGall;
+    final wood = blend(
+      blend(_inks.umber, _inks.vellum, 0.28),
+      blend(blend(_inks.umber, _inks.amber, 0.3), _inks.vellum, 0.14),
+      lit,
+    );
+    final gilt = blend(blend(_inks.umber, _inks.vellum, 0.45), _inks.gold, lit);
+    final strings = CanvasPath();
+    for (var i = 0; i < _strings; i++) {
+      final off = i - (_strings - 1) / 2;
+      final (from, to) = (off * 2.8, off * 5.4);
+      // The stroke reaches one string after another.
+      final since = _strummed - 0.07 - i * 0.045;
+      final ring = since <= 0
+          ? 0.0
+          : 4.2 * math.exp(-3.4 * since) * math.sin(since * (46 + 5 * i));
+      // The upper ones have further to fall.
+      final sag = (11 - 2.2 * i + 2 * scatter(i, 6)) * (1 - taut);
+      strings
+        ..moveTo(_tail, from)
+        ..lineTo(_bridge, from * 1.3);
+      for (var k = 1; k <= 14; k++) {
+        final along = k / 14;
+        final belly = math.sin(math.pi * along);
+        strings.lineTo(
+          _bridge + (_pegs - _bridge) * along,
+          from * 1.3 + (to - from * 1.3) * along + belly * (sag + ring),
+        );
+      }
+    }
+    list
+      ..save()
+      ..rotate(-0.05 * lit)
+      ..scale(shown * (1 + 0.1 * _voices.push.value))
+      ..drawCanvasPath(
+        _lyrePegs,
+        ink,
+        strokeWidth: 2.6 * _bold,
+        cap: StrokeCap2D.round,
+      )
+      ..drawCanvasPath(_lyreFrame, wood)
+      ..drawCanvasPath(
+        _lyreFrame,
+        ink,
+        strokeWidth: 1.8 * _bold,
+        join: StrokeJoin2D.round,
+      )
+      ..drawCanvasPath(
+        strings,
+        ink,
+        strokeWidth: 1.3 * _bold,
+        join: StrokeJoin2D.round,
+      )
+      ..inkLine(
+        Vector2(_bridge, -9),
+        Vector2(_bridge, 9),
+        gilt,
+        width: 4.4,
+        cap: StrokeCap2D.round,
+      )
+      ..drawCanvasPath(_lyreMounts, gilt)
+      ..drawCanvasPath(_lyreMounts, ink, strokeWidth: 1.2 * _bold)
+      ..drawCanvasPath(
+        _lyreGarnets,
+        blend(blend(_inks.garnet, _inks.umber, 0.6), _inks.garnet, lit),
+      )
+      ..restore();
+  }
+
+  static const int _strings = 5;
+  static const double _tail = -67, _bridge = -46, _pegs = 64;
+
+  // A long sound box, whose far half is open between two arms and a yoke.
+  static final CanvasPath _lyreFrame = CanvasPath()
+    ..moveTo(-62, -20)
+    ..cubicTo(-30, -24, 0, -20, 20, -19)
+    ..cubicTo(40, -18, 52, -24, 64, -22)
+    ..cubicTo(78, -18, 78, 18, 64, 22)
+    ..cubicTo(52, 24, 40, 18, 20, 19)
+    ..cubicTo(0, 20, -30, 24, -62, 20)
+    ..cubicTo(-78, 16, -78, -16, -62, -20)
+    ..close()
+    ..moveTo(-16, -6)
+    ..cubicTo(-22, -4, -22, 4, -16, 6)
+    ..cubicTo(-10, 14, 2, 13, 14, 12)
+    ..cubicTo(28, 11, 38, 15, 49, 15)
+    ..cubicTo(57, 14, 57, -14, 49, -15)
+    ..cubicTo(38, -15, 28, -11, 14, -12)
+    ..cubicTo(2, -13, -10, -14, -16, -6)
+    ..close();
+
+  // A roundel where each arm meets the yoke, as on the lyres of kings.
+  static final CanvasPath _lyreMounts = CanvasPath()
+    ..addCircle(57, -18, 5.4)
+    ..addCircle(57, 18, 5.4);
+  static final CanvasPath _lyreGarnets = CanvasPath()
+    ..addCircle(57, -18, 2.3)
+    ..addCircle(57, 18, 2.3);
+  // The pins the strings are wound on, which stand out past the yoke.
+  static final CanvasPath _lyrePegs = () {
+    final path = CanvasPath();
+    for (var i = 0; i < _strings; i++) {
+      final y = (i - (_strings - 1) / 2) * 5.8;
+      path
+        ..moveTo(70, y)
+        ..lineTo(81, y * 1.12);
+    }
+    return path;
+  }();
 
   // A wax seal, whole when the hand is to feel the game and snapped when not.
   void _drawSeal(DrawList2D list, double shown) {

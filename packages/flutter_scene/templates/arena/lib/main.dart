@@ -8,11 +8,13 @@ import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/kit.dart' show Spring;
 import 'package:flutter_scene/scene.dart';
+import 'package:flutter_scene_soloud/flutter_scene_soloud.dart';
 import 'package:vector_math/vector_math.dart' show Vector2;
 
 import 'game.dart';
 import 'interface.dart';
 import 'shell.dart';
+import 'sound.dart';
 import 'world.dart';
 
 const Color _dark = Color(0xFF05070D);
@@ -38,6 +40,11 @@ class _LanternGameState extends State<LanternGame> with WidgetsBindingObserver {
   final Game _game = Game();
   final Settings _settings = Settings(DeviceStore());
   late final World _world = World(_game);
+  // Many shades can go out while the last ones still hiss.
+  late final Sound _sound = Sound(
+    _world,
+    SoloudAudioEngine(maxActiveVoices: 48),
+  );
 
   late final Interface _interface =
       Interface(
@@ -54,6 +61,7 @@ class _LanternGameState extends State<LanternGame> with WidgetsBindingObserver {
   late Widget _view = _buildView();
   int? _viewFrameRate;
   RenderQualityTier? _quality;
+  Object? _chosen;
 
   final FocusNode _focus = FocusNode();
   Offset _anchor = Offset.zero;
@@ -86,8 +94,13 @@ class _LanternGameState extends State<LanternGame> with WidgetsBindingObserver {
       _game.onEvent = (event, at) {
         draw(event, at);
         _interface.onEvent(event, at);
+        _sound.notice(event, at);
         _feel(event);
       };
+      _world
+        ..onStep = _sound.step
+        ..onWoken = _sound.wake;
+      _sound.load(_world.scene.root);
       if (mounted) setState(() => _ready = true);
     });
   }
@@ -96,6 +109,7 @@ class _LanternGameState extends State<LanternGame> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _settings.dispose();
+    if (_ready) _sound.dispose();
     _focus.dispose();
     super.dispose();
   }
@@ -118,6 +132,16 @@ class _LanternGameState extends State<LanternGame> with WidgetsBindingObserver {
   }
 
   void _applySettings() {
+    // A player who turned the sound off hears none before that is read.
+    _sound.on = _settings.loaded && _settings.sound;
+    final chosen = (
+      _settings.quality,
+      _settings.frameRate,
+      _settings.sound,
+      _settings.haptics,
+    );
+    if (_interface.sheet == Sheet.settings && chosen != _chosen) _sound.write();
+    _chosen = chosen;
     _game.best = _settings.best > _game.best ? _settings.best : _game.best;
     if (_quality != _settings.quality) {
       _quality = _settings.quality;
@@ -156,6 +180,7 @@ class _LanternGameState extends State<LanternGame> with WidgetsBindingObserver {
     _game.advance(_world.pace(dt));
     _world.update(dt);
     _interface.update(dt);
+    _sound.update(dt);
     // The drag is learned once it has carried the keeper a few steps.
     if (_game.phase == Phase.playing && !_settings.hintSeen) {
       _walked += _game.keeper.velocity.length * dt;
@@ -190,6 +215,7 @@ class _LanternGameState extends State<LanternGame> with WidgetsBindingObserver {
     if (sheet == _interface.sheet) return;
     _release();
     _settings.buzz(HapticFeedback.selectionClick);
+    _sound.turn(_interface.sheet, sheet);
     setState(() => _interface.sheet = sheet);
     // Settings on the title leave the scene alive behind them.
     _world.paused = sheet != Sheet.none && _game.phase == Phase.playing;
@@ -350,6 +376,13 @@ class _LanternGameState extends State<LanternGame> with WidgetsBindingObserver {
     double number(Object? value) => ((value ?? 0) as num).toDouble();
 
     add('game.state', 'Reads the phase, the score, the run and the tier.');
+    SceneDevCommands.register(
+      SceneDevCommand(
+        'game.sound',
+        summary: 'Reads the level of every bus and the last sounds played.',
+        handler: (_) => _sound.describe(),
+      ),
+    );
     add('game.start', 'Begins a run from any phase.', (_) => _game.start());
     add('game.pause', 'Pauses, or goes back a screen.', (_) => _back());
     add(

@@ -1,10 +1,14 @@
 dependencies:
+  flutter_scene_soloud: ^0.3.1
   scene_text: ^0.1.0
   shared_preferences: ^2.3.0
 assets:
   - assets/fonts/
+  - assets/sounds/
 fonts:
   - family: Junicode
     fonts:
       - asset: assets/fonts/Junicode-Italic.ttf
         style: italic
+web_scripts:
+  - assets/packages/flutter_soloud/web/init_soloud.js

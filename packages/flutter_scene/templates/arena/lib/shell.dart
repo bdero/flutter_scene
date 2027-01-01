@@ -42,20 +42,27 @@ class Settings extends ChangeNotifier {
 
   RenderQualityTier? _quality;
   int? _frameRate;
+  bool _sound = true;
   bool _haptics = true;
   bool _hintSeen = false;
   int _best = 0;
+  bool _loaded = false;
 
   RenderQualityTier? get quality => _quality;
   int? get frameRate => _frameRate;
+  bool get sound => _sound;
   bool get haptics => _haptics;
   bool get hintSeen => _hintSeen;
   int get best => _best;
+
+  /// Whether what was saved has been read, or could not be.
+  bool get loaded => _loaded;
 
   set quality(RenderQualityTier? value) =>
       _keep('quality', value?.name ?? 'auto', () => _quality = value);
   set frameRate(int? value) =>
       _keep('frameRate', value ?? 0, () => _frameRate = value);
+  set sound(bool value) => _keep('sound', value, () => _sound = value);
   set haptics(bool value) => _keep('haptics', value, () => _haptics = value);
   set hintSeen(bool value) => _keep('hintSeen', value, () => _hintSeen = value);
   set best(int value) {
@@ -72,14 +79,16 @@ class Settings extends ChangeNotifier {
       if (saved['frameRate'] case final int rate when rate > 0) {
         _frameRate = rate;
       }
+      if (saved['sound'] case final bool on) _sound = on;
       if (saved['haptics'] case final bool on) _haptics = on;
       if (saved['hintSeen'] case final bool seen) _hintSeen = seen;
       // A run may have ended before this arrived, so the higher one stands.
       if (saved['best'] case final int best when best > _best) _best = best;
-      notifyListeners();
     } catch (error) {
       debugPrint('Saved settings could not be read. $error');
     }
+    _loaded = true;
+    notifyListeners();
   }
 
   void _keep(String key, Object value, VoidCallback apply) {
