@@ -664,6 +664,10 @@ abstract base class GpuHost {
 
   GpuCapabilities get capabilities;
 
+  /// Whether the display reports a range past standard white, so extended
+  /// range output has something to show. False where it cannot be asked.
+  bool get displayHasExtendedRange => false;
+
   /// Hands [texture] to the host as an image it can draw.
   HostImage textureToImage(Texture texture);
 
@@ -711,6 +715,11 @@ abstract base class GpuHost {
 
   /// Shows [texture] on [canvas], an `HTMLCanvasElement` outside Flutter's
   /// own canvas, upright and at the texture's size.
+  ///
+  /// A half-float texture is shown in extended range where
+  /// [GpuCapabilities.extendedRangeCanvas] holds. A canvas keeps the way its
+  /// first frame was shown, so one that started in standard range shows a
+  /// later float frame clipped to it.
   void presentToCanvas(Texture texture, Object canvas);
 
   /// Wraps a platform color target this backend can draw into but did not

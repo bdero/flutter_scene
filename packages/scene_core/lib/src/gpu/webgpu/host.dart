@@ -16,7 +16,12 @@ final class _WebGpuHost extends GpuHost {
     imageToTexture: false,
     presentAsImage: true,
     compute: _backend.supportsCompute,
+    extendedRangeCanvas: true,
   );
+
+  @override
+  bool get displayHasExtendedRange =>
+      web.window.matchMedia('(dynamic-range: high)').matches;
 
   // TODO(webgpu-xr): hand out the GPUDevice and wrap the GPUTextures a
   // WebXR WebGPU binding (XRGPUBinding) gives each view, once a browser
@@ -42,10 +47,26 @@ final class _WebGpuHost extends GpuHost {
       _textureToBitmapSync(texture as _WebGpuTexture);
 
   @override
-  void presentToCanvas(Texture texture, Object canvas) => presentBitmapToCanvas(
-    _textureToBitmapSync(texture as _WebGpuTexture),
-    canvas,
-  );
+  void presentToCanvas(Texture texture, Object canvas) {
+    final source = texture as _WebGpuTexture;
+    final element = canvas as web.HTMLCanvasElement;
+    final presenter = source._context.presenter;
+    // A half-float frame goes straight onto the canvas in extended range,
+    // and a canvas that has shown one keeps showing frames that way.
+    if (source.format == PixelFormat.r16g16b16a16Float ||
+        presenter.showsDirectly(element)) {
+      _checkPresentable(source);
+      if (presenter.blitToPageCanvas(
+        source.attachmentView(0, 0),
+        source.width,
+        source.height,
+        element,
+      )) {
+        return;
+      }
+    }
+    presentBitmapToCanvas(_textureToBitmapSync(source), canvas);
+  }
 
   @override
   HostImage textureToImage(Texture texture) => texture.asHostImage();

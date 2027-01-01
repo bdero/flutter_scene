@@ -39,7 +39,9 @@ class ResolvePass extends RenderGraphPass {
     bool debugViewActive = false,
     double debugViewSplit = -1.0,
     bool debugSkipsPost = false,
+    double hdrHeadroom = 1.0,
   }) : _outputColor = outputColor,
+       _hdrHeadroom = hdrHeadroom,
        _exposure = exposure,
        _toneMappingMode = toneMappingMode,
        _agxWhite = agxWhite,
@@ -66,6 +68,10 @@ class ResolvePass extends RenderGraphPass {
   // The frame skipped bloom for a debug view, so the resolve must not add
   // it back whatever the settings say.
   final bool _debugSkipsPost;
+
+  // The brightest the image may go, as a multiple of display white. Above 1
+  // only when the output is an extended range target.
+  final double _hdrHeadroom;
 
   static final gpu.Shader _vertexShader =
       baseShaderLibrary['FullscreenVertex']!;
@@ -135,6 +141,7 @@ class ResolvePass extends RenderGraphPass {
     debugViewActive: _debugViewActive,
     debugViewSplit: _debugViewSplit,
     bloomEnabled: bloom,
+    hdrHeadroom: _hdrHeadroom,
   );
 
   @override

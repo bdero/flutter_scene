@@ -266,6 +266,66 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
     return _transferBitmapSync();
   }
 
+  // The contexts of page canvases that show frames directly, in extended
+  // range.
+  final Expando<GPUCanvasContext> _pageContexts = Expando('page canvas');
+
+  /// Whether [canvas] shows its frames through [blitToPageCanvas].
+  bool showsDirectly(web.HTMLCanvasElement canvas) =>
+      _pageContexts[canvas] != null;
+
+  /// Draws [source], a single-level 2D view of a [width] by [height] color
+  /// texture, straight onto [canvas] as a half-float frame in extended
+  /// range, so values above 1 come out brighter than display white.
+  ///
+  /// Returns false, having drawn nothing, when [canvas] already shows frames
+  /// through another kind of context, which it cannot change.
+  bool blitToPageCanvas(
+    GPUTextureView source,
+    int width,
+    int height,
+    web.HTMLCanvasElement canvas,
+  ) {
+    if (canvas.width != width) canvas.width = width;
+    if (canvas.height != height) canvas.height = height;
+    var context = _pageContexts[canvas];
+    if (context == null) {
+      final created = canvas.getContext('webgpu');
+      if (created == null) return false;
+      context = _pageContexts[canvas] = created as GPUCanvasContext;
+      context.configure(
+        GPUCanvasConfiguration(
+          device: device.device,
+          format: _extendedRangeFormat,
+          alphaMode: 'premultiplied',
+          // Without it the canvas clips at display white.
+          toneMapping: _o({'mode': 'extended'}),
+        ),
+      );
+    }
+    final encoder = device.device.createCommandEncoder();
+    encoder.beginRenderPass(
+        GPURenderPassDescriptor(
+          colorAttachments: [
+            GPURenderPassColorAttachment(
+              view: context.getCurrentTexture().createView(),
+              loadOp: 'clear',
+              storeOp: 'store',
+              clearValue: _clearBlack,
+            ),
+          ].toJS,
+        ),
+      )
+      ..setPipeline(_blitPipeline(_extendedRangeFormat))
+      ..setBindGroup(0, _blitGroupFor(source))
+      ..draw(3)
+      ..end();
+    _submit(encoder.finish());
+    return true;
+  }
+
+  static const String _extendedRangeFormat = 'rgba16float';
+
   web.ImageBitmap _transferBitmapSync() {
     final bitmap = _canvas.transferToImageBitmap();
     _transferredSinceConfigure = true;

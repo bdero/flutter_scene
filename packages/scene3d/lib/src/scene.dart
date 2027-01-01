@@ -59,6 +59,7 @@ import 'components/planar_reflector_component.dart';
 import 'components/reflection_probe_component.dart';
 import 'fog.dart';
 import 'god_rays.dart';
+import 'hdr_output.dart';
 import 'light.dart';
 import 'scene_features.dart';
 import 'canvas/canvas_encoder.dart' show CanvasEncoder;
@@ -2883,6 +2884,15 @@ base class Scene implements SceneGraph {
   /// [DirectionalLight] and a [PerspectiveCamera] (they march the cascaded
   /// shadow map against the camera depth); skipped otherwise.
   final GodRaysSettings godRays = GodRaysSettings();
+
+  /// Extended range output, highlights brighter than display white where the
+  /// frame goes straight to a page canvas on the WebGPU backend. Off by
+  /// default. See [HdrOutputSettings].
+  final HdrOutputSettings hdrOutput = HdrOutputSettings();
+
+  // Whether the frame being rendered is handed to a page canvas, which can
+  // show it in extended range.
+  bool _pageCanvasFrame = false;
   late final GodRaysPass _godRaysPass = GodRaysPass(godRays);
   // When each screen view last had motion blur asked of it, so a view back
   // from a pause or a warm-up never blurs against a camera it did not show.
@@ -3189,17 +3199,23 @@ base class Scene implements SceneGraph {
     void Function(gpu.Texture texture) present, {
     required Rect2D viewport,
     double? pixelRatio,
+    bool pageCanvas = false,
   }) {
     _checkNotDisposed('renderToPresenter');
-    _renderViewGroupsInternal(
-      [
-        RenderViewGroup([RenderView(camera: camera)]),
-      ],
-      null,
-      region: viewport,
-      pixelRatio: pixelRatio,
-      present: present,
-    );
+    _pageCanvasFrame = pageCanvas;
+    try {
+      _renderViewGroupsInternal(
+        [
+          RenderViewGroup([RenderView(camera: camera)]),
+        ],
+        null,
+        region: viewport,
+        pixelRatio: pixelRatio,
+        present: present,
+      );
+    } finally {
+      _pageCanvasFrame = false;
+    }
   }
 
   /// Compiles the render pipelines and uploads the GPU resources this scene
@@ -5070,6 +5086,18 @@ base class Scene implements SceneGraph {
     } else if (viewIndex == 0) {
       renderQuality.upscaler?.noteIdle();
     }
+    // A frame bound for a page canvas can be drawn in extended range, into a
+    // half-float swapchain the canvas shows as it is.
+    final hdrHeadroom =
+        surfaceOverride == null &&
+            (present != null
+                ? _pageCanvasFrame
+                : presenter is PageCanvasPresenter)
+        ? hdrOutput.activeHeadroom
+        : 1.0;
+    final swapchainFormat = hdrHeadroom > 1.0
+        ? gpu.PixelFormat.r16g16b16a16Float
+        : null;
     final previousSource = _presentedSource[viewIndex];
     _presentedSource[viewIndex] = srcRect;
 
@@ -5110,11 +5138,15 @@ base class Scene implements SceneGraph {
       capturer = RenderGraphCapturer(request: pendingCapture.request);
     }
     final gpu.Texture swapchainColor = activeSurface
-        .getNextSwapchainColorTexture(outputSize, viewIndex);
+        .getNextSwapchainColorTexture(outputSize, viewIndex, swapchainFormat);
     final renderSurface = upscaler?.source ?? activeSurface;
     final gpu.Texture renderColor = upscaler == null
         ? swapchainColor
-        : renderSurface.getNextSwapchainColorTexture(renderSize, viewIndex);
+        : renderSurface.getNextSwapchainColorTexture(
+            renderSize,
+            viewIndex,
+            swapchainFormat,
+          );
     shaderChunkMissed = false;
     _renderViewToTexture(
       view: view,
@@ -5133,6 +5165,7 @@ base class Scene implements SceneGraph {
       viewIndex: viewIndex,
       capturePlanarReflections: capturePlanarReflections,
       groupShared: groupShared,
+      hdrHeadroom: hdrHeadroom,
     );
     if (capturer != null) {
       pendingCapture!.completer.complete(
@@ -5571,6 +5604,9 @@ base class Scene implements SceneGraph {
     _GroupShared? groupShared,
     // Optional nodes (and subtrees) skipped while encoding the scene pass.
     Set<Node>? excludeNodes,
+    // The brightest the resolved image may go, as a multiple of display
+    // white. Above 1 only for an extended range [outputColor].
+    double hdrHeadroom = 1.0,
   }) {
     // Captures and bakes render outside the frame, so their pending
     // LiveTexture mipmaps are generated here.
@@ -7096,6 +7132,7 @@ base class Scene implements SceneGraph {
             ? (debug.split ?? -1.0)
             : -1.0,
         debugSkipsPost: debugActive,
+        hdrHeadroom: hdrHeadroom,
       ),
     );
 

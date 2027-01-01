@@ -4,6 +4,7 @@
 
 ## 0.25.3
 
+* The WebGPU backend shows a half-float frame on a page canvas in extended range. `GpuCapabilities.extendedRangeCanvas` reports where that works.
 * `--dart-define=flutter_scene.web_backend=auto` builds a web app with both backends, which picks WebGPU when the browser hands out an adapter and WebGL2 otherwise. Each backend is a deferred library, so a page fetches only the one it runs. `gpuBackendName` says which. `flutter_scene.webgpu=true` stays the smallest build.
 * `CanvasPresenter.framesShown` counts the new frames a canvas has shown.
 * `PrimitiveType` is exported from `gpu.dart`.

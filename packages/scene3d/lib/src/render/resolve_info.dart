@@ -115,6 +115,7 @@ Float32List packResolveInfo({
   bool debugViewActive = false,
   double debugViewSplit = -1.0,
   bool? bloomEnabled,
+  double hdrHeadroom = 1.0,
 }) {
   final grading = settings.colorGrading;
   final aberration = settings.chromaticAberration;
@@ -136,8 +137,9 @@ Float32List packResolveInfo({
   info[6] = grading.saturation;
   info[7] = grading.temperature;
 
-  // Row 2: tint, then padding.
+  // Row 2: tint, the extended range headroom, then padding.
   info[8] = grading.tint;
+  info[9] = math.max(hdrHeadroom, 1.0);
 
   // Row 3: lift (xyz), then padding.
   info[12] = grading.lift.x;
@@ -168,7 +170,9 @@ Float32List packResolveInfo({
   // Row 8: film grain, opt-in 8-bit dither, then padding.
   info[32] = grain.enabled ? 1.0 : 0.0;
   info[33] = grain.intensity;
-  info[34] = settings.dither ? 1.0 : 0.0;
+  // A float target needs no dither, and the dither's clamp to display white
+  // would cut extended range highlights.
+  info[34] = settings.dither && hdrHeadroom <= 1.0 ? 1.0 : 0.0;
 
   // Row 9: bloom, then padding.
   info[36] = (bloomEnabled ?? bloom.enabled) ? 1.0 : 0.0;
