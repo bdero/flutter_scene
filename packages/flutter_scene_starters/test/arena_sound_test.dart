@@ -11,15 +11,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 
 // ignore: avoid_relative_lib_imports
-import '../../templates/arena/lib/game.dart';
+import '../templates/arena/lib/game.dart';
 // ignore: avoid_relative_lib_imports
-import '../../templates/arena/lib/interface.dart' show Sheet;
+import '../templates/arena/lib/interface.dart' show Sheet;
 // ignore: avoid_relative_lib_imports
-import '../../templates/arena/lib/shell.dart';
+import '../templates/arena/lib/shell.dart';
 // ignore: avoid_relative_lib_imports
-import '../../templates/arena/lib/sound.dart';
+import '../templates/arena/lib/sound.dart';
 // ignore: avoid_relative_lib_imports
-import '../../templates/arena/lib/world.dart';
+import '../templates/arena/lib/world.dart';
 
 class _Clip extends AudioClip {
   _Clip(this.name);
@@ -182,6 +182,8 @@ void main() {
     );
     for (final node in [world.lantern, nearest]) {
       for (final source in node.getComponents<ClipAudioSource>()) {
+        // No scene is there to mount it.
+        // ignore: invalid_use_of_internal_member
         source.mount();
       }
     }
@@ -212,10 +214,7 @@ void main() {
   }
 
   test('it loads every sound that ships, and no other', () {
-    final folder = [
-      Directory('templates/arena/assets/sounds'),
-      Directory('../flutter_scene/templates/arena/assets/sounds'),
-    ].firstWhere((directory) => directory.existsSync());
+    final folder = Directory('templates/arena/assets/sounds');
     final shipped = {
       for (final file in folder.listSync())
         if (file.path.endsWith('.ogg'))

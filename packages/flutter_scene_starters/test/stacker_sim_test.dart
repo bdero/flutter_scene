@@ -6,9 +6,9 @@ library;
 import 'package:flutter_test/flutter_test.dart';
 
 // ignore: avoid_relative_lib_imports
-import '../../templates/stacker/lib/game.dart';
+import '../templates/stacker/lib/game.dart';
 // ignore: avoid_relative_lib_imports
-import '../../templates/stacker/lib/shell.dart';
+import '../templates/stacker/lib/shell.dart';
 
 /// Steps until the sliding slab is [distance] off center, give or take a step.
 void slideTo(Game game, double distance) {

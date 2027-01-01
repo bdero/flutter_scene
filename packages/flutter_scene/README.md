@@ -133,7 +133,7 @@ To load your own model, drop it under `assets/` and use its path. The build conv
 scene.add(await loadScene('assets/level.glb'));
 ```
 
-To start from a complete game instead, run `dart run flutter_scene:init --template stacker` (or `runner`, or `arena`). Each has its own drawn, animated interface and three quality tiers that scale it from a weak GPU to a strong one.
+To start from a complete game instead, run `dart run flutter_scene:init --template stacker` (or `runner`, or `arena`). Each has its own drawn, animated interface and three quality tiers that scale it from a weak GPU to a strong one. The games ship in the `flutter_scene_starters` package, which `init` fetches for you.
 
 [Your first scene](https://fscene.dev/getting-started/your-first-scene/) goes on from here, and the [guides](https://fscene.dev/guides/) cover each part of the engine with live demos.
 

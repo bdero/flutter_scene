@@ -11,9 +11,9 @@ import 'package:vector_math/vector_math.dart';
 
 // The template is copied into apps, so no package holds it.
 // ignore: avoid_relative_lib_imports
-import '../../templates/arena/lib/game.dart';
+import '../templates/arena/lib/game.dart';
 // ignore: avoid_relative_lib_imports
-import '../../templates/arena/lib/shell.dart';
+import '../templates/arena/lib/shell.dart';
 
 const double _step = 1 / 60;
 

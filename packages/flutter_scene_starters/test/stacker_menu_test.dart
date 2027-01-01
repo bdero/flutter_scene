@@ -7,9 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 
 // ignore: avoid_relative_lib_imports
-import '../../templates/stacker/lib/interface.dart';
+import '../templates/stacker/lib/interface.dart';
 // ignore: avoid_relative_lib_imports
-import '../../templates/stacker/lib/menu.dart';
+import '../templates/stacker/lib/menu.dart';
 
 // The stones turned as the scene turns them, worked out apart from the stack's
 // own sums. The peg comes after the body when it is out.

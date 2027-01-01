@@ -12,11 +12,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 
 // ignore: avoid_relative_lib_imports
-import '../../templates/stacker/lib/game.dart';
+import '../templates/stacker/lib/game.dart';
 // ignore: avoid_relative_lib_imports
-import '../../templates/stacker/lib/menu.dart';
+import '../templates/stacker/lib/menu.dart';
 // ignore: avoid_relative_lib_imports
-import '../../templates/stacker/lib/sound.dart';
+import '../templates/stacker/lib/sound.dart';
 
 class _Clip extends AudioClip {
   _Clip(this.name);
@@ -150,10 +150,7 @@ void main() {
   }
 
   test('it loads every sound that ships, and no other', () {
-    final folder = [
-      Directory('templates/stacker/assets/sounds'),
-      Directory('../flutter_scene/templates/stacker/assets/sounds'),
-    ].firstWhere((directory) => directory.existsSync());
+    final folder = Directory('templates/stacker/assets/sounds');
     final shipped = {
       for (final file in folder.listSync())
         if (file.path.endsWith('.ogg'))

@@ -7,9 +7,9 @@ import 'package:flutter_scene/scene.dart' show RenderQualityTier;
 import 'package:flutter_test/flutter_test.dart';
 
 // ignore: avoid_relative_lib_imports
-import '../../templates/runner/lib/game.dart';
+import '../templates/runner/lib/game.dart';
 // ignore: avoid_relative_lib_imports
-import '../../templates/runner/lib/shell.dart';
+import '../templates/runner/lib/shell.dart';
 
 const _frame = 1 / 60;
 

@@ -13,13 +13,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 
 // ignore: avoid_relative_lib_imports
-import '../../templates/runner/lib/game.dart';
+import '../templates/runner/lib/game.dart';
 // ignore: avoid_relative_lib_imports
-import '../../templates/runner/lib/ragdoll.dart';
+import '../templates/runner/lib/ragdoll.dart';
 // ignore: avoid_relative_lib_imports
-import '../../templates/runner/lib/sound.dart';
+import '../templates/runner/lib/sound.dart';
 // ignore: avoid_relative_lib_imports
-import '../../templates/runner/lib/world.dart';
+import '../templates/runner/lib/world.dart';
 
 class _Clip extends AudioClip {
   _Clip(this.name);
@@ -154,6 +154,8 @@ void main() {
     engine = _Engine();
     sound = Sound(world, engine);
     await sound.load(root);
+    // No scene is there to mount it.
+    // ignore: invalid_use_of_internal_member
     world.tumbleweed.getComponent<ClipAudioSource>()!.mount();
   });
 
@@ -172,10 +174,7 @@ void main() {
   }
 
   test('it loads every sound that ships, and no other', () {
-    final folder = [
-      Directory('templates/runner/assets/sounds'),
-      Directory('../flutter_scene/templates/runner/assets/sounds'),
-    ].firstWhere((directory) => directory.existsSync());
+    final folder = Directory('templates/runner/assets/sounds');
     final shipped = {
       for (final file in folder.listSync())
         if (file.path.endsWith('.ogg'))

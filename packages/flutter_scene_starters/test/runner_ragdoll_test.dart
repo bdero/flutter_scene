@@ -8,9 +8,9 @@ import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 
 // ignore: avoid_relative_lib_imports
-import '../../templates/runner/lib/game.dart';
+import '../templates/runner/lib/game.dart';
 // ignore: avoid_relative_lib_imports
-import '../../templates/runner/lib/ragdoll.dart';
+import '../templates/runner/lib/ragdoll.dart';
 
 /// A run that has just hit a rock of [kind], [aside] meters off its middle.
 SundownRun _crash(ObstacleKind kind, {double from = 0, double aside = 0}) {

@@ -13,11 +13,8 @@ void main() {
   late Uri templates;
 
   // The suite's working directory is this package or the engine package
-  // beside it.
-  final bundled = [
-    Directory('templates'),
-    Directory('../flutter_scene/templates'),
-  ].firstWhere((directory) => directory.existsSync()).absolute.uri;
+  // beside it, and the starters package is beside both.
+  final bundled = Directory('../flutter_scene_starters/templates').absolute.uri;
 
   void write(Uri root, String path, String contents) =>
       File.fromUri(root.resolve(path))
@@ -79,6 +76,50 @@ void main() {
         contains('dart run flutter_scene:dev'),
       );
     }
+  });
+
+  group('without the starters package', () {
+    Future<StarterTemplateResult> installFetched(StarterFetcher fetch) =>
+        installStarterTemplate(
+          'orbit',
+          projectRoot: project,
+          locate: () async => null,
+          fetch: fetch,
+        );
+
+    test('it installs from a fetched copy and deletes the copy', () async {
+      late Directory scratch;
+      final result = await installFetched((into) async {
+        scratch = into;
+        final unpacked = into.uri.resolve('flutter_scene_starters-1.2.3/');
+        write(unpacked, 'templates/orbit/lib/main.dart', 'void main() {}\n');
+        return (templates: unpacked.resolve('templates/'), error: null);
+      });
+
+      expect(result.status, StarterTemplateStatus.installed);
+      expect(at('lib/main.dart').readAsStringSync(), 'void main() {}\n');
+      expect(scratch.existsSync(), isFalse);
+    });
+
+    test('a failed fetch writes nothing and says why', () async {
+      late Directory scratch;
+      final result = await installFetched((into) async {
+        scratch = into;
+        return (templates: null, error: 'No network.');
+      });
+
+      expect(result.status, StarterTemplateStatus.sourceMissing);
+      expect(result.message, 'No network.');
+      expect(at('lib/main.dart').existsSync(), isFalse);
+      expect(scratch.existsSync(), isFalse);
+    });
+  });
+
+  test('starters share the engine\'s minor and are never newer', () {
+    expect(starterVersionsFor('0.26.0'), '>=0.26.0 <=0.26.0');
+    expect(starterVersionsFor('0.26.3'), '>=0.26.0 <=0.26.3');
+    expect(starterVersionsFor('1.4.2+1'), '>=1.4.0 <=1.4.2+1');
+    expect(starterVersionsFor('0.27.0-dev.2'), '>=0.27.0-0 <=0.27.0-dev.2');
   });
 
   test('writes every file and an AGENTS.md section', () async {

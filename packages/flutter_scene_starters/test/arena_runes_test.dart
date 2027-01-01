@@ -7,9 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 // The template is copied into apps, so no package holds it.
 // ignore: avoid_relative_lib_imports
-import '../../templates/arena/lib/lettering.dart';
+import '../templates/arena/lib/lettering.dart';
 // ignore: avoid_relative_lib_imports
-import '../../templates/arena/lib/runes.dart';
+import '../templates/arena/lib/runes.dart';
 
 void main() {
   test('the futhorc is twenty eight letters, no two alike', () {
