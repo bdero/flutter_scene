@@ -8,6 +8,7 @@ import 'package:scene3d/src/render/render_pass_compat.dart';
 import 'package:scene3d/src/light.dart';
 import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/render/point_shadow.dart';
+import 'package:scene3d/src/render/projection_params.dart';
 import 'package:scene3d/src/render/render_graph.dart';
 import 'package:scene3d/src/render/render_scene.dart';
 import 'package:scene3d/src/render/shadow_atlas_layout.dart';
@@ -70,10 +71,14 @@ bool debugDisableSharedShadowTiles = false;
 // from its own camera (a distant monitor view, say) render its own tiles.
 class SharedShadowAtlas {
   /// Creates an empty atlas whose casters are drawn from [cameraPosition].
-  SharedShadowAtlas(this.cameraPosition);
+  SharedShadowAtlas(this.cameraPosition, {this.lodProjection});
 
   /// The camera position every sharing view's casters are drawn from.
   final Vector3 cameraPosition;
+
+  /// The projection of the camera at [cameraPosition], for the casters' levels
+  /// of detail.
+  final ProjectionParams? lodProjection;
 
   /// The atlas the first view rendered, or null before any view has.
   gpu.Texture? atlas;
@@ -124,6 +129,7 @@ class ShadowPass extends RenderGraphPass {
     required RenderScene renderScene,
     required ShadowAtlasLayout layout,
     required Vector3 cameraPosition,
+    ProjectionParams? lodProjection,
     List<ShadowCascade> cascades = const [],
     List<List<Plane>> cascadeReceiverPlanes = const [],
     ShadowCasterFaces casterFaces = ShadowCasterFaces.front,
@@ -149,6 +155,7 @@ class ShadowPass extends RenderGraphPass {
        _casterFaces = casterFaces,
        _casterChannelMask = casterChannelMask,
        _cameraPosition = cameraPosition,
+       _lodProjection = lodProjection,
        _spotShadows = spotShadows,
        _pointShadows = pointShadows,
        _shadowUniform = shadowUniform,
@@ -231,6 +238,9 @@ class ShadowPass extends RenderGraphPass {
   Vector3 get _casterCameraPosition =>
       _shared?.cameraPosition ?? _cameraPosition;
 
+  ProjectionParams? get _casterLodProjection =>
+      _shared == null ? _lodProjection : _shared.lodProjection;
+
   // The packed PostShadowInfo block, published for depth-aware custom passes.
   final ByteData? _shadowUniform;
 
@@ -238,6 +248,10 @@ class ShadowPass extends RenderGraphPass {
   // camera-relative displacement bends shadow casters the same way as the
   // color pass (see ShadowEncoder).
   final Vector3 _cameraPosition;
+
+  // The camera's projection, for the casters' levels of detail. Tiles cached
+  // past this frame's view do not use it.
+  final ProjectionParams? _lodProjection;
 
   static final gpu.Shader _copyVertexShader =
       baseShaderLibrary['FullscreenVertex']!;
@@ -379,6 +393,7 @@ class ShadowPass extends RenderGraphPass {
         filter: filter,
         casterChannelMask: casterChannelMask,
         receiverPlanes: receiverPlanes,
+        lodProjection: _casterLodProjection,
       );
       _renderScene.cull(
         encoder.frustum,
@@ -411,6 +426,7 @@ class ShadowPass extends RenderGraphPass {
             filter: ShadowCasterFilter.dynamicOnly,
             casterChannelMask: _casterChannelMask,
             receiverPlanes: _receiverPlanesFor(c),
+            lodProjection: _casterLodProjection,
           );
           for (final item in _renderScene.items) {
             encoder.submit(item);
@@ -475,6 +491,7 @@ class ShadowPass extends RenderGraphPass {
               tilePlan.casterFaces,
               filter: ShadowCasterFilter.dynamicOnly,
               casterChannelMask: tilePlan.casterChannelMask,
+              lodProjection: _casterLodProjection,
             );
             for (final item in _renderScene.items) {
               encoder.submit(item);
@@ -542,6 +559,7 @@ class ShadowPass extends RenderGraphPass {
                 ? ShadowCasterFilter.dynamicOnly
                 : ShadowCasterFilter.all,
             casterChannelMask: pointFrame.casterChannelMasks[s],
+            lodProjection: _casterLodProjection,
           );
           if (cached) {
             for (final item in _renderScene.items) {

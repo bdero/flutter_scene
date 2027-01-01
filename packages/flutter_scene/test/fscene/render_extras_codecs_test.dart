@@ -254,6 +254,7 @@ void main() {
       expect(lod.lodBias, 1.0);
       expect(lod.hysteresis, 0.1);
       expect(lod.blendRange, 0.0);
+      expect(lod.shadowFollowsLod, isFalse);
 
       // All-defaults policy serializes only the levels list.
       final dest = SceneDocument();
@@ -273,6 +274,7 @@ void main() {
       f.spec.properties['lodBias'] = const DoubleValue(1.5);
       f.spec.properties['hysteresis'] = const DoubleValue(0.2);
       f.spec.properties['blendRange'] = const DoubleValue(0.05);
+      f.spec.properties['shadowFollowsLod'] = const BoolValue(true);
       final context = RealizeContext(
         f.source,
         resources: _FakeRealizer(
@@ -284,10 +286,17 @@ void main() {
       expect(lod.lodBias, 1.5);
       expect(lod.hysteresis, 0.2);
       expect(lod.blendRange, 0.05);
+      expect(lod.shadowFollowsLod, isTrue);
       final props = _serialized(codec, lod);
       expect(
         props.keys,
-        unorderedEquals(['levels', 'lodBias', 'hysteresis', 'blendRange']),
+        unorderedEquals([
+          'levels',
+          'lodBias',
+          'hysteresis',
+          'blendRange',
+          'shadowFollowsLod',
+        ]),
       );
     });
 

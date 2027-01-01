@@ -127,7 +127,7 @@ Components tick root-first in tree order. For code that must run before every co
 | --- | --- |
 | `MeshComponent` | `MeshComponent(mesh)`; `mesh` get/set, `refreshMaterials()` |
 | `InstancedMeshComponent` | `InstancedMeshComponent(instancedMesh)` |
-| `LodComponent` | `LodComponent(List<LodLevel>, {lodBias = 1.0, hysteresis = 0.1, blendRange = 0.0})`; extends MeshComponent |
+| `LodComponent` | `LodComponent(List<LodLevel>, {lodBias = 1.0, hysteresis = 0.1, blendRange = 0.0, shadowFollowsLod = false})`; extends MeshComponent |
 | `CameraComponent`, `NodeCamera` | see Camera |
 | `DirectionalLightComponent` | `(light)` aims down node local -Z; `.aimed(light, localDir)`; `.fromLightDirection(light)` |
 | `PointLightComponent` | `(light)`; `worldPosition` |
@@ -275,7 +275,7 @@ Attach via `InstancedMeshComponent`.
 
 `LodLevel({required geometry, required material, required double screenSize})` (screenSize = projected
 bounding-sphere diameter as a fraction of viewport height, descending, last is the cull floor).
-Attach via `LodComponent`. Shadow/depth passes always draw level 0.
+Attach via `LodComponent`. The depth pass always draws level 0, and so does the shadow unless `shadowFollowsLod: true`.
 
 ---
 

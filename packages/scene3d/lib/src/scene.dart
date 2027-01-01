@@ -4202,7 +4202,18 @@ base class Scene implements SceneGraph {
             anchor != null &&
             sunShadow != DirectionalShadowState.active &&
             (spotShadowFrame != null || pointShadowFrame != null)
-        ? SharedShadowAtlas(anchor.camera.position)
+        ? SharedShadowAtlas(
+            anchor.camera.position,
+            lodProjection: ProjectionParams.of(
+              anchor.camera.projection,
+              anchor.target == null
+                  ? viewSizeOf(anchor)
+                  : Size2D(
+                      anchor.target!.width.toDouble(),
+                      anchor.target!.height.toDouble(),
+                    ),
+            ),
+          )
         : null;
 
     _recordShadowCasterBudget(
@@ -4789,7 +4800,13 @@ base class Scene implements SceneGraph {
                 frameAtlas != null &&
                 group.views.any((view) => identical(view, _sharedShadowAnchor))
             ? frameAtlas
-            : SharedShadowAtlas(cameras.first.position);
+            : SharedShadowAtlas(
+                cameras.first.position,
+                lodProjection: ProjectionParams.of(
+                  cameras.first.projection,
+                  sizes.first,
+                ),
+              );
         shadows = _GroupShadows(atlas, combined, sizes.first);
       }
       if (frustum == null && cascades == null && shadows == null) continue;
@@ -6447,6 +6464,7 @@ base class Scene implements SceneGraph {
               ? light!.shadowCasterChannelMask
               : 0xFF,
           cameraPosition: camera.position,
+          lodProjection: projection,
           spotShadows: spotShadowFrame,
           pointShadows: pointShadowFrame,
           cachePlan: shadowCachePlan,

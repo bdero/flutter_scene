@@ -82,6 +82,7 @@
 * `KeyUsage` names keyboard keys by physical position, and `FlyCameraController` moves on them, so its movement keys stay in place on every keyboard layout.
 * A camera controller that is still easing keeps a `SceneRenderMode.onDemand` view drawing until it settles.
 * Fix `Node.clone` resetting `visible`, `layers`, `lightChannelMask`, `renderOrder`, `shadowStatic`, `raycastable` and `frustumCulled`, and a `MeshPrimitive`'s `visible` and `castsShadow`. A copy of a hidden node is now hidden until it is shown, and `SceneModel` no longer shows the parts its model hides.
+* `LodComponent.shadowFollowsLod` draws an object's shadow from the level of detail the camera sees, in place of the highest detail, which takes the full-detail triangles of distant objects out of every shadow map. Off by default.
 
 ## 0.25.3
 

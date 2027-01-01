@@ -109,6 +109,23 @@ void main() {
     );
   });
 
+  test('casters drawn from one level of detail merge', () {
+    final low = LodLevel(
+      geometry: _Geometry(),
+      material: _Material(),
+      screenSize: 0,
+    );
+    RenderItem other() =>
+        RenderItem(geometry: _Geometry(), material: _Material());
+    expect(
+      _draws([
+        item(_Material())..shadowLevel = low,
+        other()..shadowLevel = low,
+      ]),
+      [2],
+    );
+  });
+
   test('casters of both faces draw apart from casters of one', () {
     final shared = _Material();
     expect(

@@ -4,9 +4,20 @@
 
 import 'dart:math' as math;
 
+import 'package:flutter_scene/scene.dart';
 import 'package:scene3d/src/render/lod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
+
+class _StubGeometry extends Geometry {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _StubMaterial extends Material {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
 
 void main() {
   group('lodScreenSize', () {
@@ -161,6 +172,43 @@ void main() {
       expect(r, hasLength(1));
       expect(r.single.level, 1);
       expect(r.single.fade, 1.0);
+    });
+  });
+
+  group('LodSelection.shadowLevel', () {
+    LodSelection selection({double blendRange = 0}) => LodSelection([
+      for (final size in [0.4, 0.2, 0.1])
+        LodLevel(
+          geometry: _StubGeometry(),
+          material: _StubMaterial(),
+          screenSize: size,
+        ),
+    ], blendRange: blendRange);
+
+    test('is the level the camera is about to draw, dead-band included', () {
+      final lod = selection();
+      for (final size in [0.5, 0.39, 0.3, 0.41, 0.5, 0.19, 0.12, 0.21]) {
+        final shadow = lod.shadowLevel(size);
+        expect(shadow, lod.resolve(size).single.level, reason: '$size');
+      }
+    });
+
+    test('leaves the dead-band memory alone', () {
+      final lod = selection()..resolve(0.5);
+      lod.shadowLevel(0.15);
+      // 0.39 holds level 0 only while level 0 is remembered.
+      expect(lod.resolve(0.39).single.level, 0);
+    });
+
+    test('is the last level below the cull floor', () {
+      expect(selection().shadowLevel(0.01), 2);
+      expect(selection(blendRange: 0.1).shadowLevel(0.01), 2);
+    });
+
+    test('is the stronger of two cross-fading levels', () {
+      final lod = selection(blendRange: 0.1);
+      expect(lod.shadowLevel(0.41), 0);
+      expect(lod.shadowLevel(0.39), 1);
     });
   });
 }

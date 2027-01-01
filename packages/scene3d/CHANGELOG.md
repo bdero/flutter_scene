@@ -79,6 +79,7 @@
 * `BrowserScenePicker` reports clicks and pointer moves on a view as a `ScenePointerEvent`, with the pointer's ray and the surface under it.
 * `package:scene3d/view.dart` exports `SceneRenderMode` and `ReducedMotionPolicy` with none of the engine, for code that only describes a view.
 * Fix `Node.clone` resetting `visible`, `layers`, `lightChannelMask`, `renderOrder`, `shadowStatic`, `raycastable` and `frustumCulled`, and a `MeshPrimitive`'s `visible` and `castsShadow`. A copy of a hidden node is now hidden until it is shown.
+* `LodComponent.shadowFollowsLod` draws an object's shadow from the level of detail the camera sees, in place of the highest detail, which takes the full-detail triangles of distant objects out of every shadow map. Off by default.
 
 ## 0.25.3
 
