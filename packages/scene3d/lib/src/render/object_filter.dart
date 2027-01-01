@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:scene3d/src/material/material.dart' show ElementIdBytes;
 import 'package:scene3d/src/render/viewport_camera.dart';
 import 'package:scene3d/src/render/depth_raster.dart';
+import 'package:scene3d/src/clipping.dart' show clipInUse;
 import 'package:scene3d/src/render/clip_state.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:vector_math/vector_math.dart';
@@ -225,7 +226,7 @@ class _ObjectMaskEncoder {
     final depthVertex =
         (_fullVertex ||
             item.material.needsFullVertexForDepth(geometry) ||
-            clipCutsDraw(geometry, item.material))
+            clipInUse && clipCutsDraw(geometry, item.material))
         ? null
         : geometry.depthOnlyVertex;
     final materialVertex = item.material.vertexShaderForGeometry(
@@ -246,6 +247,7 @@ class _ObjectMaskEncoder {
     final clipped =
         ownMask == null &&
         depthVertex == null &&
+        clipInUse &&
         clipCutsDraw(geometry, item.material);
     final masked =
         ownMask == null &&
@@ -298,7 +300,8 @@ class _ObjectMaskEncoder {
           fragmentShader,
           _transientsBuffer,
         );
-      } else {
+      } else if (clipInUse) {
+        // Masked for its clip planes alone.
         bindNoAlphaMask(_renderPass, fragmentShader, _transientsBuffer);
       }
       if (clipped) {

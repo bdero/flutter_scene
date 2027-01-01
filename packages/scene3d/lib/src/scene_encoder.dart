@@ -1208,7 +1208,8 @@ base class SceneEncoder {
 
     // A draw the clip planes cut takes the twin of the coverage shader that
     // tests them, which a page may still be fetching.
-    final clipped = !fallback && _clipped(geometry, material, materialVertex);
+    final clipped =
+        clipInUse && !fallback && _clipped(geometry, material, materialVertex);
     final clipCoverage = clipped
         ? material.coverageSurfaceShader ??
               clipTwinShader('CoverageClipFragment')
@@ -2460,7 +2461,7 @@ base class SceneEncoder {
     _sortOpaque(froxelLighting);
     sortWatch?.stop();
     final encodeWatch = profileRendering ? (Stopwatch()..start()) : null;
-    final capping = _capsSections;
+    final capping = clipInUse && _capsSections;
     var index = 0;
     while (index < _opaqueRecords.length) {
       final record = _opaqueRecords[index];
