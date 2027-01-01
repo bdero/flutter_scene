@@ -4,7 +4,8 @@ import 'package:scene_core/src/base/assets.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:vector_math/vector_math.dart' show Matrix4, Vector3;
+import 'package:vector_math/vector_math.dart' show Matrix4, Plane, Vector3;
+import 'package:scene3d/src/clipping.dart';
 
 import 'package:scene3d/src/render/depth_raster.dart';
 import 'package:scene3d/src/fmat/fmat_ast.dart' show DepthSurfaceKind;
@@ -557,6 +558,52 @@ abstract class Material {
   // depth prepass) would also stop such cards darkening the ground beside
   // them.
   bool receivesContactShadows = true;
+
+  /// World-space planes that cut this material's draws, on top of the
+  /// scene's. Whatever lies on the negative side of any of them (where
+  /// [Plane.distanceToVector3] is below zero) is not drawn, casts no shadow
+  /// and is missed by scene raycasts. At most [kMaxClipPlanes] apply.
+  ///
+  /// The planes are read every frame, so moving one in place animates the
+  /// cut. Meshes and line geometry are cut. Billboards, splats and text are
+  /// not, nor is a material that writes its own depth. A blended material
+  /// that is cut draws only its nearest surface and writes depth, since the
+  /// cut is resolved by a depth pre-draw.
+  // TODO(clip-planes): cut billboards, splats, text and depth-writing
+  // materials, whose fragments need a world position of their own to test.
+  List<Plane> get clipPlanes => _clipPlanes;
+  List<Plane> _clipPlanes = const [];
+  set clipPlanes(List<Plane> value) {
+    _clipPlanes = value;
+    materialClipInUse = true;
+  }
+
+  /// A box that cuts away whatever of this material's draws lies outside it,
+  /// on top of [clipPlanes] and the scene's own.
+  SectionBox? get sectionBox => _sectionBox;
+  SectionBox? _sectionBox;
+  set sectionBox(SectionBox? value) {
+    _sectionBox = value;
+    if (value != null) materialClipInUse = true;
+  }
+
+  /// Whether `Scene.clipPlanes` and `Scene.sectionBox` cut this material's
+  /// draws. Turn it off for what should stay whole in a sectioned scene,
+  /// such as a ground plane or a gizmo.
+  bool clipsToScene = true;
+
+  /// Whether this material's fragment writes a depth of its own, which the
+  /// engine's coverage pre-draw cannot match.
+  @internal
+  bool get overridesDepth => false;
+
+  /// Whether this material brings planes of its own.
+  @internal
+  bool get hasOwnClip => _clipPlanes.isNotEmpty || _sectionBox != null;
+
+  /// A hash of the planes this material last packed for a draw.
+  @internal
+  int clipSignature = 0;
 
   /// Whether this material cross-fades between levels of detail. An opaque
   /// draw of one that is mid-fade takes the coverage pre-draw, which dithers

@@ -470,6 +470,7 @@ export 'src/runtime_importer/gltf_resources.dart'
     show GltfResourceResolver, GltfTextureResolver;
 export 'src/scene_path.dart'
     show BezierPath, CatmullRomPath, PolylinePath, ScenePath, ScenePathFrame;
+export 'src/clipping.dart' show SectionBox, kMaxClipPlanes;
 export 'src/raycast.dart' show SceneRaycastHit, raycastNode, raycastNodeAll;
 export 'src/render/scene_pick.dart' show ScenePickHit;
 export 'src/resource_group.dart' show ResourceGroup;

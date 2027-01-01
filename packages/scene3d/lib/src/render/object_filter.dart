@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:scene3d/src/material/material.dart' show ElementIdBytes;
 import 'package:scene3d/src/render/viewport_camera.dart';
 import 'package:scene3d/src/render/depth_raster.dart';
+import 'package:scene3d/src/render/clip_state.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:vector_math/vector_math.dart';
 
@@ -200,6 +201,7 @@ class _ObjectMaskEncoder {
 
   final Frustum frustum;
   gpu.RenderPipeline? _boundPipeline;
+  final ClipBinding _clipBinding = ClipBinding();
 
   void submit(RenderItem item) {
     if (!item.drawsColor) return;
@@ -219,7 +221,9 @@ class _ObjectMaskEncoder {
     // silhouette by running the material's vertex variant here too. This pass
     // binds the real camera, so a camera-relative displacement is correct.
     final depthVertex =
-        (_fullVertex || item.material.needsFullVertexForDepth(geometry))
+        (_fullVertex ||
+            item.material.needsFullVertexForDepth(geometry) ||
+            clipCutsDraw(geometry, item.material))
         ? null
         : geometry.depthOnlyVertex;
     final materialVertex = item.material.vertexShaderForGeometry(
@@ -236,10 +240,14 @@ class _ObjectMaskEncoder {
     // its own mask shader (glyph quads) cuts the mask to its surface.
     final ownMask = item.material.objectMaskShader;
     // A vertex stage without the standard varyings masks its whole shape.
+    // The user clip planes cut the mask in the masked fragment too.
+    final clipped =
+        ownMask == null &&
+        depthVertex == null &&
+        clipCutsDraw(geometry, item.material);
     final masked =
         ownMask == null &&
-        _fullVertex &&
-        item.material.depthAlphaMasked &&
+        (clipped || (_fullVertex && item.material.depthAlphaMasked)) &&
         (materialVertex != null || geometry.emitsStandardVaryings);
     final fragmentShader =
         ownMask ?? (masked ? _maskedMaskShader : _maskShader);
@@ -276,10 +284,21 @@ class _ObjectMaskEncoder {
       _transientsBuffer.emplace(ByteData.sublistView(color)),
     );
     if (masked) {
-      item.material.bindDepthAlphaMask(
+      if (_fullVertex && item.material.depthAlphaMasked) {
+        item.material.bindDepthAlphaMask(
+          _renderPass,
+          fragmentShader,
+          _transientsBuffer,
+        );
+      } else {
+        bindNoAlphaMask(_renderPass, fragmentShader, _transientsBuffer);
+      }
+      _clipBinding.bind(
         _renderPass,
         fragmentShader,
+        item.material,
         _transientsBuffer,
+        cut: clipped,
       );
     }
     if (ownMask != null) {

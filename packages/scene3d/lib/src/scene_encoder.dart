@@ -34,6 +34,7 @@ import 'package:scene3d/src/render/render_scene.dart';
 import 'package:scene3d/src/render/render_profile.dart';
 import 'package:scene3d/src/render/render_stats.dart';
 import 'package:scene3d/src/render/viewport_camera.dart';
+import 'package:scene3d/src/render/clip_state.dart';
 import 'package:scene3d/src/render/frame_transients.dart';
 import 'package:scene3d/src/render/draw_sorter.dart';
 import 'package:scene3d/src/render/instance_batching.dart';
@@ -178,6 +179,8 @@ base class _TranslucentRecord {
   late int jointsTextureWidth;
   Rect2D? screenBounds;
   Rect2D? sceneColorSampleBounds;
+  // The pre-draw's pipeline when the user clip planes cut this draw.
+  gpu.RenderPipeline? coveragePipeline;
 
   void reset(
     RenderItem item,
@@ -205,9 +208,11 @@ base class _TranslucentRecord {
     this.lightListCount = lightListCount;
     this.jointsTexture = jointsTexture;
     this.jointsTextureWidth = jointsTextureWidth;
+    coveragePipeline = null;
   }
 
   void release() {
+    coveragePipeline = null;
     _item = null;
     _worldTransform = null;
     _geometry = null;
@@ -933,6 +938,20 @@ base class SceneEncoder {
       material.coverageSurfaceShader != null ||
       (fade != 1.0 && material.lodCrossFades);
 
+  // Whether the user clip planes cut a draw of [geometry] with [material].
+  // The cut runs in the coverage pre-draw's fragment, which reads the world
+  // position the standard vertex stages write.
+  static bool _clipped(
+    Geometry geometry,
+    Material material,
+    gpu.Shader? materialVertex,
+  ) =>
+      FrameClip.current.clips(material) &&
+      materialTakesClip(material) &&
+      (materialVertex != null || geometry.emitsStandardVaryings);
+
+  final ClipBinding _clipBinding = ClipBinding();
+
   // MaskInfo for a cross-fade without an alpha mask: a cutoff no alpha falls
   // below, over the white placeholder.
   static final ByteData _noMaskInfo = ByteData.sublistView(
@@ -1187,7 +1206,9 @@ base class SceneEncoder {
 
     if (material.drawsOpaque) {
       gpu.RenderPipeline? coveragePipeline;
-      if (!fallback && _cutsOut(material, fade)) {
+      if (!fallback &&
+          (_cutsOut(material, fade) ||
+              _clipped(geometry, material, materialVertex))) {
         coveragePipeline = tryResolvePipeline(
           materialVertex ?? geometry.vertexShader,
           material.coverageSurfaceShader ?? _coverageShader,
@@ -1220,7 +1241,15 @@ base class SceneEncoder {
       return;
     }
 
-    if (_orderIndependentLayer &&
+    // A blended draw the clip planes cut gets a pre-draw too, which writes
+    // its nearest kept depth for the color draw to match.
+    final clipped = !fallback && _clipped(geometry, material, materialVertex);
+
+    // A cut surface blends in sorted order, since its pre-draw writes depth.
+    // TODO(clip): Cut order-independent surfaces in their own layer, which
+    // needs the clip test in the lit shaders.
+    if (!clipped &&
+        _orderIndependentLayer &&
         material.blending == MaterialBlending.orderIndependent &&
         material.blendState == null &&
         !_readsSceneColor(material)) {
@@ -1235,6 +1264,20 @@ base class SceneEncoder {
       return;
     }
 
+    gpu.RenderPipeline? clipPipeline;
+    if (clipped) {
+      clipPipeline = tryResolvePipeline(
+        materialVertex ?? geometry.vertexShader,
+        material.coverageSurfaceShader ?? _coverageShader,
+        vertexLayout: geometry.instancedVertexLayoutFor(
+          material.instanceAttributes,
+          material.vertexAttributesFor(materialVertex),
+        ),
+        debugContext: () =>
+            'clip pre-draw for '
+            '${fmatSourcePathOf(material) ?? material.runtimeType}',
+      );
+    }
     _addDepthSortedRecord(
       item,
       geometry,
@@ -1243,6 +1286,7 @@ base class SceneEncoder {
       pipeline,
       _translucentRecords,
     );
+    _translucentRecords.last.coveragePipeline = clipPipeline;
   }
 
   // The pipeline of the depth draw a `MaterialBlending.depthPrepass` surface
@@ -1749,6 +1793,13 @@ base class SceneEncoder {
     _renderPass.bindUniform(
       shader.getUniformSlot('CoverageInfo'),
       _transientsBuffer.emplace(_coverageInfoBytes),
+    );
+    _clipBinding.bind(
+      _renderPass,
+      shader,
+      material,
+      _transientsBuffer,
+      cut: materialTakesClip(material),
     );
     // A material's own coverage shader binds its mask with the rest of what
     // it reads.
@@ -3034,13 +3085,18 @@ base class SceneEncoder {
         _raster.compare(record.material.depthCompare),
       );
       _prepareBlended(record, froxelLighting);
-      final depthDraw = _depthPrepassPipeline(record.material, record.geometry);
+      // The clip planes' pre-draw is the depth pre-pass's draw too.
+      final depthDraw =
+          record.coveragePipeline ??
+          _depthPrepassPipeline(record.material, record.geometry);
       if (depthDraw == null) {
         _encodeBlended(record);
         continue;
       }
-      // The mesh's nearest layer goes to depth first, marked in stencil and
-      // leaving color alone, and the color draw then shades that layer only.
+      // The mesh's nearest kept layer goes to depth first, marked in stencil
+      // and leaving color alone, and the color draw then shades that layer
+      // only. The clip planes cut a blended draw this way, since its lit
+      // shader has no discard.
       _coveragePass = true;
       applyMaterialBlendState(_renderPass, MaterialBlendState.keepDestination);
       _renderPass.setStencilReference(1);
@@ -3055,6 +3111,8 @@ base class SceneEncoder {
       applyMaterialBlendState(
         _renderPass,
         desiredBlend ?? MaterialBlendState.premultiplied,
+        emulateMinMaxInShader: useEmulation,
+        noSnapshotDestinationPreserving: preserveNoSnapshot,
       );
       _encodeBlended(record);
       _renderPass.setStencilConfig(_noStencil);

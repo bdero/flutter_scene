@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:scene3d/src/render/clip_state.dart';
 import 'package:scene3d/src/render/depth_raster.dart';
 import 'package:scene3d/src/render/uniform_slots.dart';
 import 'package:scene3d/src/geometry/geometry.dart'
@@ -84,6 +85,8 @@ int shadowMergeKeyFor(RenderItem item, {bool tinted = false}) {
   final bothFaces = castsFromBothFaces(item);
   final needsMaterial =
       tinted ||
+      // Clip planes cut by material, since one may opt out or bring its own.
+      FrameClip.current.clips(material) ||
       material.depthAlphaMasked ||
       material.depthSurfaceShader(DepthSurfaceKind.shadow) != null ||
       material.instanceAttributes != null ||
@@ -101,6 +104,8 @@ int shadowMergeKeyFor(RenderItem item, {bool tinted = false}) {
 /// shader, supplying the light-space view-projection matrix in place of
 /// the camera transform. Translucent materials don't cast shadows.
 class ShadowEncoder {
+  final ClipBinding _clipBinding = ClipBinding();
+
   ShadowEncoder(
     this._renderPass,
     this._transientsBuffer,
@@ -328,9 +333,11 @@ class ShadowEncoder {
         _coloredTransmissionOnly || item.material.depthAlphaMasked
         ? null
         : item.material.depthSurfaceShader(DepthSurfaceKind.shadow);
-    final masked =
-        !_coloredTransmissionOnly &&
-        (surfaceShader != null || item.material.depthAlphaMasked);
+    // The user clip planes cut a caster in the masked fragment too.
+    final clipped =
+        !_coloredTransmissionOnly && clipCutsDraw(geometry, item.material);
+    final cutout = surfaceShader != null || item.material.depthAlphaMasked;
+    final masked = !_coloredTransmissionOnly && (cutout || clipped);
     final fragmentShader = _coloredTransmissionOnly
         ? _transmissionShader
         : (surfaceShader ?? (masked ? _maskedDepthShader : _depthShader));
@@ -342,7 +349,7 @@ class ShadowEncoder {
     final materialCull = item.material.renderCullMode;
     final cullMode = castsFromBothFaces(item)
         ? gpu.CullMode.none
-        : (masked ? materialCull : _casterCullMode);
+        : (cutout && masked ? materialCull : _casterCullMode);
     if (cullMode != _currentCullMode) {
       _renderPass.setCullMode(cullMode);
       _currentCullMode = cullMode;
@@ -424,6 +431,7 @@ class ShadowEncoder {
     _drawMaterialVertex = materialVertex;
     _drawSurfaceShader = surfaceShader;
     _drawMasked = masked;
+    _drawClipped = clipped;
     _drawFragment = fragmentShader;
 
     // The instance-rate model transform sits in the slot after the bound
@@ -589,6 +597,7 @@ class ShadowEncoder {
   gpu.Shader? _drawMaterialVertex;
   gpu.Shader? _drawSurfaceShader;
   bool _drawMasked = false;
+  bool _drawClipped = false;
   gpu.Shader? _drawFragment;
 
   // Binds the vertex/index buffers and the per-frame uniform for one draw.
@@ -664,11 +673,22 @@ class ShadowEncoder {
         orthographic: _lightView.orthographic,
         viewProjection: _lightSpaceMatrix,
       );
-    } else if (masked) {
+    } else if (item.material.depthAlphaMasked) {
       item.material.bindDepthAlphaMask(
         _renderPass,
         fragmentShader,
         _transientsBuffer,
+      );
+    } else if (masked) {
+      bindNoAlphaMask(_renderPass, fragmentShader, _transientsBuffer);
+    }
+    if (masked) {
+      _clipBinding.bind(
+        _renderPass,
+        fragmentShader,
+        item.material,
+        _transientsBuffer,
+        cut: _drawClipped,
       );
     }
   }

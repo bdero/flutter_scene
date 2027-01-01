@@ -26,7 +26,9 @@ import 'package:scene3d/src/geometry/joint_palette.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/light.dart' show ShadowCastingMode;
 import 'package:scene3d/src/material/material.dart';
+import 'package:scene3d/src/clipping.dart';
 import 'package:scene3d/src/render/bvh.dart';
+import 'package:scene3d/src/render/clip_state.dart';
 import 'package:scene3d/src/render/custom_render_pass.dart';
 import 'package:scene3d/src/render/instance_packing.dart'
     show invalidateRetainedInstanceData, updateRetainedInstanceRanges;
@@ -1227,15 +1229,28 @@ class RenderScene {
     void Function(RenderItem) visit, {
     List<Plane> additionalPlanes = const [],
   }) {
+    // An item the user clip planes cut away whole is dropped here, for every
+    // pass at once. One that opts out of the scene's planes stays.
+    final clip = FrameClip.current;
+    var clipped = 0;
     final visited = _bvh.query(
       frustum,
-      visit,
+      identical(clip, FrameClip.none) && !materialClipInUse
+          ? visit
+          : (item) {
+              if (clip.clips(item.material) &&
+                  clip.culls(item.material, item.worldBounds!)) {
+                clipped++;
+                return;
+              }
+              visit(item);
+            },
       additionalPlanes: additionalPlanes,
     );
     for (final item in _alwaysVisible) {
       visit(item);
     }
-    return _bvh.itemCount - visited;
+    return _bvh.itemCount - visited + clipped;
   }
 
   /// The smallest lower bound on planar view depth, along [forward] from

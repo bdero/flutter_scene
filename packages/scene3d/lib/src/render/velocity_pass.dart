@@ -17,6 +17,8 @@ import 'package:scene3d/src/render/depth_prepass.dart'
         kPrepassMovingItemsBlackboardKey,
         kVelocityHandledBlackboardKey;
 import 'package:scene3d/src/render/frame_transients.dart';
+import 'package:scene3d/src/render/clip_state.dart';
+import 'package:scene3d/src/clipping.dart' show materialClipInUse;
 import 'package:scene3d/src/render/instance_packing.dart'
     show bindSingleInstanceData;
 import 'package:scene3d/src/render/canvas_world_encoding.dart'
@@ -330,7 +332,7 @@ class VelocityPass extends RenderGraphPass {
     );
     final cameraMoved =
         camera != null && camera.position != _previousCameraPosition;
-    final List<RenderItem> movingItems;
+    List<RenderItem> movingItems;
     if (preculledMoving != null) {
       movingItems = preculledMoving;
     } else {
@@ -403,6 +405,16 @@ class VelocityPass extends RenderGraphPass {
     final linearDepth = context.blackboard.get<gpu.Texture>(
       kLinearDepthBlackboardKey,
     );
+    // A fragment the user clip planes cut is dropped by matching the prepass
+    // depth. With no prepass it would still write motion, so a cut item
+    // writes none.
+    if (linearDepth == null &&
+        (!identical(FrameClip.current, FrameClip.none) || materialClipInUse)) {
+      movingItems = [
+        for (final item in movingItems)
+          if (!clipCutsDraw(item.geometry, item.material)) item,
+      ];
+    }
     final frameInfoData = Float32List(44);
     frameInfoData.setRange(0, 16, _currentViewProjection.storage);
     frameInfoData.setRange(16, 32, _previousViewProjection.storage);
