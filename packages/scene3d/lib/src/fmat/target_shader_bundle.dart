@@ -12,9 +12,11 @@ import '../generated_assets/engine_identity.dart';
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
 import '../generated_assets/generated_file_names.dart';
 import '../generated_assets/generated_tree.dart';
+import '../generated_assets/scenec_binary.dart';
 import '../generated_assets/shader_text.dart';
 import '../generated_assets/tint_binary.dart' show kTintReleaseTag;
 import '../generated_assets/wgsl_sidecar.dart';
+import 'package:scene_core/src/gpu/shared/compiled_shaders.dart';
 import 'package:scene_core/src/gpu/shared/sidecar_hash.dart';
 import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 import '../importer/build_cache.dart' show buildCacheRevision;
@@ -365,6 +367,27 @@ Future<void> compileShaderBundleManifest({
   required List<Uri> includeDirectories,
   int? glesLanguageVersion,
 }) async {
+  if (scenecSelection != null) {
+    final missing = _scenecCannotCompile(buildInput, manifest);
+    if (missing == null) {
+      return _compileWithScenec(
+        buildInput: buildInput,
+        buildOutput: buildOutput,
+        manifest: manifest,
+        entryRoot: entryRoot,
+        manifestDirectory: manifestDirectory,
+        outputFile: outputFile,
+        includeDirectories: includeDirectories,
+        glesLanguageVersion: glesLanguageVersion,
+      );
+    }
+    if (_scenecGapsReported.add(missing)) {
+      stderr.writeln(
+        'flutter_scene: scenec has no $missing yet, so impellerc compiles '
+        'the bundles that need it.',
+      );
+    }
+  }
   final impellerc = await findImpellerC();
   final depfile = File('${outputFile.toFilePath()}.d');
   if (depfile.existsSync()) depfile.deleteSync();
@@ -407,6 +430,134 @@ Future<void> compileShaderBundleManifest({
   ].map(_comparablePath).toList();
   buildOutput.dependencies.addAll(
     dependencies.where((uri) {
+      final path = _comparablePath(uri);
+      return !generated.any(path.startsWith);
+    }),
+  );
+}
+
+final Set<String> _scenecGapsReported = {};
+
+// What [manifest] or the build's target needs that scenec does not write
+// yet, or null when scenec can compile it.
+// TODO(scenec-targets): Metal, and compute shaders.
+String? _scenecCannotCompile(
+  HookInput buildInput,
+  Map<String, Object?> manifest,
+) {
+  for (final backend in shaderBundleBackendsForBuild(buildInput)) {
+    if (backend != ShaderBundleBackend.openglEs &&
+        backend != ShaderBundleBackend.vulkan) {
+      return 'Metal target';
+    }
+  }
+  for (final entry in manifest.values) {
+    if (entry case {
+      'type': final String type,
+    } when type != 'vertex' && type != 'fragment') {
+      return 'compute shaders';
+    }
+  }
+  return null;
+}
+
+final RegExp _includeDirective = RegExp(
+  r'^\s*#\s*include\s*[<"]([^>"]+)[>"]',
+  multiLine: true,
+);
+
+/// Every file the shaders at [files] include, directly or through another
+/// include, found the way the compiler finds them, [workingDirectory] first
+/// and then each of [includeDirectories] in order. An include inside a
+/// branch the preprocessor skips is listed too, which only costs a rebuild.
+Set<Uri> shaderIncludeClosure(
+  Iterable<Uri> files, {
+  required Uri workingDirectory,
+  required List<Uri> includeDirectories,
+}) {
+  final found = <Uri>{};
+  final pending = [...files];
+  final read = <String>{};
+  while (pending.isNotEmpty) {
+    final file = File.fromUri(pending.removeLast());
+    if (!read.add(file.path) || !file.existsSync()) continue;
+    for (final match in _includeDirective.allMatches(file.readAsStringSync())) {
+      for (final directory in [workingDirectory, ...includeDirectories]) {
+        final candidate = directory.resolve(match.group(1)!);
+        if (!File.fromUri(candidate).existsSync()) continue;
+        found.add(candidate);
+        pending.add(candidate);
+        break;
+      }
+    }
+  }
+  return found;
+}
+
+// The compile [compileShaderBundleManifest] does, with the engine's own
+// compiler. Its output is turned into a bundle, so nothing after this step
+// can tell which compiler ran.
+Future<void> _compileWithScenec({
+  required HookInput buildInput,
+  required HookOutputBuilder buildOutput,
+  required Map<String, Object?> manifest,
+  required Uri entryRoot,
+  required Uri manifestDirectory,
+  required Uri outputFile,
+  required List<Uri> includeDirectories,
+  int? glesLanguageVersion,
+}) async {
+  final scenec = await resolveScenecBinary(
+    buildInput.outputDirectoryShared.resolve('scenec/'),
+  );
+  final out = outputFile.toFilePath();
+  final sources = <String, Uri>{
+    for (final MapEntry(:key, :value) in manifest.entries)
+      if (value case {'file': final String file}) key: entryRoot.resolve(file),
+  };
+  final entries = File('$out.entries')
+    ..parent.createSync(recursive: true)
+    ..writeAsStringSync(
+      [
+        for (final MapEntry(:key, :value) in manifest.entries)
+          if (value case {'type': final String type, 'file': final String file})
+            '$key\t$type\t$file\n',
+      ].join(),
+    );
+  final compiled = File('$out.scnc');
+  final includes = [manifestDirectory, ...includeDirectories];
+  final result = await Process.run(scenec, [
+    '--out=${compiled.path}',
+    '--entries=${entries.path}',
+    // The bundle compiler writes GLSL ES 1.00 unless told otherwise.
+    '--gles-version=${glesLanguageVersion ?? 100}',
+    for (final directory in includes) '--include=${directory.toFilePath()}',
+  ], workingDirectory: entryRoot.toFilePath());
+  if (result.exitCode != 0) {
+    throw Exception(
+      'Failed to build shader bundle: ${result.stderr}\n${result.stdout}',
+    );
+  }
+  File.fromUri(outputFile).writeAsBytesSync(
+    CompiledShaders.parse(compiled.readAsBytesSync()).toShaderBundle(
+      bundleFormatVersion: fb.ShaderBundleFormatVersion.kVersion.value,
+    ),
+  );
+  final generated = [
+    buildInput.outputDirectoryShared,
+    buildInput.packageRoot.resolve('build/'),
+  ].map(_comparablePath).toList();
+  buildOutput.dependencies.addAll(
+    [
+      // A new compiler recompiles, as a new engine does.
+      Uri.file(scenec),
+      ...sources.values,
+      ...shaderIncludeClosure(
+        sources.values,
+        workingDirectory: entryRoot,
+        includeDirectories: includes,
+      ),
+    ].where((uri) {
       final path = _comparablePath(uri);
       return !generated.any(path.startsWith);
     }),

@@ -41,6 +41,15 @@ Future<void> main(List<String> arguments) async {
           'Download a pinned impellerc when no Flutter SDK provides one. '
           'It is checked against a sha256 and cached.',
     )
+    ..addOption(
+      'compiler',
+      allowed: ['impellerc', 'scenec'],
+      defaultsTo: 'impellerc',
+      help:
+          'What compiles the shaders. scenec is the engine\'s own compiler, '
+          'downloaded from a pinned release unless --scenec names one.',
+    )
+    ..addOption('scenec', help: 'A scenec binary to compile with.')
     ..addFlag('help', abbr: 'h', negatable: false);
   final ArgResults options;
   try {
@@ -65,6 +74,10 @@ Future<void> main(List<String> arguments) async {
     tint: options.option('tint'),
     debugViews: options.flag('debug-views'),
     fetchImpellerc: options.flag('fetch-impellerc'),
+    scenec:
+        options.option('compiler') == 'scenec' || options.wasParsed('scenec')
+        ? (options.option('scenec') ?? 'pinned')
+        : null,
   );
   stdout.writeln('Wrote the engine assets to $output.');
 }

@@ -19,6 +19,7 @@ import '../fmat/framework_shaders.dart';
 import '../generated_assets/build_engine_assets.dart';
 import '../generated_assets/generated_tree.dart';
 import '../generated_assets/impellerc_pin.dart';
+import '../generated_assets/scenec_binary.dart';
 import '../generated_assets/tint_binary.dart';
 import '../generated_assets/wgsl_sidecar.dart';
 import '../importer/build_hooks.dart';
@@ -43,6 +44,9 @@ const String webAssetListingFileName = 'scene_assets.json';
 /// [webGpu] also writes the WGSL the WebGPU backend loads, translated by the
 /// binary at [tint] or by the pinned release when that is null. [debugViews]
 /// compiles the surface debug views in.
+/// [scenec] compiles the shaders with the engine's own compiler, the binary
+/// at that path, or the pinned release for `pinned`. Null leaves them to
+/// `impellerc`.
 Future<void> buildWebAssets({
   Uri? appRoot,
   required Uri output,
@@ -51,9 +55,11 @@ Future<void> buildWebAssets({
   String? tint,
   List<String> scenes = const [],
   bool fetchImpellerc = false,
+  String? scenec,
   WebAssetBuild? build,
 }) async {
   if (fetchImpellerc) allowPinnedImpellercDownload();
+  if (scenec != null) selectScenec(binary: scenec == 'pinned' ? null : scenec);
   final root = _directory(appRoot ?? Directory.current.uri);
   final destination = _directory(root.resolveUri(output));
   final work = root.resolve('.dart_tool/scene_build/');

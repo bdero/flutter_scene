@@ -5,6 +5,11 @@
 //   dart run packages/scene3d/tool/scenec_compare.dart --scenec=<scenec>
 //       [--impellerc=<path>] [manifest.shaderbundle.json]...
 //
+// With --builds=<a>,<b> it compares two finished builds of the engine's
+// assets instead, such as one made with each compiler. Shader bundles are
+// compared shader by shader, since the two compilers store a bundle's
+// shaders in different orders and that order means nothing.
+//
 // Run from the repository root with the Dart SDK of a Flutter SDK, whose
 // impellerc is the default. With no manifest named it compares the engine's
 // own. Exits nonzero when anything differs.
@@ -28,6 +33,11 @@ Future<void> main(List<String> arguments) async {
     return null;
   }
 
+  final builds = option('builds');
+  if (builds != null) {
+    final [a, b] = builds.split(',');
+    exit(_compareBuilds(Directory(a), Directory(b)));
+  }
   final scenec = option('scenec');
   if (scenec == null) {
     stderr.writeln('scenec_compare.dart: pass --scenec=<path to scenec>.');
@@ -137,6 +147,95 @@ Future<void> main(List<String> arguments) async {
   );
   exit(differences == 0 ? 0 : 1);
 }
+
+// A file name without the hash of what built it.
+final RegExp _buildHash = RegExp(r'\.[0-9a-f]{8}\.');
+
+int _compareBuilds(Directory a, Directory b) {
+  Map<String, File> files(Directory root) => {
+    for (final file in root.listSync(recursive: true).whereType<File>())
+      file.path.substring(root.path.length).replaceAll(_buildHash, '.#.'): file,
+  };
+  final left = files(a);
+  final right = files(b);
+  var differences = 0;
+  void report(String name, String what) {
+    differences++;
+    stdout.writeln('$name $what');
+  }
+
+  for (final name in {...left.keys, ...right.keys}.toList()..sort()) {
+    final x = left[name];
+    final y = right[name];
+    if (x == null || y == null) {
+      report(name, 'is in only one build');
+      continue;
+    }
+    final bytesX = x.readAsBytesSync();
+    final bytesY = y.readAsBytesSync();
+    if (name.endsWith('.shaderbundle')) {
+      final shadersX = {
+        for (final shader in fb.ShaderBundle(bytesX).shaders!)
+          shader.name: shader,
+      };
+      final shadersY = {
+        for (final shader in fb.ShaderBundle(bytesY).shaders!)
+          shader.name: shader,
+      };
+      for (final shader in {...shadersX.keys, ...shadersY.keys}) {
+        final p = shadersX[shader];
+        final q = shadersY[shader];
+        final found = p == null || q == null
+            ? ['is in only one build']
+            : [
+                ..._compare('metal ios', p.metalIos, q.metalIos),
+                ..._compare('metal desktop', p.metalDesktop, q.metalDesktop),
+                ..._compare('gles', p.openglEs, q.openglEs),
+                ..._compare('vulkan', p.vulkan, q.vulkan),
+              ];
+        for (final difference in found.take(4)) {
+          report(name, '$shader $difference');
+        }
+      }
+    } else if (name.endsWith('.json')) {
+      // Names inside carry the same build hash, and a WGSL sidecar names
+      // the bytes of the bundle it was translated from.
+      Object? neutral(List<int> bytes) {
+        final json = jsonDecode(
+          utf8.decode(bytes).replaceAll(_buildHash, '.#.'),
+        );
+        if (name.endsWith('.wgsl.json') && json is Map) json.remove('bundle');
+        // A build stamp names the compiler, so two compilers never share one.
+        if (name.endsWith('manifest.json') && json is Map) {
+          for (final entry in (json['entries'] as List?) ?? const []) {
+            if (entry is Map) entry.remove('stamp');
+          }
+        }
+        return json;
+      }
+
+      if (_ordered(neutral(bytesX)) != _ordered(neutral(bytesY))) {
+        report(name, 'differs');
+      }
+    } else if (!_equalBytes(bytesX, bytesY)) {
+      report(name, 'differs');
+    }
+  }
+  stdout.writeln('${left.length} files, $differences differences.');
+  return differences == 0 ? 0 : 1;
+}
+
+// JSON with every object's keys in order, so two files that say the same
+// thing in a different order read the same.
+String _ordered(Object? json) => jsonEncode(_sortKeys(json));
+
+Object? _sortKeys(Object? json) => switch (json) {
+  final Map<String, Object?> map => {
+    for (final key in map.keys.toList()..sort()) key: _sortKeys(map[key]),
+  },
+  final List<Object?> list => [for (final item in list) _sortKeys(item)],
+  _ => json,
+};
 
 List<String> _compare(String target, fb.BackendShader? a, fb.BackendShader? b) {
   if (a == null || b == null) {
