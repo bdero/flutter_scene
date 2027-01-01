@@ -499,6 +499,7 @@ package:scene3d/scene.dart
   MeshDrawPass enum
   MeshDrawSelection class
   MeshDrawSelector type alias
+  MeshEdges class
   MeshGeometry class
   MeshParticleEmitterComponent class
   MeshParticleFacing enum
@@ -629,6 +630,7 @@ package:scene3d/scene.dart
   SceneValueNotifier class
   ScreenDistortionSettings class
   ScreenSpaceReflectionsSettings class
+  SectionBox class
   Sequence class
   SequenceDirectorComponent class
   SequenceEndBehavior enum
@@ -777,6 +779,7 @@ package:scene3d/scene.dart
   kDiffuseShCoefficientCount getter
   kDiffuseShKtx2Key getter
   kDiffuseShSidecarByteLength getter
+  kMaxClipPlanes getter
   kMaxGpuMorphTargets getter
   kPrefilterBandCount getter
   kRenderLayerAll getter
