@@ -1,0 +1,230 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+// The reader is engine internals with no public entry point.
+// ignore: implementation_imports
+import 'package:scene_core/src/gpu/shared/compiled_shaders.dart';
+// ignore: implementation_imports
+import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
+
+Uint8List _file(Map<String, Object?> description, List<int> code) {
+  final json = utf8.encode(jsonEncode(description));
+  final bytes = BytesBuilder()
+    ..add(ascii.encode('SCNC'))
+    ..add(
+      (ByteData(8)
+            ..setUint32(0, 1, Endian.little)
+            ..setUint32(4, json.length, Endian.little))
+          .buffer
+          .asUint8List(),
+    )
+    ..add(json)
+    ..add(code);
+  return bytes.toBytes();
+}
+
+Map<String, Object?> _member(
+  String name,
+  String type, {
+  int components = 1,
+  int columns = 1,
+  required int offset,
+  required int size,
+  int elements = 0,
+  int? arrayStride,
+}) => {
+  'name': name,
+  'type': type,
+  'bits': 32,
+  'components': components,
+  'columns': columns,
+  'offset': offset,
+  'size': size,
+  'elements': elements,
+  'arrayStride': ?arrayStride,
+};
+
+void main() {
+  final description = {
+    'format': 1,
+    'revisions': 'glslang abc\n',
+    'shaders': [
+      {
+        'name': 'FlatVertex',
+        'stage': 'vertex',
+        'targets': {
+          'gles': {
+            'code': [0, 4],
+            'entry': 'flat_vertex_main',
+            'blocks': [
+              {
+                'name': 'FrameInfo',
+                'instance': 'frame_info',
+                'set': 0,
+                'binding': 2,
+                'size': 112,
+                'members': [
+                  _member(
+                    'mvp',
+                    'float',
+                    components: 4,
+                    columns: 4,
+                    offset: 0,
+                    size: 64,
+                  ),
+                  _member(
+                    'normal',
+                    'float',
+                    components: 3,
+                    columns: 3,
+                    offset: 64,
+                    size: 48,
+                  ),
+                  _member(
+                    'slots',
+                    'uint',
+                    components: 4,
+                    offset: 112,
+                    size: 32,
+                    elements: 2,
+                    arrayStride: 16,
+                  ),
+                  _member('enabled', 'bool', offset: 144, size: 4),
+                ],
+              },
+            ],
+            'textures': [
+              {
+                'name': 'albedo',
+                'set': 0,
+                'binding': 3,
+                'kind': 'cube',
+                'sampled': 'float',
+                'depth': false,
+                'multisampled': false,
+              },
+            ],
+            'inputs': [
+              {
+                'name': 'uv',
+                'location': 1,
+                'type': 'float',
+                'bits': 32,
+                'components': 2,
+                'columns': 1,
+              },
+              {
+                'name': 'position',
+                'location': 0,
+                'type': 'float',
+                'bits': 32,
+                'components': 3,
+                'columns': 1,
+              },
+            ],
+            'outputs': [
+              {
+                'name': 'v_uv',
+                'location': 0,
+                'type': 'float',
+                'bits': 32,
+                'components': 2,
+                'columns': 1,
+              },
+            ],
+          },
+          'vulkan': {
+            'code': [4, 8],
+            'entry': 'flat_vertex_main',
+            'blocks': <Object?>[],
+            'textures': <Object?>[],
+            'inputs': <Object?>[],
+            'outputs': <Object?>[],
+          },
+        },
+      },
+    ],
+  };
+  final file = _file(description, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+
+  test('a compiled shader file reads back what the compiler wrote', () {
+    final compiled = CompiledShaders.parse(file);
+    expect(compiled.revisions, 'glslang abc\n');
+    final shader = compiled.shaders.single;
+    expect(shader.name, 'FlatVertex');
+    expect(shader.isFragment, isFalse);
+    expect(shader.targets['gles']!.code, [1, 2, 3, 4]);
+    expect(shader.targets['vulkan']!.code, [5, 6, 7, 8, 9, 10, 11, 12]);
+    final gles = shader.targets['gles']!;
+    expect(gles.blocks.single.members.map((m) => m.name), [
+      'mvp',
+      'normal',
+      'slots',
+      'enabled',
+    ]);
+    expect(gles.textures.single.kind, 'cube');
+    expect(gles.outputs.single.name, 'v_uv');
+  });
+
+  test('anything else is refused', () {
+    expect(
+      () => CompiledShaders.parse(Uint8List.fromList([1, 2, 3])),
+      throwsFormatException,
+    );
+    final wrongVersion = Uint8List.fromList(file)..[4] = 9;
+    expect(() => CompiledShaders.parse(wrongVersion), throwsFormatException);
+    expect(
+      () => CompiledShaders.parse(Uint8List.sublistView(file, 0, 40)),
+      throwsFormatException,
+    );
+  });
+
+  test('a bundle made from it follows the bundle compiler\'s layout rules', () {
+    final bundle = fb.ShaderBundle(
+      CompiledShaders.parse(file).toShaderBundle(bundleFormatVersion: 3),
+    );
+    expect(bundle.formatVersion, 3);
+    final shader = bundle.shaders!.single;
+    expect(shader.name, 'FlatVertex');
+    expect(shader.metalDesktop, isNull);
+    expect(shader.vulkan!.shader, [5, 6, 7, 8, 9, 10, 11, 12]);
+    final gles = shader.openglEs!;
+    expect(gles.entrypoint, 'flat_vertex_main');
+    expect(gles.stage, fb.ShaderStage.kVertex);
+
+    final block = gles.uniformStructs!.single;
+    expect(block.name, 'FrameInfo');
+    expect(block.extRes0, 2);
+    expect(block.binding, 2);
+    final fields = {for (final field in block.fields!) field.name: field};
+    // A 4 by 4 matrix is one element of 64 bytes.
+    expect(fields['mvp']!.elementSizeInBytes, 64);
+    expect(fields['mvp']!.arrayElements, 0);
+    expect(fields['mvp']!.columns, 4);
+    // A 3 by 3 matrix is three columns of 12 bytes, each padded to 16.
+    expect(fields['normal']!.elementSizeInBytes, 12);
+    expect(fields['normal']!.totalSizeInBytes, 48);
+    expect(fields['normal']!.arrayElements, 3);
+    // A type the bundle compiler does not know carries no shape.
+    expect(fields['slots']!.totalSizeInBytes, 32);
+    expect(fields['slots']!.arrayElements, 2);
+    expect(fields['slots']!.vecSize, 0);
+    expect(fields['slots']!.columns, 0);
+    expect(fields['slots']!.type, fb.UniformDataType.kUnsignedInt);
+    // A lone bool is one byte.
+    expect(fields['enabled']!.elementSizeInBytes, 1);
+    // The end is padded to the widest member, the 64 byte matrix.
+    expect(block.sizeInBytes, 192);
+
+    final texture = gles.uniformTextures!.single;
+    expect(texture.name, 'albedo');
+    expect(texture.extRes0, 3);
+
+    // Offsets run in location order, whatever order the inputs came in.
+    final inputs = {for (final input in gles.inputs!) input.name: input};
+    expect(inputs['position']!.offset, 0);
+    expect(inputs['uv']!.offset, 12);
+    expect(inputs['uv']!.vecSize, 2);
+  });
+}

@@ -1,0 +1,19 @@
+Shift combined samplers by the texture binding base.
+
+glslang counts a combined image and sampler as a resource kind of its own,
+and shaderc only passes bases on for the kinds it knew before that. Without
+this a fragment shader's samplers are numbered from zero, where its uniform
+blocks start from the base asked for, so the two stages of a pipeline
+collide in one descriptor set.
+
+--- a/libshaderc_util/src/compiler.cc
++++ b/libshaderc_util/src/compiler.cc
+@@ -294,6 +294,8 @@ std::tuple<bool, std::vector<uint32_t>, size_t> Compiler::Compile(
+   shader.setShiftImageBinding(bases[static_cast<int>(UniformKind::Image)]);
+   shader.setShiftSamplerBinding(bases[static_cast<int>(UniformKind::Sampler)]);
+   shader.setShiftTextureBinding(bases[static_cast<int>(UniformKind::Texture)]);
++  shader.setShiftBinding(glslang::EResCombinedSampler,
++                         bases[static_cast<int>(UniformKind::Texture)]);
+   shader.setShiftUboBinding(bases[static_cast<int>(UniformKind::Buffer)]);
+   shader.setShiftSsboBinding(
+       bases[static_cast<int>(UniformKind::StorageBuffer)]);
