@@ -169,7 +169,7 @@ void main() {
       final before = game.growths;
       for (var i = 0; i < Game.embersPerGrowth; i++) {
         final at = game.keeper.position;
-        game.embers.add(Mover(at.x, at.y));
+        game.embers.add(Ember(at.x, at.y));
       }
       game.step(_step);
       expect(game.growths, before + 1);
@@ -186,6 +186,71 @@ void main() {
     expect(game.lightReach, greaterThan(reach));
     collectFive();
     expect(order, [...Growth.values, Growth.values.first]);
+  });
+
+  group('embers', () {
+    /// A run with no shades in it and [count] embers near the keeper.
+    Game scatter(int count, {double away = 1.5}) {
+      final game = Game(seed: 5)..start();
+      for (var i = 0; i < count; i++) {
+        final angle = i * math.pi * 2 / count;
+        game.embers.add(
+          Ember(math.cos(angle) * away, math.sin(angle) * away)..age = 1,
+        );
+      }
+      return game;
+    }
+
+    test('taken in quick succession count up, and a pause ends the run', () {
+      final game = scatter(4);
+      final counts = <int>[];
+      final times = <double>[];
+      game.onEvent = (event, _) {
+        if (event != GameEvent.collected) return;
+        counts.add(game.chain);
+        times.add(game.time);
+      };
+      _run(game, seconds: 1);
+      expect(counts, [1, 2, 3, 4]);
+      // They land one after another, never as one.
+      for (var i = 1; i < times.length; i++) {
+        expect(times[i], greaterThan(times[i - 1]));
+      }
+      expect(game.chain, 4);
+      _run(game, seconds: Game.chainTime);
+      expect(game.chain, 0);
+
+      game.embers.add(Ember(0, 0));
+      game.step(_step);
+      expect(counts.last, 1);
+    });
+
+    test('draw back first, then reach a keeper who walks away', () {
+      final game = scatter(1);
+      game.step(_step);
+      final ember = game.embers.single;
+      expect(ember.sinceCaught, isNotNull);
+      _run(game, seconds: 0.08);
+      expect(ember.position.length, greaterThan(1.5));
+      _run(
+        game,
+        seconds: 1,
+        steer: () => game.move.setValues(-1, 0),
+        done: () => game.embers.isEmpty,
+      );
+      expect(game.embers, isEmpty);
+      expect(game.embersHeld, 1);
+    });
+
+    test('out of reach are left to burn out', () {
+      final game = scatter(1, away: 4);
+      _run(game, seconds: 1);
+      expect(game.embers.single.sinceCaught, isNull);
+      game.embers.single.age = Game.emberLifetime;
+      _run(game, seconds: 0.1);
+      expect(game.embers, isEmpty);
+      expect(game.embersHeld, 0);
+    });
   });
 
   test('later waves bring more, faster and larger shades', () {
