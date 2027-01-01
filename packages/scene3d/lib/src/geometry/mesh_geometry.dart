@@ -405,6 +405,15 @@ class MeshGeometry extends UnskinnedGeometry {
   /// Whether this geometry can be updated in place.
   bool get isUpdatable => storage == GeometryStorage.updatable;
 
+  @override
+  bool get bakesIntoStaticBatch =>
+      storage == GeometryStorage.fixed &&
+      retainCpuData &&
+      primitiveType == gpu.PrimitiveType.triangle &&
+      vertexSpace == VertexSpace.model &&
+      !hasCustomAttributes &&
+      isReadable;
+
   /// Replaces every vertex position, keeping the vertex count unchanged.
   ///
   /// [positions] holds three floats per vertex and must match the

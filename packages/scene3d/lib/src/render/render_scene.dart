@@ -34,6 +34,7 @@ import 'package:scene3d/src/render/instance_packing.dart'
     show invalidateRetainedInstanceData, updateRetainedInstanceRanges;
 import 'package:scene3d/src/mesh_draw.dart';
 import 'package:scene3d/src/render/lod.dart';
+import 'package:scene3d/src/render/static_batch.dart';
 import 'package:scene3d/src/render/render_layers.dart';
 import 'package:scene3d/src/render_view.dart';
 import 'package:scene3d/src/canvas/canvas_order.dart' show CanvasRegistry;
@@ -70,7 +71,26 @@ class RenderItem {
     if (identical(_material, value)) return;
     _material = value;
     materialIdentity = identityHashCode(value);
+    staticBatch?.owner.noteChanged(this);
   }
+
+  /// The batch drawing this item in its place, while it holds still with
+  /// others like it. A batched item is out of the render scene.
+  @internal
+  StaticBatch? staticBatch;
+
+  /// The items this one draws in place of, when it is a batch's own item.
+  @internal
+  List<RenderItem>? batchMembers;
+
+  /// The batcher's frame at which this item's node was last seen settled, or
+  /// -1 while it is not.
+  @internal
+  int settledFrame = -1;
+
+  /// Frames this item must hold still before it joins a batch.
+  @internal
+  int settleWait = StaticBatcher.settleFrames;
 
   Material _material;
 
@@ -1163,7 +1183,36 @@ class RenderScene {
     onSceneMutated?.call();
   }
 
+  /// The automatic batches of still meshes.
+  late final StaticBatcher staticBatches = StaticBatcher(this);
+
+  /// Takes [item] out of the drawn set because a batch now draws it.
+  @internal
+  void removeBatched(RenderItem item) => _remove(item);
+
+  /// Puts back an item a batch stopped drawing.
+  @internal
+  void restoreBatched(RenderItem item) => add(item);
+
+  /// Every item a node registered, looking through batches to the items
+  /// they stand in for. For code that reads items by node or reads their
+  /// geometry, which a batch's own item cannot answer for.
+  List<RenderItem> get sourceItems {
+    if (staticBatches.batches.isEmpty) return items;
+    return [
+      for (final item in items)
+        if (item.batchMembers case final members?) ...members else item,
+    ];
+  }
+
   void remove(RenderItem item) {
+    // Leaving the scene takes the item's batch apart, which puts it back in
+    // the list for the removal below.
+    staticBatches.noteChanged(item);
+    _remove(item);
+  }
+
+  void _remove(RenderItem item) {
     final slot = item.sceneSlot;
     if (slot < 0) return;
     final last = items.removeLast();
@@ -1224,11 +1273,26 @@ class RenderScene {
   /// them. Every pass culls against its own frustum, so the count is
   /// returned rather than recorded here; only the color pass charges it to
   /// the render stats.
+  ///
+  /// With [sourceItems], a batch of still meshes is visited as the items it
+  /// stands in for, for a pass that picks what it draws by node.
   int cull(
     Frustum frustum,
     void Function(RenderItem) visit, {
     List<Plane> additionalPlanes = const [],
+    bool sourceItems = false,
   }) {
+    if (sourceItems && staticBatches.batches.isNotEmpty) {
+      final each = visit;
+      visit = (item) {
+        final members = item.batchMembers;
+        if (members == null) {
+          each(item);
+        } else {
+          members.forEach(each);
+        }
+      };
+    }
     // An item the user clip planes cut away whole is dropped here, for every
     // pass at once. One that opts out of the scene's planes stays.
     final clip = FrameClip.current;

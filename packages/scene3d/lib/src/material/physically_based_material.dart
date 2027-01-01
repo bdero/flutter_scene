@@ -2808,6 +2808,11 @@ class PhysicallyBasedMaterial extends Material {
   gpu.SamplerOptions? get reflectionBaseColorTextureSampler =>
       textureSourceSampler(baseColorTexture);
 
+  // A subclass may read the draw's transform, so only the class itself. An
+  // opaque draw reads no model scale, which only volume thickness uses.
+  @override
+  bool get bakesIntoStaticBatch => runtimeType == PhysicallyBasedMaterial;
+
   @override
   // A surface pass family's own depth and coverage shaders apply the mask
   // too.
