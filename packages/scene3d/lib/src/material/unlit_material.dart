@@ -7,6 +7,7 @@ import 'package:scene3d/src/light.dart';
 import 'package:scene3d/src/material/engine_lighting.dart';
 import 'package:scene3d/src/material/fmat_material.dart';
 import 'package:scene3d/src/material/material.dart';
+import 'package:scene3d/src/material/material_blending.dart';
 import 'package:scene3d/src/material/physically_based_material.dart'
     show AlphaMode, TextureTransform;
 import 'package:scene3d/src/material/texture_transform_cache.dart';
@@ -109,7 +110,16 @@ class UnlitMaterial extends Material {
 
   @override
   bool get depthAlphaMasked =>
-      alphaMode == AlphaMode.mask || alphaMode == AlphaMode.hash;
+      alphaMode == AlphaMode.mask ||
+      alphaMode == AlphaMode.hash ||
+      _blendsAfterDepth;
+
+  // Whether this blends only its nearest layer, whose depth draw cuts at
+  // [alphaCutoff] like a masked material's.
+  bool get _blendsAfterDepth =>
+      alphaMode == AlphaMode.blend &&
+      blending == MaterialBlending.depthPrepass &&
+      blendState == null;
 
   @override
   void bindDepthAlphaMask(
@@ -119,7 +129,9 @@ class UnlitMaterial extends Material {
   ) {
     final params = _maskInfoScratch
       ..[0] = alphaCutoff
-      ..[1] = baseColorFactor.a
+      // The cutoff shapes a blended surface by its texture, and the color
+      // factor then fades all of it, so a fade never cuts the surface away.
+      ..[1] = _blendsAfterDepth ? 1.0 : baseColorFactor.a
       ..[2] = vertexColorWeight
       ..[3] = alphaMode == AlphaMode.hash ? 1.0 : 0.0;
     packTextureTransformRecord(

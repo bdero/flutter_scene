@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/render/render_pass_compat.dart';
 import 'package:scene3d/src/material/material.dart';
+import 'package:scene3d/src/material/material_blending.dart';
 import 'package:scene3d/src/render/render_graph.dart';
 import 'package:scene3d/src/render/render_scene.dart';
 import 'package:scene3d/src/render/resolve_pass.dart';
@@ -33,6 +34,26 @@ bool sceneHasDisplayReferred(RenderScene renderScene) {
   }
   return false;
 }
+
+/// Whether the scene holds a visible surface that blends order independently
+/// (`MaterialBlending.orderIndependent`), which the frame pays a layer of its
+/// own for. Any level of detail counts, as for [sceneHasDisplayReferred].
+bool sceneHasOrderIndependent(RenderScene renderScene) {
+  for (final item in renderScene.items) {
+    if (!item.visible) continue;
+    if (_blendsOrderIndependent(item.material)) return true;
+    final lod = item.lod;
+    if (lod == null) continue;
+    for (final level in lod.levels) {
+      if (_blendsOrderIndependent(level.material)) return true;
+    }
+  }
+  return false;
+}
+
+bool _blendsOrderIndependent(Material material) =>
+    material.blending == MaterialBlending.orderIndependent &&
+    material.blendState == null;
 
 /// Blends the display-referred layer over the resolved display image.
 ///

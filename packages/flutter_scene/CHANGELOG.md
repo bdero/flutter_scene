@@ -66,6 +66,7 @@
 * `PostEffect.keepsHistory` binds an effect's last result as `previous_color`, for trails and accumulation.
 * `Scene.postProcess.motionBlur` blurs along the camera's motion, and along each object's own with `objectMotion`.
 * `RenderQualitySettings.upscaling = UpscaleFilter.spatial` brings a view at a low `renderScale` up to the display's resolution with an edge-preserving filter and sharpening, in place of a linear stretch.
+* `MaterialBlending.orderIndependent` blends translucent surfaces that cross each other the same in any draw order, and `MaterialBlending.depthPrepass` blends only a mesh's nearest layer.
 
 ## 0.25.3
 

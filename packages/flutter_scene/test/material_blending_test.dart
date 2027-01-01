@@ -44,11 +44,18 @@ RenderItem _itemOf(Node node) =>
 
 void main() {
   group('blending', () {
-    test('every mode but normal leaves the destination alpha alone', () {
+    test('every mode that does not cover leaves the destination alpha '
+        'alone', () {
+      // The modes that cover what is behind by their alpha.
+      const covering = {
+        MaterialBlending.normal,
+        MaterialBlending.orderIndependent,
+        MaterialBlending.depthPrepass,
+      };
       for (final mode in MaterialBlending.values) {
         final equation = blendEquationFor(mode);
         expect(equation.alphaBlendOperation, gpu.BlendOperation.add);
-        if (mode == MaterialBlending.normal) {
+        if (covering.contains(mode)) {
           expect(equation.sourceAlphaBlendFactor, gpu.BlendFactor.one);
           expect(
             equation.destinationAlphaBlendFactor,
@@ -96,6 +103,106 @@ void main() {
         expect(equation.sourceColorBlendFactor, source, reason: mode.name);
         expect(equation.destinationColorBlendFactor, dest, reason: mode.name);
       }
+    });
+
+    test('the order independent and depth pre-pass modes blend as normal '
+        'where they draw sorted', () {
+      for (final mode in [
+        MaterialBlending.orderIndependent,
+        MaterialBlending.depthPrepass,
+      ]) {
+        final equation = blendEquationFor(mode);
+        final normal = blendEquationFor(MaterialBlending.normal);
+        expect(equation.colorBlendOperation, normal.colorBlendOperation);
+        expect(equation.sourceColorBlendFactor, normal.sourceColorBlendFactor);
+        expect(
+          equation.destinationColorBlendFactor,
+          normal.destinationColorBlendFactor,
+        );
+        // Null is premultiplied source over.
+        expect(blendStateFor(mode), isNull);
+      }
+    });
+
+    test('the order independent layer sums in one target and multiplies in '
+        'the other', () {
+      const sum = MaterialBlendState.accumulate;
+      for (final factor in [
+        sum.sourceColorFactor,
+        sum.destinationColorFactor,
+        sum.sourceAlphaFactor,
+        sum.destinationAlphaFactor,
+      ]) {
+        expect(factor, MaterialBlendFactor.one);
+      }
+      const reveal = MaterialBlendState.reveal;
+      expect(reveal.sourceColorFactor, MaterialBlendFactor.zero);
+      expect(reveal.sourceAlphaFactor, MaterialBlendFactor.zero);
+      expect(
+        reveal.destinationColorFactor,
+        MaterialBlendFactor.oneMinusSourceAlpha,
+      );
+      expect(
+        reveal.destinationAlphaFactor,
+        MaterialBlendFactor.oneMinusSourceAlpha,
+      );
+    });
+
+    test('a depth draw ahead of a blend leaves color alone', () {
+      const keep = MaterialBlendState.keepDestination;
+      expect(keep.sourceColorFactor, MaterialBlendFactor.zero);
+      expect(keep.destinationColorFactor, MaterialBlendFactor.one);
+      expect(keep.sourceAlphaFactor, MaterialBlendFactor.zero);
+      expect(keep.destinationAlphaFactor, MaterialBlendFactor.one);
+    });
+
+    test('one surface alone composites as source over', () {
+      // What the layer's two targets hold after one premultiplied surface,
+      // and the premultiplied layer the composite makes of them.
+      const color = [0.3, 0.2, 0.1];
+      const alpha = 0.4;
+      final premultiplied = [for (final c in color) c * alpha];
+      const revealage = 1 - alpha;
+      const coverage = 1 - revealage;
+      for (var i = 0; i < 3; i++) {
+        final average = premultiplied[i] / alpha;
+        expect(average * coverage, closeTo(premultiplied[i], 1e-9));
+      }
+      expect(coverage, closeTo(alpha, 1e-9));
+    });
+
+    test('several surfaces share their coverage by alpha, in any order', () {
+      // Two surfaces a and b over a background, through the layer's sums.
+      double layered(List<(double, double)> surfaces, double background) {
+        var sumColor = 0.0;
+        var sumAlpha = 0.0;
+        var revealage = 1.0;
+        for (final (color, alpha) in surfaces) {
+          sumColor += color * alpha;
+          sumAlpha += alpha;
+          revealage *= 1 - alpha;
+        }
+        return sumColor / sumAlpha * (1 - revealage) + background * revealage;
+      }
+
+      const a = (0.9, 0.5);
+      const b = (0.1, 0.25);
+      expect(layered([a, b], 0.5), layered([b, a], 0.5));
+      // Sorted blending gives two answers for the two orders, and the
+      // layer's lies between them.
+      double over(List<(double, double)> backToFront, double background) {
+        var result = background;
+        for (final (color, alpha) in backToFront) {
+          result = color * alpha + result * (1 - alpha);
+        }
+        return result;
+      }
+
+      final one = over([a, b], 0.5);
+      final other = over([b, a], 0.5);
+      final layer = layered([a, b], 0.5);
+      expect(layer, greaterThan(one < other ? one : other));
+      expect(layer, lessThan(one < other ? other : one));
     });
 
     test('only an opaque material blending normally draws opaque', () {

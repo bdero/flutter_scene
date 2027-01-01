@@ -16,7 +16,9 @@ import 'package:scene3d/src/material/environment.dart';
 import 'package:scene3d/src/node.dart';
 import 'package:scene3d/src/render/projection_params.dart';
 import 'package:scene3d/src/render/punctual_lights.dart';
+import 'package:scene3d/src/material/blend_state.dart';
 import 'package:scene3d/src/render/render_pass_compat.dart';
+import 'package:scene3d/src/shader_chunks.dart';
 import 'package:scene3d/src/render/depth_prepass.dart';
 import 'package:scene3d/src/render/display_referred_pass.dart';
 import 'package:scene3d/src/render/irradiance_field.dart';
@@ -104,6 +106,7 @@ class ScenePass extends RenderGraphPass {
     bool captureOpaqueColor = false,
     bool displayReferredLayer = false,
     gpu.PixelFormat? displayReferredFormat,
+    bool orderIndependentLayer = false,
     int maxCaptureBatches = maxSceneColorCaptureBatches,
     bool bindSceneDepth = false,
     double time = 0.0,
@@ -141,6 +144,7 @@ class ScenePass extends RenderGraphPass {
        _captureOpaqueColor = captureOpaqueColor,
        _displayReferredLayer = displayReferredLayer,
        _displayReferredFormat = displayReferredFormat,
+       _orderIndependentLayer = orderIndependentLayer,
        _maxCaptureBatches = maxCaptureBatches,
        _suppressPlanarReflections = suppressPlanarReflections,
        _bindSceneDepth = bindSceneDepth,
@@ -224,6 +228,14 @@ class ScenePass extends RenderGraphPass {
   // scene's own passes and the extra layer is drawn after them.
   final bool _displayReferredLayer;
 
+  // Whether the scene holds `MaterialBlending.orderIndependent` surfaces,
+  // which draw into a layer of their own that is then laid over the scene.
+  final bool _orderIndependentLayer;
+
+  @override
+  List<String> get shaderChunks =>
+      _orderIndependentLayer ? const [ShaderChunk.transparency] : const [];
+
   // The display chain's color format, which the layer matches so the
   // composite blends two identically encoded images. The swapchain's own
   // default format is not necessarily creatable offscreen.
@@ -303,7 +315,7 @@ class ScenePass extends RenderGraphPass {
     // pooled texture (see TransientTextureDescriptor.attachmentKey).
     final attachmentKey = _enableMsaa
         ? 'resolve'
-        : capture || _displayReferredLayer
+        : capture || _displayReferredLayer || _orderIndependentLayer
         ? 'depth_stored'
         : 'depth_transient';
     final colorFormat = _outputTarget?.format ?? _hdrFormat;
@@ -324,7 +336,8 @@ class ScenePass extends RenderGraphPass {
     // storage does not survive that, so those cases take device memory.
     // Shader-read usage is a separate question and only the capture path
     // samples it.
-    final keepDepth = capture || _displayReferredLayer;
+    final keepDepth =
+        capture || _displayReferredLayer || _orderIndependentLayer;
     final subPrefix = _isSubScene ? 'sub_' : '';
     final gpu.Texture? depth = _disableDepth
         ? null
@@ -572,6 +585,7 @@ class ScenePass extends RenderGraphPass {
       debugView: _debugView,
       primaryView: _primaryView,
       cullingFrustum: _cullingFrustum,
+      orderIndependentLayer: _orderIndependentLayer && depth != null,
     );
     final excluded = _excludeNodes;
     void submitItem(RenderItem item) {
@@ -621,6 +635,7 @@ class ScenePass extends RenderGraphPass {
       }
       context.finishCommandBuffer(commandBuffer);
       if (depth != null) {
+        _encodeOrderIndependentLayer(context, encoder, depth, hdrColor);
         _encodeDisplayReferredLayer(context, encoder, depth, width, height);
       }
       // Kick the GPU on shadow/prepass/scene work while CPU encodes post-process.
@@ -789,6 +804,7 @@ class ScenePass extends RenderGraphPass {
     }
 
     if (depth != null) {
+      _encodeOrderIndependentLayer(context, encoder, depth, currentColor);
       _encodeDisplayReferredLayer(context, encoder, depth, width, height);
     }
     // Kick the GPU on shadow/prepass/scene work while CPU encodes post-process.
@@ -864,6 +880,123 @@ class ScenePass extends RenderGraphPass {
     sceneReferred: sceneReferred,
     cutout: cutout,
   );
+
+  // Draws the order-independent surfaces twice, each time into a target of
+  // its own sharing the scene's depth, then lays the layer the two make over
+  // [color]. The first draw sums premultiplied color and alpha, and the
+  // second multiplies up how much of what is behind still shows. One target
+  // cannot hold both, since a backend applies one blend to every attachment
+  // of a pass (or has only one), and the two need different blends.
+  void _encodeOrderIndependentLayer(
+    RenderGraphContext context,
+    SceneEncoder encoder,
+    gpu.Texture depth,
+    gpu.Texture color,
+  ) {
+    if (!encoder.hasOrderIndependent) return;
+    final accumulation = _drawOrderIndependent(
+      context,
+      encoder,
+      depth,
+      'oit_accumulation',
+      gpu.PixelFormat.r16g16b16a16Float,
+      Vector4.zero(),
+      MaterialBlendState.accumulate,
+      last: false,
+    );
+    final revealage = _drawOrderIndependent(
+      context,
+      encoder,
+      depth,
+      'oit_revealage',
+      gpu.PixelFormat.r8g8b8a8UNormInt,
+      Vector4(1, 1, 1, 1),
+      MaterialBlendState.reveal,
+      last: true,
+    );
+
+    final commands = context.beginCommandBuffer();
+    final pass = commands.createRenderPass(
+      gpu.RenderTarget.singleColor(
+        gpu.ColorAttachment(texture: color, loadAction: gpu.LoadAction.load),
+      ),
+    );
+    final shader = baseShaderLibrary['OitCompositeFragment']!;
+    pass.bindPipeline(resolvePipeline(_copyVertexShader, shader));
+    pass.setDepthWriteEnable(false);
+    pass.setDepthCompareOperation(gpu.CompareFunction.always);
+    pass.setCullMode(gpu.CullMode.none);
+    pass.setColorBlendEnable(true);
+    applyMaterialBlendState(pass, MaterialBlendState.premultiplied);
+    bindVertexBufferCompat(pass, _quadView, 6);
+    pass.bindTexture(shader.cachedUniformSlot('accumulation'), accumulation);
+    pass.bindTexture(shader.cachedUniformSlot('revealage'), revealage);
+    drawCompat(pass, 6);
+    context.finishCommandBuffer(commands);
+  }
+
+  // One of the order-independent layer's two draws, into a [format] target
+  // cleared to [clear] and blended with [blend]. Returns the target.
+  gpu.Texture _drawOrderIndependent(
+    RenderGraphContext context,
+    SceneEncoder encoder,
+    gpu.Texture depth,
+    String name,
+    gpu.PixelFormat format,
+    Vector4 clear,
+    MaterialBlendState blend, {
+    required bool last,
+  }) {
+    final width = _dimensions.width.toInt();
+    final height = _dimensions.height.toInt();
+    final layer = context.texturePool.acquire(
+      TransientTextureDescriptor.color(
+        width: width,
+        height: height,
+        format: format,
+        debugName: name,
+      ),
+    );
+    // The depth attachment carries the scene's sample count, so the color
+    // beside it must match and resolve down, as the scene targets do.
+    gpu.Texture? msaaLayer;
+    if (_enableMsaa) {
+      msaaLayer = context.texturePool.acquire(
+        TransientTextureDescriptor(
+          width: width,
+          height: height,
+          format: format,
+          sampleCount: 4,
+          storageMode: gpu.StorageMode.deviceTransient,
+          enableShaderReadUsage: false,
+          debugName: '${name}_msaa',
+        ),
+      );
+    }
+    final attachment = gpu.ColorAttachment(
+      texture: msaaLayer ?? layer,
+      clearValue: clear,
+    );
+    if (_enableMsaa) {
+      attachment.resolveTexture = layer;
+      attachment.storeAction = gpu.StoreAction.multisampleResolve;
+    }
+    final commands = context.beginCommandBuffer();
+    final pass = commands.createRenderPass(
+      gpu.RenderTarget.singleColor(
+        attachment,
+        depthStencilAttachment: gpu.DepthStencilAttachment(
+          texture: depth,
+          depthLoadAction: gpu.LoadAction.load,
+          depthStoreAction: gpu.StoreAction.store,
+          depthClearValue: depthRasterOf(_camera).clearDepth,
+        ),
+      ),
+    );
+    encoder.flushOrderIndependent(pass, blend, last: last);
+    context.finishCommandBuffer(commands);
+    return layer;
+  }
 
   // Draws the display-referred surfaces into their own display-encoded layer,
   // sharing the scene's depth attachment so opaque geometry occludes them.

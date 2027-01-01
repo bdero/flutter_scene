@@ -49,6 +49,9 @@ abstract final class ShaderChunk {
   /// The spatial upscaler.
   static const upscale = 'upscale';
 
+  /// The composite of order-independent surfaces.
+  static const transparency = 'transparency';
+
   /// Every effect chunk, the ones `Scene.preload` loads up front unless told
   /// not to.
   static const List<String> effects = [
@@ -66,6 +69,7 @@ abstract final class ShaderChunk {
     stylized,
     motionBlur,
     upscale,
+    transparency,
   ];
 }
 
@@ -103,6 +107,7 @@ const Map<String, String> _baseEffectEntries = {
   'DepthConflictOverlayFragment': ShaderChunk.debug,
   'MotionBlurFragment': ShaderChunk.motionBlur,
   'UpscaleFragment': ShaderChunk.upscale,
+  'OitCompositeFragment': ShaderChunk.transparency,
   'EffectPixelateFragment': ShaderChunk.stylized,
   'EffectHalftoneFragment': ShaderChunk.stylized,
   'EffectDotScreenFragment': ShaderChunk.stylized,

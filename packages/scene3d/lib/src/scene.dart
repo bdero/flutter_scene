@@ -5773,6 +5773,9 @@ base class Scene implements SceneGraph {
         sceneHasDisplayReferred(renderScene) ||
         (renderScene.canvas.hasWorldContent(sceneReferred: false) &&
             canvasShadersReady());
+    // Order-independent surfaces pay for two targets and a stored depth too.
+    final orderIndependentActive =
+        !captureLinearColor && sceneHasOrderIndependent(renderScene);
     final captureOpaqueColor =
         materialInputs.contains(RenderInput.opaqueSceneColor) ||
         materialInputs.contains(RenderInput.filteredSceneColor);
@@ -6690,6 +6693,7 @@ base class Scene implements SceneGraph {
         captureOpaqueColor: captureOpaqueColor,
         displayReferredLayer: displayReferredActive,
         displayReferredFormat: outputColor.format,
+        orderIndependentLayer: orderIndependentActive,
         // TAA resolves the scene color only, and the layer composites after
         // that, so it draws unjittered or it would shake by the jitter every
         // frame. Its depth test still runs against the jittered scene depth,
