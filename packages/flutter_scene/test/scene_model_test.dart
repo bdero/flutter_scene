@@ -208,6 +208,25 @@ void main() {
       );
     });
 
+    testWidgets('a part the model hides stays hidden', (tester) async {
+      final roots = <Node>[];
+      await tester.pumpWidget(
+        host([
+          SceneModel.from(
+            _FakeSource(
+              'hidden',
+              buildTemplate: () =>
+                  Node()..add(Node(name: 'spare')..visible = false),
+            ),
+            onLoaded: roots.add,
+          ),
+        ]),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(roots.single.getChildByName('spare')!.visible, isFalse);
+    });
+
     testWidgets('clones carry importer-attached components', (tester) async {
       final roots = <Node>[];
       await tester.pumpWidget(

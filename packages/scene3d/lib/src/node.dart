@@ -1768,6 +1768,9 @@ base class Node implements SceneGraph {
   /// Creates a copy of this node.
   ///
   /// If [recursive] is `true`, the copy will include all child nodes.
+  ///
+  /// The copy keeps the node's settings, so a copy of a hidden node is hidden
+  /// too. [highlightColor] and [debugView] are left unset.
   Node clone({bool recursive = true}) {
     // First, clone the node tree and collect any skins that need to be re-bound.
     List<Skin> clonedSkins = [];
@@ -1811,8 +1814,13 @@ base class Node implements SceneGraph {
     Node result = Node(name: name, localTransform: localTransform.clone());
     result.isJoint = isJoint;
     result.isImportRoot = isImportRoot;
-    // TODO(node-clone): copy the other per-node render settings (visible,
-    // layers, lightChannelMask, renderOrder, shadowStatic) too.
+    result.visible = visible;
+    result.layers = layers;
+    result.lightChannelMask = lightChannelMask;
+    result.renderOrder = renderOrder;
+    result.frustumCulled = frustumCulled;
+    result.raycastable = raycastable;
+    result.shadowStatic = shadowStatic;
     result.shadowCastingMode = shadowCastingMode;
     result.receivesShadows = receivesShadows;
     result._localTransformTrs = _localTransformTrs?.clone();
