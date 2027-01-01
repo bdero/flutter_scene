@@ -1,3 +1,7 @@
+## 0.1.1
+
+- Add an example.
+
 ## 0.1.0
 
 - `stl.dart` writes binary and ASCII STL with `writeStlBinary` and `writeStlAscii`, and a whole scene as one solid with `writeSceneStl`.
