@@ -199,6 +199,10 @@ class UnlitMaterial extends Material {
   @override
   bool get usesModelScale => false;
 
+  // A subclass may read the draw's transform, so only the class itself.
+  @override
+  bool get bakesIntoStaticBatch => runtimeType == UnlitMaterial;
+
   @override
   void bind(
     gpu.RenderPass pass,

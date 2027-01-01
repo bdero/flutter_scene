@@ -4055,6 +4055,11 @@ base class Scene implements SceneGraph {
       if (!_inWarmUp) renderStats.activeFrame?.drewScene = true;
     }
 
+    // Meshes that have held still join a batch here, and a debug view takes
+    // the batches apart so it shows each mesh as itself.
+    renderScene.staticBatches.update(
+      paused: debug.isActive || Node.debugViewOverrideCount > 0,
+    );
     // Rebuild the spatial culling structure once if the pre-pass changed the
     // scene, before the views' render passes query it.
     renderScene.rebuildIfDirty();
@@ -4817,7 +4822,7 @@ base class Scene implements SceneGraph {
   /// solids with negative signed volume. Double-sided and front-culled
   /// materials are skipped.
   List<winding_audit.WindingIssue> findInvertedMeshes() =>
-      winding_audit.findInvertedMeshes(renderScene.items);
+      winding_audit.findInvertedMeshes(renderScene.sourceItems);
 
   coplanar.CoplanarOverlapScan _coplanarOverlapScan({Camera? camera}) {
     final view = camera ?? _probeCamera;
@@ -4837,7 +4842,7 @@ base class Scene implements SceneGraph {
           kDepthLayerSteps * raster.worldStepAt(distance, near);
     }
     return coplanar.CoplanarOverlapScan(
-      renderScene.items,
+      renderScene.sourceItems,
       eye: view?.position,
       separationAt: separationAt,
     );

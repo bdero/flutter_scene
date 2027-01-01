@@ -242,28 +242,35 @@ class DepthPrepass extends RenderGraphPass {
     final cameraMoved =
         previousCameraPosition != null &&
         previousCameraPosition != _camera.position;
-    _renderScene.cull(frustum, (item) {
-      if (!item.drawsColor) return;
-      if ((item.layers & _layerMask) == 0) return;
-      if (!item.material.depthPrepassParticipates) return;
-      final excluded = _excludeNodes;
-      if (excluded != null && isNodeExcluded(item.sourceNode, excluded)) return;
-      if (!item.cullVisibleInstances(frustum, _cullingPlanes)) return;
-      if (allowMrt && _supportsMrtDepthVelocity(item)) {
-        mrtItems.add(item);
-        if (item.isMoving) mrtHasMoving = true;
-      } else {
-        regularItems.add(item);
-        if (_writeVelocity &&
-            itemNeedsVelocity(
-              item,
-              frameSerial: _frameSerial,
-              cameraMoved: cameraMoved,
-            )) {
-          fallbackMovingItems.add(item);
+    _renderScene.cull(
+      frustum,
+      (item) {
+        if (!item.drawsColor) return;
+        if ((item.layers & _layerMask) == 0) return;
+        if (!item.material.depthPrepassParticipates) return;
+        final excluded = _excludeNodes;
+        if (excluded != null && isNodeExcluded(item.sourceNode, excluded)) {
+          return;
         }
-      }
-    }, additionalPlanes: _cullingPlanes);
+        if (!item.cullVisibleInstances(frustum, _cullingPlanes)) return;
+        if (allowMrt && _supportsMrtDepthVelocity(item)) {
+          mrtItems.add(item);
+          if (item.isMoving) mrtHasMoving = true;
+        } else {
+          regularItems.add(item);
+          if (_writeVelocity &&
+              itemNeedsVelocity(
+                item,
+                frameSerial: _frameSerial,
+                cameraMoved: cameraMoved,
+              )) {
+            fallbackMovingItems.add(item);
+          }
+        }
+      },
+      additionalPlanes: _cullingPlanes,
+      sourceItems: _excludeNodes != null,
+    );
 
     final anyMoving =
         mrtHasMoving || fallbackMovingItems.isNotEmpty || canvasMoves;

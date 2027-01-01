@@ -1559,6 +1559,13 @@ abstract class Geometry {
   @internal
   bool get isDoubleSided => false;
 
+  /// Whether a copy of this geometry placed in world space draws the same as
+  /// the geometry under its node's transform, so still meshes of it can be
+  /// merged into a static batch. True for plain triangle meshes that keep
+  /// readable data and never change.
+  @internal
+  bool get bakesIntoStaticBatch => false;
+
   /// Whether this geometry casts shadows from both faces whatever its
   /// material culls, as a card with no inside does (glyph quads), so its
   /// shadow does not depend on which side the light is on.

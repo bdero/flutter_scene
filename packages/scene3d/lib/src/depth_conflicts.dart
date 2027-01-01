@@ -201,7 +201,7 @@ class DepthConflictIds {
       }
       items.add(item);
       _ids[item] = items.length;
-    });
+    }, sourceItems: true);
   }
 
   final RenderScene renderScene;

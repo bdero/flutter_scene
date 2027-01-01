@@ -335,12 +335,289 @@ class LitShadowField extends Scenario {
   }
 }
 
+/// A still field of many different small meshes in a few materials, the
+/// shape of an architectural or mechanical scene: nothing repeats enough to
+/// instance, so each mesh is its own draw unless the engine batches them.
+class MixedStaticField extends Scenario {
+  MixedStaticField(
+    super.resources, {
+    this.leafCount = 10240,
+    this.geometryCount = 96,
+    this.materialCount = 8,
+  });
+
+  final int leafCount;
+  final int geometryCount;
+  final int materialCount;
+
+  @override
+  String get name => 'mixed_static_${leafCount ~/ 1024}k';
+
+  @override
+  int get itemCount => leafCount;
+
+  @override
+  void build() {
+    final geometries = <Geometry>[
+      for (var i = 0; i < geometryCount; i++)
+        switch (i % 4) {
+          0 => CuboidGeometry(
+            Vector3(
+              0.6 + (i % 7) * 0.2,
+              0.5 + (i % 5) * 0.3,
+              0.7 + (i % 3) * 0.4,
+            ),
+          ),
+          1 => CylinderGeometry(
+            bottomRadius: 0.4 + (i % 5) * 0.1,
+            topRadius: 0.3 + (i % 3) * 0.15,
+            height: 0.8 + (i % 6) * 0.2,
+            radialSegments: 8 + (i % 3) * 4,
+          ),
+          2 => SphereGeometry(
+            radius: 0.4 + (i % 4) * 0.15,
+            segments: 8 + (i % 3) * 2,
+            rings: 5 + (i % 3),
+          ),
+          _ => TorusGeometry(
+            radius: 0.5 + (i % 4) * 0.1,
+            tubeRadius: 0.15 + (i % 3) * 0.05,
+            radialSegments: 10 + (i % 3) * 2,
+            tubularSegments: 6,
+          ),
+        },
+    ];
+    final materials = <Material>[
+      for (var i = 0; i < materialCount; i++)
+        UnlitMaterial()
+          ..baseColorFactor = Vector4(
+            0.3 + 0.6 * ((i * 37) % 10) / 10,
+            0.3 + 0.6 * ((i * 53) % 10) / 10,
+            0.3 + 0.6 * ((i * 71) % 10) / 10,
+            1.0,
+          ),
+    ];
+    final side = math.sqrt(leafCount).ceil();
+    const spread = 320.0;
+    final spacing = spread / side;
+    const groupSize = 256;
+    Node? group;
+    for (var i = 0; i < leafCount; i++) {
+      if (i % groupSize == 0) {
+        group = Node(name: 'group${i ~/ groupSize}');
+        mount.add(group);
+      }
+      final x = (i % side - side / 2) * spacing;
+      final z = (i ~/ side - side / 2) * spacing;
+      final y = math.sin(i * 0.37) * 8;
+      // A stride coprime to both counts, so every pairing turns up.
+      final transform = Matrix4.translation(Vector3(x, y, z))
+        ..rotateY(i * 0.61);
+      group!.add(
+        Node(
+          name: 'leaf$i',
+          localTransform: transform,
+          mesh: Mesh(
+            geometries[(i * 7) % geometryCount],
+            materials[(i * 5) % materialCount],
+          ),
+        ),
+      );
+    }
+  }
+}
+
+/// A building of closed rooms, each full of small props, seen from inside one
+/// room. Every other room is inside the view frustum and behind a wall, so
+/// frustum culling keeps what occlusion culling would drop.
+///
+/// With [hideOccluded] the props of every room but the camera's are hidden,
+/// which is what perfect occlusion culling at no cost would draw.
+class InteriorField extends Scenario {
+  InteriorField(
+    super.resources, {
+    this.roomsPerSide = 8,
+    this.propsPerRoom = 160,
+    this.movers = false,
+  });
+
+  final int roomsPerSide;
+  final int propsPerRoom;
+
+  /// Whether every prop spins, so none of them can be batched.
+  final bool movers;
+
+  /// Hides what the walls hide. Set before [build].
+  bool hideOccluded = false;
+
+  static const double _roomSize = 24;
+  static const double _wallHeight = 12;
+
+  final List<Node> _props = [];
+
+  @override
+  String get name =>
+      'interior_${movers ? 'movers_' : ''}'
+      '${roomsPerSide * roomsPerSide * propsPerRoom ~/ 1024}k';
+
+  @override
+  int get itemCount => roomsPerSide * roomsPerSide * propsPerRoom;
+
+  // The camera stands in a room at the near edge and looks down the building.
+  int get _cameraColumn => roomsPerSide ~/ 2;
+
+  @override
+  Camera get camera => _camera;
+  late final Camera _camera = PerspectiveCamera(
+    position: Vector3(
+      (_cameraColumn - roomsPerSide / 2 + 0.5) * _roomSize,
+      _wallHeight * 0.55,
+      (-roomsPerSide / 2 + 0.2) * _roomSize,
+    ),
+    target: Vector3(
+      (_cameraColumn - roomsPerSide / 2 + 0.5) * _roomSize,
+      _wallHeight * 0.3,
+      0,
+    ),
+    fovFar: 400,
+  );
+
+  @override
+  void build() {
+    final half = roomsPerSide * _roomSize / 2;
+    final wall = PhysicallyBasedMaterial()
+      ..baseColorFactor = Vector4(0.75, 0.74, 0.7, 1.0)
+      ..metallicFactor = 0.0
+      ..roughnessFactor = 0.8
+      ..vertexColorWeight = 0.0;
+    mount.add(
+      Node()..addComponent(
+        DirectionalLightComponent.aimed(
+          DirectionalLight(intensity: 3.0),
+          Vector3(-0.3, -1.0, 0.4),
+        ),
+      ),
+    );
+    mount.add(
+      Node(
+        name: 'floor',
+        mesh: Mesh(PlaneGeometry(width: half * 2, depth: half * 2), wall),
+      ),
+    );
+    final alongX = CuboidGeometry(Vector3(half * 2, _wallHeight, 0.5));
+    final alongZ = CuboidGeometry(Vector3(0.5, _wallHeight, half * 2));
+    for (var i = 0; i <= roomsPerSide; i++) {
+      final offset = -half + i * _roomSize;
+      mount.add(
+        Node(
+          name: 'wallX$i',
+          localTransform: Matrix4.translation(
+            Vector3(0, _wallHeight / 2, offset),
+          ),
+          mesh: Mesh(alongX, wall),
+        ),
+      );
+      mount.add(
+        Node(
+          name: 'wallZ$i',
+          localTransform: Matrix4.translation(
+            Vector3(offset, _wallHeight / 2, 0),
+          ),
+          mesh: Mesh(alongZ, wall),
+        ),
+      );
+    }
+
+    final geometries = <Geometry>[
+      for (var i = 0; i < 24; i++)
+        switch (i % 3) {
+          0 => CuboidGeometry(
+            Vector3(
+              0.6 + (i % 5) * 0.2,
+              0.6 + (i % 4) * 0.3,
+              0.6 + (i % 3) * 0.3,
+            ),
+          ),
+          1 => CylinderGeometry(
+            bottomRadius: 0.4 + (i % 4) * 0.1,
+            topRadius: 0.3 + (i % 3) * 0.1,
+            height: 0.8 + (i % 5) * 0.2,
+            radialSegments: 10,
+          ),
+          _ => SphereGeometry(
+            radius: 0.4 + (i % 4) * 0.12,
+            segments: 10,
+            rings: 6,
+          ),
+        },
+    ];
+    final materials = <Material>[
+      for (var i = 0; i < 6; i++)
+        PhysicallyBasedMaterial()
+          ..baseColorFactor = Vector4(
+            0.3 + 0.6 * ((i * 37) % 10) / 10,
+            0.3 + 0.6 * ((i * 53) % 10) / 10,
+            0.3 + 0.6 * ((i * 71) % 10) / 10,
+            1.0,
+          )
+          ..metallicFactor = 0.0
+          ..roughnessFactor = 0.6
+          ..vertexColorWeight = 0.0,
+    ];
+    final perRow = math.sqrt(propsPerRoom).ceil();
+    final spacing = (_roomSize - 4) / perRow;
+    var serial = 0;
+    for (var rz = 0; rz < roomsPerSide; rz++) {
+      for (var rx = 0; rx < roomsPerSide; rx++) {
+        final room = Node(name: 'room${rx}_$rz');
+        // Only the camera's own room is in sight.
+        if (hideOccluded && !(rz == 0 && rx == _cameraColumn)) {
+          room.visible = false;
+        }
+        mount.add(room);
+        final cornerX = -half + rx * _roomSize + 2;
+        final cornerZ = -half + rz * _roomSize + 2;
+        for (var i = 0; i < propsPerRoom; i++, serial++) {
+          final prop = Node(
+            name: 'prop$serial',
+            localTransform: Matrix4.translation(
+              Vector3(
+                cornerX + (i % perRow + 0.5) * spacing,
+                0.8 + (serial % 5) * 1.4,
+                cornerZ + (i ~/ perRow + 0.5) * spacing,
+              ),
+            )..rotateY(serial * 0.61),
+            mesh: Mesh(
+              geometries[(serial * 7) % geometries.length],
+              materials[(serial * 5) % materials.length],
+            ),
+          );
+          room.add(prop);
+          _props.add(prop);
+        }
+      }
+    }
+  }
+
+  @override
+  void perFrame(int frame) {
+    if (!movers) return;
+    final angle = frame * 0.02;
+    for (final prop in _props) {
+      spinNode(prop, angle);
+    }
+  }
+}
+
 /// The scenarios the with-and-without-Flutter comparison runs, by name.
 const List<String> comparisonScenarios = [
   'static_10k',
   'movers_100pct_10k',
   'instanced_50k',
   'lit_shadow_4k',
+  'mixed_static_10k',
+  'interior_10k',
+  'interior_movers_10k',
 ];
 
 /// Builds the scenario called [name], one of [comparisonScenarios].
@@ -349,5 +626,8 @@ Scenario scenarioNamed(String name, BenchResources resources) => switch (name) {
   'movers_100pct_10k' => MoversField(resources, moverFraction: 1.0),
   'instanced_50k' => InstancedField(resources),
   'lit_shadow_4k' => LitShadowField(resources),
+  'mixed_static_10k' => MixedStaticField(resources),
+  'interior_10k' => InteriorField(resources),
+  'interior_movers_10k' => InteriorField(resources, movers: true),
   _ => throw ArgumentError.value(name, 'name', 'Unknown scenario'),
 };

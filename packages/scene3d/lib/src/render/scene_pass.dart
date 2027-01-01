@@ -597,7 +597,8 @@ class ScenePass extends RenderGraphPass {
 
     final cullWatch = profileRendering ? (Stopwatch()..start()) : null;
     if (_includeOffscreen) {
-      for (final item in _renderScene.items) {
+      for (final item
+          in excluded == null ? _renderScene.items : _renderScene.sourceItems) {
         submitItem(item);
       }
     } else {
@@ -605,6 +606,8 @@ class ScenePass extends RenderGraphPass {
         encoder.frustum,
         excluded == null ? encoder.submit : submitItem,
         additionalPlanes: _cullingPlanes,
+        // Leaving a node out means drawing its batch mates without it.
+        sourceItems: excluded != null,
       );
       // A rejected subtree never reaches `encoder.submit`, so nothing else
       // counts the items in it.

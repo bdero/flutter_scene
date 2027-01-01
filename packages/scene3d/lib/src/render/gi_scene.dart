@@ -66,7 +66,9 @@ class GiScene {
     atlas.reset();
     final statics = <(RenderItem, _BlasEntry)>[];
     final skinned = <(RenderItem, _BlasEntry)>[];
-    for (final item in scene.items) {
+    // A batch's own geometry keeps no readable copy, so its meshes are read
+    // one by one.
+    for (final item in scene.sourceItems) {
       final geometry = item.geometry;
       if (!item.visible ||
           !item.primitiveVisible ||

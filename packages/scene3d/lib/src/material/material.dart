@@ -598,6 +598,12 @@ abstract class Material {
   /// stray fill.
   bool capsSections = true;
 
+  /// Whether still meshes of this material can be merged into a static
+  /// batch: it shades a mesh the same wherever the mesh's vertices are
+  /// placed, and reads nothing from the draw's own transform.
+  @internal
+  bool get bakesIntoStaticBatch => false;
+
   /// Whether this material's fragment writes a depth of its own, which the
   /// engine's coverage pre-draw cannot match.
   @internal

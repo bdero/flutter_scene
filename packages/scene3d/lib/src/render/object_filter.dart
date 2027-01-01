@@ -137,14 +137,16 @@ void renderObjectMask({
     primaryView,
     elementIds,
   );
+  // A filter that asks about nodes needs each node's own item.
+  final byNode = filter._predicate != null;
   if (reverseOrder) {
     final visible = <RenderItem>[];
-    renderScene.cull(encoder.frustum, visible.add);
+    renderScene.cull(encoder.frustum, visible.add, sourceItems: byNode);
     for (final item in visible.reversed) {
       encoder.submit(item);
     }
   } else {
-    renderScene.cull(encoder.frustum, encoder.submit);
+    renderScene.cull(encoder.frustum, encoder.submit, sourceItems: byNode);
   }
   rendererSubmissions.submit(commandBuffer);
 }
