@@ -49,6 +49,7 @@ add_subdirectory(${D}/spirv-cross spirv-cross EXCLUDE_FROM_ALL)
 add_executable(scenec scenec.cc)
 target_compile_definitions(scenec PRIVATE SCENEC_REVISIONS="${SCENEC_REVISIONS}")
 target_include_directories(scenec PRIVATE ${D}/spirv-cross)
-target_link_libraries(scenec PRIVATE shaderc spirv-cross-glsl spirv-cross-core)
+target_link_libraries(scenec PRIVATE
+  shaderc spirv-cross-msl spirv-cross-hlsl spirv-cross-glsl spirv-cross-core)
 find_package(Threads REQUIRED)
 target_link_libraries(scenec PRIVATE Threads::Threads)
