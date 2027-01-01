@@ -5,6 +5,7 @@ library;
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' show Size;
 
 import 'package:flutter_scene/audio.dart';
 import 'package:flutter_scene/scene.dart';
@@ -13,6 +14,8 @@ import 'package:vector_math/vector_math.dart';
 
 // ignore: avoid_relative_lib_imports
 import '../../templates/runner/lib/game.dart';
+// ignore: avoid_relative_lib_imports
+import '../../templates/runner/lib/ragdoll.dart';
 // ignore: avoid_relative_lib_imports
 import '../../templates/runner/lib/sound.dart';
 // ignore: avoid_relative_lib_imports
@@ -125,6 +128,10 @@ class _World implements World {
   @override
   bool paused = false, slowed = false;
   @override
+  double hinge = 1;
+  @override
+  Size viewSize = const Size(1280, 800);
+  @override
   final Node tumbleweed = Node();
   @override
   final PerspectiveCamera camera = PerspectiveCamera();
@@ -150,6 +157,8 @@ void main() {
     world.tumbleweed.getComponent<ClipAudioSource>()!.mount();
   });
 
+  _Voice loop(String name) =>
+      engine.voices.firstWhere((voice) => voice.clip.name.contains(name));
   List<String> played() => [
     for (final voice in engine.voices)
       voice.clip.name.split('/').last.split('.').first,
@@ -248,14 +257,150 @@ void main() {
   });
 
   test('the insects sing by night alone', () {
-    final insects = engine.voices.single;
-    expect(insects.clip.name, contains('dusk_insects'));
+    final insects = loop('dusk_insects');
     expect(insects.looping, isTrue);
     for (final (at, level) in [(0.0, 0.0), (1400.0, 0.8), (0.0, 0.0)]) {
       world.hour = Hour.of(at);
       sound.update(0.1);
       expect(insects.volume, closeTo(level, 1e-9));
     }
+  });
+
+  test('the wind never stops and lifts a little with speed', () {
+    final wind = loop('wind_bed');
+    expect(wind.looping, isTrue);
+    expect(wind.volume, 0);
+    sound.update(0.1);
+    final calm = wind.volume;
+    expect(calm, inInclusiveRange(0.4, 0.6));
+    run.speed = SundownRun.topSpeed;
+    sound.update(0.1);
+    expect(wind.volume, greaterThan(calm));
+    expect(wind.volume, lessThan(0.8));
+  });
+
+  test('gusts come and go and are never there for long', () {
+    final gusts = loop('wind_gusts');
+    var rises = 0, longest = 0.0, blowing = 0.0;
+    for (var t = 0.0; t < 1800; t += 0.1) {
+      final before = gusts.volume;
+      sound.update(0.1);
+      if (before == 0 && gusts.volume > 0) rises++;
+      blowing = gusts.volume > 0 ? blowing + 0.1 : 0;
+      longest = math.max(longest, blowing);
+      expect(gusts.volume, lessThanOrEqualTo(0.7));
+    }
+    expect(rises, inInclusiveRange(38, 90));
+    expect(longest, lessThan(14.5));
+  });
+
+  test('the scarf flaps in a run alone, louder with speed', () {
+    final scarf = loop('scarf_loop');
+    sound.update(0.1);
+    expect(scarf.volume, 0);
+    run.start(seed: 1);
+    sound.update(0.1);
+    final slow = scarf.volume;
+    expect(slow, greaterThan(0));
+    run.speed = SundownRun.topSpeed;
+    sound.update(0.1);
+    expect(scarf.volume, greaterThan(slow));
+    world.paused = true;
+    sound.update(0.1);
+    expect(scarf.volume, 0);
+    world.paused = false;
+    sound.update(0.1);
+    expect(scarf.volume, greaterThan(slow));
+    run.phase = Phase.over;
+    sound.update(0.1);
+    expect(scarf.volume, 0);
+  });
+
+  test('each landing of the body is heard once, up to a few', () {
+    final body = run.body = Ragdoll(const Stride(0).joints(), [
+      for (var i = 0; i < Ragdoll.count; i++) Vector3.zero(),
+    ]);
+    engine.voices.clear();
+    void land(double speed) {
+      body.thuds.add((at: Vector3(2, 0, 0), speed: speed));
+      sound
+        ..update(0.1)
+        ..update(0.1);
+    }
+
+    land(9);
+    land(2.5);
+    expect(played(), everyElement(startsWith('body_fall')));
+    expect(engine.voices, hasLength(2));
+    expect(engine.voices[0].volume, greaterThan(2 * engine.voices[1].volume));
+    for (var i = 0; i < 4; i++) {
+      land(3);
+    }
+    expect(engine.voices, hasLength(3));
+
+    run.body = null;
+    sound.update(0.1);
+    run.body = body;
+    sound.update(0.1);
+    expect(engine.voices, hasLength(6));
+  });
+
+  test('the sign creaks once each time it swings out', () {
+    engine.voices.clear();
+    pass(1);
+    for (var i = 1; i <= 2; i++) {
+      for (final hinge in [0.0, 0.0, 0.1, 0.6, 1.0, 1.0]) {
+        world.hinge = hinge;
+        sound.update(0.1);
+      }
+      expect(played(), hasLength(i));
+      expect(played(), everyElement(startsWith('hinge')));
+    }
+    expect(engine.voices.first.pan, lessThan(0));
+  });
+
+  test(
+    'a sign that started without the sounds creaks if it just did',
+    () async {
+      for (final (hinge, creaks) in [(0.1, 1), (0.6, 0)]) {
+        final late = _Engine();
+        final sound = Sound(_World(run)..hinge = hinge, late);
+        await sound.load(Node());
+        sound
+          ..update(0.1)
+          ..update(0.1);
+        expect(
+          late.voices.where((voice) => voice.clip.name.contains('hinge')),
+          hasLength(creaks),
+        );
+      }
+    },
+  );
+
+  test('one bell rings at a time, and a new best goes first', () {
+    engine.voices.clear();
+    sound.notice(Moment.milestone);
+    sound.notice(Moment.best);
+    expect(played(), ['milestone_bell', 'best_bell']);
+    expect(engine.voices.first.isPlaying, isFalse);
+    sound.notice(Moment.milestone);
+    expect(engine.voices, hasLength(2));
+    engine.voices.last.stop();
+    sound.notice(Moment.milestone);
+    expect(played().last, 'milestone_bell');
+    expect(engine.voices.every((voice) => voice.volume < 0.2), isTrue);
+  });
+
+  test('a hawk cries now and then by day and falls silent at dusk', () {
+    engine.voices.clear();
+    pass(3600);
+    final cries = played();
+    expect(cries, everyElement(startsWith('hawk')));
+    expect(cries.length, inInclusiveRange(22, 52));
+    for (var i = 1; i < cries.length; i++) {
+      expect(cries[i], isNot(cries[i - 1]));
+    }
+    expect(engine.voices.first.bus!.name, 'far');
   });
 
   test('a coyote calls now and then after dark, never the same twice', () {

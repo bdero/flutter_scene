@@ -72,8 +72,9 @@ class _GameViewState extends State<GameView> with WidgetsBindingObserver {
       if (!mounted) return;
       _ready = true;
       _applySettings();
-      sound.load(world.scene.root);
     });
+    // The sounds load meanwhile, so that the opening has its own.
+    sound.load(world.scene.root);
   }
 
   @override
@@ -81,10 +82,8 @@ class _GameViewState extends State<GameView> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     settings.removeListener(_applySettings);
     settings.dispose();
-    if (_ready) {
-      sound.dispose();
-      world.dispose();
-    }
+    sound.dispose();
+    if (_ready) world.dispose();
     _warmth.dispose();
     super.dispose();
   }
