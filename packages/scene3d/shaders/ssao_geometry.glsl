@@ -23,10 +23,10 @@ highp vec2 DepthTextureUv(highp vec2 uv) {
 // Fetches the full texel (depth in .r, optional octahedral normal in .gb) at
 // [uv] from level [level] of the depth chain.
 vec4 DepthTexelAtLevel(vec2 uv, int level) {
-  if (level <= 0) return texture(linear_depth, uv);
-  if (level == 1) return texture(depth_mip1, uv);
-  if (level == 2) return texture(depth_mip2, uv);
-  return texture(depth_mip3, uv);
+  if (level <= 0) return textureLod(linear_depth, uv, 0.0);
+  if (level == 1) return textureLod(depth_mip1, uv, 0.0);
+  if (level == 2) return textureLod(depth_mip2, uv, 0.0);
+  return textureLod(depth_mip3, uv, 0.0);
 }
 
 // Fetches the view-space depth at [uv] from level [level] of the depth chain.

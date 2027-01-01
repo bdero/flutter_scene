@@ -339,7 +339,7 @@ void main() {
                   : -cross(normalize(sample0 - last_sample0), axis);
               float emitter0 = max(dot(emitter_n0, -dir0), 0.0);
               vec3 rad0 =
-                  texture(scene_radiance, HistoryUv(sample0, screen_uv0)).rgb;
+                  textureLod(scene_radiance, HistoryUv(sample0, screen_uv0), 0.0).rgb;
               rad0 *= 8.0 / max(8.0, dot(rad0, vec3(0.299, 0.587, 0.114)));
               gi_sum += rad0 * (float(CountBits(fresh0)) / float(kSectorCount)) *
                         receiver0 * emitter0;
@@ -358,7 +358,7 @@ void main() {
                   : cross(normalize(sample1 - last_sample1), axis);
               float emitter1 = max(dot(emitter_n1, -dir1), 0.0);
               vec3 rad1 =
-                  texture(scene_radiance, HistoryUv(sample1, screen_uv1)).rgb;
+                  textureLod(scene_radiance, HistoryUv(sample1, screen_uv1), 0.0).rgb;
               rad1 *= 8.0 / max(8.0, dot(rad1, vec3(0.299, 0.587, 0.114)));
               gi_sum += rad1 * (float(CountBits(fresh1)) / float(kSectorCount)) *
                         receiver1 * emitter1;
