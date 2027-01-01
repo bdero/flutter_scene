@@ -1402,6 +1402,9 @@ class FmatMaterial extends Material implements HotReloadableFmat {
   bool isOpaque() => _blending == FmatBlending.opaque;
 
   @override
+  bool get overridesDepth => _writesDepthOverride;
+
+  @override
   @internal
   bool get depthAlphaMasked => _depthMasked;
 

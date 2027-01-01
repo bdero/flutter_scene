@@ -653,6 +653,11 @@ String emitFragmentGlsl(
   if (material.alphaHash) {
     sb.writeln('#include <alpha_hash.glsl>');
   }
+  // A depth surface is cut at the user clip planes, like the engine's masked
+  // depth fragments.
+  if (depthSurface != null) {
+    sb.writeln('#include <clip_planes.glsl>');
+  }
   if (surfaceOnly) {
     // FragInfo and the scene-input accessors Surface() may read, without the
     // lighting samplers, RadianceLayoutInfo, or FogInfo.
@@ -1009,6 +1014,9 @@ void _writeDepthSurfaceMain(
     sb.writeln('    discard;');
     sb.writeln('  }');
   }
+  sb.writeln('  if (ClipDistance(v_position) < 0.0) {');
+  sb.writeln('    discard;');
+  sb.writeln('  }');
   switch (kind) {
     case DepthSurfaceKind.linearDepth:
       sb.writeln(

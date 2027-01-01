@@ -14,6 +14,7 @@ library;
 import 'dart:typed_data';
 
 import 'package:scene_core/src/base/foundation.dart';
+import 'package:scene3d/src/clipping.dart';
 import 'package:scene3d/src/components/instanced_mesh_component.dart';
 import 'package:scene3d/src/components/mesh_component.dart';
 import 'package:scene3d/src/geometry/geometry.dart'
@@ -23,7 +24,9 @@ import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/importer/constants.dart';
 import 'package:scene3d/src/instanced_mesh.dart';
 import 'package:scene3d/src/mesh.dart';
+import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/node.dart';
+import 'package:scene3d/src/render/clip_state.dart';
 import 'package:vector_math/vector_math.dart';
 
 /// A render-geometry intersection from [raycastNode] (or `Scene.raycast`).
@@ -89,6 +92,10 @@ class SceneRaycastHit {
 ///
 /// A dense mesh is searched through a triangle tree, built on its first cast
 /// and kept until its vertex data changes.
+///
+/// A surface is missed where [clipPlanes] or [sectionBox] cut it away, as
+/// the planes of the same names on a scene do (`Scene.raycast` passes its
+/// own), and where its material's own planes do.
 /// {@category Picking and input}
 SceneRaycastHit? raycastNode(
   Node root,
@@ -97,9 +104,17 @@ SceneRaycastHit? raycastNode(
   int layerMask = 0xFFFFFFFF,
   bool Function(Node node)? where,
   bool includeInvisible = false,
+  List<Plane> clipPlanes = const [],
+  SectionBox? sectionBox,
 }) {
-  final query = _Query(ray, maxDistance, layerMask, where, includeInvisible)
-    ..nearestOnly = true;
+  final query = _Query(
+    ray,
+    maxDistance,
+    layerMask,
+    where,
+    includeInvisible,
+    FrameClip.resolve(clipPlanes, sectionBox),
+  )..nearestOnly = true;
   _walk(root, query, true);
   return query.nearest;
 }
@@ -117,8 +132,17 @@ List<SceneRaycastHit> raycastNodeAll(
   int layerMask = 0xFFFFFFFF,
   bool Function(Node node)? where,
   bool includeInvisible = false,
+  List<Plane> clipPlanes = const [],
+  SectionBox? sectionBox,
 }) {
-  final query = _Query(ray, maxDistance, layerMask, where, includeInvisible);
+  final query = _Query(
+    ray,
+    maxDistance,
+    layerMask,
+    where,
+    includeInvisible,
+    FrameClip.resolve(clipPlanes, sectionBox),
+  );
   _walk(root, query, true);
   final hits = query.hits;
   hits.sort((a, b) => a.distance.compareTo(b.distance));
@@ -161,7 +185,11 @@ final class _Query {
     this.layerMask,
     this.where,
     this.includeInvisible,
+    this.clip,
   );
+
+  /// The planes that cut surfaces out of the cast.
+  final FrameClip clip;
 
   final Ray ray;
   final double maxDistance;
@@ -273,6 +301,7 @@ void _testNodeMesh(Node node, List<MeshPrimitive> primitives, _Query query) {
 
     _testTriangles(
       query: query,
+      material: primitive.material,
       bvh: _bvhFor(geometry, stride),
       node: node,
       primitiveIndex: p,
@@ -354,6 +383,7 @@ void _testInstancedMesh(Node node, InstancedMesh instancedMesh, _Query query) {
       final localRay = Ray.originDirection(localOrigin, localTip - localOrigin);
       _testTriangles(
         query: query,
+        material: instancedMesh.material,
         bvh: bvh,
         node: node,
         primitiveIndex: 0,
@@ -407,10 +437,12 @@ void intersectPackedTriangles({
   required void Function(PackedTriangleHit) emit,
   TriangleBvh? bvh,
   bool nearestOnly = false,
+  bool Function(double t)? accept,
 }) {
   _intersectTriangles(
     bvh: bvh,
     nearestOnly: nearestOnly,
+    accept: accept,
     getPosition: (v) => Vector3(
       vertices.getFloat32(v * stride + _positionOffset, Endian.little),
       vertices.getFloat32(v * stride + _positionOffset + 4, Endian.little),
@@ -446,10 +478,12 @@ void intersectSoATriangles({
   required void Function(PackedTriangleHit) emit,
   TriangleBvh? bvh,
   bool nearestOnly = false,
+  bool Function(double t)? accept,
 }) {
   _intersectTriangles(
     bvh: bvh,
     nearestOnly: nearestOnly,
+    accept: accept,
     getPosition: (v) =>
         Vector3(positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]),
     getTexCoord: texCoords == null
@@ -474,6 +508,9 @@ void intersectSoATriangles({
 /// hits are the same. With [nearestOnly] as well it emits just the nearest
 /// hit, the lowest triangle among equals, which is the first of the nearest
 /// that the full pass would emit.
+///
+/// [accept] turns down a hit by its ray parameter, as if the triangle were
+/// not there.
 void _intersectTriangles({
   required Vector3 Function(int) getPosition,
   Vector2 Function(int)? getTexCoord,
@@ -486,6 +523,7 @@ void _intersectTriangles({
   required void Function(PackedTriangleHit) emit,
   TriangleBvh? bvh,
   bool nearestOnly = false,
+  bool Function(double t)? accept,
 }) {
   final count = indices != null ? indexCount : vertexCount;
   int vertexIndex(int i) {
@@ -521,6 +559,7 @@ void _intersectTriangles({
     if (v < 0.0 || u + v > 1.0) return null;
     final rayT = edge2.dot(qvec) * invDet;
     if (rayT <= 0.0 || rayT > limit) return null;
+    if (accept != null && !accept(rayT)) return null;
 
     final w = 1.0 - u - v;
     // The engine's fixed vertex layouts always carry tex_coords; uv is zero
@@ -653,6 +692,7 @@ final class _Accelerator {
 
 void _testTriangles({
   required _Query query,
+  required Material material,
   required TriangleBvh? bvh,
   required Node node,
   required int primitiveIndex,
@@ -672,6 +712,12 @@ void _testTriangles({
   required double maxDistance,
 }) {
   final nearestOnly = query.nearestOnly;
+  // A hit on a part the clip planes cut away is no hit, and must not stand
+  // in for the nearest.
+  final clip = query.clip;
+  final accept = clip.clips(material)
+      ? (double t) => !clip.cuts(material, worldOrigin + worldDirection * t)
+      : null;
   void onHit(PackedTriangleHit hit) {
     // hit.t is in world units because the local direction is the
     // transformed (unnormalized) world unit direction.
@@ -706,6 +752,7 @@ void _testTriangles({
       emit: onHit,
       bvh: bvh,
       nearestOnly: nearestOnly,
+      accept: accept,
     );
   } else {
     intersectPackedTriangles(
@@ -720,6 +767,7 @@ void _testTriangles({
       emit: onHit,
       bvh: bvh,
       nearestOnly: nearestOnly,
+      accept: accept,
     );
   }
 }

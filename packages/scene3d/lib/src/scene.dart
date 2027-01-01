@@ -95,7 +95,9 @@ import 'material/shader_interface.dart'
 import 'memory_pressure.dart';
 import 'mesh.dart';
 import 'node.dart';
+import 'clipping.dart';
 import 'raycast.dart';
+import 'render/clip_state.dart';
 import 'scene_tick_listener.dart';
 import 'physics/physics_world.dart';
 import 'environment_settings.dart';
@@ -977,6 +979,8 @@ base class Scene implements SceneGraph {
     layerMask: layerMask,
     where: where,
     includeInvisible: includeInvisible,
+    clipPlanes: clipPlanes,
+    sectionBox: sectionBox,
   );
 
   /// Casts [ray] through the scene's render geometry and returns every hit,
@@ -994,6 +998,8 @@ base class Scene implements SceneGraph {
     layerMask: layerMask,
     where: where,
     includeInvisible: includeInvisible,
+    clipPlanes: clipPlanes,
+    sectionBox: sectionBox,
   );
 
   /// Prepares the rendering resources, such as textures and shaders,
@@ -1698,6 +1704,38 @@ base class Scene implements SceneGraph {
   /// an [exposure] of 1 with colors set through `setBaseColor`, or keep the
   /// curve and mark just those surfaces `UnlitMaterial.displayReferred`.
   ToneMappingMode toneMapping = ToneMappingMode.pbrNeutral;
+
+  /// World-space planes that cut the scene. Whatever lies on the negative
+  /// side of any of them (where [Plane.distanceToVector3] is below zero) is
+  /// not drawn, casts no shadow and is missed by [raycast]. At most
+  /// [kMaxClipPlanes] apply.
+  ///
+  /// The planes are read every frame, so moving one in place animates the
+  /// cut. A material opts out with `Material.clipsToScene` and adds planes of
+  /// its own with `Material.clipPlanes`, which also says what is not cut.
+  // TODO(clip-planes): traced global illumination and baked irradiance still
+  // see the whole mesh.
+  List<Plane> clipPlanes = [];
+
+  /// A box that cuts away whatever of the scene lies outside it, on top of
+  /// [clipPlanes]. Null for none.
+  SectionBox? sectionBox;
+
+  int _clipSignature = 0;
+  int _clipOwnEpoch = 0;
+
+  // Packs the clip planes for the passes about to cull and draw, and drops
+  // the cached shadows a moved plane leaves stale.
+  void _resolveClip() {
+    final clip = FrameClip.resolve(clipPlanes, sectionBox);
+    FrameClip.current = clip;
+    if (clip.sceneSignature != _clipSignature ||
+        FrameClip.ownEpoch != _clipOwnEpoch) {
+      _clipSignature = clip.sceneSignature;
+      _clipOwnEpoch = FrameClip.ownEpoch;
+      renderScene.markStaticShadowDirty();
+    }
+  }
 
   /// The lighting features this scene turns on, as the app declared them
   /// with [SceneFeatures.define], or null for none declared.
@@ -3969,6 +4007,7 @@ base class Scene implements SceneGraph {
       if (!_inWarmUp) renderStats.activeFrame?.drewScene = true;
     }
 
+    _resolveClip();
     // Rebuild the spatial culling structure once if the pre-pass changed the
     // scene, before the views' render passes query it.
     renderScene.rebuildIfDirty();
@@ -5610,6 +5649,7 @@ base class Scene implements SceneGraph {
     // white. Above 1 only for an extended range [outputColor].
     double hdrHeadroom = 1.0,
   }) {
+    _resolveClip();
     // Captures and bakes render outside the frame, so their pending
     // LiveTexture mipmaps are generated here.
     _flushLiveTextureMipmaps(transientsBuffer, countIdleFrame: false);
@@ -5802,7 +5842,11 @@ base class Scene implements SceneGraph {
       _renderMetadataStaticShadowRevision = staticShadowRevision;
       _renderMetadataStructureRevision = structureRevision;
     }
-    final staticShadowSignature = _cachedStaticShadowSignature;
+    // Clip planes cut casters, so a moved plane redraws the cached maps.
+    final staticShadowSignature =
+        _cachedStaticShadowSignature ^
+        FrameClip.current.sceneSignature ^
+        (0x3fffffff & (FrameClip.ownEpoch * 2654435));
     final hasStaticShadowCasters = _cachedHasStaticShadowCasters;
     // A display-referred surface pays for an extra layer and forces the
     // scene depth to be stored, so the frame checks for one up front. A world

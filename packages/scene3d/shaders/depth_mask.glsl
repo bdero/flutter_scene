@@ -3,8 +3,12 @@
 // are actually opaque. Mirrors the standard material's MASK coverage,
 // `texture.a * vertex_color.a (weighted) * constant alpha`, tested against the
 // material's cutoff. Requires the full-vertex varyings (material_varyings.glsl).
+//
+// The same test cuts the surface at the user clip planes (clip_planes.glsl),
+// so a clipped draw takes these passes whether or not it has an alpha mask.
 
 #include <alpha_hash.glsl>
+#include <clip_planes.glsl>
 #define FLUTTER_SCENE_SLOTS_UNDISPLACED
 #include <material_slots.glsl>
 
@@ -93,6 +97,10 @@ vec4 SampleDepthAlphaMask() {
       discard;
     }
   } else if (alpha < mask_info.params.x) {
+    discard;
+  }
+  // Last, so the texture read above keeps its derivatives.
+  if (ClipDistance(v_position) < 0.0) {
     discard;
   }
   return texel;

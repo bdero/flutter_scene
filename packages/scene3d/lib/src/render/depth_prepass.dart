@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene3d/src/render/viewport_camera.dart';
 import 'package:scene3d/src/render/depth_raster.dart';
+import 'package:scene3d/src/render/clip_state.dart';
 import 'package:scene3d/src/fmat/fmat_ast.dart' show DepthSurfaceKind;
 import 'package:scene3d/src/mesh_draw.dart';
 import 'package:scene3d/src/render/instance_packing.dart';
@@ -196,6 +197,7 @@ class DepthPrepass extends RenderGraphPass {
     if (hasMeshDrawSelector(item)) return false;
     if (item.instanceTransforms != null) return false;
     if (item.material.depthAlphaMasked) return false;
+    if (clipCutsDraw(geometry, item.material)) return false;
     if (item.material.depthSurfaceShader(DepthSurfaceKind.linearDepth) !=
         null) {
       return false;
@@ -899,6 +901,48 @@ class _DepthPrepassEncoder {
   static final gpu.Shader _maskedDepthNormalShader =
       baseShaderLibrary['LinearDepthNormalMaskedFragment']!;
 
+  final ClipBinding _clipBinding = ClipBinding();
+  static final Float32List _clipMaskInfo = Float32List(12);
+
+  // Binds the alpha mask of a draw cut by clip planes alone, so that it
+  // keeps everything. The normal-writing fragment reads its base color from
+  // the mask texture, so that draw gets the material's.
+  void _bindClipOnlyMask(gpu.Shader shader, Material material) {
+    final texture = _writeNormals ? material.reflectionBaseColorTexture : null;
+    if (texture == null) {
+      bindNoAlphaMask(_renderPass, shader, _transientsBuffer);
+      return;
+    }
+    final transform = material.reflectionBaseColorTextureTransform;
+    _clipMaskInfo
+      ..[0] = -1.0
+      ..[1] = 1.0
+      ..[2] = 0.0
+      ..[3] = 0.0
+      ..[4] = transform.offset.x
+      ..[5] = transform.offset.y
+      ..[6] = transform.scale.x
+      ..[7] = transform.scale.y
+      ..[8] = math.cos(transform.rotation)
+      ..[9] = math.sin(transform.rotation)
+      ..[10] = material.reflectionBaseColorTextureTexCoord
+          .clamp(0, 1)
+          .toDouble()
+      ..[11] = 0.0;
+    _renderPass.bindUniform(
+      shader.cachedUniformSlot('MaskInfo'),
+      _transientsBuffer.emplace(scratchBytesOf(_clipMaskInfo)),
+    );
+    _renderPass.bindTexture(
+      shader.cachedUniformSlot('mask_texture'),
+      Material.whitePlaceholder(texture),
+      sampler: samplerOrPlaceholder(
+        texture,
+        material.reflectionBaseColorTextureSampler ?? _roughnessSampler,
+      ),
+    );
+  }
+
   // The roughness map is a tiled material texture; sample it with repeat.
   static final gpu.SamplerOptions _roughnessSampler = gpu.SamplerOptions(
     minFilter: gpu.MinMagFilter.linear,
@@ -1038,7 +1082,10 @@ class _DepthPrepassEncoder {
                 ? DepthSurfaceKind.linearDepthNormal
                 : DepthSurfaceKind.linearDepth,
           );
-    final masked = surfaceShader != null || item.material.depthAlphaMasked;
+    // The user clip planes cut a draw in the masked fragments too.
+    final clipped = clipCutsDraw(geometry, item.material);
+    final masked =
+        surfaceShader != null || item.material.depthAlphaMasked || clipped;
     final fragmentShader = surfaceShader ?? _fragmentShaderFor(masked);
     // Unskinned geometry draws depth through a position-only shader and layout
     // (fetching only position); skinned geometry has no such variant, so it
@@ -1238,11 +1285,22 @@ class _DepthPrepassEncoder {
         orthographic: _orthographic,
         viewProjection: _cameraTransform,
       );
-    } else if (masked) {
+    } else if (item.material.depthAlphaMasked) {
       item.material.bindDepthAlphaMask(
         _renderPass,
         fragmentShader,
         _transientsBuffer,
+      );
+    } else if (masked) {
+      _bindClipOnlyMask(fragmentShader, item.material);
+    }
+    if (masked) {
+      _clipBinding.bind(
+        _renderPass,
+        fragmentShader,
+        item.material,
+        _transientsBuffer,
+        cut: clipped,
       );
     }
 
