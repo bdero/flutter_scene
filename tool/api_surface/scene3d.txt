@@ -385,6 +385,7 @@ package:scene3d/scene.dart
   ExrFormatException class
   ExternalRenderTarget class
   ExtrudeGeometry class
+  EyeDomeLighting class
   FilmGrainSettings class
   FlipbookModule class
   FloatDistribution class
@@ -512,9 +513,18 @@ package:scene3d/scene.dart
   PlanarReflectionInput enum
   PlanarReflectorComponent class
   PlaneGeometry class
+  PointChunk class
+  PointCloud class
+  PointColorSpace enum
+  PointDrawStats class
   PointEmitterShape class
   PointLight class
   PointLightComponent class
+  PointShape enum
+  PointSizeUnit enum
+  PointsComponent class
+  PointsGeometry class
+  PointsMaterial class
   PolylineCap enum
   PolylineGeometry class
   PolylinePath class
@@ -569,6 +579,7 @@ package:scene3d/scene.dart
   SceneNotifier class
   ScenePath class
   ScenePathFrame class
+  ScenePickHit class
   SceneRaycastHit class
   SceneRegistry class
   SceneReloadCallback type alias

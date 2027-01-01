@@ -579,6 +579,7 @@ package:flutter_scene/scene.dart
   ExternalTextureSampling class
   ExternalTextureUpdate class
   ExtrudeGeometry class
+  EyeDomeLighting class
   FilmGrainSettings class
   FilterQualityToSamplingQuality extension
   FlipbookModule class
@@ -714,9 +715,18 @@ package:flutter_scene/scene.dart
   PlanarReflectionInput enum
   PlanarReflectorComponent class
   PlaneGeometry class
+  PointChunk class
+  PointCloud class
+  PointColorSpace enum
+  PointDrawStats class
   PointEmitterShape class
   PointLight class
   PointLightComponent class
+  PointShape enum
+  PointSizeUnit enum
+  PointsComponent class
+  PointsGeometry class
+  PointsMaterial class
   PolylineCap enum
   PolylineGeometry class
   PolylinePath class
@@ -789,6 +799,7 @@ package:flutter_scene/scene.dart
   SceneNotifier class
   ScenePath class
   ScenePathFrame class
+  ScenePickHit class
   ScenePointer class
   ScenePresentation enum
   SceneRaycastHit class

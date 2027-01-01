@@ -17,6 +17,19 @@ package:scene_formats/ply.dart
   plyToMeshData function
   readPly function
   readPlyMesh function
+package:scene_formats/point_cloud.dart
+  LoadedPointCloud class
+  PointCloudData class
+  PointCloudFormat enum
+  PointCloudReadOptions class
+  UpAxis enum
+  loadPointCloud function
+  readLasPointCloud function
+  readPcdPointCloud function
+  readPlyPointCloud function
+  readPointCloud function
+  readXyzPointCloud function
+  sniffPointCloudFormat function
 package:scene_formats/stl.dart
   StlPart class
   StlReadOptions class
