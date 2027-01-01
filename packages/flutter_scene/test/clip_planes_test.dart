@@ -14,6 +14,8 @@ import 'package:scene_core/src/gpu/gpu.dart'
     show IndexType, RenderPass, Shader;
 import 'package:vector_math/vector_math.dart';
 
+import 'support/gpu_available.dart';
+
 /// A square in the XZ plane at [y], two triangles wide enough to hit.
 class _Slab extends Geometry {
   _Slab(double y, {double half = 1})
@@ -260,14 +262,11 @@ void main() {
       expect(raycastNode(root, _down(-0.5, 0))!.node.name, 'bottom');
     });
 
-    test('a scene passes its own planes', () {
-      // Scene() needs no GPU until it renders.
-      final Scene scene;
-      try {
-        scene = Scene();
-      } catch (_) {
-        return;
-      }
+    // A Scene needs a GPU context to exist.
+    final needsGpu = gpuAvailable() ? null : 'Requires a GPU device.';
+
+    test('a scene passes its own planes', skip: needsGpu, () {
+      final scene = Scene();
       scene.add(stack(_Plain(), _Plain()));
       expect(scene.raycast(_down(0, 0))!.node.name, 'top');
       scene.clipPlanes = [Plane.normalconstant(Vector3(0, -1, 0), 1)];
@@ -279,5 +278,25 @@ void main() {
       );
       expect(scene.raycastAll(_down(0, 0)).single.node.name, 'bottom');
     });
+
+    test(
+      'a scene with no planes does not draw with another scene\'s',
+      skip: needsGpu,
+      () {
+        final cut = Scene();
+        final whole = Scene();
+        cut.clipPlanes = [Plane.normalconstant(Vector3(0, -1, 0), 1)];
+        cut.debugResolveClip();
+        expect(FrameClip.current.sceneCount, 1);
+        whole.debugResolveClip();
+        expect(FrameClip.current, same(FrameClip.none));
+        cut.debugResolveClip();
+        expect(FrameClip.current.sceneCount, 1);
+        // Clearing the planes clears them for its own frames too.
+        cut.clipPlanes = [];
+        cut.debugResolveClip();
+        expect(FrameClip.current, same(FrameClip.none));
+      },
+    );
   });
 }
