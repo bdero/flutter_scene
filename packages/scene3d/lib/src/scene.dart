@@ -5364,6 +5364,7 @@ base class Scene implements SceneGraph {
     setCurrentViewSizing(
       view.camera.getViewTransform(viewportSize ?? pixelSize),
       viewportSize ?? pixelSize,
+      targetSize: pixelSize,
     );
     // A linear capture skips every resampling pass, but multisampling
     // resolves inside the scene pass, so a view that asks for it keeps it.

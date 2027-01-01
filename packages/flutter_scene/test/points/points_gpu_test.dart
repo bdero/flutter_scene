@@ -28,7 +28,11 @@ Future<void> _submittedWorkLanded() async {
   }
 }
 
-Future<Uint8List> _render(Scene scene, Camera camera) async {
+Future<Uint8List> _render(
+  Scene scene,
+  Camera camera, {
+  double pixelRatio = 1.0,
+}) async {
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(recorder)
     ..drawColor(const ui.Color(0xFF000000), ui.BlendMode.src);
@@ -36,7 +40,7 @@ Future<Uint8List> _render(Scene scene, Camera camera) async {
     camera,
     canvas,
     viewport: ui.Offset.zero & ui.Size(_size + 0.0, _size + 0.0),
-    pixelRatio: 1.0,
+    pixelRatio: pixelRatio,
   );
   final picture = recorder.endRecording();
   await _submittedWorkLanded();
@@ -117,6 +121,26 @@ void main() {
     expect(center[0], greaterThan(200), reason: 'center $center');
     final corner = _pixel(rgba, _size ~/ 2 + 7, _size ~/ 2 + 7);
     expect(corner[0], lessThan(60), reason: 'quad corner $corner');
+  }, skip: noGpu);
+
+  test('a pixel size covers the same view at every pixel ratio', () async {
+    final built = await scene(_grid());
+    built.points.size = 12;
+    int covered(Uint8List rgba) {
+      var count = 0;
+      for (var i = 0; i < rgba.length; i += 4) {
+        if (rgba[i] > 128) count++;
+      }
+      return count;
+    }
+
+    final one = covered(await _render(built.scene, _camera()));
+    final three = covered(
+      await _render(built.scene, _camera(), pixelRatio: 3.0),
+    );
+    // 25 sprites of 12 logical pixels.
+    expect(one, closeTo(25 * 144, 25 * 30));
+    expect(three / one, closeTo(1.0, 0.15));
   }, skip: noGpu);
 
   test('a world size shrinks with distance', () async {
@@ -272,5 +296,8 @@ void main() {
       _pixel(shaded, _size ~/ 2, _size ~/ 2)[0],
       closeTo(_pixel(plain, _size ~/ 2, _size ~/ 2)[0], 6),
     );
+    // The radius is logical, so a denser target shades the same pixel.
+    final dense = await _render(built.scene, camera, pixelRatio: 3.0);
+    expect(_pixel(dense, x, y)[0], lessThan(_pixel(plain, x, y)[0] - 20));
   }, skip: noGpu);
 }

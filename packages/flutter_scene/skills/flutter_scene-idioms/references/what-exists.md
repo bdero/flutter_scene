@@ -129,7 +129,7 @@ Components tick root-first in tree order. For code that must run before every co
 | `SemanticsComponent` | `({label, value, hint, button, onTap, ... boundsOverride, properties})` |
 | `WidgetComponent` | `({required Widget child, required Size size, pixelRatio = 1.0, worldHeight = 1.0, update = everyFrame, input = automatic, ...})`; `.bindOnly(...)` |
 | `SplatComponent` | `SplatComponent(GaussianSplats)` or `await SplatComponent.fromPasses(GaussianSplats.passesFromAsset(path))` (coarse pass first); `opacity`, `splatScale`, `tint`, `shDegree`, `cropBox`, `cropMode`, `maxSplats`, `lodPixelSize` (draw fewer, most important first) |
-| `PointsComponent` | `PointsComponent(PointCloud, {PointsMaterial? material})`; `size`, `sizeUnit` (`PointSizeUnit.pixels`/`.world`), `minPixelSize`, `maxPixelSize`, `color`, `pointBudget` (2 million), `adaptiveDensity`, `uploadAll()`, `stats` |
+| `PointsComponent` | `PointsComponent(PointCloud, {PointsMaterial? material})`; `size`, `sizeUnit` (`PointSizeUnit.pixels`, logical, or `.world`), `minPixelSize`, `maxPixelSize`, `color`, `pointBudget` (2 million), `adaptiveDensity`, `uploadAll()`, `stats` |
 | `ParticleEmitterComponent` | `({required system, SpriteMaterial? material})`; `facing`, `flipbookColumns/Rows/Blend`, `paused` |
 | `MeshParticleEmitterComponent` | `({required system, required List<Geometry> geometries, required material, facing = tumble})` |
 | `TrailComponent` | `({width = 0.25, lifetime = 0.6, minVertexDistance = 0.05, maxPoints = 48, ...})`; `emitting`, `clear()` |

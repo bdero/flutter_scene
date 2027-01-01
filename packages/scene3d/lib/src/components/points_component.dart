@@ -47,11 +47,11 @@ class PointsComponent extends MeshComponent {
   PointSizeUnit get sizeUnit => _geometry.sizeUnit;
   set sizeUnit(PointSizeUnit value) => _geometry.sizeUnit = value;
 
-  /// The smallest a point sized in world units draws, in pixels.
+  /// The smallest a point sized in world units draws, in logical pixels.
   double get minPixelSize => _geometry.minPixelSize;
   set minPixelSize(double value) => _geometry.minPixelSize = value;
 
-  /// The largest a point sized in world units draws, in pixels.
+  /// The largest a point sized in world units draws, in logical pixels.
   double get maxPixelSize => _geometry.maxPixelSize;
   set maxPixelSize(double value) => _geometry.maxPixelSize = value;
 

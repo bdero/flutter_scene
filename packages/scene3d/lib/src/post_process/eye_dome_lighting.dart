@@ -2,6 +2,7 @@ import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/points/points_shaders.dart';
 import 'package:scene3d/src/post_process/post_effect.dart';
 import 'package:scene3d/src/render/custom_render_pass.dart' show RenderInput;
+import 'package:scene3d/src/render/view_sizing.dart';
 
 /// Eye-dome lighting, a post effect that shades each pixel by how far it
 /// sits behind its neighbors.
@@ -20,8 +21,8 @@ import 'package:scene3d/src/render/custom_render_pass.dart' show RenderInput;
 /// arrive; `Scene.preload(points: true)` loads them up front.
 /// {@category Point clouds}
 class EyeDomeLighting extends PostEffect {
-  /// Creates the effect at [strength], reading neighbors [radius] pixels
-  /// away.
+  /// Creates the effect at [strength], reading neighbors [radius] logical
+  /// pixels away.
   EyeDomeLighting({this.strength = 1.0, this.radius = 1.4, super.enabled})
     : super(
         insertion: PostInsertion.beforeTonemap,
@@ -32,8 +33,8 @@ class EyeDomeLighting extends PostEffect {
   /// How dark a depth step shades. 0 leaves the image unchanged.
   double strength;
 
-  /// How far away the neighbors a pixel is compared with are, in pixels.
-  /// Larger values draw wider, softer outlines.
+  /// How far away the neighbors a pixel is compared with are, in logical
+  /// pixels. Larger values draw wider, softer outlines.
   double radius;
 
   gpu.Shader? _shader;
@@ -46,7 +47,12 @@ class EyeDomeLighting extends PostEffect {
       if (shader == null) return false;
       setFragmentShader(_shader = shader);
     }
-    setUniformBlockFromFloats('EyeDomeInfo', [strength, radius, 0.0, 0.0]);
+    setUniformBlockFromFloats('EyeDomeInfo', [
+      strength,
+      radius * currentViewSizingPixelRatio,
+      0.0,
+      0.0,
+    ]);
     return true;
   }
 
