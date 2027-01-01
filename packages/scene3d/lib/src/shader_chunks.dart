@@ -46,6 +46,9 @@ abstract final class ShaderChunk {
 
   static const motionBlur = 'motion_blur';
 
+  /// The spatial upscaler.
+  static const upscale = 'upscale';
+
   /// Every effect chunk, the ones `Scene.preload` loads up front unless told
   /// not to.
   static const List<String> effects = [
@@ -62,6 +65,7 @@ abstract final class ShaderChunk {
     debug,
     stylized,
     motionBlur,
+    upscale,
   ];
 }
 
@@ -98,6 +102,7 @@ const Map<String, String> _baseEffectEntries = {
   'DebugSurfaceFragment': ShaderChunk.debug,
   'DepthConflictOverlayFragment': ShaderChunk.debug,
   'MotionBlurFragment': ShaderChunk.motionBlur,
+  'UpscaleFragment': ShaderChunk.upscale,
   'EffectPixelateFragment': ShaderChunk.stylized,
   'EffectHalftoneFragment': ShaderChunk.stylized,
   'EffectDotScreenFragment': ShaderChunk.stylized,

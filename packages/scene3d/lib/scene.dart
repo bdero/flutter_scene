@@ -179,7 +179,8 @@ export 'src/render/render_quality.dart'
         RenderQualityDecision,
         RenderQualityDecisionReason,
         RenderQualitySettings,
-        RenderQualityTier;
+        RenderQualityTier,
+        UpscaleFilter;
 export 'src/render/temporal_anti_aliasing.dart'
     show TemporalAntiAliasingSettings;
 export 'src/god_rays.dart' show GodRaysSettings;
