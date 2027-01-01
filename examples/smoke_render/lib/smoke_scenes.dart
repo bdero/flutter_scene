@@ -5264,8 +5264,10 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
   // section box that trims the tops cut a torus, a cuboid traced by crease
   // edge lines, and a blended sphere, and the cut faces of the opaque ones
   // are filled. The ground opts out of the cut and takes the cut shapes'
-  // shadows. One scene covers the clip test in the color, depth and shadow
-  // passes, the stencil cap fill, and edge lines on every backend.
+  // shadows. The torus is mapped by triplanar projection, and a cutout post
+  // mapped the same way is cut by the passes of its own. One scene covers the
+  // clip test in the color, depth and shadow passes, the stencil cap fill,
+  // and edge lines on every backend.
   SmokeScene('section', () {
     final scene = Scene();
     scene.add(
@@ -5299,9 +5301,38 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
       Node(
         mesh: Mesh(
           TorusGeometry(radius: 0.55, tubeRadius: 0.22),
-          surface(vm.Vector4(0.25, 0.55, 0.85, 1.0)),
+          PhysicallyBasedMaterial(
+              definition: _triplanarDefinition,
+              baseColorTexture: _brickTextures().color,
+            )
+            ..metallicFactor = 0.0
+            ..roughnessFactor = 0.55
+            ..vertexColorWeight = 0.0
+            ..triplanarScale = 2.0,
         ),
       )..localTransform = vm.Matrix4.translation(vm.Vector3(-0.6, 0.3, -0.3)),
+    );
+    // Open where its texture is clear, so it has no inside to fill.
+    scene.add(
+      Node(
+          mesh: Mesh(
+            CuboidGeometry(vm.Vector3(0.3, 0.9, 0.3)),
+            PhysicallyBasedMaterial(
+                definition: _triplanarDefinition,
+                baseColorTexture: _holeCheckerTexture(),
+              )
+              ..metallicFactor = 0.0
+              ..roughnessFactor = 0.6
+              ..vertexColorWeight = 0.0
+              ..alphaMode = AlphaMode.mask
+              ..doubleSided = true
+              ..capsSections = false
+              ..triplanarScale = 2.0,
+          ),
+        )
+        ..localTransform =
+            vm.Matrix4.translation(vm.Vector3(-1.2, 0.45, 0.3)) *
+            vm.Matrix4.rotationY(0.5),
     );
     final box = CuboidGeometry(vm.Vector3(0.8, 0.8, 0.8));
     scene.add(
@@ -5340,7 +5371,7 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
       ..roughnessFactor = 0.8
       ..vertexColorWeight = 0.0;
     return (scene: scene, camera: _shadowCamera());
-  }),
+  }, preload: () => Scene.preload(triplanar: true)),
 ];
 
 /// A 128 texel tile of bricks or round cobbles, its height in the albedo's
