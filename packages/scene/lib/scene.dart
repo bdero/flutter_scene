@@ -140,7 +140,12 @@ export 'src/mesh_grid_split.dart'
         splitTriangleMeshByGrid,
         splittableVertexLayouts;
 export 'src/binary/fsceneb.dart'
-    show FscenebFormatException, kFscenebVersion, readFsceneb, writeFsceneb;
+    show
+        FscenebFormatException,
+        kFscenebVersion,
+        readFsceneb,
+        readFscenebDeferred,
+        writeFsceneb;
 export 'src/json/fscene_json.dart'
     show
         decodeDocument,

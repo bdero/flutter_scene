@@ -199,6 +199,7 @@ package:scene/scene.dart
   prefabOverrideAspect function
   readFscene function
   readFsceneb function
+  readFscenebDeferred function
   remapAnimationClip function
   remapSequence function
   remapStateMachine function

@@ -36,6 +36,9 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:scene/src/id.dart';
 import 'package:scene/src/json/fscene_json.dart';
+import 'package:scene/src/json/fscene_json.dart'
+    deferred as migrations
+    show migrateFscene;
 import 'package:scene/src/scene_document.dart';
 import 'package:scene/src/specs.dart';
 
@@ -178,6 +181,41 @@ Uint8List writeFsceneb(SceneDocument document) {
 /// magic, an unsupported container version, or a missing manifest.
 /// {@category Serialization}
 SceneDocument readFsceneb(Uint8List bytes) {
+  final container = _readContainer(bytes);
+  return _attachChunks(readFscene(container.manifest), container);
+}
+
+/// Parses a `.fsceneb` container as [readFsceneb] does, with the version
+/// migrations as a deferred library.
+///
+/// A web page that only loads scenes of the current version never fetches
+/// them. Everywhere else the wait is over at once.
+/// {@category Serialization}
+Future<SceneDocument> readFscenebDeferred(Uint8List bytes) async {
+  final container = _readContainer(bytes);
+  var json = parseFsceneJson(container.manifest);
+  if (json['fscene'] != currentFsceneVersion) {
+    await migrations.loadLibrary();
+    json = migrations.migrateFscene(json);
+  }
+  return _attachChunks(decodeDocument(json), container);
+}
+
+typedef _Container = ({
+  String manifest,
+  Map<LocalId, Uint8List> blobs,
+  List<UnknownChunk> unknownChunks,
+});
+
+SceneDocument _attachChunks(SceneDocument document, _Container container) {
+  container.blobs.forEach((id, payload) {
+    document.payload(id)?.bytes = payload;
+  });
+  document.unknownChunks.addAll(container.unknownChunks);
+  return document;
+}
+
+_Container _readContainer(Uint8List bytes) {
   if (bytes.length < _headerByteLength) {
     throw const FscenebFormatException('Truncated container (no header)');
   }
@@ -249,12 +287,7 @@ SceneDocument readFsceneb(Uint8List bytes) {
   if (manifest == null) {
     throw const FscenebFormatException('Container has no JSON manifest chunk');
   }
-  final document = readFscene(manifest);
-  blobs.forEach((id, payload) {
-    document.payload(id)?.bytes = payload;
-  });
-  document.unknownChunks.addAll(unknownChunks);
-  return document;
+  return (manifest: manifest, blobs: blobs, unknownChunks: unknownChunks);
 }
 
 Uint8List _encodeBlob(LocalId id, Uint8List payload) {

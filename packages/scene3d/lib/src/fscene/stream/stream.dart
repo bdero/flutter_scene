@@ -11,6 +11,7 @@ import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/base/assets.dart';
 
 import 'package:scene/scene.dart';
+import 'package:scene/scene.dart' deferred as prefabs show composeSceneAsync;
 import 'package:scene3d/src/fscene/realize/component_codec.dart';
 import 'package:scene3d/src/fscene/realize/lazy_subtree.dart';
 import 'package:scene3d/src/fscene/realize/realize.dart';
@@ -71,7 +72,8 @@ Future<void> _load(
   // realized content inherits the placeholder's frame from its ancestors.
   final host = SceneDocument();
   host.addNode(NodeSpec(id: host.newId(), instance: _eager(spec)), root: true);
-  final composed = await composeSceneAsync(host, load: load);
+  await prefabs.loadLibrary();
+  final composed = await prefabs.composeSceneAsync(host, load: load);
   final realized = await realizeSceneAsync(
     composed,
     registry: registry,

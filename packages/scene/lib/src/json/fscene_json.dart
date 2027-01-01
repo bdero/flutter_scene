@@ -818,16 +818,19 @@ String writeFscene(SceneDocument doc) => canonicalJson(encodeDocument(doc));
 /// commas), runs the version migration chain, then decodes. Pass [migrations]
 /// to override the built-in chain (for tests). Unknown fields are ignored.
 /// {@category Serialization}
-SceneDocument readFscene(String source, {List<FsceneMigration>? migrations}) {
+SceneDocument readFscene(String source, {List<FsceneMigration>? migrations}) =>
+    decodeDocument(
+      migrateFscene(parseFsceneJson(source), migrations: migrations),
+    );
+
+/// The raw JSON tree of a `.fscene` document, comments and trailing commas
+/// allowed, at whatever version it was written.
+Map<String, dynamic> parseFsceneJson(String source) {
   final decoded = jsonDecode(stripJsonc(source));
   if (decoded is! Map) {
     throw const FsceneFormatException('Top-level value must be an object');
   }
-  final migrated = migrateFscene(
-    Map<String, dynamic>.from(decoded),
-    migrations: migrations,
-  );
-  return decodeDocument(migrated);
+  return Map<String, dynamic>.from(decoded);
 }
 
 /// Runs the version migration chain over a raw decoded [json] document,
