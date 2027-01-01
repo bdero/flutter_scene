@@ -18,7 +18,7 @@ import 'package:scene3d/src/render/depth_prepass.dart'
         kVelocityHandledBlackboardKey;
 import 'package:scene3d/src/render/frame_transients.dart';
 import 'package:scene3d/src/render/clip_state.dart';
-import 'package:scene3d/src/clipping.dart' show materialClipInUse;
+import 'package:scene3d/src/clipping.dart' show clipInUse;
 import 'package:scene3d/src/render/instance_packing.dart'
     show bindSingleInstanceData;
 import 'package:scene3d/src/render/canvas_world_encoding.dart'
@@ -408,8 +408,7 @@ class VelocityPass extends RenderGraphPass {
     // A fragment the user clip planes cut is dropped by matching the prepass
     // depth. With no prepass it would still write motion, so a cut item
     // writes none.
-    if (linearDepth == null &&
-        (!identical(FrameClip.current, FrameClip.none) || materialClipInUse)) {
+    if (linearDepth == null && clipInUse) {
       movingItems = [
         for (final item in movingItems)
           if (!clipCutsDraw(item.geometry, item.material)) item,

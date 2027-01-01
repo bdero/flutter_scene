@@ -154,7 +154,7 @@ import 'render/point_shadow.dart';
 import 'render/spot_shadow.dart';
 import 'render/scene_pass.dart';
 import 'render/render_quality.dart';
-import 'scene_encoder.dart' show maxSceneColorCaptureBatches;
+import 'scene_encoder.dart' show SceneEncoder, maxSceneColorCaptureBatches;
 import 'render/ssr_pass.dart';
 import 'screen_space_reflections.dart';
 import 'render/canvas_overlay_pass.dart';
@@ -1720,16 +1720,31 @@ base class Scene implements SceneGraph {
   /// not drawn, casts no shadow and is missed by [raycast]. At most
   /// [kMaxClipPlanes] apply.
   ///
-  /// The planes are read every frame, so moving one in place animates the
-  /// cut. A material opts out with `Material.clipsToScene` and adds planes of
-  /// its own with `Material.clipPlanes`, which also says what is not cut.
+  /// Assign a list, since the default is empty and fixed. The planes in it
+  /// are read every frame, so moving one in place animates the cut. A
+  /// material opts out with `Material.clipsToScene` and adds planes of its
+  /// own with `Material.clipPlanes`, which also says what is not cut.
   // TODO(clip-planes): traced global illumination and baked irradiance still
   // see the whole mesh.
-  List<Plane> clipPlanes = [];
+  List<Plane> get clipPlanes => _clipPlanes;
+  List<Plane> _clipPlanes = const [];
+  set clipPlanes(List<Plane> value) {
+    _clipPlanes = value;
+    clipInUse = true;
+    _clipResolver = _resolveClipPlanes;
+  }
 
   /// A box that cuts away whatever of the scene lies outside it, on top of
   /// [clipPlanes]. Null for none.
-  SectionBox? sectionBox;
+  SectionBox? get sectionBox => _sectionBox;
+  SectionBox? _sectionBox;
+  set sectionBox(SectionBox? value) {
+    _sectionBox = value;
+    if (value != null) {
+      clipInUse = true;
+      _clipResolver = _resolveClipPlanes;
+    }
+  }
 
   /// Fills the faces [clipPlanes] and [sectionBox] cut through closed meshes
   /// with this material, so a sectioned model reads as solid. Null leaves
@@ -1745,38 +1760,53 @@ base class Scene implements SceneGraph {
   // solid.
   // TODO(section-caps): cap each mesh with a material of its own, for a cut
   // that shows what each part is made of.
-  Material? sectionCapMaterial;
+  Material? get sectionCapMaterial => _sectionCapMaterial;
+  Material? _sectionCapMaterial;
+  set sectionCapMaterial(Material? value) {
+    _sectionCapMaterial = value;
+    if (value != null) {
+      SceneEncoder.sectionCapPass = SceneEncoder.encodeSectionCaps;
+      _capFitter = _fitSectionCaps;
+    }
+  }
 
   int _clipSignature = 0;
   int _clipOwnEpoch = 0;
   SectionCaps? _sectionCaps;
   final Aabb3 _capBounds = Aabb3();
 
+  // What resolves the clip planes and fits the section caps each frame.
+  // Each is set by the setter that first gives it something to do, so an
+  // app that never clips, or never caps, has no path to that code at all.
+  void Function()? _clipResolver;
+  void Function(FrameClip clip)? _capFitter;
+
+  void _resolveClip() => _clipResolver?.call();
+
+  // Fits a cap polygon to each scene plane, out to the scene's bounds.
+  void _fitSectionCaps(FrameClip clip) {
+    final capMaterial = _sectionCapMaterial;
+    if (capMaterial == null || clip.sceneCount == 0) return;
+    _capBounds.min.setValues(double.infinity, double.infinity, double.infinity);
+    _capBounds.max.setValues(
+      -double.infinity,
+      -double.infinity,
+      -double.infinity,
+    );
+    if (!renderScene.bvh.expandToInclude(_capBounds)) return;
+    final caps = _sectionCaps ??= SectionCaps();
+    caps.update(clip.sceneRows, clip.sceneCount, _capBounds);
+    clip
+      ..caps = caps
+      ..capMaterial = capMaterial;
+  }
+
   // Packs the clip planes for the passes about to cull and draw, and drops
   // the cached shadows a moved plane leaves stale.
-  void _resolveClip() {
+  void _resolveClipPlanes() {
     final clip = FrameClip.resolve(clipPlanes, sectionBox);
     FrameClip.current = clip;
-    final capMaterial = sectionCapMaterial;
-    if (capMaterial != null && clip.sceneCount > 0) {
-      _capBounds.min.setValues(
-        double.infinity,
-        double.infinity,
-        double.infinity,
-      );
-      _capBounds.max.setValues(
-        -double.infinity,
-        -double.infinity,
-        -double.infinity,
-      );
-      if (renderScene.bvh.expandToInclude(_capBounds)) {
-        final caps = _sectionCaps ??= SectionCaps();
-        caps.update(clip.sceneRows, clip.sceneCount, _capBounds);
-        clip
-          ..caps = caps
-          ..capMaterial = capMaterial;
-      }
-    }
+    _capFitter?.call(clip);
     if (clip.sceneSignature != _clipSignature ||
         FrameClip.ownEpoch != _clipOwnEpoch) {
       _clipSignature = clip.sceneSignature;
@@ -6229,6 +6259,10 @@ base class Scene implements SceneGraph {
     final gatesShaderChunks = chunkedBaseShaderLibrary != null;
     if (gatesShaderChunks && debugActive) {
       graph.addPass(ShaderChunkGate(const [ShaderChunk.debug]));
+    }
+    // The twins of the cutting shaders that test the clip planes.
+    if (gatesShaderChunks && clipInUse) {
+      graph.addPass(ShaderChunkGate(const [ShaderChunk.clip]));
     }
     final postTime = _shaderTime;
 

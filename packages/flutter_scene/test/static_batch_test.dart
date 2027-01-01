@@ -6,11 +6,10 @@ import 'dart:typed_data';
 import 'package:flutter_scene/scene.dart' hide Material;
 import 'package:flutter_scene/scene.dart' as scene show Material;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:scene3d/src/geometry/geometry.dart' show StaticBatchSource;
 import 'package:scene3d/src/render/render_scene.dart';
 import 'package:scene3d/src/render/static_batch.dart';
-import 'package:scene_core/src/gpu/gpu.dart'
-    as gpu
-    show IndexType, RenderPass, Shader;
+import 'package:scene_core/src/gpu/gpu.dart' as gpu show RenderPass, Shader;
 import 'package:vector_math/vector_math.dart';
 
 /// One triangle, readable and never drawn.
@@ -26,35 +25,19 @@ class _Triangle extends Geometry {
   bool get bakesIntoStaticBatch => bakes;
 
   @override
-  bool get isReadable => true;
-
-  @override
-  MeshData extractMeshData() => MeshData(
+  StaticBatchSource? get staticBatchSource => (
     positions: Float32List.fromList([
       for (var i = 0; i < vertices ~/ 3; i++) ...[0, 0, 0, 1, 0, 0, 0, 1, 0],
     ]),
-    vertexCount: vertices,
     normals: Float32List.fromList([
       for (var i = 0; i < vertices; i++) ...[0, 0, 1],
     ]),
-  );
-
-  @override
-  ({
-    ByteData? vertices,
-    Float32List? positions,
-    Float32List? texCoords,
-    ByteData? indices,
-    gpu.IndexType indexType,
-    int vertexCount,
-    int indexCount,
-  })
-  get cpuMeshData => (
-    vertices: null,
-    positions: null,
     texCoords: null,
+    texCoords1: null,
+    colors: null,
+    tangents: null,
     indices: null,
-    indexType: gpu.IndexType.int16,
+    wideIndices: false,
     vertexCount: vertices,
     indexCount: 0,
   );
@@ -73,11 +56,11 @@ class _Triangle extends Geometry {
 
 /// What a batch draws, holding the merged data for the test to read.
 class _Merged extends Geometry {
-  _Merged(this.data, Aabb3 bounds) {
-    setLocalBounds(bounds, null);
+  _Merged(this.data) {
+    setLocalBounds(data.bounds, null);
   }
 
-  final MeshData data;
+  final BakedMesh data;
 
   @override
   void bind(
@@ -121,7 +104,7 @@ void main() {
   final wait = StaticBatcher.settleFrames;
 
   setUp(() {
-    StaticBatcher.geometryBuilder = _Merged.new;
+    StaticBatcher.debugGeometryBuilder = _Merged.new;
     renderScene = RenderScene();
     batcher = renderScene.staticBatches;
   });
@@ -161,14 +144,50 @@ void main() {
     final merged = (batch.item.geometry as _Merged).data;
     expect(merged.vertexCount, 18);
     expect(merged.indices, hasLength(18));
+    expect(merged.texCoords, isNull);
     // Each member's first corner sits at its own place.
     final firsts = [
-      for (var m = 0; m < 6; m++) merged.positions[merged.indices![m * 3] * 3],
+      for (var m = 0; m < 6; m++) merged.positions[merged.indices[m * 3] * 3],
     ];
     expect(firsts, unorderedEquals([0.0, 2.0, 4.0, 6.0, 8.0, 10.0]));
     expect(batch.item.worldBounds!.min.x, 0);
     expect(batch.item.worldBounds!.max.x, 11);
     expect(batch.item.material, same(material));
+  });
+
+  test('a mirrored member is turned over and keeps facing out', () {
+    final geometry = _Triangle();
+    final material = _Still();
+    final items = [
+      for (var i = 0; i < 4; i++)
+        _item(geometry, material, Vector3(i * 2.0, 0, 0)),
+    ];
+    // Mirror the last across x, and scale it unevenly.
+    items[3].worldTransform
+      ..setIdentity()
+      ..setTranslation(Vector3(20, 0, 0))
+      ..scaleByVector3(Vector3(-2, 1, 1));
+    items[3].refreshWorldBounds();
+    settle(items);
+    final batch = batcher.batches.single;
+    final merged = (batch.item.geometry as _Merged).data;
+    final slot = batch.members.indexOf(items[3]);
+    final first = batch.firstIndex[slot];
+    Vector3 corner(int c) {
+      final v = merged.indices[first + c] * 3;
+      return Vector3(
+        merged.positions[v],
+        merged.positions[v + 1],
+        merged.positions[v + 2],
+      );
+    }
+
+    // The triangle reaches toward -x now, and still winds to face +z.
+    expect(corner(0).x, 20);
+    final facing = (corner(1) - corner(0)).cross(corner(2) - corner(0));
+    expect(facing.z, greaterThan(0));
+    final v0 = merged.indices[first] * 3;
+    expect(merged.normals[v0 + 2], closeTo(1, 1e-6));
   });
 
   test('a change to any member puts them all back', () {

@@ -5,6 +5,8 @@ import 'package:scene3d/src/geometry/geometry.dart';
 import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/render/frame_transients.dart';
 import 'package:scene3d/src/render/section_caps.dart';
+import 'package:scene3d/src/shader_chunks.dart';
+import 'package:scene3d/src/shaders.dart';
 import 'package:scene3d/src/render/uniform_slots.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:vector_math/vector_math.dart';
@@ -202,10 +204,19 @@ final class FrameClip {
 /// depth, and one whose surface is not its geometry (glyph quads) are drawn
 /// whole.
 bool clipCutsDraw(Geometry geometry, Material material) =>
+    clipInUse &&
     FrameClip.current.clips(material) &&
     materialTakesClip(material) &&
     (geometry.emitsStandardVaryings ||
         material.vertexShaderForGeometry(geometry) != null);
+
+/// The twin of the engine cutting shader [name] that also tests the clip
+/// planes (see depth_mask.glsl), or null while a page is still fetching the
+/// chunk that holds them, which this asks for.
+gpu.Shader? clipTwinShader(String name) {
+  if (!baseShaderChunkReady(ShaderChunk.clip)) return null;
+  return baseShaderLibrary[name];
+}
 
 /// Whether the engine's cutting fragments can stand in for [material]'s
 /// surface.

@@ -52,6 +52,9 @@ abstract final class ShaderChunk {
   /// The composite of order-independent surfaces.
   static const transparency = 'transparency';
 
+  /// The twins of the cutting shaders that also test the user clip planes.
+  static const clip = 'clip';
+
   /// Every effect chunk, the ones `Scene.preload` loads up front unless told
   /// not to.
   static const List<String> effects = [
@@ -70,6 +73,7 @@ abstract final class ShaderChunk {
     motionBlur,
     upscale,
     transparency,
+    clip,
   ];
 }
 
@@ -116,6 +120,11 @@ const Map<String, String> _baseEffectEntries = {
   'EffectAfterimageFragment': ShaderChunk.stylized,
   'EffectScanlinesFragment': ShaderChunk.stylized,
   'EffectTransitionFragment': ShaderChunk.stylized,
+  'CoverageClipFragment': ShaderChunk.clip,
+  'DepthOnlyMaskedClipFragment': ShaderChunk.clip,
+  'LinearDepthMaskedClipFragment': ShaderChunk.clip,
+  'LinearDepthNormalMaskedClipFragment': ShaderChunk.clip,
+  'MaskMaskedClipFragment': ShaderChunk.clip,
 };
 
 /// Whether the engine splits the bundle [bundle] into chunks.

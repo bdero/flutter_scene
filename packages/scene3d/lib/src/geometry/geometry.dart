@@ -32,6 +32,22 @@ import 'package:scene3d/src/engine_shader_libraries.dart';
 ByteData _asByteData(TypedData data) =>
     data is ByteData ? data : ByteData.sublistView(data);
 
+/// One geometry's vertex attributes as separate arrays (three floats a
+/// position and normal, two a texture coordinate, four a color and tangent)
+/// with its index bytes, as a static batch reads them.
+typedef StaticBatchSource = ({
+  Float32List positions,
+  Float32List? normals,
+  Float32List? texCoords,
+  Float32List? texCoords1,
+  Float32List? colors,
+  Float32List? tangents,
+  ByteData? indices,
+  bool wideIndices,
+  int vertexCount,
+  int indexCount,
+});
+
 /// Packs immutable mesh uploads into shared GPU buffers.
 ///
 /// Pass one arena to many `MeshGeometry` objects to avoid one GPU allocation
@@ -935,6 +951,26 @@ abstract class Geometry {
   /// not retained.
   @internal
   Float32List? get cpuNormals => _cpuNormals;
+
+  /// The retained structure-of-arrays vertex data a static batch bakes a
+  /// placed copy from, or null when this geometry keeps none in that form.
+  @internal
+  StaticBatchSource? get staticBatchSource {
+    final positions = _cpuPositions;
+    if (positions == null) return null;
+    return (
+      positions: positions,
+      normals: _cpuNormals,
+      texCoords: _cpuTexCoords,
+      texCoords1: _cpuTexCoords1,
+      colors: _cpuColors,
+      tangents: _cpuTangents,
+      indices: _cpuIndices,
+      wideIndices: _indexType == gpu.IndexType.int32,
+      vertexCount: _vertexCount,
+      indexCount: _indexCount,
+    );
+  }
 
   /// Whether this geometry retains CPU-side vertex data, making
   /// [extractMeshData] available.

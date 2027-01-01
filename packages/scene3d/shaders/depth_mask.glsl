@@ -4,11 +4,15 @@
 // `texture.a * vertex_color.a (weighted) * constant alpha`, tested against the
 // material's cutoff. Requires the full-vertex varyings (material_varyings.glsl).
 //
-// The same test cuts the surface at the user clip planes (clip_planes.glsl),
-// so a clipped draw takes these passes whether or not it has an alpha mask.
+// Built with FLUTTER_SCENE_CLIP_PLANES, the same test also cuts the surface at
+// the user clip planes (clip_planes.glsl). Every shader that includes this
+// file has a twin entry built that way, which a clipped draw takes whether or
+// not it has an alpha mask, so the plain entries carry none of it.
 
 #include <alpha_hash.glsl>
+#ifdef FLUTTER_SCENE_CLIP_PLANES
 #include <clip_planes.glsl>
+#endif
 #define FLUTTER_SCENE_SLOTS_UNDISPLACED
 #include <material_slots.glsl>
 
@@ -99,10 +103,12 @@ vec4 SampleDepthAlphaMask() {
   } else if (alpha < mask_info.params.x) {
     discard;
   }
+#ifdef FLUTTER_SCENE_CLIP_PLANES
   // Last, so the texture read above keeps its derivatives.
   if (ClipDistance(v_position) < 0.0) {
     discard;
   }
+#endif
   return texel;
 }
 

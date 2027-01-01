@@ -47,9 +47,23 @@
     "type": "fragment",
     "file": "shaders/flutter_scene_depth_only_masked.frag"
   },
+  "DepthOnlyMaskedClipFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_depth_only_masked.frag",
+    "defines": [
+      "FLUTTER_SCENE_CLIP_PLANES"
+    ]
+  },
   "CoverageFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_coverage.frag"
+  },
+  "CoverageClipFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_coverage.frag",
+    "defines": [
+      "FLUTTER_SCENE_CLIP_PLANES"
+    ]
   },
   "ShadowCopyFragment": {
     "type": "fragment",
@@ -87,6 +101,13 @@
     "type": "fragment",
     "file": "shaders/flutter_scene_linear_depth_masked.frag"
   },
+  "LinearDepthMaskedClipFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_linear_depth_masked.frag",
+    "defines": [
+      "FLUTTER_SCENE_CLIP_PLANES"
+    ]
+  },
   "MaskFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_mask.frag"
@@ -94,6 +115,13 @@
   "MaskMaskedFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_mask_masked.frag"
+  },
+  "MaskMaskedClipFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_mask_masked.frag",
+    "defines": [
+      "FLUTTER_SCENE_CLIP_PLANES"
+    ]
   },
   "DebugSurfaceFragment": {
     "type": "fragment",
@@ -154,6 +182,13 @@
   "LinearDepthNormalMaskedFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_linear_depth_normal_masked.frag"
+  },
+  "LinearDepthNormalMaskedClipFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_linear_depth_normal_masked.frag",
+    "defines": [
+      "FLUTTER_SCENE_CLIP_PLANES"
+    ]
   },
   "FullscreenVertex": {
     "type": "vertex",

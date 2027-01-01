@@ -1093,7 +1093,18 @@ class _DepthPrepassEncoder {
     final clipped = clipCutsDraw(geometry, item.material);
     final masked =
         surfaceShader != null || item.material.depthAlphaMasked || clipped;
-    final fragmentShader = surfaceShader ?? _fragmentShaderFor(masked);
+    // A clipped draw takes the masked shader's twin that tests the planes,
+    // which a page may still be fetching.
+    final clipTwin = clipped && surfaceShader == null
+        ? clipTwinShader(
+            _writeNormals
+                ? 'LinearDepthNormalMaskedClipFragment'
+                : 'LinearDepthMaskedClipFragment',
+          )
+        : null;
+    if (clipped && surfaceShader == null && clipTwin == null) return;
+    final fragmentShader =
+        surfaceShader ?? clipTwin ?? _fragmentShaderFor(masked);
     // Unskinned geometry draws depth through a position-only shader and layout
     // (fetching only position); skinned geometry has no such variant, so it
     // falls back to its full vertex shader and bind. The normal-writing path
@@ -1301,7 +1312,8 @@ class _DepthPrepassEncoder {
     } else if (masked) {
       _bindClipOnlyMask(fragmentShader, item.material);
     }
-    if (masked) {
+    // A clip twin and a material's own depth fragment declare the planes.
+    if (clipped || surfaceShader != null) {
       _clipBinding.bind(
         _renderPass,
         fragmentShader,

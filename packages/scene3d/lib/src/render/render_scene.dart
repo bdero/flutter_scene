@@ -1479,7 +1479,7 @@ class RenderScene {
         : null;
     final visited = _bvh.query(
       frustum,
-      identical(clip, FrameClip.none) && !materialClipInUse
+      !clipInUse
           ? visit
           : (item) {
               if (clip.clips(item.material) &&
