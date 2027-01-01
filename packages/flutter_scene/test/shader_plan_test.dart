@@ -127,19 +127,32 @@ void main() {
       ShaderFeature3D.pcssShadows,
       ShaderFeature3D.varianceShadows,
       ShaderFeature3D.shadowTransmission,
+      ShaderFeature3D.cascadeBlending,
       // A second directional light would shade in the punctual loop.
       ShaderFeature3D.punctualLights,
     });
-    // With and without shadows, for both radiance layouts.
-    expect(plan.variants, hasLength(4));
+    // Without shadows, with them, and with them and cross-faded cascades, for
+    // both radiance layouts.
+    expect(plan.variants, hasLength(6));
     expect({for (final v in plan.variants) v.family}, {'Standard'});
-    expect({for (final v in plan.variants) v.entry}, hasLength(4));
+    expect({for (final v in plan.variants) v.entry}, hasLength(6));
 
     final shadowed = plan.variants.firstWhere(
       (v) =>
           v.features.has(ShaderFeature3D.shadows) &&
+          !v.features.has(ShaderFeature3D.cascadeBlending) &&
           !v.features.has(ShaderFeature3D.radianceCube),
     );
+    final blending = plan.variants.firstWhere(
+      (v) =>
+          v.features.has(ShaderFeature3D.cascadeBlending) &&
+          !v.features.has(ShaderFeature3D.radianceCube),
+    );
+    expect(blending.features.has(ShaderFeature3D.shadows), isTrue);
+    expect(shadowed.defines, [
+      ...blending.defines,
+      'FLUTTER_SCENE_NO_CASCADE_BLENDING',
+    ]);
     expect(shadowed.defines, [
       'FLUTTER_SCENE_NO_IRRADIANCE_FIELD',
       'FLUTTER_SCENE_NO_RECT_AREA_LIGHTS',
@@ -147,6 +160,7 @@ void main() {
       'FLUTTER_SCENE_NO_PARALLAX_REFLECTION',
       'FLUTTER_SCENE_NO_POINT_SHADOWS',
       'FLUTTER_SCENE_NO_SPOT_SHADOWS',
+      'FLUTTER_SCENE_NO_CASCADE_BLENDING',
     ]);
     expect(
       shadowed.source,
@@ -156,6 +170,7 @@ void main() {
       '#define FLUTTER_SCENE_NO_PARALLAX_REFLECTION\n'
       '#define FLUTTER_SCENE_NO_POINT_SHADOWS\n'
       '#define FLUTTER_SCENE_NO_SPOT_SHADOWS\n'
+      '#define FLUTTER_SCENE_NO_CASCADE_BLENDING\n'
       '#include <flutter_scene_standard.frag>\n',
     );
     final cubeUnshadowed = plan.variants.firstWhere(
@@ -225,9 +240,10 @@ void main() {
       [_standard, _entry(SceneEntryPoint.directionalLight)],
       compiledOutLighting: {LightingFeature.ambientOcclusion},
     );
-    // None of the six is left, so only the variants that sample the shadow
-    // atlas differ from the generic ones, in leaving out spot shadows.
-    expect(plan.variants, hasLength(2));
+    // Cascade blending is the one lean feature left, so only the variants that
+    // sample the shadow atlas differ from the generic ones, in leaving out
+    // spot shadows. They come with the blending and without it.
+    expect(plan.variants, hasLength(4));
     for (final variant in plan.variants) {
       expect(variant.features.has(ShaderFeature3D.shadows), isTrue);
       expect(variant.features.has(ShaderFeature3D.ambientOcclusion), isFalse);
@@ -249,6 +265,7 @@ void main() {
       compiledOutLighting: {
         LightingFeature.ambientOcclusion,
         LightingFeature.spotShadows,
+        LightingFeature.cascadeBlending,
       },
     );
     expect(bare.variants, isEmpty);
@@ -298,7 +315,8 @@ void main() {
     expect(unreadMarker.entryPoints, SceneEntryPoint.values.toList()..sort());
 
     // Every feature a file could hold counts until the build reads files, at
-    // which point the full generic variants are the exact ones.
+    // which point the full generic variants are the exact ones, but for a
+    // shadowed one that blends no cascades.
     final loads = planShaders3D([
       _standard,
       _load(null, 'loadScene', 'assets/car.glb'),
@@ -309,7 +327,14 @@ void main() {
       [('loadScene', 'assets/car.glb'), ('Node.fromGlbBytes', null)],
     );
     expect(loads.notes, hasLength(2));
-    expect(loads.variants, isEmpty);
+    final blending = ShaderFeature3D.cascadeBlending.bit;
+    expect(loads.variants, isNotEmpty);
+    for (final variant in loads.variants) {
+      expect(
+        variant.features.lane0 & lightingFeatureBitsMask,
+        lightingFeatureBitsMask & ~blending,
+      );
+    }
   });
 
   test('beside the generic variants, a planned one draws what it was built '

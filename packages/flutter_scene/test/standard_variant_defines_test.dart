@@ -22,8 +22,14 @@ Map<String, List<String>> _family(String prefix, List<String> first) => {
   '${prefix}CubeFragment': [...first, 'RADIANCE_CUBE'],
   '${prefix}NoShadowFragment': [...first, 'SKIP_SHADOWS'],
   '${prefix}NoShadowCubeFragment': [...first, 'RADIANCE_CUBE', 'SKIP_SHADOWS'],
-  '${prefix}LeanFragment': [...first, ..._lean],
-  '${prefix}LeanCubeFragment': [...first, 'RADIANCE_CUBE', ..._lean],
+  // A lean entry that samples shadows blends no cascades either.
+  '${prefix}LeanFragment': [...first, ..._lean, 'NO_CASCADE_BLENDING'],
+  '${prefix}LeanCubeFragment': [
+    ...first,
+    'RADIANCE_CUBE',
+    ..._lean,
+    'NO_CASCADE_BLENDING',
+  ],
   '${prefix}LeanNoShadowFragment': [...first, 'SKIP_SHADOWS', ..._lean],
   '${prefix}LeanNoShadowCubeFragment': [
     ...first,

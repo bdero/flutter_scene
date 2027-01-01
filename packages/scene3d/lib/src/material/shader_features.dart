@@ -210,12 +210,22 @@ enum ShaderFeature3D implements ShaderFeature {
   ),
 
   /// Reads every texture slot by triplanar projection in place of the
-  /// mesh's UVs. Last, so the bits of the features above stay where they
-  /// were.
+  /// mesh's UVs.
   triplanar(
     ShaderFeatureGroup.material,
     ShaderFeatureKind.layout,
     define: 'FLUTTER_SCENE_TRIPLANAR',
+  ),
+
+  /// The cross-fade between the sun's shadow cascades. It samples in a loop
+  /// over the cascades, where a shader without it samples one. A part of
+  /// shadow sampling like the four kinds above, and the one the lean variants
+  /// leave out. Last, so the bits of the features above stay where they were.
+  cascadeBlending(
+    ShaderFeatureGroup.scene,
+    ShaderFeatureKind.optional,
+    define: 'FLUTTER_SCENE_NO_CASCADE_BLENDING',
+    defineWhenOff: true,
   );
 
   const ShaderFeature3D(
@@ -274,6 +284,7 @@ enum ShaderFeature3D implements ShaderFeature {
     LightingFeature.parallaxReflection => parallaxReflection,
     LightingFeature.ambientOcclusion => ambientOcclusion,
     LightingFeature.pointShadows => pointShadows,
+    LightingFeature.cascadeBlending => cascadeBlending,
     LightingFeature.spotShadows => spotShadows,
     LightingFeature.pcssShadows => pcssShadows,
     LightingFeature.varianceShadows => varianceShadows,
@@ -324,7 +335,8 @@ final int shadowPathFeatureBits =
     ShaderFeature3D.spotShadows.bit |
     ShaderFeature3D.pcssShadows.bit |
     ShaderFeature3D.varianceShadows.bit |
-    ShaderFeature3D.shadowTransmission.bit;
+    ShaderFeature3D.shadowTransmission.bit |
+    ShaderFeature3D.cascadeBlending.bit;
 
 /// The lighting every lit generic variant has, lean ones included, that a
 /// variant built for an app can leave out, as first-lane bits.
@@ -422,8 +434,10 @@ List<String> standardVariantDefines(ShaderKey key) {
 /// for both radiance layouts.
 @internal
 List<ShaderVariant> standardFragmentVariants(String prefix, int material) {
-  // An entry that samples the shadow atlas holds every part of doing so.
+  // An entry that samples the shadow atlas holds every part of doing so, but
+  // for a lean one, which blends no cascades.
   final shadows = ShaderFeature3D.shadows.bit | shadowPathFeatureBits;
+  final leanShadows = shadows & ~ShaderFeature3D.cascadeBlending.bit;
   final cube = ShaderFeature3D.radianceCube.bit;
   final full = leanLightingFeatureBits;
   // Every entry, lean or not, loops over the punctual lights.
@@ -444,8 +458,11 @@ List<ShaderVariant> standardFragmentVariants(String prefix, int material) {
       '${prefix}NoShadowCubeFragment',
       _key(material | full | cube),
     ),
-    ShaderVariant('${prefix}LeanFragment', _key(material | shadows)),
-    ShaderVariant('${prefix}LeanCubeFragment', _key(material | shadows | cube)),
+    ShaderVariant('${prefix}LeanFragment', _key(material | leanShadows)),
+    ShaderVariant(
+      '${prefix}LeanCubeFragment',
+      _key(material | leanShadows | cube),
+    ),
     ShaderVariant('${prefix}LeanNoShadowFragment', _key(material)),
     ShaderVariant('${prefix}LeanNoShadowCubeFragment', _key(material | cube)),
     // Text draws take no material features, so every family shares one set.

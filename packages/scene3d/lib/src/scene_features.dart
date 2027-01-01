@@ -14,8 +14,8 @@ extension type const SceneFeature._(String name) implements Object {
   static const punctualLights = SceneFeature._('punctualLights');
 
   /// A light that casts shadows. [pointShadows], [spotShadows],
-  /// [pcssShadows], [varianceShadows] and [shadowTransmission] each include
-  /// it.
+  /// [pcssShadows], [varianceShadows], [shadowTransmission] and
+  /// [cascadeBlending] each include it.
   static const shadows = SceneFeature._('shadows');
 
   /// A point light that casts shadows.
@@ -33,6 +33,9 @@ extension type const SceneFeature._(String name) implements Object {
   /// Colored shadows from translucent casters with a
   /// `shadowTransmissionColor`.
   static const shadowTransmission = SceneFeature._('shadowTransmission');
+
+  /// A directional light with a `cascadeOverlap` above zero.
+  static const cascadeBlending = SceneFeature._('cascadeBlending');
 
   /// Screen-space ambient occlusion, bounce light, or a directional light's
   /// contact shadows.

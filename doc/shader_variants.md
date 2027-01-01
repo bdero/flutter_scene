@@ -1,6 +1,6 @@
 # Shader variants in flutter_scene
 
-A lit surface can be shaded with ambient occlusion, an irradiance field, rect area lights, blended environments, parallax-corrected reflections and point light shadows. Most apps use a few of these. A shader that carries all of them is larger to download, slower to compile on first draw, and slower to run on low-end GPUs, even when the features are switched off.
+A lit surface can be shaded with ambient occlusion, an irradiance field, rect area lights, blended environments, parallax-corrected reflections, point light shadows and cross-faded sun shadow cascades. Most apps use a few of these. A shader that carries all of them is larger to download, slower to compile on first draw, and slower to run on low-end GPUs, even when the features are switched off.
 
 flutter_scene builds each lit shader in several variants and draws with the smallest one that fits the frame. Every app gets the generic set. A profile or release build of an app set up with `dart run flutter_scene:init` also gets variants made for exactly what it draws.
 
@@ -8,15 +8,15 @@ flutter_scene builds each lit shader in several variants and draws with the smal
 
 Every app ships these, and a debug build draws with nothing else.
 
-- A lean variant with none of the six features above, drawn while the scene uses none of them.
-- A full variant with all six, drawn as soon as one is in use.
+- A lean variant with none of the seven features above, drawn while the scene uses none of them.
+- A full variant with all seven, drawn as soon as one is in use.
 - Each of those with and without shadow sampling, and for each layout of the environment's reflections.
 
 Switching from the lean to the full variant happens on its own when a feature is first used. That first draw compiles a pipeline, so warm it up front if the switch happens during play (see [Warming up](#warming-up)).
 
 ## Variants built for your app
 
-A profile or release build works out which features the app can turn on, then compiles variants with only those. Beyond the six features above, a variant leaves out the loop over point, spot and area lights when the app has none, and one that samples shadows leaves out the kinds of shadow the app cannot have, spot light shadows without a spot light, and the sun's soft filters (PCSS and VSM) and colored shadow tint without a directional light.
+A profile or release build works out which features the app can turn on, then compiles variants with only those. Beyond the seven features above, a variant leaves out the loop over point, spot and area lights when the app has none, and one that samples shadows leaves out the kinds of shadow the app cannot have, spot light shadows without a spot light, and the sun's soft filters (PCSS and VSM) and colored shadow tint without a directional light. An app with a directional light gets its shadowed variant both with the cascade cross-fade (`DirectionalLight.cascadeOverlap`) and without it.
 
 This needs no setting. It happens for any app whose pubspec lists `flutter_scene_generated/` under `flutter: assets:`, which `dart run flutter_scene:init` adds, since that is how the variants reach the app. An app without the entry draws with the generic set, and a profile build says so the first time it draws a full generic shader.
 
@@ -59,7 +59,7 @@ Three habits keep the plan narrow.
 
 ### Saying what your scenes use
 
-Some features are values, not calls. Any directional light could use any shadow filter, and a second one would shade with the point and spot lights, so an app with a sun keeps the PCSS and VSM filters, the colored shadow tint and the loop over punctual lights in its variants even if it never uses them. Declare what a scene uses and the build compiles for exactly that.
+Some features are values, not calls. Any directional light could use any shadow filter, and a second one would shade with the point and spot lights, so an app with a sun keeps the PCSS and VSM filters, the colored shadow tint and the loop over punctual lights in its variants even if it never uses them. Declare what a scene uses and the build compiles for exactly that. A scene whose sun sets `cascadeOverlap` lists `SceneFeature.cascadeBlending`.
 
 ```dart
 final outdoors = SceneFeatures.define(const {
@@ -73,7 +73,7 @@ final scene = Scene()..features = outdoors;
 - Write the set as a `const` literal, and keep the result in a top-level or static `final` that a scene is given.
 - Declare one set for each kind of scene the app shows. Each gets its own variants, and the build stops inferring.
 - A set with `shadows` builds the shader that samples them and no second one without. A frame of that scene with nothing casting draws with the same shader. Declare another set without `shadows` for a kind of scene that never casts.
-- `SceneFeature` has the names `lighting_features` takes, `shadows` for any light that casts, and `punctualLights` for a point, spot or area light or a directional light past the first. A kind of shadow (`spotShadows`, `pcssShadows` and the rest) includes `shadows`, and what a punctual light does (`rectAreaLights`, `spotShadows`, `pointShadows`) includes `punctualLights`.
+- `SceneFeature` has the names `lighting_features` takes, `shadows` for any light that casts, and `punctualLights` for a point, spot or area light or a directional light past the first. A kind of shadow (`spotShadows`, `pcssShadows`, `cascadeBlending` and the rest) includes `shadows`, and what a punctual light does (`rectAreaLights`, `spotShadows`, `pointShadows`) includes `punctualLights`.
 - Assigning `Scene.features` changes nothing about how the scene draws. A frame that uses a feature its scene did not declare draws with a broader shader. A debug build says which feature, and a profile build reports the first draw that fell back to a generic shader.
 
 ### Your own `.fmat` materials

@@ -225,13 +225,15 @@ void main() {
       [0, _cube],
     );
     // With every one reachable the entry that samples the shadow atlas is
-    // the generic one already, and only the one without it is built.
+    // the generic one already, and only the one without it is built, and one
+    // that samples the atlas and blends no cascades.
     final all = _plan([
       _define('shaders/plain.fmat'),
       for (final entry in SceneEntryPoint.values) _entry(entry),
     ]);
     expect(all.variants, isNotEmpty);
-    expect(all.variants.every((v) => v.features.lane0 & _shadows == 0), isTrue);
+    final blending = ShaderFeature3D.cascadeBlending.bit;
+    expect(all.variants.every((v) => v.features.lane0 & blending == 0), isTrue);
   });
 
   test('an unlit material is built once for each definition', () {

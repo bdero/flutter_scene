@@ -61,12 +61,14 @@ Set<ShaderFeature3D> sceneFeaturesReachableFrom(Iterable<String> entryPoints) {
     switch (entryPoint) {
       case SceneEntryPoint.directionalLight:
         // Its contact shadows ride the screen-space occlusion texture. Its
-        // filter and the casters' tint are values, so any may be in use.
+        // filter, its cascade overlap and the casters' tint are values, so any
+        // may be in use.
         features
           ..add(ShaderFeature3D.shadows)
           ..add(ShaderFeature3D.ambientOcclusion)
           ..add(ShaderFeature3D.pcssShadows)
           ..add(ShaderFeature3D.varianceShadows)
+          ..add(ShaderFeature3D.cascadeBlending)
           ..add(ShaderFeature3D.shadowTransmission)
           // A directional light past the first shades in the punctual loop.
           ..add(ShaderFeature3D.punctualLights);

@@ -69,6 +69,7 @@ ShaderPlan3D _plan(
 final int _occlusion = ShaderFeature3D.ambientOcclusion.bit;
 final int _cube = ShaderFeature3D.radianceCube.bit;
 final int _shadows = ShaderFeature3D.shadows.bit;
+final int _blending = ShaderFeature3D.cascadeBlending.bit;
 
 // The parts of shadow sampling a directional light may use, which a variant
 // that samples the atlas for one carries.
@@ -157,12 +158,19 @@ void main() {
   });
 
   test('an app that reaches every lighting feature and lists every extension '
-      'draws with the generic ones', () {
+      'draws with the generic ones, or one that blends no cascades', () {
     final plan = _plan([
       _define(PhysicallyBasedFeatureName.extensions.toList()),
       for (final entryPoint in SceneEntryPoint.values) _entry(entryPoint),
     ]);
-    expect(plan.variants.where((v) => v.beside != null), isEmpty);
+    final own = plan.variants.where((v) => v.beside != null).toList();
+    expect(own, isNotEmpty);
+    for (final variant in own) {
+      expect(
+        variant.features.lane0 & lightingFeatureBitsMask,
+        lightingFeatureBitsMask & ~_blending,
+      );
+    }
   });
 
   test('a definition that leaves an extension out gets its own variants with '
@@ -218,6 +226,15 @@ void main() {
         _clearcoat | _occlusion | _punctual | _cube,
         _clearcoat | _occlusion | _punctual | _shadows | _sun,
         _clearcoat | _occlusion | _punctual | _shadows | _sun | _cube,
+        // And twins that cross-fade the sun's cascades.
+        _clearcoat | _occlusion | _punctual | _shadows | _sun | _blending,
+        _clearcoat |
+            _occlusion |
+            _punctual |
+            _shadows |
+            _sun |
+            _blending |
+            _cube,
       },
     );
     final shadowed = plan.variants.firstWhere(
