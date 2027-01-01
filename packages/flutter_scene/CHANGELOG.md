@@ -65,6 +65,7 @@
 * `PixelationEffect`, `HalftoneEffect`, `DotScreenEffect`, `GlitchEffect`, `EdgeDetectEffect`, `AfterimageEffect`, `ScanlinesEffect` and `SceneTransitionEffect` are ready-made post effects for `Scene.postProcess.customEffects`, loaded on first use.
 * `PostEffect.keepsHistory` binds an effect's last result as `previous_color`, for trails and accumulation.
 * `Scene.postProcess.motionBlur` blurs along the camera's motion, and along each object's own with `objectMotion`.
+* `RenderQualitySettings.upscaling = UpscaleFilter.spatial` brings a view at a low `renderScale` up to the display's resolution with an edge-preserving filter and sharpening, in place of a linear stretch.
 
 ## 0.25.3
 

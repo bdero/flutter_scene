@@ -391,5 +391,9 @@
   "MotionBlurFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_motion_blur.frag"
+  },
+  "UpscaleFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_upscale.frag"
   }
 }

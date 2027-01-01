@@ -4914,6 +4914,11 @@ base class Scene implements SceneGraph {
     );
   }
 
+  // Whether a screen view at [scaleFactor] of the display's resolution is
+  // upscaled to it by a pass, in place of being stretched by the display.
+  bool _upscalesView(double scaleFactor) =>
+      scaleFactor < 0.999 && renderQuality.upscaler != null;
+
   // Whether every screen view has a previous image at the size it would
   // render this frame, so the whole frame can re-present (see
   // _renderViewToCanvas, which paces per view by the same test).
@@ -4930,8 +4935,9 @@ base class Scene implements SceneGraph {
       final view = screenViews[i];
       final viewArea = _viewDrawArea(drawArea, view.viewport);
       if (viewArea.isEmpty) continue;
-      final scale =
-          dpr * (view.renderScale ?? _renderScale) * adaptiveRenderScale;
+      final factor = (view.renderScale ?? _renderScale) * adaptiveRenderScale;
+      // An upscaled view's image is at the display's resolution.
+      final scale = dpr * (_upscalesView(factor) ? 1.0 : factor);
       final previous = surface.lastSwapchainColorTexture(i);
       // A view rendered with a margin shows less than its whole image.
       final shown = _presentedSource[i];
@@ -5009,8 +5015,9 @@ base class Scene implements SceneGraph {
     // high-DPI devices). See: https://github.com/bdero/flutter_scene/issues/60
     // The render scale multiplies on top, trading resolution for fragment
     // work (or supersampling above 1.0).
-    final scale =
-        dpr * (view.renderScale ?? _renderScale) * adaptiveRenderScale;
+    final scaleFactor =
+        (view.renderScale ?? _renderScale) * adaptiveRenderScale;
+    final scale = dpr * scaleFactor;
     final pixelSize = Size2D(
       (drawArea.width * scale).ceilToDouble(),
       (drawArea.height * scale).ceilToDouble(),
@@ -5041,6 +5048,28 @@ base class Scene implements SceneGraph {
         );
       }
     }
+    // A view under the display's resolution can be brought up to it by a
+    // pass of its own, in which case its swapchain is the display's size and
+    // it renders into targets the upscaler keeps.
+    // TODO(upscale-subpixel-scroll): a subpixel-scrolling 2D view renders a
+    // margin the upscaler would have to crop, so it is left to the display.
+    final upscaler =
+        _upscalesView(scaleFactor) &&
+            renderSize.width == pixelSize.width &&
+            surfaceOverride == null
+        ? renderQuality.upscaler
+        : null;
+    var outputSize = renderSize;
+    if (upscaler != null) {
+      outputSize = Size2D(
+        (drawArea.width * dpr).ceilToDouble(),
+        (drawArea.height * dpr).ceilToDouble(),
+      );
+      srcRect = Rect2D.fromLTWH(0, 0, outputSize.width, outputSize.height);
+      upscaler.noteUsed();
+    } else if (viewIndex == 0) {
+      renderQuality.upscaler?.noteIdle();
+    }
     final previousSource = _presentedSource[viewIndex];
     _presentedSource[viewIndex] = srcRect;
 
@@ -5055,8 +5084,8 @@ base class Scene implements SceneGraph {
     if (!captureThisView &&
         maxGpuFramesInFlight > 0 &&
         previous != null &&
-        previous.width == renderSize.width.toInt() &&
-        previous.height == renderSize.height.toInt() &&
+        previous.width == outputSize.width.toInt() &&
+        previous.height == outputSize.height.toInt() &&
         rendererSubmissions.priorFramesInFlight >= maxGpuFramesInFlight) {
       _pacedFrameCount++;
       _holdPace();
@@ -5081,14 +5110,18 @@ base class Scene implements SceneGraph {
       capturer = RenderGraphCapturer(request: pendingCapture.request);
     }
     final gpu.Texture swapchainColor = activeSurface
-        .getNextSwapchainColorTexture(renderSize, viewIndex);
+        .getNextSwapchainColorTexture(outputSize, viewIndex);
+    final renderSurface = upscaler?.source ?? activeSurface;
+    final gpu.Texture renderColor = upscaler == null
+        ? swapchainColor
+        : renderSurface.getNextSwapchainColorTexture(renderSize, viewIndex);
     shaderChunkMissed = false;
     _renderViewToTexture(
       view: view,
-      outputColor: swapchainColor,
+      outputColor: renderColor,
       pixelSize: renderSize,
       viewportSize: renderViewport,
-      pool: activeSurface.transientTexturePool(viewIndex),
+      pool: renderSurface.transientTexturePool(viewIndex),
       environmentMap: environmentMap,
       transientsBuffer: transientsBuffer,
       lightComponent: lightComponent,
@@ -5108,6 +5141,19 @@ base class Scene implements SceneGraph {
           pixelHeight: renderSize.height.toInt(),
         ),
       );
+    }
+
+    if (upscaler != null && !shaderChunkMissed) {
+      if (upscaler.ready) {
+        upscaler.upscale(
+          renderColor,
+          swapchainColor,
+          transientsBuffer,
+          renderQuality.upscaleSharpness,
+        );
+      } else {
+        shaderChunkMissed = true;
+      }
     }
 
     // A frame that found a shader still on its way is missing what draws

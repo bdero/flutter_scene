@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/base/listenable.dart';
+import 'package:scene3d/src/render/upscale_pass.dart';
 
 /// A coarse rendering budget the scene resolves its automatic settings
 /// against: which anti-aliasing `auto` picks, how many scene color captures
@@ -85,6 +86,19 @@ final class RenderQualityDecision {
       'RenderQualityDecision(${reason.name}, '
       '${(meanFrameSeconds * 1000).toStringAsFixed(2)} ms against '
       '${(targetFrameSeconds * 1000).toStringAsFixed(2)} ms)';
+}
+
+/// How a view rendered below the display's resolution is brought up to it.
+/// {@category Rendering}
+enum UpscaleFilter {
+  /// The view is shown at its render size and the display's compositor
+  /// stretches it, with `Scene.filterQuality`. Costs nothing.
+  display,
+
+  /// A pass of its own reconstructs the image at the display's resolution
+  /// with an edge-preserving filter and sharpening, so a low render scale
+  /// keeps crisp edges. Costs nine texture reads a display pixel.
+  spatial,
 }
 
 /// Where the scene's automatic settings sit on the quality ladder, and
@@ -301,6 +315,38 @@ class RenderQualitySettings {
     _publishedScale = renderScale;
     _changes.notify();
   }
+
+  /// How a screen view whose render scale is below 1 reaches the display's
+  /// resolution. [UpscaleFilter.display] by default.
+  ///
+  /// [UpscaleFilter.spatial] pairs with [adaptive] or a fixed low
+  /// `Scene.renderScale` on GPUs that cannot fill a dense display, a phone
+  /// browser above all, and does nothing at a scale of 1 or more.
+  ///
+  /// ```dart
+  /// scene.renderQuality
+  ///   ..adaptive = true
+  ///   ..upscaling = UpscaleFilter.spatial;
+  /// ```
+  UpscaleFilter get upscaling =>
+      _upscaler == null ? UpscaleFilter.display : UpscaleFilter.spatial;
+
+  set upscaling(UpscaleFilter value) {
+    if (value == upscaling) return;
+    _upscaler?.source.dispose();
+    _upscaler = value == UpscaleFilter.spatial ? SpatialUpscaler() : null;
+  }
+
+  // Made by the setter alone, so a build that never asks for the filter
+  // carries none of it.
+  SpatialUpscaler? _upscaler;
+
+  /// The upscaler for [UpscaleFilter.spatial], else null.
+  @internal
+  SpatialUpscaler? get upscaler => _upscaler;
+
+  /// How much [UpscaleFilter.spatial] sharpens, 0 to 1.
+  double upscaleSharpness = 0.5;
 
   /// The tier the platform starts at when [tier] is null.
   static RenderQualityTier get platformDefaultTier {
