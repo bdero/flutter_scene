@@ -1782,7 +1782,25 @@ base class Scene implements SceneGraph {
   void Function()? _clipResolver;
   void Function(FrameClip clip)? _capFitter;
 
-  void _resolveClip() => _clipResolver?.call();
+  void _resolveClip() {
+    final resolve = _clipResolver;
+    if (resolve != null) {
+      resolve();
+      return;
+    }
+    if (!clipInUse) return;
+    // Another scene's planes may still be the current ones. This scene has
+    // none, though one of its materials may.
+    FrameClip.current = FrameClip.none;
+    if (FrameClip.ownEpoch != _clipOwnEpoch) {
+      _clipOwnEpoch = FrameClip.ownEpoch;
+      renderScene.markStaticShadowDirty();
+    }
+  }
+
+  /// Resolves this scene's clip planes as the start of a frame does.
+  @visibleForTesting
+  void debugResolveClip() => _resolveClip();
 
   // Fits a cap polygon to each scene plane, out to the scene's bounds.
   void _fitSectionCaps(FrameClip clip) {
