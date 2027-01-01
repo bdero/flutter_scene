@@ -1621,6 +1621,10 @@ class SoloudAudioVoice extends AudioVoice {
   /// buffer a 20 millisecond fade ends about 70 to 100 milliseconds after
   /// it. A sound started meanwhile is not held back. For a sound that must
   /// end at once use [stop], heard about one device period after the call.
+  // TODO(fade-after-start): a fade out asked for in the frame the voice
+  // started cuts it at once, where a fadeVolume to zero there fades as asked.
+  // Find which of the two SoLoud calls behind the stop loses the fade on a
+  // voice that has not been mixed yet, and cover it in the device tests.
   @override
   void fadeOut(Duration duration, {bool thenPause = false}) {
     final handle = _handle;
