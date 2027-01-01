@@ -81,6 +81,7 @@ final class UniformBlock {
       instance = json['instance']! as String,
       set = json['set']! as int,
       binding = json['binding']! as int,
+      index = (json['index'] ?? json['binding'])! as int,
       size = json['size']! as int,
       members = [
         for (final member in json['members']! as List)
@@ -95,6 +96,10 @@ final class UniformBlock {
   final int set;
   final int binding;
 
+  /// Where the target's API binds it, the binding number for `gles` and
+  /// `vulkan`, the buffer index for Metal, and the register for `hlsl`.
+  final int index;
+
   /// The block's size as declared, in bytes.
   final int size;
   final List<BlockMember> members;
@@ -106,6 +111,7 @@ final class SampledTexture {
     : name = json['name']! as String,
       set = json['set']! as int,
       binding = json['binding']! as int,
+      index = (json['index'] ?? json['binding'])! as int,
       kind = json['kind']! as String,
       sampled = json['sampled']! as String,
       depth = json['depth']! as bool,
@@ -115,6 +121,10 @@ final class SampledTexture {
   final int set;
   final int binding;
 
+  /// Where the target's API binds it, as for [UniformBlock.index]. On
+  /// Metal and in HLSL its sampler has the same number.
+  final int index;
+
   /// `2d`, `2dArray`, `cube`, `cubeArray` or `3d`.
   final String kind;
 
@@ -122,6 +132,34 @@ final class SampledTexture {
   final String sampled;
   final bool depth;
   final bool multisampled;
+}
+
+/// A storage buffer a shader reads or writes.
+final class StorageBuffer {
+  StorageBuffer._(Map<String, Object?> json)
+    : name = json['name']! as String,
+      set = json['set']! as int,
+      binding = json['binding']! as int,
+      index = json['index']! as int,
+      access = json['access']! as String,
+      size = json['size']! as int,
+      arrayStride = json['arrayStride']! as int;
+
+  final String name;
+  final int set;
+  final int binding;
+
+  /// Where the target's API binds it, as for [UniformBlock.index].
+  final int index;
+
+  /// `read`, `write` or `readWrite`.
+  final String access;
+
+  /// The bytes before the buffer's trailing array.
+  final int size;
+
+  /// The bytes each element of the trailing array adds, or 0 with none.
+  final int arrayStride;
 }
 
 /// One shader compiled for one target.
@@ -142,6 +180,11 @@ final class CompiledTarget {
         for (final texture in json['textures']! as List)
           SampledTexture._(texture as Map<String, Object?>),
       ],
+      storageBuffers = [
+        for (final buffer in (json['storageBuffers'] as List?) ?? const [])
+          StorageBuffer._(buffer as Map<String, Object?>),
+      ],
+      workgroup = (json['workgroup'] as List?)?.cast<int>(),
       inputs = [
         for (final value in json['inputs']! as List)
           StageValue._(value as Map<String, Object?>),
@@ -154,10 +197,15 @@ final class CompiledTarget {
   /// The name the shader's entry point goes by in a bundle.
   final String entry;
 
-  /// The target's code, GLSL ES text for `gles` and SPIR-V for `vulkan`.
+  /// The target's code, SPIR-V for `vulkan` and source text for the others.
   final Uint8List code;
   final List<UniformBlock> blocks;
   final List<SampledTexture> textures;
+  final List<StorageBuffer> storageBuffers;
+
+  /// The three sizes of a compute shader's workgroup, and null for the
+  /// other stages.
+  final List<int>? workgroup;
 
   /// Vertex attributes for a vertex shader, and what the vertex stage
   /// passes on for a fragment shader.
@@ -172,7 +220,7 @@ final class CompiledTarget {
 final class CompiledShader {
   CompiledShader._(Map<String, Object?> json, Uint8List region)
     : name = json['name']! as String,
-      isFragment = json['stage'] == 'fragment',
+      stage = json['stage']! as String,
       targets = {
         for (final MapEntry(:key, :value)
             in (json['targets']! as Map<String, Object?>).entries)
@@ -180,10 +228,14 @@ final class CompiledShader {
       };
 
   final String name;
-  final bool isFragment;
 
-  /// The compiled code and its description by target name, `gles` or
-  /// `vulkan`.
+  /// `vertex`, `fragment` or `compute`.
+  final String stage;
+
+  bool get isFragment => stage == 'fragment';
+
+  /// The compiled code and its description by target name, `gles`,
+  /// `vulkan`, `metal`, `metal-ios` or `hlsl`.
   final Map<String, CompiledTarget> targets;
 }
 
@@ -191,8 +243,8 @@ final class CompiledShader {
 final class CompiledShaders {
   CompiledShaders._(this.revisions, this.shaders);
 
-  /// The format version this reads.
-  static const int formatVersion = 1;
+  /// The newest format version this reads. Older ones read too.
+  static const int formatVersion = 2;
 
   /// Reads [bytes]. Throws a [FormatException] for anything else.
   factory CompiledShaders.parse(Uint8List bytes) {
@@ -205,9 +257,10 @@ final class CompiledShaders {
     }
     final header = ByteData.sublistView(bytes);
     final version = header.getUint32(4, Endian.little);
-    if (version != formatVersion) {
+    if (version < 1 || version > formatVersion) {
       throw FormatException(
-        'Compiled shader format $version, and this reads $formatVersion.',
+        'Compiled shader format $version, and this reads up to '
+        '$formatVersion.',
       );
     }
     final length = header.getUint32(8, Endian.little);
@@ -230,7 +283,8 @@ final class CompiledShaders {
   final List<CompiledShader> shaders;
 
   /// These shaders as a Flutter GPU shader bundle of format
-  /// [bundleFormatVersion], holding the `gles` and `vulkan` targets.
+  /// [bundleFormatVersion], holding every target compiled but `hlsl`, which
+  /// a bundle has no place for.
   Uint8List toShaderBundle({required int bundleFormatVersion}) =>
       fb.ShaderBundleObjectBuilder(
         formatVersion: bundleFormatVersion,
@@ -238,6 +292,8 @@ final class CompiledShaders {
           for (final shader in shaders)
             fb.ShaderObjectBuilder(
               name: shader.name,
+              metalIos: _backend(shader, shader.targets['metal-ios']),
+              metalDesktop: _backend(shader, shader.targets['metal']),
               openglEs: _backend(shader, shader.targets['gles']),
               vulkan: _backend(shader, shader.targets['vulkan']),
             ),
@@ -254,9 +310,11 @@ fb.BackendShaderObjectBuilder? _backend(
   // two write the same bytes.
   List<T>? listed<T>(List<T> list) => list.isEmpty ? null : list;
   return fb.BackendShaderObjectBuilder(
-    stage: shader.isFragment
-        ? fb.ShaderStage.kFragment
-        : fb.ShaderStage.kVertex,
+    stage: switch (shader.stage) {
+      'fragment' => fb.ShaderStage.kFragment,
+      'compute' => fb.ShaderStage.kCompute,
+      _ => fb.ShaderStage.kVertex,
+    },
     entrypoint: target.entry,
     shader: target.code,
     uniformStructs: listed([for (final block in target.blocks) _struct(block)]),
@@ -264,13 +322,37 @@ fb.BackendShaderObjectBuilder? _backend(
       for (final texture in target.textures)
         fb.ShaderUniformTextureObjectBuilder(
           name: texture.name,
-          extRes0: texture.binding,
+          extRes0: texture.index,
           $set: texture.set,
           binding: texture.binding,
         ),
     ]),
     // A bundle lists inputs for the vertex stage alone.
-    inputs: shader.isFragment ? null : listed(_inputs(target.inputs)),
+    inputs: shader.stage == 'vertex' ? listed(_inputs(target.inputs)) : null,
+    storageBuffers: listed([
+      for (final buffer in target.storageBuffers)
+        fb.ShaderStorageBufferObjectBuilder(
+          name: buffer.name,
+          extRes0: buffer.index,
+          $set: buffer.set,
+          binding: buffer.binding,
+          access: switch (buffer.access) {
+            'read' => fb.ShaderResourceAccess.kReadOnly,
+            'write' => fb.ShaderResourceAccess.kWriteOnly,
+            _ => fb.ShaderResourceAccess.kReadWrite,
+          },
+          sizeInBytes: buffer.size,
+          runtimeArrayStride: buffer.arrayStride,
+        ),
+    ]),
+    workgroupSize: switch (target.workgroup) {
+      [final x, final y, final z] => fb.WorkgroupSizeObjectBuilder(
+        x: x,
+        y: y,
+        z: z,
+      ),
+      _ => null,
+    },
   );
 }
 
@@ -340,7 +422,7 @@ int bundleStructSize(List<BlockMember> members) {
 fb.ShaderUniformStructObjectBuilder _struct(UniformBlock block) =>
     fb.ShaderUniformStructObjectBuilder(
       name: block.name,
-      extRes0: block.binding,
+      extRes0: block.index,
       $set: block.set,
       binding: block.binding,
       sizeInBytes: bundleStructSize(block.members),

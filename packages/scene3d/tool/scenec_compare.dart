@@ -52,7 +52,7 @@ Future<void> main(List<String> arguments) async {
   ];
   if (manifests.isEmpty) {
     manifests.addAll([
-      for (final name in ['base', 'canvas', 'points'])
+      for (final name in ['base', 'canvas', 'points', 'compute'])
         File('${package.path}/shaders/$name.shaderbundle.json'),
     ]);
   }
@@ -66,10 +66,6 @@ Future<void> main(List<String> arguments) async {
       final manifest =
           (jsonDecode(manifestFile.readAsStringSync()) as Map<String, Object?>)
               .cast<String, Map<String, Object?>>();
-      // TODO(scenec-compute): compare compute entries once scenec has them.
-      manifest.removeWhere(
-        (_, entry) => entry['type'] != 'vertex' && entry['type'] != 'fragment',
-      );
       final label = manifestFile.uri.pathSegments.last;
       final includes = [
         manifestFile.parent.path,
@@ -102,6 +98,7 @@ Future<void> main(List<String> arguments) async {
       result = await Process.run(scenec, [
         '--out=${compiledFile.path}',
         '--entries=${entries.path}',
+        '--targets=metal-ios,metal,gles,vulkan',
         for (final include in includes) '--include=$include',
       ], workingDirectory: package.path);
       times['scenec'] = times['scenec']! + watch.elapsedMilliseconds;
@@ -125,6 +122,8 @@ Future<void> main(List<String> arguments) async {
         final found = <String>[
           if (other == null) 'missing from scenec',
           if (other != null) ...[
+            ..._compare('metal ios', shader.metalIos, other.metalIos),
+            ..._compare('metal', shader.metalDesktop, other.metalDesktop),
             ..._compare('gles', shader.openglEs, other.openglEs),
             ..._compare('vulkan', shader.vulkan, other.vulkan),
           ],
@@ -143,7 +142,7 @@ Future<void> main(List<String> arguments) async {
   stdout.writeln(
     '$shaders shaders, $differences differ. impellerc took '
     '${times['impellerc']! / 1000} s for five targets, scenec '
-    '${times['scenec']! / 1000} s for two.',
+    '${times['scenec']! / 1000} s for four.',
   );
   exit(differences == 0 ? 0 : 1);
 }
@@ -300,6 +299,28 @@ List<String> _compare(String target, fb.BackendShader? a, fb.BackendShader? b) {
     );
   }
 
+  final buffersA = a.storageBuffers ?? const [];
+  final buffersB = b.storageBuffers ?? const [];
+  same('storage buffer count', buffersA.length, buffersB.length);
+  for (var i = 0; i < buffersA.length && i < buffersB.length; i++) {
+    final x = buffersA[i];
+    final y = buffersB[i];
+    same(
+      'storage buffer $i',
+      '${x.name} index ${x.extRes0} set ${x.$set} binding ${x.binding} '
+          '${x.access.name} size ${x.sizeInBytes} stride '
+          '${x.runtimeArrayStride}',
+      '${y.name} index ${y.extRes0} set ${y.$set} binding ${y.binding} '
+          '${y.access.name} size ${y.sizeInBytes} stride '
+          '${y.runtimeArrayStride}',
+    );
+  }
+  String? workgroup(fb.BackendShader shader) => switch (shader.workgroupSize) {
+    final size? => '${size.x} ${size.y} ${size.z}',
+    null => null,
+  };
+  same('workgroup', workgroup(a), workgroup(b));
+
   final inputsA = a.inputs ?? const [];
   final inputsB = b.inputs ?? const [];
   same('input count', inputsA.length, inputsB.length);
@@ -327,9 +348,9 @@ bool _equalBytes(Uint8List a, Uint8List b) {
   return true;
 }
 
-// The first line two GLSL ES texts differ on, which is where to look.
+// The first line two source texts differ on, which is where to look.
 String _firstTextDifference(String target, Uint8List a, Uint8List b) {
-  if (target != 'gles') return '';
+  if (target == 'vulkan') return '';
   final x = latin1.decode(a).split('\n');
   final y = latin1.decode(b).split('\n');
   for (var i = 0; i < x.length || i < y.length; i++) {

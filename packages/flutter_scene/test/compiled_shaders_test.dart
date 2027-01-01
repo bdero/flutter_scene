@@ -8,13 +8,17 @@ import 'package:scene_core/src/gpu/shared/compiled_shaders.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 
-Uint8List _file(Map<String, Object?> description, List<int> code) {
+Uint8List _file(
+  Map<String, Object?> description,
+  List<int> code, {
+  int version = 1,
+}) {
   final json = utf8.encode(jsonEncode(description));
   final bytes = BytesBuilder()
     ..add(ascii.encode('SCNC'))
     ..add(
       (ByteData(8)
-            ..setUint32(0, 1, Endian.little)
+            ..setUint32(0, version, Endian.little)
             ..setUint32(4, json.length, Endian.little))
           .buffer
           .asUint8List(),
@@ -166,6 +170,95 @@ void main() {
     expect(gles.textures.single.kind, 'cube');
     expect(gles.outputs.single.name, 'v_uv');
   });
+
+  test(
+    'a version 2 file adds Metal, compute and where each resource binds',
+    () {
+      final compute = _file(
+        {
+          'format': 2,
+          'revisions': '',
+          'shaders': [
+            {
+              'name': 'Simulate',
+              'stage': 'compute',
+              'targets': {
+                'metal': {
+                  'code': [0, 2],
+                  'entry': 'simulate_compute_main',
+                  'blocks': [
+                    {
+                      'name': 'StepInfo',
+                      'instance': 'step_info',
+                      'set': 0,
+                      'binding': 4,
+                      'index': 1,
+                      'size': 16,
+                      'members': [_member('dt', 'float', offset: 0, size: 4)],
+                    },
+                  ],
+                  'textures': [
+                    {
+                      'name': 'noise',
+                      'set': 0,
+                      'binding': 7,
+                      'index': 0,
+                      'kind': '3d',
+                      'sampled': 'float',
+                      'depth': false,
+                      'multisampled': false,
+                    },
+                  ],
+                  'storageBuffers': [
+                    {
+                      'name': 'Particles',
+                      'set': 0,
+                      'binding': 2,
+                      'index': 3,
+                      'access': 'readWrite',
+                      'size': 16,
+                      'arrayStride': 32,
+                    },
+                  ],
+                  'inputs': <Object?>[],
+                  'outputs': <Object?>[],
+                  'workgroup': [64, 1, 1],
+                },
+              },
+            },
+          ],
+        },
+        [1, 2],
+        version: 2,
+      );
+      final shader = CompiledShaders.parse(compute).shaders.single;
+      expect(shader.stage, 'compute');
+      final metal = shader.targets['metal']!;
+      expect(metal.blocks.single.index, 1);
+      expect(metal.textures.single.index, 0);
+      expect(metal.storageBuffers.single.arrayStride, 32);
+      expect(metal.workgroup, [64, 1, 1]);
+
+      final backend = fb.ShaderBundle(
+        CompiledShaders.parse(compute).toShaderBundle(bundleFormatVersion: 3),
+      ).shaders!.single;
+      expect(backend.metalIos, isNull);
+      expect(backend.openglEs, isNull);
+      final written = backend.metalDesktop!;
+      expect(written.stage, fb.ShaderStage.kCompute);
+      // A bundle's index is where the target binds, not the binding number.
+      expect(written.uniformStructs!.single.extRes0, 1);
+      expect(written.uniformStructs!.single.binding, 4);
+      expect(written.uniformTextures!.single.extRes0, 0);
+      final buffer = written.storageBuffers!.single;
+      expect(buffer.extRes0, 3);
+      expect(buffer.access, fb.ShaderResourceAccess.kReadWrite);
+      expect(buffer.sizeInBytes, 16);
+      expect(buffer.runtimeArrayStride, 32);
+      expect(written.workgroupSize!.x, 64);
+      expect(written.inputs, isNull);
+    },
+  );
 
   test('anything else is refused', () {
     expect(

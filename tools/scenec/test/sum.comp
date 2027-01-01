@@ -1,0 +1,19 @@
+layout(local_size_x = 8, local_size_y = 4) in;
+
+layout(std430) readonly buffer Inputs {
+  uint count;
+  float values[];
+}
+inputs;
+
+layout(std430) buffer Totals {
+  float total;
+}
+totals;
+
+void main() {
+  uint index = gl_GlobalInvocationID.x;
+  if (index < inputs.count) {
+    totals.total += inputs.values[index];
+  }
+}
