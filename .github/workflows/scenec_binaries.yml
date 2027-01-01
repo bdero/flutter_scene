@@ -1,0 +1,109 @@
+name: scenec binaries
+
+# Builds scenec, the engine's shader compiler, for every host a developer
+# builds on, and publishes it as a GitHub release with a sha256 manifest. A
+# tag containing "citest" builds and smoke-tests everything but skips the
+# release.
+
+on:
+  push:
+    tags:
+      - 'scenec-*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build and attach binaries to (e.g. scenec-0.1.0)'
+        required: true
+
+jobs:
+  build:
+    name: Build ${{ matrix.host }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # One universal binary serves both macOS hosts.
+          - { runner: macos-latest, host: macos-universal, extra: '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0' }
+          # 22.04 for an older glibc floor; build.sh links libstdc++ statically.
+          - { runner: ubuntu-22.04, host: linux-x64, extra: '' }
+          - { runner: ubuntu-22.04-arm, host: linux-arm64, extra: '' }
+          - { runner: windows-latest, host: windows-x64, extra: '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded' }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        if: runner.os == 'Windows'
+      - name: Build
+        env:
+          CMAKE_EXTRA_ARGS: ${{ matrix.extra }}
+        run: tools/scenec/build.sh "$RUNNER_TEMP/scenec_out"
+      - name: Smoke test
+        run: |
+          bin="$RUNNER_TEMP/scenec_out/build/scenec"
+          [ -f "$bin.exe" ] && bin="$bin.exe"
+          tools/scenec/test/smoke.sh "$bin" "$RUNNER_TEMP/scenec_smoke"
+          if [ "${{ runner.os }}" = "macOS" ]; then lipo -info "$bin"; fi
+      - name: Stage artifact
+        run: |
+          mkdir -p dist
+          ext=""; [ "${{ runner.os }}" = "Windows" ] && ext=".exe"
+          cp "$RUNNER_TEMP/scenec_out/build/scenec$ext" "dist/scenec-${{ matrix.host }}$ext"
+          ls -l dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.host }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    if: ${{ !contains(github.ref_name, 'citest') && !contains(inputs.tag, 'citest') }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Write manifest
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, re
+          files = {
+              'darwin-arm64': 'scenec-macos-universal',
+              'darwin-x64': 'scenec-macos-universal',
+              'linux-x64': 'scenec-linux-x64',
+              'linux-arm64': 'scenec-linux-arm64',
+              'windows-x64': 'scenec-windows-x64.exe',
+          }
+          # The library revisions are the lines of build.sh's DEPS block.
+          script = open('tools/scenec/build.sh').read()
+          block = script.split('DEPS="', 1)[1].split('"', 1)[0]
+          revisions = {}
+          for line in block.strip().splitlines():
+              name, _, commit = line.split()
+              revisions[name] = commit
+          out = {'revisions': revisions, 'binaries': {}}
+          for host, name in files.items():
+              data = open(os.path.join('dist', name), 'rb').read()
+              out['binaries'][host] = {'file': name, 'sha256': hashlib.sha256(data).hexdigest()}
+          json.dump(out, open('dist/scenec_binaries.json', 'w'), indent=2, sort_keys=True)
+          print(json.dumps(out, indent=2, sort_keys=True))
+          PY
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "$TAG" --latest=false \
+              --notes "scenec, the engine's shader compiler."
+          gh release upload "$TAG" dist/* --clobber
