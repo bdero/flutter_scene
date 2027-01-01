@@ -364,8 +364,22 @@ KHR_texture_transform order).
 
 `SpriteMaterial({TextureSource? colorTexture})`: `colorTexture`, `tint` (white), `softDepthFade`
 (0.0), `cameraNearFade` (0.0), `sampler`. Always non-opaque, always cull none. Blend it with
-`Material.blending` (`MaterialBlending.normal` | `additive` | `multiply` | `screen` | `subtract`),
-which works on any material; `blendMode` (`SpriteBlendMode`) is deprecated.
+`Material.blending` (`MaterialBlending.normal` | `additive` | `multiply` | `screen` | `subtract` |
+`orderIndependent` | `depthPrepass`), which works on any material; `blendMode` (`SpriteBlendMode`)
+is deprecated. `orderIndependent` blends crossing or interlocking translucent surfaces the same in
+any draw order (use it for glass panes that intersect, in place of sorting them yourself).
+`depthPrepass` blends only a mesh's nearest layer (hair cards, foliage, a fading character), with
+`alphaMode = AlphaMode.blend` and `alphaCutoff` shaping the depth draw.
+
+### Stylized built-ins (no shader to write)
+
+`ToonMaterial({baseColor, baseColorTexture, rampTexture, bandCount = 3, bandSoftness,
+specularColor, specularSize, rimColor, rimStrength = 0, rimWidth, ambientStrength})` is cel shading
+lit by the scene's lights and shadows. `ToonOutlineMaterial({color, width = 0.004, screenSpace =
+true})` is its ink line, added as a second `MeshPrimitive` over the same geometry.
+`MatcapMaterial({texture, tint, intensity, up})` takes its whole look from an image of a lit
+sphere. `NormalDebugMaterial()` and `DepthDebugMaterial({near, far, nearColor, farColor})` are debug
+looks. All take `Rgba` colors (sRGB), and their shaders load on first use.
 
 ### ShaderMaterial (raw GLSL escape hatch)
 
@@ -521,7 +535,16 @@ looks blend via `EnvironmentSettings` (snapshot/lerp of the whole look) and `Env
   0.5), `filmGrain` (`intensity` 0.3), `bloom` (`threshold` 1.0, `intensity` 0.15, `scatter` 0.7,
   and `lensFlare`: `enabled` false, `intensity` 1.0, `ghostCount` 4, `ghostSpacing` 0.3, `haloRadius`
   0.35, `haloIntensity` 1.0, `chromaticAberration` 0.005; rides the bloom, needs bloom enabled).
-- `customEffects` (`List<PostEffect>`).
+- `motionBlur` (`MotionBlurSettings`): `shutter` (0.5), `maxBlur` (0.04), `sampleCount` (8),
+  `objectMotion` (false; true also blurs moving objects by their own motion).
+- `customEffects` (`List<PostEffect>`), which also takes the ready-made stylized effects:
+  `PixelationEffect({pixelSize})`, `HalftoneEffect({dotSpacing, angle, colored, strength})`,
+  `DotScreenEffect`, `GlitchEffect({strength, bands, rate, colorSplit})`,
+  `EdgeDetectEffect({edgeColor, backgroundColor, backgroundMix, threshold})`,
+  `AfterimageEffect({persistence})`, `ScanlinesEffect({lineSpacing, intensity})`, and
+  `SceneTransitionEffect({style, progress, fromColor, fromTexture})` with
+  `hold(then: changeTheScene)`/`release()` for cutting between two states of a scene (`SceneTransitionStyle` = fade/wipe/circle/dissolve). Do
+  not write a shader for any of these.
 
 `ColorLut.fromCubeString`/`.fromCubeAsset` (Adobe `.cube`, edge 2..64).
 
@@ -530,7 +553,15 @@ useFrameInfo = false, inputs = const {}})`, added to `scene.postProcess.customEf
 `uniform sampler2D input_color` at `in vec2 v_uv`, and with `inputs: {RenderInput.depth}` the linear
 view depth as `uniform sampler2D scene_depth` (read with `textureLod(scene_depth, uv, 0.0).r`).
 `EyeDomeLighting` is a built-in one. `PostInsertion` = `beforeTonemap` (linear HDR premultiplied) |
-`afterTonemap` (display-referred).
+`afterTonemap` (display-referred). `keepsHistory: true` binds the effect's last result as
+`uniform sampler2D previous_color`.
+
+Low render scales: `scene.renderQuality.upscaling = UpscaleFilter.spatial` (with
+`upscaleSharpness`, 0.5) upscales a view whose `renderScale` is below 1 with an edge-preserving,
+sharpening pass in place of a linear stretch. Extended range on the web: `scene.hdrOutput.enabled
+= true` (with `headroom`, 4.0) draws brighter than display white on the WebGPU backend when the
+view presents to a page canvas (`ScenePresentation.domCanvas`); check
+`HdrOutputSettings.isAvailable`.
 
 ---
 

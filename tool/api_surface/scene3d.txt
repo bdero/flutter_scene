@@ -315,6 +315,7 @@ package:scene3d/physics.dart
   findAncestorWorld function
 package:scene3d/scene.dart
   AccelerationModule class
+  AfterimageEffect class
   AlphaMode enum
   AmbientOcclusionMethod enum
   AmbientOcclusionSettings class
@@ -380,6 +381,7 @@ package:scene3d/scene.dart
   DecodedHdr class
   DepthConflict class
   DepthConflictReport class
+  DepthDebugMaterial class
   DepthOfField class
   DepthOfFieldQuality enum
   DirectionalLight class
@@ -388,8 +390,10 @@ package:scene3d/scene.dart
   DiscGeometry class
   DispatchIndirectArgs class
   DistortionPulse class
+  DotScreenEffect class
   DrawPhase enum
   DrawSkipReason enum
+  EdgeDetectEffect class
   EmitterShape class
   EnvironmentMap class
   EnvironmentSettings class
@@ -421,6 +425,7 @@ package:scene3d/scene.dart
   GeometryBufferArena class
   GeometryBuilder class
   GeometryStorage enum
+  GlitchEffect class
   GlobalIlluminationSettings class
   GltfImportWarning class
   GltfResourceResolver type alias
@@ -436,7 +441,9 @@ package:scene3d/scene.dart
   GpuTextureSource class
   GradientColor class
   GradientSkySource class
+  HalftoneEffect class
   HdrFormatException class
+  HdrOutputSettings class
   HemisphereLight class
   HemisphereLightComponent class
   HighlightStyle class
@@ -473,6 +480,7 @@ package:scene3d/scene.dart
   MachineStateRuntime class
   MachineSwitchMode enum
   MachineTransitionRuntime class
+  MatcapMaterial class
   Material class
   MaterialBlendFactor enum
   MaterialBlendOperation enum
@@ -502,9 +510,11 @@ package:scene3d/scene.dart
   MorphTargetData class
   MorphedSkinnedGeometry class
   MorphedUnskinnedGeometry class
+  MotionBlurSettings class
   Node class
   NodeCamera class
   NodeFilter class
+  NormalDebugMaterial class
   OffAxisProjection class
   OrthographicCamera class
   OrthographicContain class
@@ -527,6 +537,7 @@ package:scene3d/scene.dart
   PhysicalSkySource class
   PhysicallyBasedFeature extension type
   PhysicallyBasedMaterial class
+  PixelationEffect class
   PlanarReflectionCamera class
   PlanarReflectionInput enum
   PlanarReflectorComponent class
@@ -589,6 +600,7 @@ package:scene3d/scene.dart
   RotationModule class
   RoundedBoxGeometry class
   SamplingQuality enum
+  ScanlinesEffect class
   Scene class
   SceneCapture class
   SceneDebugSettings class
@@ -611,6 +623,8 @@ package:scene3d/scene.dart
   SceneRegistry class
   SceneReloadCallback type alias
   SceneTickListener class
+  SceneTransitionEffect class
+  SceneTransitionStyle enum
   SceneValueListenable class
   SceneValueNotifier class
   ScreenDistortionSettings class
@@ -710,6 +724,8 @@ package:scene3d/scene.dart
   TextureSource class
   TextureTransform class
   ToneMappingMode enum
+  ToonMaterial class
+  ToonOutlineMaterial class
   TorusGeometry class
   TrailComponent class
   TransientWriter class
@@ -726,6 +742,7 @@ package:scene3d/scene.dart
   UnskinnedGeometry class
   UnsupportedRequiredExtensionException class
   UnweldAttribute enum
+  UpscaleFilter enum
   Vector3Lerp extension
   VertexAttributeDescriptor class
   VertexBufferDescriptor class
