@@ -60,6 +60,39 @@ final class NativeDevice {
   final Map<int, Completer<Uint8List>> _readbacks = {};
   final List<WordWriter> _idleStreams = [];
   int _token = 0;
+  NativeBuffer? _zeros;
+  final Map<TextureType, NativeTexture> _blackTextures = {};
+
+  /// A buffer of at least [size] zero bytes, bound where a shader reads a
+  /// uniform block nothing was bound to.
+  NativeBuffer _zeroBuffer(int size) {
+    final current = _zeros;
+    if (current != null && current.sizeInBytes >= size) return current;
+    // A new GPU buffer is zero filled.
+    return _zeros = NativeBuffer._create(
+      this,
+      StorageMode.hostVisible,
+      size < 65536 ? 65536 : size,
+    );
+  }
+
+  /// One opaque black texel of [type], bound where a shader samples a
+  /// texture nothing was bound to.
+  NativeTexture _blackTexture(TextureType type) => _blackTextures[type] ??= () {
+    final texture = NativeTexture._create(
+      this,
+      StorageMode.hostVisible,
+      1,
+      1,
+      textureType: type,
+      enableRenderTargetUsage: false,
+    );
+    final texel = ByteData(4)..setUint8(3, 255);
+    for (var slice = 0; slice < texture.sliceCount; slice++) {
+      texture.overwrite(texel, slice: slice);
+    }
+    return texture;
+  }();
 
   /// The device's name, such as `Apple M3 Max`.
   String get name {

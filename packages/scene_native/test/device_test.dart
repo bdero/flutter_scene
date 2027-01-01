@@ -327,6 +327,75 @@ void main() {
     expect(at(rgba, 20, 20), [255, 0, 0, 255]);
   });
 
+  test('an unbound uniform block reads zeros', () async {
+    final color = gpu.createTexture(StorageMode.devicePrivate, _size, _size);
+    final commands = gpu.createCommandBuffer();
+    final pass = commands.createRenderPass(
+      RenderTarget.singleColor(
+        ColorAttachment(texture: color, clearValue: Vector4(0, 0, 1, 1)),
+      ),
+    );
+    pass.bindPipeline(flat);
+    pass.bindVertexBuffer(corners(everything, red));
+    pass.bindUniform(
+      flatVertex.getUniformSlot('FrameInfo'),
+      view(Matrix4.identity().storage),
+    );
+    // The fragment tint is left unbound, so the color is multiplied by zero.
+    pass.draw(3);
+    expect(at(await finish(commands, color), 16, 16), [0, 0, 0, 0]);
+  });
+
+  test('an unbound texture reads opaque black, and clearing unbinds', () async {
+    final white =
+        gpu.createTexture(
+          StorageMode.hostVisible,
+          1,
+          1,
+          enableRenderTargetUsage: false,
+        )..overwrite(
+          ByteData.sublistView(Uint8List.fromList([255, 255, 255, 255])),
+        );
+    final color = gpu.createTexture(StorageMode.devicePrivate, _size, _size);
+    final commands = gpu.createCommandBuffer();
+    final pass = commands.createRenderPass(
+      RenderTarget.singleColor(
+        ColorAttachment(texture: color, clearValue: Vector4(0, 0, 1, 1)),
+      ),
+    );
+    pass.bindPipeline(textured);
+    pass.bindVertexBuffer(
+      view(
+        Float32List.fromList([
+          -1, 1, 0, 0, //
+          1, 1, 1, 0, //
+          -1, -1, 0, 1, //
+          1, -1, 1, 1,
+        ]),
+      ),
+    );
+    pass.setPrimitiveType(PrimitiveType.triangleStrip);
+    pass.bindTexture(texturedFragment.getUniformSlot('source'), white);
+    pass.setScissor(Scissor(x: 0, y: 0, width: 16, height: _size));
+    pass.draw(4);
+    pass.clearBindings();
+    pass.bindVertexBuffer(
+      view(
+        Float32List.fromList([
+          -1, 1, 0, 0, //
+          1, 1, 1, 0, //
+          -1, -1, 0, 1, //
+          1, -1, 1, 1,
+        ]),
+      ),
+    );
+    pass.setScissor(Scissor(x: 16, y: 0, width: 16, height: _size));
+    pass.draw(4);
+    final rgba = await finish(commands, color);
+    expect(at(rgba, 8, 16), [255, 255, 255, 255]);
+    expect(at(rgba, 24, 16), [0, 0, 0, 255]);
+  });
+
   test('a released buffer fails the submit and spares the device', () async {
     final color = gpu.createTexture(StorageMode.devicePrivate, _size, _size);
     final commands = gpu.createCommandBuffer();

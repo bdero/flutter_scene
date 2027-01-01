@@ -72,6 +72,11 @@ final class NativeShader extends Shader {
   Map<String, fb.ShaderUniformTexture> _textures = const {};
   final Map<String, NativeUniformSlot> _slots = {};
 
+  // What a draw binds by default, found on first use.
+  int _blockMask = 0;
+  int _largestBlock = 0;
+  Map<int, TextureType>? _textureTypes;
+
   void _adopt(fb.BackendShader backend) {
     _backend = backend;
     _generation++;
@@ -87,6 +92,41 @@ final class NativeShader extends Shader {
       for (final texture in backend.uniformTextures ?? const [])
         if (texture.name case final name?) name: texture,
     };
+    _blockMask = 0;
+    _largestBlock = 0;
+    for (final block in _structs.values) {
+      final index = block.extRes0;
+      if (index >= 30) continue;
+      _blockMask |= 1 << index;
+      if (block.sizeInBytes > _largestBlock) _largestBlock = block.sizeInBytes;
+    }
+    _textureTypes = null;
+  }
+
+  static final RegExp _textureDeclaration = RegExp(
+    r'\b(texture2d_array|texture2d|texturecube|texture3d|depth2d|depthcube)'
+    r'\s*<[^>]*>\s+\w+\s*\[\[texture\((\d+)\)\]\]',
+  );
+
+  /// The kind of texture each texture index samples. The bundle's reflection
+  /// names a texture's index and not its kind, so this reads the kind off
+  /// the compiled source.
+  // TODO(native-texture-reflection): carry the kind in the bundle once the
+  // engine's own shader tool writes it, and stop reading the source.
+  Map<int, TextureType> get _sampledTypes {
+    final cached = _textureTypes;
+    if (cached != null) return cached;
+    final types = <int, TextureType>{};
+    final source = String.fromCharCodes(_backend.shader ?? const <int>[]);
+    for (final match in _textureDeclaration.allMatches(source)) {
+      types[int.parse(match.group(2)!)] = switch (match.group(1)) {
+        'texturecube' || 'depthcube' => TextureType.textureCube,
+        'texture2d_array' => TextureType.texture2DArray,
+        'texture3d' => TextureType.texture3D,
+        _ => TextureType.texture2D,
+      };
+    }
+    return _textureTypes = types;
   }
 
   @override

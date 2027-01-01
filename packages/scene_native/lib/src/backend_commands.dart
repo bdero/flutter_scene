@@ -156,6 +156,10 @@ final class NativeRenderPass extends RenderPass {
   // the other unless that one is in here.
   final Set<String> _explicit = {};
 
+  // The buffer and texture indices bound since the last clear, per stage.
+  final List<int> _boundBlocks = [0, 0];
+  final List<int> _boundTextures = [0, 0];
+
   void _checkCurrent() {
     if (!identical(_commands._pass, this)) {
       throw StateError('This render pass has ended.');
@@ -208,6 +212,7 @@ final class NativeRenderPass extends RenderPass {
 
   void _emitUniform(ShaderStage stage, int index, BufferView view) {
     if (index == _optimizedOut) return;
+    if (index < 30) _boundBlocks[stage.index] |= 1 << index;
     _stream
       ..begin(Op.setUniform)
       ..u32(stage.index)
@@ -253,6 +258,7 @@ final class NativeRenderPass extends RenderPass {
 
   void _emitTexture(ShaderStage stage, int index, Texture texture, int key) {
     if (index == _optimizedOut) return;
+    if (index < 30) _boundTextures[stage.index] |= 1 << index;
     _stream
       ..begin(Op.setTexture)
       ..u32(stage.index)
@@ -289,13 +295,38 @@ final class NativeRenderPass extends RenderPass {
     }
   }
 
-  // TODO(native-default-bindings): bind a zero buffer and a black texel to
-  // every slot here and at each pipeline bind, so an unbound block reads
-  // zeros and an unbound texture reads opaque black as on the other backends.
+  // The encoder keeps what was bound, so the next draw rebinds the defaults
+  // over anything this forgets.
   @override
   void clearBindings() {
     _checkCurrent();
     _explicit.clear();
+    _boundBlocks[0] = _boundBlocks[1] = 0;
+    _boundTextures[0] = _boundTextures[1] = 0;
+  }
+
+  // An unbound uniform block reads zeros and an unbound texture reads opaque
+  // black, as on every backend.
+  void _bindDefaults(NativeShader shader) {
+    final stage = shader.stage;
+    final missing = shader._blockMask & ~_boundBlocks[stage.index];
+    if (missing != 0) {
+      final zeros = BufferView(
+        _commands._device._zeroBuffer(shader._largestBlock),
+        offsetInBytes: 0,
+        lengthInBytes: shader._largestBlock,
+      );
+      for (var index = 0; index < 30; index++) {
+        if (missing & (1 << index) != 0) _emitUniform(stage, index, zeros);
+      }
+    }
+    for (final MapEntry(key: index, value: type)
+        in shader._sampledTypes.entries) {
+      if (index >= 30 || _boundTextures[stage.index] & (1 << index) != 0) {
+        continue;
+      }
+      _emitTexture(stage, index, _commands._device._blackTexture(type), 0);
+    }
   }
 
   @override
@@ -459,6 +490,8 @@ final class NativeRenderPass extends RenderPass {
       }
       _pipelineDirty = false;
     }
+    _bindDefaults(pipeline.vertexShader);
+    _bindDefaults(pipeline.fragmentShader);
     if (_depthDirty && _stencilFormat != 0) {
       _stream
         ..begin(Op.setDepthStencil)
