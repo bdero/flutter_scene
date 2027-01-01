@@ -1,5 +1,5 @@
 // Two blend modes that take sorting off the app's hands. The three glass
-// panes cross each other, so no draw order is right for all of them: sorted
+// panes cross each other, so no draw order is right for all of them. Sorted
 // blending shows a seam where the order flips, and the order-independent
 // mode blends them the same from every side. The ghost overlaps itself, and
 // the depth pre-pass mode keeps its far side from showing through its near

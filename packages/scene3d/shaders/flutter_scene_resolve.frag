@@ -284,7 +284,7 @@ vec3 Display(vec3 color, float exposure, bool grain) {
   }
 #endif
 
-  // Extended range leaves headroom above display white: the curve runs on
+  // Extended range leaves headroom above display white. The curve runs on
   // the color scaled down by it and its result is scaled back up, so the
   // curve's white lands at the headroom and not at 1.
   float headroom = max(resolve_info.hdr_headroom, 1.0);

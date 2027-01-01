@@ -1,7 +1,7 @@
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 
-/// Extended range output: highlights brighter than the display's standard
-/// white, on a display that can show them.
+/// Extended range output, highlights brighter than the display's standard
+/// white on a display that can show them.
 ///
 /// Reachable through `Scene.hdrOutput`. With it [enabled], the tone curve
 /// leaves [headroom] above display white in place of rolling everything off
@@ -15,7 +15,7 @@ import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 /// ```
 ///
 /// It takes effect where the frame goes straight to a page canvas on the
-/// WebGPU backend: a `BrowserSceneView`, or a `SceneView` with
+/// WebGPU backend, which is a `BrowserSceneView` or a `SceneView` with
 /// `ScenePresentation.domCanvas`. Everywhere else the scene draws in
 /// standard range and this changes nothing. Turn it on before the view's
 /// first frame, since a canvas keeps the range it started in.
@@ -48,8 +48,8 @@ class HdrOutputSettings {
   static bool get displayHasExtendedRange =>
       gpu.gpuHost.displayHasExtendedRange;
 
-  /// Whether extended range output would show here: the backend supports it
-  /// and the display has the range.
+  /// Whether extended range output would show here, which takes a backend
+  /// that supports it and a display with the range.
   static bool get isAvailable => isSupported && displayHasExtendedRange;
 
   /// The headroom a view shown on a page canvas draws with, 1 for standard

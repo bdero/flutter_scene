@@ -5152,9 +5152,9 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
       ),
     );
   }),
-  // The stylized materials in one frame: cel shading by bands and by a ramp
-  // texture, each with an outline, a material capture, and the normal and
-  // depth debug looks.
+  // The stylized materials in one frame, which are cel shading by bands and
+  // by a ramp texture, each with an outline, a material capture, and the
+  // normal and depth debug looks.
   SmokeScene('stylized_materials', () {
     final scene = Scene();
     final [toon, outline, rampToon, matcap, normals, depth] =

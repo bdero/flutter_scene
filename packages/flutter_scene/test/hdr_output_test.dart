@@ -1,4 +1,4 @@
-// Extended range output: its settings and what the resolve packs for it.
+// The settings of extended range output and what the resolve packs for it.
 // Showing a frame brighter than white needs a WebGPU page and a display with
 // the range.
 

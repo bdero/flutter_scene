@@ -4,7 +4,8 @@
 //
 // Not part of the smoke matrix. Run in headless Chrome:
 //
-//   flutter run -d web-server --target integration_test/looks_and_motion_test.dart
+//   flutter run -d web-server \
+//     --target integration_test/looks_and_motion_test.dart
 //
 // then open the served page, or on macOS:
 //
@@ -29,8 +30,8 @@ void main() {
     ..baseColorFactor = color
     ..vertexColorWeight = 0.0;
 
-  // A scene that shows colors as they are given: no environment, a linear
-  // tone curve, and no frame ever held for pacing.
+  // A scene that shows colors as they are given, with no environment, a
+  // linear tone curve, and no frame ever held for pacing.
   Future<Scene> plainScene() async {
     await Scene.preload();
     return Scene()

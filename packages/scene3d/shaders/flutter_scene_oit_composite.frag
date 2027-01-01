@@ -1,7 +1,7 @@
 // Lays the order-independent surfaces over the scene color. One texture
 // holds the sum of their premultiplied colors with the sum of their alphas,
 // the other how much of what is behind them all still shows, and the two
-// give one premultiplied layer: their alpha-weighted average color, at the
+// give one premultiplied layer, their alpha-weighted average color at the
 // coverage they reach together.
 
 uniform sampler2D accumulation;

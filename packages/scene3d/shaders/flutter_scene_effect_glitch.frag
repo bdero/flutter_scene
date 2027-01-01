@@ -1,4 +1,4 @@
-// A signal fault: on each tick a few bands of rows jump sideways and the red
+// A signal fault. On each tick a few bands of rows jump sideways and the red
 // and blue channels pull apart.
 
 uniform sampler2D input_color;

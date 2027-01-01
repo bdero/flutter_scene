@@ -1,5 +1,5 @@
-/// The stylized built-in materials: cel shading with its outline, material
-/// capture, and the normal and depth debug looks.
+/// The stylized built-in materials, which are cel shading with its outline,
+/// material capture, and the normal and depth debug looks.
 library;
 
 import 'package:scene_core/src/base/foundation.dart';
@@ -302,7 +302,7 @@ class ToonOutlineMaterial extends FmatMaterial {
 
 /// A surface whose whole look comes from one image of a lit sphere.
 ///
-/// [texture] is a material capture: a picture of a sphere under the lighting
+/// [texture] is a material capture, a picture of a sphere under the lighting
 /// and finish to reproduce. Each fragment looks its color up by the direction
 /// its normal faces as the viewer sees it, so the result is lit and shaded
 /// with no light in the scene and no lighting cost.

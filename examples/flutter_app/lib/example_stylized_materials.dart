@@ -1,7 +1,8 @@
-// The stylized built-in materials on one model: cel shading by bands or by
-// a ramp texture with an ink outline, a material capture, and the normal and
-// depth debug looks. None of them needs a shader of the app's own. Each is a
-// class to construct, and its shaders load the first time one is used.
+// The stylized built-in materials on one model, which are cel shading by
+// bands or by a ramp texture with an ink outline, a material capture, and the
+// normal and depth debug looks. None of them needs a shader of the app's own.
+// Each is a class to construct, and its shaders load the first time one is
+// used.
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -290,7 +291,7 @@ Future<gpu.Texture> _rampTexture() => _texture(64, 1, (x, _) {
   return const [255, 250, 235];
 });
 
-// A material capture drawn in code: a glossy copper ball under a key light
+// A material capture drawn in code, a glossy copper ball under a key light
 // from the upper left and a cool fill from below.
 Future<gpu.Texture> _matcapTexture() => _texture(128, 128, (x, y) {
   final u = (x + 0.5) / 64 - 1;

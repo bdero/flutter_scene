@@ -387,7 +387,7 @@ class SceneTransitionEffect extends _StylizedEffect {
   /// sweeps left to right and a quarter turn sweeps top to bottom.
   double angle;
 
-  /// Whether the change runs in the opposite order: a wipe against [angle],
+  /// Whether the change runs in the opposite order, a wipe against [angle]
   /// or a circle closing in from the corners.
   bool reversed;
 
