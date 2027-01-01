@@ -1,3 +1,4 @@
+import 'package:flutter_scene/audio.dart';
 import 'package:flutter_scene/kit.dart';
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -87,8 +88,17 @@ void _skillSnippetsCompilationCheck(Scene scene) {
   DebugDraw.flushInto(debugGeometry);
 }
 
+// Repeated sounds.
+Future<void> _soundSnippetsCompilationCheck(AudioEngine engine) async {
+  final steps = AudioTakes([
+    for (var i = 1; i <= 6; i++) await engine.loadClip('assets/step_$i.ogg'),
+  ]);
+  SoundManager.playOneShot(engine, steps.next(), volume: 0.3);
+}
+
 void main() {
   test('SKILL.md snippets compile and type-check cleanly', () {
     expect(_skillSnippetsCompilationCheck, isNotNull);
+    expect(_soundSnippetsCompilationCheck, isNotNull);
   });
 }

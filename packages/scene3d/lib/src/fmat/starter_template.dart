@@ -114,9 +114,16 @@ Future<StarterTemplateResult> installStarterTemplate(
     file.to.writeAsBytesSync(file.from.readAsBytesSync());
   }
 
+  final manifest = _readManifest(
+    File.fromUri(source.uri.resolve(_manifestName)),
+  );
   final added = _applyManifest(
     File.fromUri(root.uri.resolve('pubspec.yaml')),
-    File.fromUri(source.uri.resolve(_manifestName)),
+    manifest,
+  );
+  final scripts = _addWebScripts(
+    File.fromUri(root.uri.resolve('web/index.html')),
+    manifest,
   );
 
   final agents = File.fromUri(templates.resolve('AGENTS.md'));
@@ -128,11 +135,22 @@ Future<StarterTemplateResult> installStarterTemplate(
     );
   }
 
+  // A folder of assets is named once, however many files it holds.
+  final wrote = {
+    for (final file in files)
+      file.path.startsWith('assets/')
+          ? file.path.substring(0, file.path.lastIndexOf('/') + 1)
+          : file.path,
+  };
   return StarterTemplateResult(
     StarterTemplateStatus.installed,
-    'Wrote the $name starter (${files.map((file) => file.path).join(', ')})'
+    'Wrote the $name starter (${wrote.join(', ')})'
     '${wroteAgents ? ' and a flutter_scene section to AGENTS.md' : ''}.'
-    '${added.isEmpty ? '' : ' Added ${added.join(', ')} to pubspec.yaml.'} '
+    '${added.isEmpty ? '' : ' Added ${added.join(', ')} to pubspec.yaml.'}'
+    '${scripts.added.isEmpty ? '' : ' Added ${scripts.added.join(', ')} to '
+              'web/index.html.'}'
+    '${scripts.missing.isEmpty ? '' : ' To play it on the web, load '
+              '${scripts.missing.join(', ')} in the head of web/index.html.'} '
     'Run it with: dart run flutter_scene:dev run',
   );
 }
@@ -140,14 +158,43 @@ Future<StarterTemplateResult> installStarterTemplate(
 // A template's own settings, read here and never copied into the project.
 const String _manifestName = 'template.yaml';
 
-// Applies [manifest] to [pubspec] and returns what was added. `dependencies`
-// names packages, `assets` names entries for `flutter.assets`, and `fonts`
-// lists families for `flutter.fonts`. Anything the project already has is
-// left as it is.
-List<String> _applyManifest(File pubspec, File manifest) {
-  if (!manifest.existsSync() || !pubspec.existsSync()) return const [];
-  final wanted = loadYaml(manifest.readAsStringSync());
-  if (wanted is! YamlMap) return const [];
+YamlMap _readManifest(File manifest) {
+  if (!manifest.existsSync()) return YamlMap();
+  final content = loadYaml(manifest.readAsStringSync());
+  return content is YamlMap ? content : YamlMap();
+}
+
+// Loads the manifest's `web_scripts` in the head of [page], which some
+// packages need on the web. Returns the ones added, and the ones a page that
+// is absent or has no head still needs.
+({List<String> added, List<String> missing}) _addWebScripts(
+  File page,
+  YamlMap wanted,
+) {
+  final scripts = [...?_listOf(wanted['web_scripts'])?.whereType<String>()];
+  final html = page.existsSync() ? page.readAsStringSync() : '';
+  final missing = [
+    for (final script in scripts)
+      if (!html.contains(script)) script,
+  ];
+  final head = RegExp(r'^([ \t]*)</head>', multiLine: true).firstMatch(html);
+  if (missing.isEmpty || head == null) {
+    return (added: const [], missing: missing);
+  }
+  final tags = [
+    for (final script in missing)
+      '${head[1]}  <script src="$script" defer></script>\n',
+  ].join();
+  page.writeAsStringSync(html.replaceRange(head.start, head.start, tags));
+  return (added: missing, missing: const []);
+}
+
+// Applies [wanted], a manifest, to [pubspec] and returns what was added.
+// `dependencies` names packages, `assets` names entries for `flutter.assets`,
+// and `fonts` lists families for `flutter.fonts`. Anything the project already
+// has is left as it is.
+List<String> _applyManifest(File pubspec, YamlMap wanted) {
+  if (!pubspec.existsSync()) return const [];
   final editor = YamlEditor(pubspec.readAsStringSync());
   final added = <String>[];
 

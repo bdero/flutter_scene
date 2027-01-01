@@ -202,6 +202,9 @@ final class EchoEffect extends AudioEffect {
 
 /// Keeps the level under [ceiling], so that many sounds at once do not
 /// clip: the last effect of a master bus.
+///
+/// A [threshold] below zero also makes everything louder by that much, so
+/// pass `threshold: 0` for a limiter that only holds the peaks.
 /// {@category Audio}
 final class LimiterEffect extends AudioEffect {
   LimiterEffect({double threshold = -3, double ceiling = -1, super.wet}) {
@@ -209,7 +212,9 @@ final class LimiterEffect extends AudioEffect {
     this.ceiling = _parameter('ceiling', ceiling, min: -60, max: 0);
   }
 
-  /// The level, in dB, above which the sound is turned down.
+  /// How far the sound is driven up into the [ceiling], in dB below zero.
+  /// At `-3` everything is 3 dB louder and what would pass the ceiling is
+  /// held under it. At `0` the level is left as it is.
   late final AudioEffectParameter threshold;
 
   /// The level, in dB, the output never exceeds.
