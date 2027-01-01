@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:scene3d/src/render/bvh_build.dart';
 import 'package:scene3d/src/render/render_scene.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -12,10 +13,9 @@ import 'package:vector_math/vector_math.dart';
 /// every item in the scene.
 ///
 /// Nodes live in flat typed-data arrays rather than a pointer tree, so
-/// build, refit, and query all stream contiguous memory. The build sorts
-/// items along a Morton curve with a radix sort and splits ranges at the
-/// median, which costs O(n) per level with no per-level sorting; children
-/// are allocated before their parent, so [refit] is a single forward pass.
+/// build, refit, and query all stream contiguous memory. [buildBvhNodes]
+/// lays them out; children are allocated before their parent, so [refit] is
+/// a single forward pass.
 ///
 /// Engine-internal; rebuilt by [RenderScene] when the scene changes.
 class Bvh {
@@ -28,112 +28,25 @@ class Bvh {
     if (n == 0) {
       return Bvh._(Float32List(0), Int32List(0), const [], 0);
     }
-
-    // Quantize each item's centroid into a 30-bit Morton key.
-    final centroids = Float32List(n * 3);
-    var minX = double.infinity, minY = double.infinity, minZ = double.infinity;
-    var maxX = -double.infinity,
-        maxY = -double.infinity,
-        maxZ = -double.infinity;
+    final itemBounds = Float32List(n * 6);
     for (var i = 0; i < n; i++) {
       final b = items[i].worldBounds!;
-      final cx = (b.min.x + b.max.x) * 0.5;
-      final cy = (b.min.y + b.max.y) * 0.5;
-      final cz = (b.min.z + b.max.z) * 0.5;
-      centroids[i * 3] = cx;
-      centroids[i * 3 + 1] = cy;
-      centroids[i * 3 + 2] = cz;
-      if (cx < minX) minX = cx;
-      if (cy < minY) minY = cy;
-      if (cz < minZ) minZ = cz;
-      if (cx > maxX) maxX = cx;
-      if (cy > maxY) maxY = cy;
-      if (cz > maxZ) maxZ = cz;
+      final o = i * 6;
+      itemBounds[o] = b.min.x;
+      itemBounds[o + 1] = b.min.y;
+      itemBounds[o + 2] = b.min.z;
+      itemBounds[o + 3] = b.max.x;
+      itemBounds[o + 4] = b.max.y;
+      itemBounds[o + 5] = b.max.z;
     }
-    final spanX = maxX - minX, spanY = maxY - minY, spanZ = maxZ - minZ;
-    final scaleX = spanX > 0 ? 1023.0 / spanX : 0.0;
-    final scaleY = spanY > 0 ? 1023.0 / spanY : 0.0;
-    final scaleZ = spanZ > 0 ? 1023.0 / spanZ : 0.0;
-    final keys = Uint32List(n);
-    for (var i = 0; i < n; i++) {
-      final qx = ((centroids[i * 3] - minX) * scaleX).toInt();
-      final qy = ((centroids[i * 3 + 1] - minY) * scaleY).toInt();
-      final qz = ((centroids[i * 3 + 2] - minZ) * scaleZ).toInt();
-      keys[i] =
-          _spreadBits(qx) | (_spreadBits(qy) << 1) | (_spreadBits(qz) << 2);
-    }
-
-    // Radix-sort item indices by Morton key, three 10-bit passes.
-    var order = Uint32List(n);
-    var scratch = Uint32List(n);
-    for (var i = 0; i < n; i++) {
-      order[i] = i;
-    }
-    final histogram = Uint32List(1024);
-    for (var shift = 0; shift < 30; shift += 10) {
-      histogram.fillRange(0, 1024, 0);
-      for (var i = 0; i < n; i++) {
-        histogram[(keys[order[i]] >> shift) & 1023]++;
-      }
-      var sum = 0;
-      for (var bucket = 0; bucket < 1024; bucket++) {
-        final count = histogram[bucket];
-        histogram[bucket] = sum;
-        sum += count;
-      }
-      for (var i = 0; i < n; i++) {
-        final index = order[i];
-        scratch[histogram[(keys[index] >> shift) & 1023]++] = index;
-      }
-      final swap = order;
-      order = scratch;
-      scratch = swap;
-    }
-
-    // Emit nodes over the sorted order, splitting ranges at the median.
-    // Post-order allocation, so both children of a node precede it.
-    final nodeCap = 2 * n - 1;
-    final bounds = Float32List(nodeCap * 6);
-    final children = Int32List(nodeCap * 2);
-    final leafItems = List<RenderItem>.filled(n, items[0]);
-    var nodeCount = 0;
-    var leafCount = 0;
-
-    int emit(int lo, int hi) {
-      if (hi - lo == 1) {
-        final item = items[order[lo]];
-        final leaf = leafCount++;
-        leafItems[leaf] = item;
-        final node = nodeCount++;
-        final b = item.worldBounds!;
-        final o = node * 6;
-        bounds[o] = b.min.x;
-        bounds[o + 1] = b.min.y;
-        bounds[o + 2] = b.min.z;
-        bounds[o + 3] = b.max.x;
-        bounds[o + 4] = b.max.y;
-        bounds[o + 5] = b.max.z;
-        children[node * 2] = ~leaf;
-        return node;
-      }
-      final mid = (lo + hi) >> 1;
-      final left = emit(lo, mid);
-      final right = emit(mid, hi);
-      final node = nodeCount++;
-      final o = node * 6, l = left * 6, r = right * 6;
-      for (var axis = 0; axis < 3; axis++) {
-        final lMin = bounds[l + axis], rMin = bounds[r + axis];
-        bounds[o + axis] = lMin < rMin ? lMin : rMin;
-        final lMax = bounds[l + 3 + axis], rMax = bounds[r + 3 + axis];
-        bounds[o + 3 + axis] = lMax > rMax ? lMax : rMax;
-      }
-      children[node * 2] = left;
-      children[node * 2 + 1] = right;
-      return node;
-    }
-
-    emit(0, n);
-    return Bvh._(bounds, children, leafItems, nodeCount);
+    // One item a leaf, so leaf k is slot k.
+    final nodes = buildBvhNodes(n, itemBounds);
+    final leafItems = List<RenderItem>.generate(
+      n,
+      (slot) => items[nodes.order[slot]],
+      growable: false,
+    );
+    return Bvh._(nodes.bounds, nodes.children, leafItems, nodes.nodeCount);
   }
 
   // Node storage. Node i owns bounds[i*6..i*6+6) as
@@ -462,17 +375,6 @@ class Bvh {
         bounds[o + 3 + axis] = lMax > rMax ? lMax : rMax;
       }
     }
-  }
-
-  // Spreads the low 10 bits of [value] so consecutive bits land three
-  // apart (Morton interleave).
-  static int _spreadBits(int value) {
-    var x = value & 0x3ff;
-    x = (x | (x << 16)) & 0x030000ff;
-    x = (x | (x << 8)) & 0x0300f00f;
-    x = (x | (x << 4)) & 0x030c30c3;
-    x = (x | (x << 2)) & 0x09249249;
-    return x;
   }
 }
 

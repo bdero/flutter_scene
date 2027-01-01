@@ -183,6 +183,16 @@ abstract class Geometry {
   Float32List? _cpuColors;
   Float32List? _cpuTangents;
 
+  /// Bumped whenever the retained CPU vertex or index data is replaced or
+  /// rewritten in place, so a cache built from it can tell it is stale.
+  @internal
+  int get cpuDataVersion => _cpuDataVersion;
+  int _cpuDataVersion = 0;
+
+  /// The raycaster's cached acceleration structure for this geometry.
+  @internal
+  Object? raycastAccelerator;
+
   gpu.Shader? _vertexShader;
   String? _vertexShaderName;
 
@@ -310,6 +320,7 @@ abstract class Geometry {
   void setVertices(gpu.BufferView vertices, int vertexCount) {
     _clearResolvedOnLayoutChange(1);
     _cpuVertices = null;
+    _cpuDataVersion++;
     _vertexStreams = [vertices];
     _vertexCount = vertexCount;
     onVerticesChanged();
@@ -325,6 +336,7 @@ abstract class Geometry {
   void setVertexStreams(List<gpu.BufferView> streams, int vertexCount) {
     _clearResolvedOnLayoutChange(streams.length);
     _vertexStreams = streams;
+    _cpuDataVersion++;
     _vertexCount = vertexCount;
     onVerticesChanged();
   }
@@ -572,6 +584,7 @@ abstract class Geometry {
     _indices = indices;
     _indexType = indexType;
     _debugEdges = null;
+    _cpuDataVersion++;
     switch (indexType) {
       case gpu.IndexType.int16:
         _indexCount = indices.lengthInBytes ~/ 2;
@@ -680,6 +693,7 @@ abstract class Geometry {
 
     final vertexBytes = _asByteData(vertices);
     _cpuVertices = vertexBytes;
+    _cpuDataVersion++;
     _cpuIndices = indices == null ? null : _asByteData(indices);
 
     _uploadStreams(
@@ -732,6 +746,7 @@ abstract class Geometry {
     _cpuTangents = null;
     // Indices alone still feed the wireframe overlay's edge list.
     _cpuIndices = indices == null ? null : _asByteData(indices);
+    _cpuDataVersion++;
     _uploadsCallerStreams = true;
     _uploadStreams(streams, vertexCount, indices, indexType, bufferArena);
   }
@@ -889,6 +904,7 @@ abstract class Geometry {
     _cpuTangents = tangents;
     _cpuIndices = indices;
     _cpuVertices = null;
+    _cpuDataVersion++;
   }
 
   /// Internal: the retained CPU vertex/index data for scene raycasts. Either

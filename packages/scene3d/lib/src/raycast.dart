@@ -17,7 +17,8 @@ import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene3d/src/components/instanced_mesh_component.dart';
 import 'package:scene3d/src/components/mesh_component.dart';
 import 'package:scene3d/src/geometry/geometry.dart'
-    show SkinnedGeometry, VertexSpace;
+    show Geometry, SkinnedGeometry, VertexSpace;
+import 'package:scene3d/src/geometry/triangle_bvh.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/importer/constants.dart';
 import 'package:scene3d/src/instanced_mesh.dart';
@@ -85,11 +86,10 @@ class SceneRaycastHit {
 /// provided. Skinned meshes are tested at rest pose. Geometry with
 /// caller-managed vertex buffers (`setVertices`) or non-triangle topology is
 /// skipped.
+///
+/// A dense mesh is searched through a triangle tree, built on its first cast
+/// and kept until its vertex data changes.
 /// {@category Picking and input}
-// TODO(raycast): test InstancedMesh components (one local-space test per
-// instance transform).
-// TODO(raycast): a per-mesh triangle BVH for dense meshes; today each
-// candidate mesh is tested per triangle after the node-bounds early-out.
 SceneRaycastHit? raycastNode(
   Node root,
   Ray ray, {
@@ -98,13 +98,10 @@ SceneRaycastHit? raycastNode(
   bool Function(Node node)? where,
   bool includeInvisible = false,
 }) {
-  SceneRaycastHit? nearest;
-  _walk(root, ray, maxDistance, layerMask, where, includeInvisible, true, (
-    hit,
-  ) {
-    if (nearest == null || hit.distance < nearest!.distance) nearest = hit;
-  });
-  return nearest;
+  final query = _Query(ray, maxDistance, layerMask, where, includeInvisible)
+    ..nearestOnly = true;
+  _walk(root, query, true);
+  return query.nearest;
 }
 
 /// Casts [ray] through [root]'s subtree and returns every hit, sorted
@@ -121,12 +118,9 @@ List<SceneRaycastHit> raycastNodeAll(
   bool Function(Node node)? where,
   bool includeInvisible = false,
 }) {
-  final hits = <SceneRaycastHit>[];
-  _walk(root, ray, maxDistance, layerMask, where, includeInvisible, true, (
-    hit,
-  ) {
-    hits.add(hit);
-  });
+  final query = _Query(ray, maxDistance, layerMask, where, includeInvisible);
+  _walk(root, query, true);
+  final hits = query.hits;
   hits.sort((a, b) => a.distance.compareTo(b.distance));
   final unique = <SceneRaycastHit>[];
   for (final hit in hits) {
@@ -151,61 +145,81 @@ bool _repeatsCrossing(List<SceneRaycastHit> kept, SceneRaycastHit hit) {
   return false;
 }
 
-void _walk(
-  Node node,
-  Ray ray,
-  double maxDistance,
-  int layerMask,
-  bool Function(Node)? where,
-  bool includeInvisible,
-  bool parentVisible,
-  void Function(SceneRaycastHit) emit,
-) {
+/// Set false to test every triangle of every candidate mesh, the reference
+/// the triangle tree path must match.
+@visibleForTesting
+bool debugRaycastUsesTriangleBvh = true;
+
+// Below this a linear pass is cheaper than a tree.
+const int _minBvhTriangles = 48;
+
+/// One cast's inputs and results.
+final class _Query {
+  _Query(
+    this.ray,
+    this.maxDistance,
+    this.layerMask,
+    this.where,
+    this.includeInvisible,
+  );
+
+  final Ray ray;
+  final double maxDistance;
+  final int layerMask;
+  final bool Function(Node)? where;
+  final bool includeInvisible;
+
+  /// Keep only the nearest hit, the first found among equals.
+  bool nearestOnly = false;
+  SceneRaycastHit? nearest;
+  final List<SceneRaycastHit> hits = [];
+
+  /// The farthest a hit may still be and matter. Shrinks to just past the
+  /// nearest hit when only that one is wanted, with slack so a bounds test
+  /// against it never drops a hit that rounds nearer.
+  double get limit {
+    final found = nearest;
+    if (found == null) return maxDistance;
+    final padded = found.distance * (1.0 + 1e-9) + 1e-30;
+    return padded < maxDistance ? padded : maxDistance;
+  }
+
+  void emit(SceneRaycastHit hit) {
+    if (!nearestOnly) {
+      hits.add(hit);
+      return;
+    }
+    final found = nearest;
+    if (found == null || hit.distance < found.distance) nearest = hit;
+  }
+}
+
+void _walk(Node node, _Query query, bool parentVisible) {
   final visible = parentVisible && node.visible;
+  final includeInvisible = query.includeInvisible;
   if (!visible && !includeInvisible) return;
 
-  if ((visible || includeInvisible) &&
-      node.raycastable &&
-      (node.layers & layerMask) != 0 &&
+  final where = query.where;
+  if (node.raycastable &&
+      (node.layers & query.layerMask) != 0 &&
       (where == null || where(node))) {
     for (final component in node.getComponents<MeshComponent>()) {
-      _testNodeMesh(
-        node,
-        component.mesh.primitives,
-        ray,
-        maxDistance,
-        includeInvisible,
-        emit,
-      );
+      _testNodeMesh(node, component.mesh.primitives, query);
     }
     for (final component in node.getComponents<InstancedMeshComponent>()) {
-      _testInstancedMesh(node, component.instancedMesh, ray, maxDistance, emit);
+      _testInstancedMesh(node, component.instancedMesh, query);
     }
   }
   for (final child in node.children) {
-    _walk(
-      child,
-      ray,
-      maxDistance,
-      layerMask,
-      where,
-      includeInvisible,
-      visible,
-      emit,
-    );
+    _walk(child, query, visible);
   }
 }
 
 final Matrix4 _identity = Matrix4.identity();
 
-void _testNodeMesh(
-  Node node,
-  List<MeshPrimitive> primitives,
-  Ray ray,
-  double maxDistance,
-  bool includeInvisible,
-  void Function(SceneRaycastHit) emit,
-) {
+void _testNodeMesh(Node node, List<MeshPrimitive> primitives, _Query query) {
+  final ray = query.ray;
+  final includeInvisible = query.includeInvisible;
   final worldTransform = node.globalTransform;
   final toLocal = Matrix4.zero();
   if (toLocal.copyInverse(worldTransform) == 0.0) return;
@@ -252,12 +266,14 @@ void _testNodeMesh(
     final bounds = geometry is SkinnedGeometry && node.skin == null
         ? geometry.bindPoseBounds
         : geometry.localBounds;
-    if (bounds != null &&
-        !_rayIntersectsAabb(primitiveRay, bounds, maxDistance)) {
+    final limit = query.limit;
+    if (bounds != null && !_rayIntersectsAabb(primitiveRay, bounds, limit)) {
       continue;
     }
 
     _testTriangles(
+      query: query,
+      bvh: _bvhFor(geometry, stride),
       node: node,
       primitiveIndex: p,
       instanceIndex: null,
@@ -273,19 +289,14 @@ void _testNodeMesh(
       worldTransform: worldSpace ? _identity : worldTransform,
       worldOrigin: ray.origin,
       worldDirection: worldDirection,
-      maxDistance: maxDistance,
-      emit: emit,
+      maxDistance: limit,
     );
   }
 }
 
-void _testInstancedMesh(
-  Node node,
-  InstancedMesh instancedMesh,
-  Ray ray,
-  double maxDistance,
-  void Function(SceneRaycastHit) emit,
-) {
+void _testInstancedMesh(Node node, InstancedMesh instancedMesh, _Query query) {
+  final ray = query.ray;
+  final maxDistance = query.limit;
   final instanceCount = instancedMesh.instanceCount;
   if (instanceCount == 0) return;
   final geometry = instancedMesh.geometry;
@@ -325,6 +336,7 @@ void _testInstancedMesh(
   }
 
   final instances = instancedMesh.instances;
+  final bvh = _bvhFor(geometry, stride);
   final instanceWorld = Matrix4.zero();
   final toInstanceLocal = Matrix4.zero();
 
@@ -341,6 +353,8 @@ void _testInstancedMesh(
       final localTip = toInstanceLocal.transform3(ray.origin + worldDirection);
       final localRay = Ray.originDirection(localOrigin, localTip - localOrigin);
       _testTriangles(
+        query: query,
+        bvh: bvh,
         node: node,
         primitiveIndex: 0,
         instanceIndex: i,
@@ -356,8 +370,7 @@ void _testInstancedMesh(
         worldTransform: instanceWorld,
         worldOrigin: ray.origin,
         worldDirection: worldDirection,
-        maxDistance: maxDistance,
-        emit: emit,
+        maxDistance: query.limit,
       );
     },
   );
@@ -392,8 +405,12 @@ void intersectPackedTriangles({
   required Ray localRay,
   required double maxDistance,
   required void Function(PackedTriangleHit) emit,
+  TriangleBvh? bvh,
+  bool nearestOnly = false,
 }) {
   _intersectTriangles(
+    bvh: bvh,
+    nearestOnly: nearestOnly,
     getPosition: (v) => Vector3(
       vertices.getFloat32(v * stride + _positionOffset, Endian.little),
       vertices.getFloat32(v * stride + _positionOffset + 4, Endian.little),
@@ -427,8 +444,12 @@ void intersectSoATriangles({
   required Ray localRay,
   required double maxDistance,
   required void Function(PackedTriangleHit) emit,
+  TriangleBvh? bvh,
+  bool nearestOnly = false,
 }) {
   _intersectTriangles(
+    bvh: bvh,
+    nearestOnly: nearestOnly,
     getPosition: (v) =>
         Vector3(positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]),
     getTexCoord: texCoords == null
@@ -447,6 +468,12 @@ void intersectSoATriangles({
 /// The layout-agnostic triangle intersection core. Reads position (and
 /// optional texcoord) through accessors so it serves both the interleaved
 /// and structure-of-arrays vertex layouts.
+///
+/// With no [bvh] it tests every triangle in order. With one it tests only
+/// the triangles the tree offers, still in ascending order, so the emitted
+/// hits are the same. With [nearestOnly] as well it emits just the nearest
+/// hit, the lowest triangle among equals, which is the first of the nearest
+/// that the full pass would emit.
 void _intersectTriangles({
   required Vector3 Function(int) getPosition,
   Vector2 Function(int)? getTexCoord,
@@ -457,6 +484,8 @@ void _intersectTriangles({
   required Ray localRay,
   required double maxDistance,
   required void Function(PackedTriangleHit) emit,
+  TriangleBvh? bvh,
+  bool nearestOnly = false,
 }) {
   final count = indices != null ? indexCount : vertexCount;
   int vertexIndex(int i) {
@@ -469,7 +498,7 @@ void _intersectTriangles({
   final origin = localRay.origin;
   final direction = localRay.direction;
 
-  for (var t = 0; t * 3 + 2 < count; t++) {
+  PackedTriangleHit? test(int t, double limit) {
     final i0 = vertexIndex(t * 3);
     final i1 = vertexIndex(t * 3 + 1);
     final i2 = vertexIndex(t * 3 + 2);
@@ -482,16 +511,16 @@ void _intersectTriangles({
     final edge2 = c - a;
     final pvec = direction.cross(edge2);
     final det = edge1.dot(pvec);
-    if (det.abs() < 1e-12) continue;
+    if (det.abs() < 1e-12) return null;
     final invDet = 1.0 / det;
     final tvec = origin - a;
     final u = tvec.dot(pvec) * invDet;
-    if (u < 0.0 || u > 1.0) continue;
+    if (u < 0.0 || u > 1.0) return null;
     final qvec = tvec.cross(edge1);
     final v = direction.dot(qvec) * invDet;
-    if (v < 0.0 || u + v > 1.0) continue;
+    if (v < 0.0 || u + v > 1.0) return null;
     final rayT = edge2.dot(qvec) * invDet;
-    if (rayT <= 0.0 || rayT > maxDistance) continue;
+    if (rayT <= 0.0 || rayT > limit) return null;
 
     final w = 1.0 - u - v;
     // The engine's fixed vertex layouts always carry tex_coords; uv is zero
@@ -500,17 +529,131 @@ void _intersectTriangles({
         ? Vector2.zero()
         : getTexCoord(i0) * w + getTexCoord(i1) * u + getTexCoord(i2) * v;
 
-    emit((
+    return (
       t: rayT,
       barycentrics: Vector3(w, u, v),
       triangleIndex: t,
       uv: uv,
       localNormal: edge1.cross(edge2)..normalize(),
-    ));
+    );
   }
+
+  if (bvh == null) {
+    for (var t = 0; t * 3 + 2 < count; t++) {
+      final hit = test(t, maxDistance);
+      if (hit != null) emit(hit);
+    }
+    return;
+  }
+  assert(bvh.triangleCount == count ~/ 3);
+  if (!nearestOnly) {
+    bvh.visitCandidates(
+      origin.x,
+      origin.y,
+      origin.z,
+      direction.x,
+      direction.y,
+      direction.z,
+      maxDistance,
+      (t) {
+        final hit = test(t, maxDistance);
+        if (hit != null) emit(hit);
+      },
+    );
+    return;
+  }
+  PackedTriangleHit? best;
+  bvh.visitNearestFirst(
+    origin.x,
+    origin.y,
+    origin.z,
+    direction.x,
+    direction.y,
+    direction.z,
+    maxDistance,
+    (t, limit) {
+      final hit = test(t, limit);
+      if (hit == null) return limit;
+      final held = best;
+      if (held == null ||
+          hit.t < held.t ||
+          (hit.t == held.t && hit.triangleIndex < held.triangleIndex)) {
+        best = hit;
+      }
+      // Equal hits still pass, so the lowest triangle among them wins.
+      return best!.t;
+    },
+  );
+  if (best != null) emit(best!);
+}
+
+/// The cached tree for [geometry]'s retained triangles, built on first use,
+/// or null when a linear pass should test them.
+///
+/// Geometry whose data changed since the last cast gets one linear cast
+/// first, so a mesh rewritten every frame never pays for a tree it cannot
+/// keep.
+TriangleBvh? _bvhFor(Geometry geometry, int? stride) {
+  if (!debugRaycastUsesTriangleBvh) return null;
+  final data = geometry.cpuMeshData;
+  final triangles =
+      (data.indices != null ? data.indexCount : data.vertexCount) ~/ 3;
+  if (triangles < _minBvhTriangles) return null;
+  final source = data.positions ?? data.vertices;
+  final version = geometry.cpuDataVersion;
+  final held = geometry.raycastAccelerator;
+  final accelerator = held is _Accelerator ? held : null;
+  final current =
+      accelerator != null &&
+      accelerator.version == version &&
+      identical(accelerator.source, source) &&
+      identical(accelerator.indices, data.indices) &&
+      accelerator.triangles == triangles;
+  if (current) {
+    if (accelerator.built) return accelerator.bvh;
+  } else if (accelerator != null) {
+    geometry.raycastAccelerator = _Accelerator(
+      version,
+      source,
+      data.indices,
+      triangles,
+    );
+    return null;
+  }
+  final fresh =
+      accelerator ?? _Accelerator(version, source, data.indices, triangles);
+  fresh
+    ..built = true
+    ..bvh = TriangleBvh.build(
+      positions: data.positions,
+      vertices: data.positions == null ? data.vertices : null,
+      stride: stride,
+      indices: data.indices,
+      indexType: data.indexType,
+      indexCount: data.indexCount,
+      vertexCount: data.vertexCount,
+    );
+  geometry.raycastAccelerator = fresh;
+  return fresh.bvh;
+}
+
+final class _Accelerator {
+  _Accelerator(this.version, this.source, this.indices, this.triangles);
+
+  final int version;
+  final Object? source;
+  final ByteData? indices;
+  final int triangles;
+
+  /// Whether a build was tried. [bvh] stays null when the data has no
+  /// finite bounds.
+  bool built = false;
+  TriangleBvh? bvh;
 }
 
 void _testTriangles({
+  required _Query query,
+  required TriangleBvh? bvh,
   required Node node,
   required int primitiveIndex,
   required int? instanceIndex,
@@ -527,15 +670,15 @@ void _testTriangles({
   required Vector3 worldOrigin,
   required Vector3 worldDirection,
   required double maxDistance,
-  required void Function(SceneRaycastHit) emit,
 }) {
+  final nearestOnly = query.nearestOnly;
   void onHit(PackedTriangleHit hit) {
     // hit.t is in world units because the local direction is the
     // transformed (unnormalized) world unit direction.
     final worldPoint = worldOrigin + worldDirection * hit.t;
     final worldNormal = _transformNormal(worldTransform, hit.localNormal);
     if (worldNormal.dot(worldDirection) > 0) worldNormal.negate();
-    emit(
+    query.emit(
       SceneRaycastHit(
         node: node,
         distance: hit.t,
@@ -561,6 +704,8 @@ void _testTriangles({
       localRay: localRay,
       maxDistance: maxDistance,
       emit: onHit,
+      bvh: bvh,
+      nearestOnly: nearestOnly,
     );
   } else {
     intersectPackedTriangles(
@@ -573,6 +718,8 @@ void _testTriangles({
       localRay: localRay,
       maxDistance: maxDistance,
       emit: onHit,
+      bvh: bvh,
+      nearestOnly: nearestOnly,
     );
   }
 }
