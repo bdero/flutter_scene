@@ -549,6 +549,7 @@ class PhysicalMaterialVariant extends FmatMaterial {
         transientsBuffer,
         scale: _triplanarScale,
         sharpness: _triplanarSharpness,
+        near: lighting.cameraPosition,
       );
     }
     if (!parallax) return;

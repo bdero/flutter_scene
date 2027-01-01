@@ -301,6 +301,43 @@ void main() {
     );
   });
 
+  test(
+    'a world space mapping measures from a whole repeat near the camera',
+    () {
+      // Half a unit a repeat: the origin lands on the half-unit grid.
+      expect(triplanarOrigin(10000.2, 2.0), 10000.0);
+      expect(triplanarOrigin(10000.3, 2.0), 10000.5);
+      expect(triplanarOrigin(-3.74, 2.0), -3.5);
+      // Never more than half a repeat from the camera.
+      for (final near in [0.0, 12345.678, -98765.4321]) {
+        for (final scale in [0.25, 1.0, 7.5]) {
+          final origin = triplanarOrigin(near, scale);
+          expect((near - origin).abs(), lessThanOrEqualTo(0.5 / scale + 1e-9));
+          expect(
+            origin * scale,
+            closeTo((origin * scale).roundToDouble(), 1e-6),
+          );
+        }
+      }
+      expect(triplanarOrigin(5.0, 0.0), 0.0);
+    },
+  );
+
+  test('anisotropy is off under triplanar mapping', () {
+    enterEngineRoot();
+    final source = File(
+      'assets/materials/physical_opaque.fmat',
+    ).readAsStringSync();
+    expect(source, contains('#ifdef FLUTTER_SCENE_TRIPLANAR\n'));
+    final block = source.substring(
+      source.lastIndexOf('#ifdef FLUTTER_SCENE_TRIPLANAR'),
+    );
+    expect(
+      block.substring(0, block.indexOf('#endif')),
+      contains('material.anisotropy = 0.0;'),
+    );
+  });
+
   test('material_features can leave triplanar mapping out', () {
     expect(parseCompiledOutMaterialFeatures({'triplanar': false}), {
       MaterialFeature.triplanar,

@@ -247,6 +247,12 @@ fragment {
           feature_texture_c, GetWorldNormal(), feature_c_uv,
           material_params.clearcoat_normal_scale);
     }
+#ifdef FLUTTER_SCENE_TRIPLANAR
+    // Anisotropy takes its direction from the mesh's tangents and UVs, which
+    // a triplanar surface does not use.
+    // TODO(triplanar-anisotropy): give the direction per plane.
+    material.anisotropy = 0.0;
+#endif
     PrepareMaterial(material);
   }
 }
