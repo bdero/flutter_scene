@@ -59,7 +59,7 @@
 * `AudioVariation`, the small pitch and volume changes `ClipAudioSource` and `SoundManager` use, is exported from `audio.dart`.
 * The `LimiterEffect` docs now say that a `threshold` below zero makes everything louder by that much, and that `threshold: 0` only holds the peaks.
 * `dart run flutter_scene:init --template` adds the script tags a template's packages need to `web/index.html`, so a starter with sound plays on the web with no hand editing.
-* The `runner` starter has sound, with a switch for it in its settings.
+* The starter games have sound, recorded and not synthesized, each with a switch for it in its settings.
 
 ## 0.25.3
 
