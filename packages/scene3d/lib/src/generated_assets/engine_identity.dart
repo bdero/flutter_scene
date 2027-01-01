@@ -14,6 +14,8 @@ import 'dart:io';
 
 import 'package:flutter_gpu_shaders/environment.dart';
 
+import 'scenec_binary.dart';
+
 /// The engine identity for this hook run, cached for the process.
 ///
 /// Two signals, because neither covers every setup. The SDK's
@@ -22,7 +24,12 @@ import 'package:flutter_gpu_shaders/environment.dart';
 /// timestamp are what a local engine build or an `IMPELLERC` override moves,
 /// where the SDK stamp keeps naming the cached engine. Both are stats and a
 /// short read, so this costs nothing per build.
-Future<String> engineIdentity() async => _cached ??= await _resolve();
+Future<String> engineIdentity() async {
+  final engine = _cached ??= await _resolve();
+  // The engine's own compiler is versioned apart from the engine.
+  final scenec = scenecIdentity();
+  return scenec == null ? engine : '$engine $scenec';
+}
 
 /// Appended to a file variant when the surface debug views are compiled in, so
 /// builds with and without them sharing one generated tree write different

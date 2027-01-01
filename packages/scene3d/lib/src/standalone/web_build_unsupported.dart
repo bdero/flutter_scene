@@ -18,6 +18,7 @@ Never buildWebAssets({
   String? tint,
   List<String> scenes = const [],
   bool fetchImpellerc = false,
+  String? scenec,
   WebAssetBuild? build,
 }) => throw UnsupportedError('buildWebAssets runs on the build host only.');
 
