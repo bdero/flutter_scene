@@ -12,6 +12,7 @@
 // Define TERRAIN_HOLES before including to cut painted holes.
 
 #include <surface_gradient.glsl>
+#include <triplanar.glsl>
 
 const int kTerrainMaxLayers = 32;
 
@@ -210,9 +211,9 @@ void TerrainSurface(inout MaterialInputs material) {
         // minutes over the copies.
         for (int plane = 0; plane < 3; plane++) {
           if (use[plane] > 0.0) {
-            highp vec2 uv = plane == 0   ? vec2(-facing.x * p.z, -p.y)
-                            : plane == 1 ? p.xz
-                                         : vec2(facing.z * p.x, -p.y);
+            highp vec2 uv = plane == 0   ? TriplanarPlaneX(p, facing)
+                            : plane == 1 ? TriplanarPlaneY(p, facing)
+                                         : TriplanarPlaneZ(p, facing);
             float lod = clamp(plane_lods[plane] + tiling_lod, 0.0,
                               terrain_info.atlas_levels.z);
             vec4 plane_albedo;

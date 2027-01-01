@@ -74,9 +74,7 @@ TriplanarMapping BeginTriplanarMapping() {
   TriplanarMapping mapping;
   mapping.normal = normalize(object_space ? rest_normal : GetWorldNormal());
   mapping.position = mapped * triplanar_info.params.x;
-  mapping.side = vec3(mapping.normal.x >= 0.0 ? 1.0 : -1.0,
-                      mapping.normal.y >= 0.0 ? 1.0 : -1.0,
-                      mapping.normal.z >= 0.0 ? 1.0 : -1.0);
+  mapping.side = TriplanarSide(mapping.normal);
   mapping.weights =
       TriplanarWeights(mapping.normal, triplanar_info.params.y);
   mapping.mapped_dx = dFdx(mapped);
@@ -114,33 +112,13 @@ vec3 TriplanarDirectionToWorld(TriplanarMapping mapping, vec3 direction) {
       : vec3(0.0);
 }
 
-// Each plane's texture coordinates. A texture reads upright and unmirrored
-// from outside the surface, its top toward +y on the four walls and toward
-// -z on a floor or ceiling. v grows down the image, so it runs against +y.
-// The directions here are the ones TriplanarSlotNormal lays slopes along.
-highp vec2 TriplanarPlaneX(TriplanarMapping mapping) {
-  return vec2(-mapping.side.x * mapping.position.z, -mapping.position.y);
-}
-
-highp vec2 TriplanarPlaneY(TriplanarMapping mapping) {
-  return vec2(mapping.side.y * mapping.position.x, mapping.position.z);
-}
-
-highp vec2 TriplanarPlaneZ(TriplanarMapping mapping) {
-  return vec2(mapping.side.z * mapping.position.x, -mapping.position.y);
-}
-
 vec4 TriplanarSlotTexture(sampler2D tex, TriplanarMapping mapping) {
-  return texture(tex, TriplanarPlaneX(mapping)) * mapping.weights.x +
-         texture(tex, TriplanarPlaneY(mapping)) * mapping.weights.y +
-         texture(tex, TriplanarPlaneZ(mapping)) * mapping.weights.z;
-}
-
-// The slope a tangent-space normal texel stands for, along +u and +v. Its
-// green axis points up the image, against v.
-vec2 TriplanarSlope(sampler2D tex, highp vec2 uv) {
-  vec3 map = texture(tex, uv).xyz * 255. / 127. - 128. / 127.;
-  return vec2(-map.x, map.y) / max(map.z, 1e-4);
+  return texture(tex, TriplanarPlaneX(mapping.position, mapping.side)) *
+             mapping.weights.x +
+         texture(tex, TriplanarPlaneY(mapping.position, mapping.side)) *
+             mapping.weights.y +
+         texture(tex, TriplanarPlaneZ(mapping.position, mapping.side)) *
+             mapping.weights.z;
 }
 
 // `normal` (world space) bent by a normal map projected from the three
@@ -148,16 +126,15 @@ vec2 TriplanarSlope(sampler2D tex, highp vec2 uv) {
 // in the mapping's space, so no plane needs a tangent frame.
 vec3 TriplanarSlotNormal(sampler2D tex, TriplanarMapping mapping, vec3 normal,
                          float strength) {
-  vec2 slope_x = TriplanarSlope(tex, TriplanarPlaneX(mapping));
-  vec2 slope_y = TriplanarSlope(tex, TriplanarPlaneY(mapping));
-  vec2 slope_z = TriplanarSlope(tex, TriplanarPlaneZ(mapping));
-  // Each plane's slope along its +u and +v, as directions in the mapping's
-  // space (see the planes above).
-  vec3 gradient =
-      vec3(0.0, -slope_x.y, -mapping.side.x * slope_x.x) * mapping.weights.x +
-      vec3(mapping.side.y * slope_y.x, 0.0, slope_y.y) * mapping.weights.y +
-      vec3(mapping.side.z * slope_z.x, -slope_z.y, 0.0) * mapping.weights.z;
-  gradient -= mapping.normal * dot(gradient, mapping.normal);
+  vec3 gradient = SurfaceGradientFromTriplanar(
+      mapping.normal,
+      TriplanarNormalTexel(tex,
+                           TriplanarPlaneX(mapping.position, mapping.side)),
+      TriplanarNormalTexel(tex,
+                           TriplanarPlaneY(mapping.position, mapping.side)),
+      TriplanarNormalTexel(tex,
+                           TriplanarPlaneZ(mapping.position, mapping.side)),
+      mapping.weights);
   if (triplanar_info.params.z > 0.5) {
     gradient = TriplanarDirectionToWorld(mapping, gradient);
   }

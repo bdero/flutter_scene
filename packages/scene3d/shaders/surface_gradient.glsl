@@ -40,7 +40,8 @@ vec3 SurfaceGradientFromTangentNormal(vec3 t, vec3 b, vec3 ts_normal) {
 
 // Projects three tangent-space normal samples (from YZ, XZ, and XY box
 // projections) into a single world-space surface gradient weighted by
-// `weights` (which should sum to 1).
+// `weights` (which should sum to 1). The samples' green axis points up the
+// image, and each is read at its TriplanarPlane coordinates (triplanar.glsl).
 vec3 SurfaceGradientFromTriplanar(
     vec3 n, vec3 ts_x, vec3 ts_y, vec3 ts_z, vec3 weights) {
   vec3 s = vec3(n.x >= 0.0 ? 1.0 : -1.0,
@@ -49,10 +50,10 @@ vec3 SurfaceGradientFromTriplanar(
   vec2 gx = -ts_x.xy / max(ts_x.z, 1e-4);
   vec2 gy = -ts_y.xy / max(ts_y.z, 1e-4);
   vec2 gz = -ts_z.xy / max(ts_z.z, 1e-4);
-  // Map each plane's local (u, v) derivatives onto world axes, matching the
-  // projection orientation in triplanar.glsl.
+  // Each plane's slopes along its +u and up its image, as world directions
+  // (see the TriplanarPlane functions in triplanar.glsl).
   vec3 grad_x = vec3(0.0, gx.y, -s.x * gx.x);
-  vec3 grad_y = vec3(gy.x, 0.0, -s.y * gy.y);
+  vec3 grad_y = vec3(s.y * gy.x, 0.0, -gy.y);
   vec3 grad_z = vec3(s.z * gz.x, gz.y, 0.0);
   vec3 raw = grad_x * weights.x + grad_y * weights.y + grad_z * weights.z;
   // Project onto the geometric tangent plane so the result is orthogonal to n.

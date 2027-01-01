@@ -1,0 +1,28 @@
+// A cube mapped by the triplanar include for the `triplanar` smoke scene,
+// beside one mapped by the built-in material. Both show a raised letter
+// upright and unmirrored on every face, lit from the light's side.
+
+material {
+  name: "TriplanarInclude",
+  shading_model: lit,
+  parameters: [
+    { name: "albedo_texture", type: sampler2d, hint: default_white },
+    { name: "normal_texture", type: sampler2d, hint: default_normal },
+  ],
+}
+
+fragment {
+#include <triplanar.glsl>
+
+  void Surface(inout MaterialInputs material) {
+    highp vec3 position = GetWorldPosition();
+    vec3 normal = GetWorldNormal();
+    // Two repeats a unit, as the built-in cube beside it.
+    vec4 albedo = SampleTriplanar(albedo_texture, position, normal, 2.0, 4.0);
+    material.base_color = vec4(SRGBToLinear(albedo.rgb), 1.0);
+    material.normal = SampleTriplanarNormal(normal_texture, position, normal,
+                                            2.0, 4.0, 1.0);
+    material.roughness = 0.6;
+    PrepareMaterial(material);
+  }
+}

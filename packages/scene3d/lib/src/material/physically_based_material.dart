@@ -2480,6 +2480,12 @@ class PhysicallyBasedMaterial extends Material {
   // A surface mapped in the mesh's own space draws with the vertex stage
   // that passes the rest pose. The position-only depth path reads no slot,
   // so it keeps the engine's.
+  // TODO(triplanar-object-space): a geometry that builds its vertices in a
+  // shader of its own has no such stage, so its UVs are read as the rest
+  // position. Draw it in world space, or give it a way to pass its rest pose.
+  // A mesh morphed on the CPU passes its morphed positions, which needs a
+  // rest position stream. Opaque casters stop merging across materials in
+  // shadow maps, since the merge treats any material vertex stage as needed.
   @internal
   @override
   gpu.Shader? vertexShaderForGeometry(Geometry geometry, {bool depth = false}) {
