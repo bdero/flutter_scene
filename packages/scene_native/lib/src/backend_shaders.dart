@@ -1,0 +1,303 @@
+part of 'backend.dart';
+
+/// An index the compiler optimized out of a shader.
+const int _optimizedOut = 0xFFFFFFFF;
+
+/// The shaders of one compiled bundle, by name.
+final class NativeShaderLibrary extends ShaderLibrary {
+  NativeShaderLibrary._(this._device, ByteData bytes, {this.assetKey}) {
+    _entries = _entriesOf(bytes);
+  }
+
+  final NativeDevice _device;
+
+  /// The asset this library was loaded from, or null for bytes.
+  final String? assetKey;
+  late Map<String, fb.BackendShader> _entries;
+  final Map<String, NativeShader> _shaders = {};
+
+  // TODO(native-ios): read the metalIos entry on iOS.
+  static Map<String, fb.BackendShader> _entriesOf(ByteData data) {
+    final bundle = fb.ShaderBundle(
+      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+    );
+    final entries = {
+      for (final entry in bundle.shaders ?? const <fb.Shader>[])
+        if ((entry.name, entry.metalDesktop) case (final name?, final backend?))
+          name: backend,
+    };
+    if (entries.isEmpty) {
+      throw const FormatException(
+        'The shader bundle has no Metal entries. Build it for macOS.',
+      );
+    }
+    return entries;
+  }
+
+  @override
+  Shader? operator [](String shaderName) {
+    final cached = _shaders[shaderName];
+    if (cached != null) return cached;
+    final entry = _entries[shaderName];
+    if (entry == null) return null;
+    return _shaders[shaderName] = NativeShader._(_device, shaderName, entry);
+  }
+
+  // Shader objects keep their identity, so held pipelines and slots follow.
+  void _reload(ByteData bytes) {
+    _entries = _entriesOf(bytes);
+    for (final MapEntry(:key, :value) in _shaders.entries) {
+      final entry = _entries[key];
+      if (entry != null) value._adopt(entry);
+    }
+  }
+}
+
+/// One shader of a bundle, compiled the first time a pipeline needs it.
+final class NativeShader extends Shader {
+  NativeShader._(this._device, this.name, fb.BackendShader backend) {
+    _adopt(backend);
+  }
+
+  final NativeDevice _device;
+
+  /// The shader's name in its bundle.
+  final String name;
+  late fb.BackendShader _backend;
+  int _function = 0;
+
+  /// Bumped by each reload, which stales pipelines built from this shader.
+  int _generation = 0;
+  Map<String, fb.ShaderUniformStruct> _structs = const {};
+  Map<String, fb.ShaderUniformTexture> _textures = const {};
+  final Map<String, NativeUniformSlot> _slots = {};
+
+  void _adopt(fb.BackendShader backend) {
+    _backend = backend;
+    _generation++;
+    if (_function != 0) {
+      snShaderRelease(_device.handle, _function);
+      _function = 0;
+    }
+    _structs = {
+      for (final block in backend.uniformStructs ?? const [])
+        if (block.name case final name?) name: block,
+    };
+    _textures = {
+      for (final texture in backend.uniformTextures ?? const [])
+        if (texture.name case final name?) name: texture,
+    };
+  }
+
+  @override
+  ShaderStage get stage => _backend.stage == fb.ShaderStage.kFragment
+      ? ShaderStage.fragment
+      : ShaderStage.vertex;
+
+  /// The compiled function's handle.
+  int get _compiled {
+    if (_function != 0) return _function;
+    final source = _backend.shader;
+    final entrypoint = _backend.entrypoint;
+    if (source == null || entrypoint == null) {
+      throw StateError('The shader $name has no source in its bundle.');
+    }
+    final bytes = malloc<Uint8>(source.length);
+    final symbol = entrypoint.toNativeUtf8();
+    try {
+      bytes.asTypedList(source.length).setAll(0, source);
+      _function = snShaderCreate(
+        _device.handle,
+        bytes,
+        source.length,
+        symbol,
+        _device._error,
+        _errorCapacity,
+      );
+    } finally {
+      malloc.free(bytes);
+      malloc.free(symbol);
+    }
+    if (_function == 0) {
+      // An Exception, so a frame can skip the draw and carry on.
+      throw Exception(
+        'The shader $name failed to compile. ${_device._lastError}',
+      );
+    }
+    return _function;
+  }
+
+  @override
+  UniformSlot getUniformSlot(String uniformName) =>
+      _slots[uniformName] ??= NativeUniformSlot._(this, uniformName);
+}
+
+/// A uniform block or texture of a shader, looked up by name when bound so
+/// it follows a reload.
+final class NativeUniformSlot extends UniformSlot {
+  NativeUniformSlot._(this.shader, this.uniformName);
+
+  @override
+  final NativeShader shader;
+
+  @override
+  final String uniformName;
+
+  @override
+  int? get sizeInBytes => shader._structs[uniformName]?.sizeInBytes;
+
+  @override
+  int? getMemberOffsetInBytes(String memberName) {
+    final fields = shader._structs[uniformName]?.fields;
+    if (fields == null) return null;
+    for (final field in fields) {
+      if (field.name == memberName) return field.offsetInBytes;
+    }
+    return null;
+  }
+}
+
+/// The Metal buffer index of vertex stream [slot]. Streams and uniform
+/// blocks share one index space, and the compiler numbers blocks from zero,
+/// so streams count down from the top.
+int _streamIndex(int slot) => 30 - slot;
+
+int _vertexFormatOf(fb.ShaderInput input) {
+  final base = switch (input.type) {
+    fb.InputDataType.kFloat => VertexFormat.float32.index,
+    fb.InputDataType.kUnsignedInt => VertexFormat.uint32.index,
+    fb.InputDataType.kSignedInt => VertexFormat.sint32.index,
+    _ => throw UnsupportedError(
+      'The vertex input ${input.name} has type ${input.type}, which has no '
+      'vertex format.',
+    ),
+  };
+  return base + input.vecSize.clamp(1, 4) - 1;
+}
+
+/// A vertex and fragment shader pair. Metal bakes blending, attachment
+/// formats and the sample count into a pipeline object, so each combination
+/// a pass draws with is a variant, built when first needed.
+final class NativeRenderPipeline extends RenderPipeline {
+  NativeRenderPipeline._(
+    this._device,
+    this.vertexShader,
+    this.fragmentShader,
+    this._layout,
+  );
+
+  final NativeDevice _device;
+
+  @override
+  final NativeShader vertexShader;
+
+  @override
+  final NativeShader fragmentShader;
+
+  final VertexLayout? _layout;
+  final Map<String, int> _variants = {};
+  int _variantGeneration = -1;
+
+  // The buffer and attribute words of a pipeline descriptor.
+  List<int> _vertexWords() {
+    final inputs = vertexShader._backend.inputs ?? const <fb.ShaderInput>[];
+    final layout = _layout;
+    final words = <int>[];
+    if (layout == null) {
+      // One interleaved buffer in the order the compiler packed the inputs.
+      var stride = 0;
+      for (final input in inputs) {
+        final end = input.offset + input.vecSize.clamp(1, 4) * 4;
+        if (end > stride) stride = end;
+      }
+      words
+        ..add(inputs.isEmpty ? 0 : 1)
+        ..addAll(
+          inputs.isEmpty
+              ? const []
+              : [_streamIndex(0), stride, VertexStepMode.vertex.index],
+        )
+        ..add(inputs.length);
+      for (final input in inputs) {
+        words
+          ..add(input.location)
+          ..add(_vertexFormatOf(input))
+          ..add(input.offset)
+          ..add(_streamIndex(0));
+      }
+      return words;
+    }
+    final locations = {
+      for (final input in inputs)
+        if (input.name case final name?) name: input.location,
+    };
+    words.add(layout.buffers.length);
+    for (var slot = 0; slot < layout.buffers.length; slot++) {
+      final buffer = layout.buffers[slot];
+      words
+        ..add(_streamIndex(slot))
+        ..add(buffer.strideInBytes)
+        ..add(buffer.stepMode.index);
+    }
+    final attributes = <int>[];
+    var count = 0;
+    for (var slot = 0; slot < layout.buffers.length; slot++) {
+      for (final attribute in layout.buffers[slot].attributes) {
+        // A layout may carry attributes this shader does not read.
+        final location = locations[attribute.name];
+        if (location == null) continue;
+        attributes
+          ..add(location)
+          ..add(attribute.format.index)
+          ..add(attribute.offsetInBytes)
+          ..add(_streamIndex(slot));
+        count++;
+      }
+    }
+    words
+      ..add(count)
+      ..addAll(attributes);
+    return words;
+  }
+
+  /// The variant for [key], whose descriptor head is [head].
+  // TODO(native-async-pipelines): build off the frame and honor
+  // deferUnbuiltPipelines, isPipelineReady and the build counters.
+  int _variant(String key, List<int> head) {
+    final generation = vertexShader._generation + fragmentShader._generation;
+    if (generation != _variantGeneration) {
+      for (final stale in _variants.values) {
+        snRenderPipelineRelease(_device.handle, stale);
+      }
+      _variants.clear();
+      _variantGeneration = generation;
+    }
+    final cached = _variants[key];
+    if (cached != null) return cached;
+    final all = [
+      vertexShader._compiled,
+      fragmentShader._compiled,
+      ...head,
+      ..._vertexWords(),
+    ];
+    final words = malloc<Uint32>(all.length);
+    try {
+      words.asTypedList(all.length).setAll(0, all);
+      final id = snRenderPipelineCreate(
+        _device.handle,
+        words,
+        _device._error,
+        _errorCapacity,
+      );
+      if (id == 0) {
+        throw Exception(
+          'The pipeline ${vertexShader.name} + ${fragmentShader.name} failed '
+          'to build. ${_device._lastError}',
+        );
+      }
+      return _variants[key] = id;
+    } finally {
+      malloc.free(words);
+    }
+  }
+}
