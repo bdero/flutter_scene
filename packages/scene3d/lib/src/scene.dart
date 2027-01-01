@@ -1374,6 +1374,8 @@ base class Scene implements SceneGraph {
     _releasePace(notify: false);
     surface.dispose();
     _externalSurface.dispose();
+    // The targets an upscaled view renders into at its own size.
+    renderQuality.upscaler?.source.dispose();
     _disposeTaaStates();
     _disposeCustomHistoryStores();
     _disposeSvgfStates();
