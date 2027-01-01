@@ -343,7 +343,10 @@ slide across one that moves); `TriplanarSpace.object` fixes them to the mesh, pe
 rest pose of a skinned or morphed mesh. Slot UV transforms are not applied and anisotropy is off. A
 lightmap or transmission draws by UVs, and `parallaxScale` is ignored with it. Its shaders
 load on first use, so a one-shot render awaits `Scene.preload(triplanar: true)`. In a custom `.fmat`,
-`#include <triplanar.glsl>` gives `SampleTriplanar` and `SampleTriplanarNormal`.
+`#include <triplanar.glsl>` gives `SampleTriplanar` and `SampleTriplanarNormal`, plus
+`TriplanarSide(normal)` and `TriplanarPlaneX`/`Y`/`Z(position, side)` for a lookup of your own. Every
+face reads upright and unmirrored from outside (top toward +Y on a wall, -Z on a floor or ceiling),
+and a normal map's green channel points up the image.
 
 `isOpaque()` is false when `transmission > 0`, `alphaMode == blend`, or `baseColorFactor.a < 1.0`.
 

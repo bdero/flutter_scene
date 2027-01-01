@@ -452,6 +452,17 @@ Future<void> _loadLitCutout() async {
   _litCutoutMaterial ??= await loadFmatMaterial('assets/lit_cutout.fmat');
 }
 
+/// The cube the `triplanar` scene maps with the triplanar include.
+FmatMaterial? _triplanarIncludeMaterial;
+
+Future<void> _loadTriplanarInclude() async {
+  await Scene.preload(triplanar: true);
+  await loadSmokeMaterials();
+  _triplanarIncludeMaterial ??= await loadFmatMaterial(
+    'assets/triplanar_include.fmat',
+  );
+}
+
 /// The pre-baked environment preloaded by [loadPrebakedIbl].
 EnvironmentMap? _prebakedIblEnvironment;
 
@@ -4465,9 +4476,10 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
   // stretched up the tall faces. Next, the same textures by triplanar
   // projection, square on every face. Then a sphere on the physical shader
   // (a clearcoat puts it there), and last a post cut by an alpha mask read
-  // the same way, whose holes show in its shadow too. In front, a cube with
-  // one raised letter to a face, which reads upright and unmirrored on each
-  // and is lit from the light's side.
+  // the same way, whose holes show in its shadow too. In front, two cubes
+  // with one raised letter to a face, which reads upright and unmirrored on
+  // each and is lit from the light's side. The left one is the built-in
+  // material, the right one a material of its own on the triplanar include.
   SmokeScene('triplanar', () {
     final scene = Scene();
     scene.add(
@@ -4561,8 +4573,18 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
         ),
       )..localTransform = vm.Matrix4.translation(vm.Vector3(-0.75, 0.25, 0.75)),
     );
+    scene.add(
+      Node(
+        mesh: Mesh(
+          CuboidGeometry(vm.Vector3(0.5, 0.5, 0.5)),
+          _triplanarIncludeMaterial!
+            ..parameters.setTextureSource('albedo_texture', letter.color)
+            ..parameters.setTextureSource('normal_texture', letter.normal),
+        ),
+      )..localTransform = vm.Matrix4.translation(vm.Vector3(0.25, 0.25, 1.25)),
+    );
     return (scene: scene, camera: _shadowCamera());
-  }, preload: () => Scene.preload(triplanar: true)),
+  }, preload: _loadTriplanarInclude),
   // Triplanar mapping fixed to the mesh, on every kind of vertex stage. At
   // the back, one skinned and morphed mesh at rest and posed, then an
   // unskinned morphed one: the bricks bend and bulge with each mesh and sit

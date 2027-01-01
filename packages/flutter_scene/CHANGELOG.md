@@ -38,6 +38,7 @@
 * Web builds ship their shader source without indentation, blank lines or comment lines, about a tenth less to download.
 * Fix `Node.clone` keeping only the highest level of a `LodComponent`, and only the first of several `MeshComponent`s.
 * `PhysicallyBasedMaterial.triplanarScale` reads every texture slot by triplanar projection, for meshes with no UVs, fixed to the world or to the mesh (`triplanarSpace`). It needs `PhysicallyBasedFeature.triplanar` in the definition, its shaders load on first use (`Scene.preload(triplanar: true)`), and `material_features: triplanar: false` leaves them out.
+* Fix `SampleTriplanar` and `SampleTriplanarNormal` (`triplanar.glsl`) drawing textures upside down, and lighting a normal map's relief from the wrong side along that axis. Each face now reads upright and unmirrored from outside, so a material on the include flips top to bottom.
 * glTF import reads `EXT_mesh_gpu_instancing` into an `InstancedMesh` per primitive, at runtime and in cooked scenes through a new `instancedMesh` scene component.
 * glTF import reads `EXT_texture_avif`, decoding AVIF with the platform codec at runtime and using the texture's fallback image where there is none, as the offline importer always does.
 * glTF import reads the legacy `KHR_materials_pbrSpecularGlossiness` workflow as a dielectric with a specular layer, deriving a roughness texture from the glossiness alpha.

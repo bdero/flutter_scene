@@ -492,6 +492,13 @@ blended texel. `SampleTriplanarNormal` takes a strength last and returns a
 world-space normal, blended so the corners show no seam. Pass an object-space
 position and normal instead to pin the texture to a mesh that moves.
 
+Seen from outside, each face draws the texture upright and unmirrored, its top
+toward +Y on a wall and toward -Z on a floor or a ceiling. A normal map's
+green channel points up the image, as in glTF.
+`TriplanarPlaneX`/`TriplanarPlaneY`/`TriplanarPlaneZ(position, side)` give the
+three planes' coordinates for a lookup of your own, with `side` from
+`TriplanarSide(normal)`.
+
 For a `lit` material, fill `base_color` / `metallic` / `roughness` / `normal` /
 `occlusion` / `emissive` and the engine produces the lit color (image-based
 lighting plus the scene's directional light, with shadows). For an `unlit`

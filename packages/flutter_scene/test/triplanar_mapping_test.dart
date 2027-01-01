@@ -51,7 +51,7 @@ PhysicallyBasedMaterial _material(
 );
 
 final RegExp _triplanarIdentifier = RegExp(
-  r'Triplanar(Info|Mapping|Slot|Weights|Normal)|SampleTriplanar|'
+  r'Triplanar(Info|Mapping|Slot|Weights|Normal|Plane|Side)|SampleTriplanar|'
   r'triplanar_(info|mapping)',
 );
 
@@ -287,6 +287,40 @@ void main() {
       ).keys.where((name) => name.contains('Triplanar')),
       isEmpty,
     );
+  });
+
+  test('every triplanar surface reads its planes from the include', () {
+    enterEngineRoot();
+    final include = File('shaders/triplanar.glsl').readAsStringSync();
+    // Upright and unmirrored from outside: v runs against +y on a wall, and
+    // the top of the image points at -z on a floor or a ceiling.
+    expect(
+      include,
+      contains('return vec2(-side.x * position.z, -position.y);'),
+    );
+    expect(include, contains('return vec2(side.y * position.x, position.z);'));
+    expect(include, contains('return vec2(side.z * position.x, -position.y);'));
+    // A normal map's slopes lie along the same directions.
+    final gradient = File('shaders/surface_gradient.glsl').readAsStringSync();
+    expect(gradient, contains('vec3 grad_x = vec3(0.0, gx.y, -s.x * gx.x);'));
+    expect(gradient, contains('vec3 grad_y = vec3(s.y * gy.x, 0.0, -gy.y);'));
+    expect(gradient, contains('vec3 grad_z = vec3(s.z * gz.x, gz.y, 0.0);'));
+    // The include's own samplers, the built-in material and terrain all go
+    // through those functions, so none can turn a plane its own way.
+    final planeCall = RegExp(r'TriplanarPlane[XYZ]\(');
+    expect(planeCall.allMatches(include), hasLength(3 + 3 + 3));
+    for (final path in [
+      'shaders/material_slots.glsl',
+      'shaders/terrain_surface.glsl',
+    ]) {
+      final source = File(path).readAsStringSync();
+      expect(planeCall.hasMatch(source), isTrue, reason: path);
+      expect(
+        source,
+        isNot(contains('highp vec2 TriplanarPlane')),
+        reason: path,
+      );
+    }
   });
 
   test('triplanar code in shared shaders sits behind its define', () {
