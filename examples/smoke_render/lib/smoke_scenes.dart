@@ -1820,6 +1820,103 @@ Node2D _sprite2D({
     ),
   );
 
+// The stylized materials, made in the scene's preload so their shaders have
+// loaded before the first frame.
+List<FmatMaterial>? _stylizedMaterials;
+
+// A square texture whose pixel at (x, y) is [color]'s 8 bit sRGB triple.
+gpu.Texture _proceduralTexture(
+  int width,
+  int height,
+  List<int> Function(int x, int y) color,
+) {
+  final pixels = Uint8List(width * height * 4);
+  for (var y = 0; y < height; y++) {
+    for (var x = 0; x < width; x++) {
+      final rgb = color(x, y);
+      final o = (y * width + x) * 4;
+      pixels
+        ..[o] = rgb[0]
+        ..[o + 1] = rgb[1]
+        ..[o + 2] = rgb[2]
+        ..[o + 3] = 255;
+    }
+  }
+  final texture = gpu_shim.gpuContext.createTexture(
+    gpu_shim.StorageMode.hostVisible,
+    width,
+    height,
+    format: gpu_shim.PixelFormat.r8g8b8a8UNormInt,
+  );
+  texture.overwrite(ByteData.sublistView(pixels));
+  return texture;
+}
+
+// A material capture of a glossy teal ball lit from the upper left.
+gpu.Texture _matcapTexture() => _proceduralTexture(64, 64, (x, y) {
+  final u = (x + 0.5) / 32 - 1;
+  final v = 1 - (y + 0.5) / 32;
+  final r2 = u * u + v * v;
+  if (r2 > 1) return const [10, 30, 40];
+  final z = math.sqrt(1 - r2);
+  final diffuse = (u * -0.5 + v * 0.6 + z * 0.62).clamp(0.0, 1.0);
+  final highlight = math.pow(
+    (u * -0.35 + v * 0.45 + z * 0.82).clamp(0.0, 1.0),
+    40,
+  );
+  int channel(double base) =>
+      ((base * (0.15 + 0.85 * diffuse) + highlight) * 255)
+          .clamp(0, 255)
+          .round();
+  return [channel(0.1), channel(0.75), channel(0.7)];
+});
+
+// A three tone ramp that tints its shadow tone blue.
+gpu.Texture _toonRampTexture() => _proceduralTexture(64, 1, (x, _) {
+  if (x < 28) return const [70, 60, 130];
+  if (x < 44) return const [190, 150, 170];
+  return const [255, 250, 235];
+});
+
+Future<void> _loadStylizedMaterials() async {
+  final materials = <FmatMaterial>[
+    ToonMaterial(
+      baseColor: const Rgba(0.9, 0.35, 0.2),
+      bandCount: 3,
+      specularColor: Rgba.white,
+      rimColor: const Rgba(0.4, 0.6, 1.0),
+      rimStrength: 0.6,
+    ),
+    ToonOutlineMaterial(width: 0.012),
+    ToonMaterial(
+      baseColor: const Rgba(0.95, 0.85, 0.5),
+      rampTexture: _toonRampTexture(),
+    ),
+    MatcapMaterial(texture: _matcapTexture()),
+    NormalDebugMaterial(),
+    DepthDebugMaterial(near: 4.7, far: 6.0),
+  ];
+  await Future.wait([for (final material in materials) material.whenLoaded]);
+  _stylizedMaterials = materials;
+}
+
+// The scenes of the stylized effects grid, one effect each, row by row. The
+// middle one has none and is the scene the smoke test follows.
+List<Scene>? _effectTileScenes;
+
+Scene _effectTileScene(PostEffect? effect) {
+  final scene = Scene();
+  scene.add(_cuboid(vm.Vector4(0.85, 0.45, 0.2, 1.0), 0.1, 0.5));
+  scene.add(
+    _directionalLightNode(
+      vm.Vector3(-0.4, -1.0, -0.5),
+      DirectionalLight(intensity: 3.0),
+    ),
+  );
+  if (effect != null) scene.postProcess.customEffects.add(effect);
+  return scene;
+}
+
 final List<SmokeScene> kSmokeScenes = <SmokeScene>[
   // The stereo scene through an emulated WebXR session: the real runtime,
   // its layer and the presentation path, with the frame drawn onto the
@@ -5055,6 +5152,114 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
       ),
     );
   }),
+  // The stylized materials in one frame: cel shading by bands and by a ramp
+  // texture, each with an outline, a material capture, and the normal and
+  // depth debug looks.
+  SmokeScene('stylized_materials', () {
+    final scene = Scene();
+    final [toon, outline, rampToon, matcap, normals, depth] =
+        _stylizedMaterials!;
+    final sphere = SphereGeometry(radius: 0.6);
+    void place(Mesh mesh, double x, double y) => scene.add(
+      Node(mesh: mesh)
+        ..localTransform =
+            vm.Matrix4.translation(vm.Vector3(x, y, 0)) *
+            vm.Matrix4.rotationY(0.6) *
+            vm.Matrix4.rotationX(0.3),
+    );
+    Mesh outlined(FmatMaterial surface) => Mesh.primitives(
+      primitives: [
+        MeshPrimitive(sphere, surface),
+        MeshPrimitive(sphere, outline),
+      ],
+    );
+    place(outlined(toon), -1.45, 0.75);
+    place(outlined(rampToon), 0.0, 0.75);
+    place(Mesh(sphere, matcap), 1.45, 0.75);
+    final box = CuboidGeometry(vm.Vector3(0.95, 0.95, 0.95));
+    place(Mesh(box, normals), -0.8, -0.8);
+    place(Mesh(box, depth), 0.8, -0.8);
+    // A bar between the light and the first ball, whose shadow bands with
+    // the ball's own terminator.
+    scene.add(
+      Node(
+        mesh: Mesh(
+          CuboidGeometry(vm.Vector3(0.12, 0.12, 1.6)),
+          PhysicallyBasedMaterial()
+            ..baseColorFactor = vm.Vector4(0.6, 0.6, 0.65, 1.0)
+            ..vertexColorWeight = 0.0,
+        ),
+      )..localTransform = vm.Matrix4.translation(vm.Vector3(-2.05, 1.3, 0.9)),
+    );
+    scene.add(
+      _directionalLightNode(
+        vm.Vector3(0.6, -0.55, -0.6),
+        DirectionalLight(intensity: 3.0, castsShadow: true),
+      ),
+    );
+    return (
+      scene: scene,
+      camera: PerspectiveCamera(
+        position: vm.Vector3(0, 0, 5.6),
+        target: vm.Vector3(0, 0, 0),
+      ),
+    );
+  }, preload: _loadStylizedMaterials),
+  // The stylized post effects, each on a copy of one small scene in a three
+  // by three grid, around an untouched copy in the middle. Row by row:
+  // pixelation, halftone, dot screen, glitch, none, edge detection,
+  // afterimage, scanlines, and a wipe half way in from a flat color.
+  SmokeScene(
+    'stylized_effects',
+    () {
+      final tiles = _effectTileScenes = [
+        _effectTileScene(PixelationEffect(pixelSize: 6)),
+        _effectTileScene(HalftoneEffect(dotSpacing: 7)),
+        _effectTileScene(DotScreenEffect(dotSpacing: 6)),
+        // A rate of 0 holds the fault on one pattern.
+        _effectTileScene(GlitchEffect(strength: 1, bands: 9, rate: 0)),
+        _effectTileScene(null),
+        _effectTileScene(
+          EdgeDetectEffect(
+            edgeColor: const Rgba(0.05, 0.05, 0.2),
+            backgroundColor: const Rgba(0.96, 0.94, 0.88),
+            backgroundMix: 1,
+            thickness: 1.5,
+          ),
+        ),
+        _effectTileScene(AfterimageEffect()),
+        _effectTileScene(ScanlinesEffect(lineSpacing: 5, intensity: 0.6)),
+        _effectTileScene(
+          SceneTransitionEffect(
+            style: SceneTransitionStyle.wipe,
+            progress: 0.5,
+            softness: 0.15,
+            fromColor: const Rgba(0.1, 0.2, 0.5),
+          ),
+        ),
+      ];
+      // Close in, since each copy gets a ninth of the frame.
+      return (
+        scene: tiles[4],
+        camera: PerspectiveCamera(
+          position: vm.Vector3(1.9, 1.3, 2.6),
+          target: vm.Vector3(0, 0, 0),
+        ),
+      );
+    },
+    fullCoverage: true,
+    paint: (scene, camera, canvas, size) {
+      final tiles = _effectTileScenes!;
+      final tile = Size(size.width / 3, size.height / 3);
+      for (var i = 0; i < tiles.length; i++) {
+        tiles[i].render(
+          camera,
+          canvas,
+          viewport: Offset((i % 3) * tile.width, (i ~/ 3) * tile.height) & tile,
+        );
+      }
+    },
+  ),
 ];
 
 /// A 128 texel tile of bricks or round cobbles, its height in the albedo's
