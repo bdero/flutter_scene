@@ -56,6 +56,7 @@
 * `ToonMaterial`, `ToonOutlineMaterial`, `MatcapMaterial`, `NormalDebugMaterial` and `DepthDebugMaterial` are built-in stylized materials. Their shaders load the first time one is used, and `material_features: stylized: false` leaves them out of a build.
 * `PixelationEffect`, `HalftoneEffect`, `DotScreenEffect`, `GlitchEffect`, `EdgeDetectEffect`, `AfterimageEffect`, `ScanlinesEffect` and `SceneTransitionEffect` are ready-made post effects for `Scene.postProcess.customEffects`, loaded on first use.
 * `PostEffect.keepsHistory` binds an effect's last result as `previous_color`, for trails and accumulation.
+* `Scene.postProcess.motionBlur` blurs along the camera's motion, and along each object's own with `objectMotion`.
 
 ## 0.25.3
 

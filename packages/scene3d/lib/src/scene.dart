@@ -2884,6 +2884,11 @@ base class Scene implements SceneGraph {
   /// shadow map against the camera depth); skipped otherwise.
   final GodRaysSettings godRays = GodRaysSettings();
   late final GodRaysPass _godRaysPass = GodRaysPass(godRays);
+  // When each screen view last had motion blur asked of it, so a view back
+  // from a pause or a warm-up never blurs against a camera it did not show.
+  final Map<int, int> _motionBlurLastFrame = {};
+  final Stopwatch _motionBlurClock = Stopwatch()..start();
+  static const int _motionBlurStaleMicros = 250000;
 
   /// Parametric radial screen distortion pulses. Off by default; set
   /// [ScreenDistortionSettings.enabled] and add a [DistortionPulse] to turn
@@ -3369,6 +3374,8 @@ base class Scene implements SceneGraph {
         maxGpuFramesInFlight = framesInFlight;
         _warmUpIncludeOffscreen = false;
         _inWarmUp = false;
+        // Warm-up poses are not frames the viewer saw.
+        _motionBlurLastFrame.clear();
       }
     }
 
@@ -5644,6 +5651,26 @@ base class Scene implements SceneGraph {
       if (effect.enabled && !debugActive) customInputs.addAll(effect.inputs);
     }
 
+    // Offscreen views (reflections, probes, captures) are not frames a viewer
+    // follows, so only screen views blur.
+    final motionBlurPass = postProcess.motionBlur.pass;
+    final wantMotionBlur =
+        motionBlurPass != null &&
+        projectionValid &&
+        !debugActive &&
+        !captureLinearColor &&
+        viewIndex >= 0;
+    var motionBlurFresh = false;
+    if (wantMotionBlur) {
+      customInputs.addAll(motionBlurPass.inputs);
+      final now = _motionBlurClock.elapsedMicroseconds;
+      final last = _motionBlurLastFrame[viewIndex];
+      _motionBlurLastFrame[viewIndex] = now;
+      motionBlurFresh = last != null && now - last <= _motionBlurStaleMicros;
+    } else if (motionBlurPass == null) {
+      _motionBlurLastFrame.clear();
+    }
+
     // Most scenes request no material scene inputs. Cache that whole-scene
     // answer across movement, then cull per view only when at least one
     // material can need an attachment. Opaque occlusion remains a GPU
@@ -6924,6 +6951,37 @@ base class Scene implements SceneGraph {
       taaState.previousCameraPosition = camera.position.clone();
     }
 
+    // Motion blur on the resolved HDR color, before bloom so highlights
+    // streak and bloom along the blur.
+    if (wantMotionBlur) {
+      graph.addPass(ShaderChunkGate(const [ShaderChunk.motionBlur]));
+      if (motionBlurFresh && customPrevVp != null) {
+        graph.addPass(
+          UserRenderGraphPass(
+            pass: motionBlurPass,
+            camera: camera,
+            dimensions: pixelSize,
+            destination: pool.acquire(
+              TransientTextureDescriptor.color(
+                width: width,
+                height: height,
+                format: gpu.PixelFormat.r16g16b16a16Float,
+                debugName: 'motion_blur',
+              ),
+            ),
+            renderScene: renderScene,
+            viewLayerMask: view.layerMask,
+            passIndex: 0,
+            time: postTime,
+            primaryView: true,
+            previousViewProjection: customPrevVp,
+            currentJitterNdc: currentJitterNdc,
+            previousJitterNdc: prevJitterNdc,
+          ),
+        );
+      }
+    }
+
     // Auto exposure meters the HDR image the resolve will consume, after
     // depth of field and the custom effects republish the scene color and
     // before bloom (bloom feeds off the exposure-independent HDR color and
@@ -7180,7 +7238,11 @@ base class Scene implements SceneGraph {
       stats: viewStats,
     );
     customHistoryStore?.advanceFrame();
-    if (hasUserPasses || wantCustomVelocity || wantAoSvgf || wantSsrSvgf) {
+    if (hasUserPasses ||
+        wantCustomVelocity ||
+        wantAoSvgf ||
+        wantSsrSvgf ||
+        wantMotionBlur) {
       _setPreviousViewProjFor(
         view,
         viewIndex,

@@ -44,6 +44,8 @@ abstract final class ShaderChunk {
   /// The stylized post effects.
   static const stylized = 'stylized';
 
+  static const motionBlur = 'motion_blur';
+
   /// Every effect chunk, the ones `Scene.preload` loads up front unless told
   /// not to.
   static const List<String> effects = [
@@ -59,6 +61,7 @@ abstract final class ShaderChunk {
     resolveEffects,
     debug,
     stylized,
+    motionBlur,
   ];
 }
 
@@ -94,6 +97,7 @@ const Map<String, String> _baseEffectEntries = {
   'ResolveFragment': ShaderChunk.resolveEffects,
   'DebugSurfaceFragment': ShaderChunk.debug,
   'DepthConflictOverlayFragment': ShaderChunk.debug,
+  'MotionBlurFragment': ShaderChunk.motionBlur,
   'EffectPixelateFragment': ShaderChunk.stylized,
   'EffectHalftoneFragment': ShaderChunk.stylized,
   'EffectDotScreenFragment': ShaderChunk.stylized,

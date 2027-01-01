@@ -1,6 +1,7 @@
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:vector_math/vector_math.dart';
 
+import 'package:scene3d/src/motion_blur.dart';
 import 'package:scene3d/src/post_process/color_lut.dart';
 import 'package:scene3d/src/post_process/post_effect.dart';
 
@@ -33,6 +34,10 @@ class PostProcessSettings {
   /// Bright areas blooming into their surroundings, added in HDR before
   /// tone mapping.
   final BloomSettings bloom = BloomSettings();
+
+  /// Blur along the motion of the camera, and optionally of moving objects,
+  /// during the exposure.
+  final MotionBlurSettings motionBlur = MotionBlurSettings();
 
   /// Custom effects, your own and the stylized ones the engine ships
   /// (`PixelationEffect`, `HalftoneEffect` and the rest), run in list order

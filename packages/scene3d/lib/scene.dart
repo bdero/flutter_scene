@@ -183,6 +183,7 @@ export 'src/render/render_quality.dart'
 export 'src/render/temporal_anti_aliasing.dart'
     show TemporalAntiAliasingSettings;
 export 'src/god_rays.dart' show GodRaysSettings;
+export 'src/motion_blur.dart' show MotionBlurSettings;
 export 'src/screen_distortion.dart'
     show DistortionPulse, ScreenDistortionSettings;
 export 'src/screen_space_reflections.dart'
