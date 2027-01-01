@@ -135,6 +135,23 @@ package:scene/scene.dart
   ScalarKey class
   SceneDiff class
   SceneDocument class
+  SequenceAnchorException class
+  SequenceBlock class
+  SequenceBlockKinds class
+  SequenceBlockLoop enum
+  SequenceBlockTrack class
+  SequenceCue class
+  SequenceCurveTrack class
+  SequenceMarker class
+  SequenceMarkerKind enum
+  SequenceOutput class
+  SequenceResource class
+  SequenceRole class
+  SequenceRoleKinds class
+  SequenceSkipPolicy enum
+  SequenceTime class
+  SequenceTrack class
+  SequenceWord class
   SkinSpec class
   SkyEnvironmentSpec class
   SkySourceSpec class
@@ -164,6 +181,7 @@ package:scene/scene.dart
   decodeBase32 function
   decodeDocument function
   decodePropertyValue function
+  decodeSequence function
   diffScene function
   documentWorldMatrix function
   encodeBase32 function
@@ -171,6 +189,7 @@ package:scene/scene.dart
   encodeNode function
   encodePropertyValue function
   encodeResource function
+  encodeSequence function
   encodeSkySource function
   encodeStage function
   externalClipRef function
@@ -181,13 +200,18 @@ package:scene/scene.dart
   readFscene function
   readFsceneb function
   remapAnimationClip function
+  remapSequence function
   remapStateMachine function
+  resolveSequenceTimes function
   sceneLog getter
   sceneLog= setter
+  sequenceContentEnd function
+  sequenceDuration function
   splitTriangleMeshByGrid function
   splittableVertexLayouts getter
   stripJsonc function
   supportedFeatures getter
+  validateSequence function
   writeFscene function
   writeFsceneb function
 package:scene/schema.dart
