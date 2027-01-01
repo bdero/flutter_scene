@@ -57,7 +57,7 @@ A cut mesh is hollow where the plane went through it. `Scene.sectionCapMaterial`
 
 ## What is not cut
 
-- Billboards, splats and text draw whole.
+- Billboards, point clouds, splats and text draw whole.
 - A blended material that is cut shows only its nearest surface, and writes depth.
 - Traced global illumination still sees the whole mesh.
 

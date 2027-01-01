@@ -1,6 +1,6 @@
 ---
 name: flutter_scene-idioms
-version: 52
+version: 53
 description: Write correct flutter_scene code. Use this whenever building 3D with the flutter_scene Dart/Flutter engine (rendering a scene, geometry, materials, lighting, loading a .glb model, animation, custom shaders). It corrects the wrong assumptions models carry from three.js, Godot, and Unity, and names the APIs and traps that are specific to this engine.
 ---
 
@@ -99,6 +99,8 @@ The two interoperate. A mostly-declarative scene can drop to an imperative node 
 **Camera and coordinate basis.** `PerspectiveCamera(position: ..., target: ...)`, or `OrthographicCamera(position: ..., target: ..., projection: OrthographicProjection(size: OrthographicSize.height(12)))` for isometric, top-down, and pixel-art views. Every depth effect works under both. Prefer attaching `OrbitCameraController`, `FollowCameraController`, or `FlyCameraController` to a camera node (driven with the `CameraControls` widget) over hand-rolling spherical camera math. World space is **right-handed (`+X` right, `+Y` up, `+Z` out of the screen toward the viewer, `-Z` forward)**.
 - Default camera placement sits on the `+Z` side (`(0, 0, 5)`) looking along `-Z` at the origin, where world `+X` points screen-right.
 - Read `camera.right`, `camera.horizontalRight`, `camera.horizontalForward`, or `node.right` (or compute `forward.cross(up).normalized()`) for camera-relative movement and panning.
+
+**Sections and large scenes.** To cut a model open, set `scene.clipPlanes` (up to six `Plane`s, the side a normal points at is kept) or `scene.sectionBox = SectionBox(center: ..., halfExtents: ...)`, and `scene.sectionCapMaterial` to fill the cut faces of closed meshes. Do not write a discard shader for it; the built-in cut also reaches shadows, depth effects, outlines and `scene.raycast`. `SceneMesh(edges: MeshEdges())` traces a mesh's crease edges. Do not merge still meshes by hand or hide what walls cover; meshes that hold still are batched on their own when they share a material, and a view skips what its large opaque meshes hide.
 
 ## What you are probably underestimating (it is all here)
 
