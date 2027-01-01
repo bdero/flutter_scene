@@ -34,8 +34,9 @@ class PostProcessSettings {
   /// tone mapping.
   final BloomSettings bloom = BloomSettings();
 
-  /// User-authored custom effects, run in list order at their chosen
-  /// insertion point (see [PostEffect]).
+  /// Custom effects, your own and the stylized ones the engine ships
+  /// (`PixelationEffect`, `HalftoneEffect` and the rest), run in list order
+  /// at their chosen insertion point (see [PostEffect]).
   final List<PostEffect> customEffects = [];
 }
 

@@ -6010,7 +6010,13 @@ base class Scene implements SceneGraph {
     // history stores.
     final hasUserPasses =
         !captureLinearColor && _renderPasses.any((p) => p.enabled);
-    final customHistoryStore = hasUserPasses
+    var hasHistoryEffects = false;
+    if (!captureLinearColor) {
+      for (final effect in postProcess.customEffects) {
+        if (effect.enabled && effect.keepsHistory) hasHistoryEffects = true;
+      }
+    }
+    final customHistoryStore = hasUserPasses || hasHistoryEffects
         ? _customHistoryStoreFor(view, viewIndex)
         : null;
     final viewPreviousVp = _previousViewProjFor(view, viewIndex);
@@ -6850,24 +6856,36 @@ base class Scene implements SceneGraph {
     // HDR buffers and republishing the scene-color handle that bloom and
     // the resolve read.
     for (var i = 0; i < beforeTonemap.length; i++) {
-      final output = pool.acquire(
-        TransientTextureDescriptor.color(
-          width: width,
-          height: height,
-          format: gpu.PixelFormat.r16g16b16a16Float,
-          debugName: i.isEven ? 'post_hdr_a' : 'post_hdr_b',
-        ),
+      final effect = beforeTonemap[i];
+      // An effect that keeps history draws into its own texture, which then
+      // carries the scene color.
+      final history = _postEffectHistory(
+        effect,
+        customHistoryStore,
+        width,
+        height,
+        gpu.PixelFormat.r16g16b16a16Float,
       );
       graph.addPass(
         PostEffectPass(
-          effect: beforeTonemap[i],
+          effect: effect,
           inputKey: kSceneColorBlackboardKey,
           outputKey: kSceneColorBlackboardKey,
-          output: output,
+          output: history != null
+              ? null
+              : pool.acquire(
+                  TransientTextureDescriptor.color(
+                    width: width,
+                    height: height,
+                    format: gpu.PixelFormat.r16g16b16a16Float,
+                    debugName: i.isEven ? 'post_hdr_a' : 'post_hdr_b',
+                  ),
+                ),
           dimensions: pixelSize,
           time: postTime,
           farDepth: projection.far,
           nearDepth: projection.near,
+          history: history,
         ),
       );
     }
@@ -7053,6 +7071,13 @@ base class Scene implements SceneGraph {
           time: postTime,
           farDepth: projection.far,
           nearDepth: projection.near,
+          history: _postEffectHistory(
+            effect,
+            customHistoryStore,
+            output.width,
+            output.height,
+            output.format,
+          ),
         ),
       );
     }
@@ -7394,6 +7419,24 @@ base class Scene implements SceneGraph {
           );
         return ((low + high)..scale(0.5), size, settings.resolution);
     }
+  }
+
+  // The history pair [effect] draws into, or null for an effect that keeps
+  // none.
+  static RenderHistoryTarget? _postEffectHistory(
+    PostEffect effect,
+    CustomHistoryStore? store,
+    int width,
+    int height,
+    gpu.PixelFormat format,
+  ) {
+    if (!effect.keepsHistory || store == null) return null;
+    return store.acquire(
+      'post_effect_${identityHashCode(effect)}',
+      width: width,
+      height: height,
+      format: format,
+    );
   }
 
   // Inserts the enabled custom HDR passes registered for [stage], each

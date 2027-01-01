@@ -355,5 +355,37 @@
   "TerrainAtlasFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_terrain_atlas.frag"
+  },
+  "EffectPixelateFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_effect_pixelate.frag"
+  },
+  "EffectHalftoneFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_effect_halftone.frag"
+  },
+  "EffectDotScreenFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_effect_dot_screen.frag"
+  },
+  "EffectGlitchFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_effect_glitch.frag"
+  },
+  "EffectEdgeDetectFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_effect_edge_detect.frag"
+  },
+  "EffectAfterimageFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_effect_afterimage.frag"
+  },
+  "EffectScanlinesFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_effect_scanlines.frag"
+  },
+  "EffectTransitionFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_effect_transition.frag"
   }
 }
