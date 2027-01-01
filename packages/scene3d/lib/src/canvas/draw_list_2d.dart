@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:scene_core/src/base/foundation.dart' show internal;
+import 'package:scene_core/src/base/foundation.dart'
+    show internal, visibleForTesting;
 
 import 'package:scene3d/src/canvas/canvas_encoder.dart';
 import 'package:scene3d/src/canvas/canvas_gradient.dart';
@@ -1220,12 +1221,11 @@ final class DrawList2D {
   /// [smoothEdges] antialiases the path's edges without multisampling, for
   /// a target that has none: a ramp a device pixel wide straddles each edge
   /// of a fill, and a stroke narrows by a pixel and ramps out from both
-  /// sides, so edges sit where the path's do. Where ramps overlap, each
-  /// sample takes the one covering it most and blends once. It needs the
-  /// source-over blend mode, no material, and one of the list's
-  /// overdraw-prevented draws (see [canPreventOverdraw]); otherwise a fill
-  /// falls back to ramps outside its edges, about half a pixel out, and a
-  /// stroke draws unsmoothed.
+  /// sides, so edges sit where the path's do. A sample blends once however
+  /// many ramps reach it. It needs the source-over blend mode, no material,
+  /// and one of the list's overdraw-prevented draws (see
+  /// [canPreventOverdraw]); otherwise a fill falls back to ramps outside its
+  /// edges, about half a pixel out, and a stroke draws unsmoothed.
   // TODO(draw-list-path-aa): smooth a gradient's edges too, whose shape
   // records take no overdraw depth yet, and fade a fill thinner than a
   // pixel as a thin stroke fades.
@@ -1398,6 +1398,7 @@ final class DrawList2D {
         drawn
           ..fillScale = bucket
           ..fillEvenOdd = evenOdd
+          ..fillRamps = null
           ..fill = fillTriangles([
             for (final c in contours) flattenContour(c, bucket),
           ], evenOdd: evenOdd);
@@ -1409,12 +1410,20 @@ final class DrawList2D {
       var depth = 0.0;
       if (resolveEdges) {
         depth = ++_overdrawDepths * kOverdrawDepthStep;
-        _rampCount = 0;
-        for (var i = 0; i < fill.vertices.length; i++) {
-          _ringRamps(fill.vertices[i], fill.rings[i], fill.resolved);
+        if (!_loadPathRamps(drawn.fillRamps)) {
+          final even = _rampTransformIsEven;
+          _rampCount = 0;
+          for (var i = 0; i < fill.vertices.length; i++) {
+            _ringRamps(
+              fill.vertices[i],
+              fill.rings[i],
+              fill.resolved,
+              inPathSpace: even,
+            );
+          }
+          if (even) _loadPathRamps(drawn.fillRamps = _copyRamps());
         }
-        _addRamps(color, kQuadFlagCenteredRamp | kQuadFlagRampDepthPass, depth);
-        _addRamps(color, kQuadFlagCenteredRamp, depth);
+        _addSmoothRamps(color, kQuadFlagCenteredRamp, depth);
       }
       for (var i = 0; i < fill.vertices.length; i++) {
         if (gradient != null) {
@@ -1442,7 +1451,7 @@ final class DrawList2D {
         if (smoothEdges && !resolveEdges) {
           _rampCount = 0;
           _ringRamps(fill.vertices[i], fill.rings[i], fill.resolved);
-          _addRamps(color, 0, 0);
+          _addRamps(color, 0, 0, null);
         }
       }
       return true;
@@ -1463,6 +1472,7 @@ final class DrawList2D {
     if (drawn.strokeKey != key) {
       drawn
         ..strokeKey = key
+        ..strokeRamps = null
         ..stroke = strokeContours(
           contours,
           width: width,
@@ -1502,10 +1512,13 @@ final class DrawList2D {
         alpha,
         depth + kOverdrawTopLevel * kOverdrawDepthLevel,
       );
-      _rampCount = 0;
-      _stripRamps(drawn.stroke!);
-      _addRamps(stroke, kQuadFlagRampDepthPass, depth);
-      _addRamps(stroke, 0, depth);
+      if (!_loadPathRamps(drawn.strokeRamps)) {
+        final even = _rampTransformIsEven;
+        _rampCount = 0;
+        _stripRamps(drawn.stroke!, inPathSpace: even);
+        if (even) _loadPathRamps(drawn.strokeRamps = _copyRamps());
+      }
+      _addSmoothRamps(stroke, 0, depth);
       return true;
     }
     final preventOverdraw = alpha < 1 && canPreventOverdraw;
@@ -1612,9 +1625,11 @@ final class DrawList2D {
     }
   }
 
-  // Ramps collected for a draw, eight doubles each in layer space: the
-  // edge's start, its vector, and the normals at its two ends.
-  Float64List _ramps = Float64List(512);
+  // Ramps collected for a draw, nine doubles each in layer space: the
+  // edge's start, its vector, the normals at its two ends, and 1 where it
+  // may overlap another of the draw's ramps.
+  static const int _rampFloats = 9;
+  Float64List _ramps = Float64List(64 * _rampFloats);
   int _rampCount = 0;
 
   void _ramp(
@@ -1625,12 +1640,14 @@ final class DrawList2D {
     double n0x,
     double n0y,
     double n1x,
-    double n1y,
-  ) {
-    if ((_rampCount + 1) * 8 > _ramps.length) {
+    double n1y, {
+    bool overlaps = false,
+  }) {
+    if ((_rampCount + 1) * _rampFloats > _ramps.length) {
       _ramps = Float64List(_ramps.length * 2)..setAll(0, _ramps);
     }
-    final w = _rampCount++ * 8;
+    final w = _rampCount++ * _rampFloats;
+    _ramps[w + 8] = overlaps ? 1 : 0;
     _ramps[w] = x;
     _ramps[w + 1] = y;
     _ramps[w + 2] = ex;
@@ -1641,16 +1658,85 @@ final class DrawList2D {
     _ramps[w + 7] = n1y;
   }
 
+  /// Whether a path keeps its ramps in its own space between draws. Off,
+  /// every draw works them out again in layer space.
+  @visibleForTesting
+  static bool cachePathRamps = true;
+
+  // Whether the transform turns, mirrors and scales evenly, so a ramp's
+  // normals keep their angles and lengths through it.
+  bool get _rampTransformIsEven {
+    if (!cachePathRamps) return false;
+    final s = _stack;
+    final o = _o;
+    final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
+    final xx = ta * ta + tb * tb, yy = tc * tc + td * td;
+    final limit = 1e-9 * (xx + yy);
+    return (xx - yy).abs() <= limit && (ta * tc + tb * td).abs() <= limit;
+  }
+
+  // The collected ramps, to keep.
+  Float64List _copyRamps() => Float64List.fromList(
+    Float64List.sublistView(_ramps, 0, _rampCount * _rampFloats),
+  );
+
+  // Collects [pathRamps], a path's ramps in its own space, moved into layer
+  // space. Returns false, with nothing collected, when there are none or
+  // the transform is not even.
+  bool _loadPathRamps(Float64List? pathRamps) {
+    if (pathRamps == null || !_rampTransformIsEven) return false;
+    final s = _stack;
+    final o = _o;
+    final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
+    final tx = s[o + 4], ty = s[o + 5];
+    if (_ramps.length < pathRamps.length) {
+      _ramps = Float64List(pathRamps.length);
+    }
+    final r = _ramps;
+    // Normals turn with the transform and keep their lengths.
+    final scale = math.sqrt(ta * ta + tb * tb);
+    final na = ta / scale, nb = tb / scale, nc = tc / scale, nd = td / scale;
+    for (var w = 0; w < pathRamps.length; w += _rampFloats) {
+      final x = pathRamps[w], y = pathRamps[w + 1];
+      r[w] = ta * x + tc * y + tx;
+      r[w + 1] = tb * x + td * y + ty;
+      final ex = pathRamps[w + 2], ey = pathRamps[w + 3];
+      r[w + 2] = ta * ex + tc * ey;
+      r[w + 3] = tb * ex + td * ey;
+      final n0x = pathRamps[w + 4], n0y = pathRamps[w + 5];
+      r[w + 4] = na * n0x + nc * n0y;
+      r[w + 5] = nb * n0x + nd * n0y;
+      final n1x = pathRamps[w + 6], n1y = pathRamps[w + 7];
+      r[w + 6] = na * n1x + nc * n1y;
+      r[w + 7] = nb * n1x + nd * n1y;
+      r[w + 8] = pathRamps[w + 8];
+    }
+    _rampCount = pathRamps.length ~/ _rampFloats;
+    return true;
+  }
+
+  // Writes the collected ramps so each sample blends once. A ramp that may
+  // overlap another takes a depth pass, so of those the one covering a
+  // sample most draws it. The rest draw once each, ahead of them, and the
+  // first to reach a sample keeps it.
+  void _addSmoothRamps(Rgba color, int flags, double depth) {
+    _addRamps(color, flags | kQuadFlagRampDepthPass, depth, true);
+    _addRamps(color, flags | kQuadFlagRampSinglePass, depth, false);
+    _addRamps(color, flags, depth, true);
+  }
+
   // Writes the collected ramps as edge ramp records with [flags] at
-  // [depth].
-  void _addRamps(Rgba color, int flags, double depth) {
+  // [depth]: those that may overlap another ramp, those that do not, or
+  // all of them for null.
+  void _addRamps(Rgba color, int flags, double depth, bool? overlapping) {
     final s = _stack;
     final o = _o;
     final hasScissor = s[o + 6] <= s[o + 8];
     final r = color.r * s[o + 10], g = color.g * s[o + 11];
     final b = color.b * s[o + 12], a = color.a * s[o + 13];
     for (var i = 0; i < _rampCount; i++) {
-      final w = i * 8;
+      final w = i * _rampFloats;
+      if (overlapping != null && (_ramps[w + 8] != 0) != overlapping) continue;
       _target.add(
         texture: null,
         filter: CanvasFilter.linear,
@@ -1682,12 +1768,19 @@ final class DrawList2D {
 
   // Collects a ramp along each edge of the rings of [xy] starting at
   // [starts], normals pointing out of the fill. Resolved rings have the
-  // fill on their left (y up); other rings fill their inside.
-  void _ringRamps(Float64List xy, List<int> starts, bool resolved) {
+  // fill on their left (y up); other rings fill their inside. In layer
+  // space, or with [inPathSpace] in the path's own.
+  void _ringRamps(
+    Float64List xy,
+    List<int> starts,
+    bool resolved, {
+    bool inPathSpace = false,
+  }) {
     final s = _stack;
     final o = _o;
-    final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
-    final tx = s[o + 4], ty = s[o + 5];
+    var ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
+    var tx = s[o + 4], ty = s[o + 5];
+    if (inPathSpace) (ta, tb, tc, td, tx, ty) = (1, 0, 0, 1, 0, 0);
     final flips = ta * td - tb * tc < 0;
     final count = xy.length ~/ 2;
     for (var k = 0; k < starts.length; k++) {
@@ -1771,12 +1864,18 @@ final class DrawList2D {
   // the strip folds over itself (a miter's point). Ramps miter where two
   // such edges meet turning outward, so a corner keeps its point, and
   // overlap where they turn inward. An edge inside the strip can get a ramp
-  // too, which the strip drawn above it hides.
-  void _stripRamps(Float64List xy) {
+  // too, which the strip drawn above it hides. In layer space, or with
+  // [inPathSpace] in the path's own.
+  // TODO(draw-list-stroke-outline): edges inside the strip cost a ramp each,
+  // and a depth pass on every outline ramp they meet, about half of a round
+  // joined stroke's. Take the ramps from the stroke's outline instead, which
+  // the stroker knows as it lays each side down.
+  void _stripRamps(Float64List xy, {bool inPathSpace = false}) {
     final s = _stack;
     final o = _o;
-    final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
-    final tx = s[o + 4], ty = s[o + 5];
+    var ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
+    var tx = s[o + 4], ty = s[o + 5];
+    if (inPathSpace) (ta, tb, tc, td, tx, ty) = (1, 0, 0, 1, 0, 0);
     final count = xy.length ~/ 2;
     if (count < 3) return;
     if (_transformed.length < count * 2) {
@@ -1864,35 +1963,87 @@ final class DrawList2D {
     // The normal edge [e]'s ramp takes at its [end]: its miter with an
     // edge it meets there turning outward, at most four times as long, or
     // its own. Of several such edges the gentlest turn is the outline's,
-    // the others crossing the strip.
-    (double, double) normalAt(int e, int end) {
+    // the others crossing the strip. Also whether the ramp may overlap
+    // another there. It does not where it meets no edge, or one alone that
+    // it miters with or runs straight on into. Where more meet, one of
+    // them lies inside the strip, and its ramp can reach out past a thin
+    // stroke over this one's.
+    (double, double, bool) normalAt(int e, int end) {
       final v = edges[e * 4 + end].toInt();
       final w = edges[e * 4 + 1 - end].toInt();
       final nx = edges[e * 4 + 2], ny = edges[e * 4 + 3];
       final dx = t[w * 2] - t[v * 2], dy = t[w * 2 + 1] - t[v * 2 + 1];
       var best = 0.0, bx = nx, by = ny;
+      var overlaps = false;
+      var met = 0;
       for (var k = heads[ids[v]]; k >= 0; k = next[k]) {
         final f = k >> 1;
         if (f == e) continue;
+        met++;
         final u = edges[f * 4 + 1 - (k & 1)].toInt();
         final mx = edges[f * 4 + 2], my = edges[f * 4 + 3];
         final fx = t[u * 2] - t[v * 2], fy = t[u * 2 + 1] - t[v * 2 + 1];
-        // Each edge heads away from the other's outside.
-        if (nx * fx + ny * fy >= 0 || mx * dx + my * dy >= 0) continue;
         final d = 1 + nx * mx + ny * my;
-        if (d < 1e-6 || d <= best) continue;
+        // Each edge heads away from the other's outside.
+        final across = nx * fx + ny * fy, back = mx * dx + my * dy;
+        if (across >= 0 || back >= 0) {
+          // Straight on with the same outside, the two ramps share an end.
+          if (d < 1.999 ||
+              across > 1e-6 * (fx.abs() + fy.abs()) ||
+              back > 1e-6 * (dx.abs() + dy.abs())) {
+            overlaps = true;
+          }
+          continue;
+        }
+        if (d < 1e-6) {
+          overlaps = true;
+          continue;
+        }
+        if (d <= best) continue;
         best = d;
         final scale = 1 / math.max(d, 0.125);
         bx = (nx + mx) * scale;
         by = (ny + my) * scale;
       }
-      return (bx, by);
+      return (bx, by, overlaps || met > 1);
     }
 
+    // Edges that cross another away from any point they share, as the
+    // sides of two segments do inside the corner between them, at enough
+    // of an angle that their ramps cover a sample differently. A corner's
+    // edges sit near each other in the strip, so only those are tried.
+    if (_stripCrosses.length < edgeCount) {
+      _stripCrosses = Uint8List(edgeCount * 2);
+    }
+    final crosses = _stripCrosses..fillRange(0, edgeCount, 0);
     for (var e = 0; e < edgeCount; e++) {
       final a = edges[e * 4].toInt(), b = edges[e * 4 + 1].toInt();
-      final (n0x, n0y) = normalAt(e, 0);
-      final (n1x, n1y) = normalAt(e, 1);
+      final ax = t[a * 2], ay = t[a * 2 + 1];
+      final ux = t[b * 2] - ax, uy = t[b * 2 + 1] - ay;
+      final last = math.min(edgeCount, e + 1 + _kCrossingWindow);
+      for (var f = e + 1; f < last; f++) {
+        final c = edges[f * 4].toInt(), d = edges[f * 4 + 1].toInt();
+        final cx = t[c * 2] - ax, cy = t[c * 2 + 1] - ay;
+        final dx = t[d * 2] - ax, dy = t[d * 2 + 1] - ay;
+        // The other edge's ends on either side of this one, and this
+        // one's on either side of it.
+        if ((ux * cy - uy * cx) * (ux * dy - uy * dx) >= 0) continue;
+        final vx = dx - cx, vy = dy - cy;
+        if ((vy * cx - vx * cy) * (vx * (uy - cy) - vy * (ux - cx)) >= 0) {
+          continue;
+        }
+        final turn = ux * vy - uy * vx;
+        if (turn * turn <=
+            _kCrossingTurn * (ux * ux + uy * uy) * (vx * vx + vy * vy)) {
+          continue;
+        }
+        crosses[e] = crosses[f] = 1;
+      }
+    }
+    for (var e = 0; e < edgeCount; e++) {
+      final a = edges[e * 4].toInt(), b = edges[e * 4 + 1].toInt();
+      final (n0x, n0y, o0) = normalAt(e, 0);
+      final (n1x, n1y, o1) = normalAt(e, 1);
       _ramp(
         t[a * 2],
         t[a * 2 + 1],
@@ -1902,6 +2053,7 @@ final class DrawList2D {
         n0y,
         n1x,
         n1y,
+        overlaps: o0 || o1 || crosses[e] != 0,
       );
     }
   }
@@ -1909,6 +2061,15 @@ final class DrawList2D {
   Int32List _stripIds = Int32List(64);
   Int32List _stripHeads = Int32List(64);
   Int32List _stripNext = Int32List(64);
+  Uint8List _stripCrosses = Uint8List(64);
+
+  // How many edges on in a strip an edge is tried against for a crossing.
+  static const int _kCrossingWindow = 64;
+
+  // The squared sine of the angle two crossing edges must exceed, about 18
+  // degrees, for their ramps to take a depth pass. Under it the two cover
+  // a sample nearly alike, and either may draw it.
+  static const double _kCrossingTurn = 0.1;
   final List<double> _stripEdges = [];
 
   // Draws [drawn]'s path from the raster atlas at [bucket], filled or
@@ -2934,6 +3095,11 @@ final class _DrawnPath {
   fill;
   Object? strokeKey;
   Float64List? stroke;
+
+  // The ramps of [fill] and of [stroke] in the path's own space, laid out
+  // as [DrawList2D._ramps], once a smoothed draw has needed them.
+  Float64List? fillRamps;
+  Float64List? strokeRamps;
 }
 
 // A path clip raised in [target]'s stencil at save [depth], with the fill
