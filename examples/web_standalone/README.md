@@ -70,3 +70,13 @@ Leave `--enable-deferred-loading` off for a page that loads no deferred part. Wi
 ## Benchmark page
 
 `web/bench.dart` fills the page with one stress scene from `examples/stress_scenes`, the same scenes `examples/stress_bench/lib/web_compare.dart` runs inside Flutter. `tools/standalone_web/probe.mjs --bench <seconds>` loads either one in headless Chrome and reports startup, download size, frame times, CPU and memory.
+
+## Extended range
+
+`web/hdr.dart` turns on `scene.hdrOutput`, which draws brighter than the display's white on a display with the range. It needs the WebGPU build:
+
+```sh
+dart compile js -O2 -Ddart.vm.product=true -Dflutter_scene.webgpu=true -o web/hdr_webgpu.dart.js web/hdr.dart
+```
+
+Then open `http://localhost:8000/page.html?page=hdr&backend=webgpu`. The status line names the range the canvas took, and `&force=1` draws in extended range on a display that reports none.

@@ -1544,6 +1544,8 @@ class _ScenePainter extends CustomPainter {
             dom.present,
             viewport: (Offset.zero & size).toRect2D(),
             pixelRatio: pixelRatio,
+            // The platform view's canvas can show extended range.
+            pageCanvas: true,
           );
         } else {
           scene.render(

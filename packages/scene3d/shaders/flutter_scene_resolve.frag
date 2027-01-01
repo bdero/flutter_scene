@@ -29,7 +29,9 @@ uniform ResolveInfo {
   float temperature;
 
   float tint;
-  float _pad0;
+  // The brightest the resolved image may go, as a multiple of display white,
+  // for an extended range target. 1 or less is standard range.
+  float hdr_headroom;
   float _pad1;
   float _pad2;
 
@@ -282,6 +284,12 @@ vec3 Display(vec3 color, float exposure, bool grain) {
   }
 #endif
 
+  // Extended range leaves headroom above display white: the curve runs on
+  // the color scaled down by it and its result is scaled back up, so the
+  // curve's white lands at the headroom and not at 1.
+  float headroom = max(resolve_info.hdr_headroom, 1.0);
+  color /= headroom;
+
   vec3 mapped;
   if (resolve_info.tone_mapping_mode < 0.5) {
     mapped = PBRNeutralToneMapping(color);
@@ -294,6 +302,7 @@ vec3 Display(vec3 color, float exposure, bool grain) {
   } else {
     mapped = AgXToneMapping(color, resolve_info.agx_params);
   }
+  mapped *= headroom;
 
 #ifndef FLUTTER_SCENE_RESOLVE_PLAIN
   // Post-tonemap chroma-only split toning.

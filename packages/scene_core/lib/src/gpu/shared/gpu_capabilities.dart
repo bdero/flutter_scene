@@ -41,6 +41,7 @@ class GpuCapabilities {
     this.externalColorTargets = false,
     this.liveTextureImages = false,
     this.multipleColorAttachments = true,
+    this.extendedRangeCanvas = false,
   });
 
   /// A rendered texture can be handed to Flutter as a `ui.Image` without a
@@ -83,6 +84,15 @@ class GpuCapabilities {
   /// there, or stay off.
   final bool multipleColorAttachments;
 
+  /// A half-float texture can be shown on a page canvas in extended range,
+  /// where values above 1 are brighter than display white on a display that
+  /// can show them.
+  ///
+  /// True on WebGPU, whose canvas takes a float format and extended tone
+  /// mapping. False on WebGL2, and on Flutter GPU, whose surface has no
+  /// extended range output yet.
+  final bool extendedRangeCanvas;
+
   /// The tier these capabilities add up to.
   GpuHostTier get hostTier {
     if (!textureToImage && !presentAsImage) return GpuHostTier.headless;
@@ -96,5 +106,6 @@ class GpuCapabilities {
       'imageToTexture: $imageToTexture, presentAsImage: $presentAsImage, '
       'compute: $compute, externalColorTargets: $externalColorTargets, '
       'liveTextureImages: $liveTextureImages, '
-      'multipleColorAttachments: $multipleColorAttachments)';
+      'multipleColorAttachments: $multipleColorAttachments, '
+      'extendedRangeCanvas: $extendedRangeCanvas)';
 }

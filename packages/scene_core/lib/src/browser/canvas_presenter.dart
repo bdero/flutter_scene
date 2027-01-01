@@ -8,7 +8,7 @@ import 'package:web/web.dart' as web;
 /// The canvas shows one view, stretched over its whole CSS box. Its backing
 /// store takes the size of the frame it is given.
 /// {@category Rendering}
-final class CanvasPresenter implements ViewPresenter {
+final class CanvasPresenter implements PageCanvasPresenter {
   CanvasPresenter(this.canvas);
 
   /// The element frames are shown on.

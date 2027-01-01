@@ -375,5 +375,6 @@ extension type GPUCanvasConfiguration._(JSObject _) implements JSObject {
     String format,
     String alphaMode,
     JSArray<JSString> viewFormats,
+    JSObject toneMapping,
   });
 }

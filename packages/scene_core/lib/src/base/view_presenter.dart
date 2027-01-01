@@ -22,3 +22,7 @@ abstract interface class ViewPresenter {
     SamplingQuality quality,
   );
 }
+
+/// A [ViewPresenter] that shows frames on a canvas element of the page, with
+/// no compositor in between, so it can show an extended range frame.
+abstract interface class PageCanvasPresenter implements ViewPresenter {}

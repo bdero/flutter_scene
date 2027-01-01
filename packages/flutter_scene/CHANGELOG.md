@@ -67,6 +67,7 @@
 * `Scene.postProcess.motionBlur` blurs along the camera's motion, and along each object's own with `objectMotion`.
 * `RenderQualitySettings.upscaling = UpscaleFilter.spatial` brings a view at a low `renderScale` up to the display's resolution with an edge-preserving filter and sharpening, in place of a linear stretch.
 * `MaterialBlending.orderIndependent` blends translucent surfaces that cross each other the same in any draw order, and `MaterialBlending.depthPrepass` blends only a mesh's nearest layer.
+* `Scene.hdrOutput` draws in extended range on the WebGPU backend where the frame goes to a page canvas (`BrowserSceneView`, or `SceneView` with `ScenePresentation.domCanvas`), so highlights come out brighter than display white.
 
 ## 0.25.3
 
