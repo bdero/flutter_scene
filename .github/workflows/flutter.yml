@@ -652,3 +652,45 @@ jobs:
         env:
           CHROME_EXTRA_FLAGS: --use-angle=swiftshader --enable-unsafe-swiftshader --no-sandbox
         run: tools/shader_variants/run_web.sh --dart-define=SHADERS_ON_FIRST_USE=true
+
+  # scene_native draws through the machine's own GPU with no Flutter, so its
+  # device tests run on a real Metal device and on Mesa's software Vulkan.
+  # TODO(native-ci-windows): add a Windows lane once the Vulkan shim builds
+  # there, and iOS and Android lanes once those hosts exist.
+  native_test:
+    name: scene_native device tests (${{ matrix.api }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: metal
+            os: macos-latest
+          - api: vulkan
+            os: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The SDK cache turns over daily, so runs stay on a recent master.
+      - name: Pick the Flutter cache day
+        run: echo "FLUTTER_CACHE_DAY=$(date -u +%Y%m%d)" >> "$GITHUB_ENV"
+      # Flutter is here for its Dart SDK and its impellerc, which compiles
+      # the test shaders.
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+          cache-key: flutter-:os:-:channel:-:version:-:arch:-${{ env.FLUTTER_CACHE_DAY }}
+          pub-cache: true
+          pub-cache-key: flutter-pub-:os:-:arch:-${{ hashFiles('**/pubspec.yaml') }}
+      - name: Install the software Vulkan driver
+        if: matrix.api == 'vulkan'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers libvulkan-dev vulkan-validationlayers
+          echo "SCENE_NATIVE_VALIDATION=1" >> "$GITHUB_ENV"
+      - name: Resolve workspace dependencies
+        run: flutter pub get
+      - name: Run the device tests
+        working-directory: packages/scene_native
+        run: dart test
