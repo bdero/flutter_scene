@@ -5,6 +5,13 @@ import 'package:vector_math/vector_math.dart';
 import 'package:scene3d/src/geometry/geometry.dart';
 import 'package:scene3d/src/material/material.dart';
 
+// TODO(impostors): a far level that draws a baked octahedral atlas of the
+// mesh on a camera-facing quad. It wants a level chosen once for every pass
+// first (the depth prepass and shadow passes draw the base level today, so
+// an impostor would not match its own depth or shadow), levels for instanced
+// meshes, and a baker that renders the atlas (albedo, normal and depth from
+// a grid of octahedral directions).
+
 /// The projected on-screen size of a world-space bounding sphere, as a
 /// fraction of the viewport height.
 ///

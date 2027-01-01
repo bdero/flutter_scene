@@ -699,6 +699,7 @@ package:flutter_scene/scene.dart
   MeshDrawPass enum
   MeshDrawSelection class
   MeshDrawSelector type alias
+  MeshEdges class
   MeshGeometry class
   MeshParticleEmitterComponent class
   MeshParticleFacing enum
@@ -869,6 +870,7 @@ package:flutter_scene/scene.dart
   SceneViewsBuilder type alias
   ScreenDistortionSettings class
   ScreenSpaceReflectionsSettings class
+  SectionBox class
   SemanticsComponent class
   Sequence class
   SequenceDirectorComponent class
@@ -1032,6 +1034,7 @@ package:flutter_scene/scene.dart
   kDiffuseShCoefficientCount getter
   kDiffuseShKtx2Key getter
   kDiffuseShSidecarByteLength getter
+  kMaxClipPlanes getter
   kMaxGpuMorphTargets getter
   kPrefilterBandCount getter
   kRenderLayerAll getter

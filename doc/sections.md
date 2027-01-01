@@ -103,3 +103,13 @@ Meshes that hold still are batched without being asked. About half a second afte
 - It applies to opaque `PhysicallyBasedMaterial` and `UnlitMaterial` meshes of up to 2,048 vertices.
 - A batch costs memory, one copy of each mesh's vertices, up to about a million vertices a scene.
 - Meshes that move every frame are never batched and pay nothing for it.
+
+## What walls hide
+
+A perspective view skips the meshes its large opaque ones hide. Each frame the biggest nearby walls, floors and slabs are drawn into a small depth image on the CPU, and a group of meshes whose bounds fall wholly behind them is left out of the view's passes. Nothing is asked of the app, and a mesh that is even partly in sight is always drawn.
+
+- An occluder is an opaque, unskinned mesh of up to 64 triangles that is large for its distance. Dense models hide nothing, so give a building simple wall meshes.
+- It pays inside rooms, corridors and streets. A view with open sky finds little to hide and stops asking after a few frames.
+- Cut, instanced, skinned and level-of-detail meshes are culled by it but never act as occluders.
+
+Both this and batching live in a part of the engine a web page fetches only once a scene holds 64 meshes. A page that will never draw that many can build with `--dart-define=flutter_scene.scene_scale=false` and leave it out of the script.

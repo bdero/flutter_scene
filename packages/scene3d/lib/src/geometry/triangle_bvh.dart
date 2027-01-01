@@ -3,6 +3,10 @@ import 'dart:typed_data';
 import 'package:scene3d/src/render/bvh_build.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 
+// TODO(raycast): the tree is built on a geometry's first cast. Cooking the
+// node arrays into the scene file beside the geometry would make the first
+// pick in a very large scene instant, at the cost of bytes every scene
+// carries. [BvhNodes] is plain typed data, so it can be written as is.
 /// A bounding volume hierarchy over the triangles of one geometry, for ray
 /// queries in the geometry's own space.
 ///
