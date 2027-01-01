@@ -1,4 +1,4 @@
-// Leaves a fading trail behind anything bright that moves: each frame keeps
+// Leaves a fading trail behind anything bright that moves. Each frame keeps
 // the brighter of the new image and a dimmed copy of the last result.
 
 uniform sampler2D input_color;

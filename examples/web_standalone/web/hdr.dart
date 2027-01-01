@@ -6,7 +6,7 @@ import 'package:scene3d/scene.dart';
 import 'package:vector_math/vector_math.dart';
 import 'package:web/web.dart' as web;
 
-/// Extended range output on a plain page: five glowing bars, each a stop
+/// Extended range output on a plain page, as five glowing bars, each a stop
 /// brighter than the last, over a white page. On a display with the range
 /// and the WebGPU build, the right-hand bars come out brighter than the page
 /// around the canvas. The status line says which range the canvas took.

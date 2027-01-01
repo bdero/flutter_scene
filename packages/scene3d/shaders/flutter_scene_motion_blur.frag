@@ -1,7 +1,7 @@
-// Motion blur: averages the linear HDR scene color along each pixel's motion
-// on screen while the shutter is open. Camera motion is reconstructed from
-// planar depth through the previous frame's view-projection, and the velocity
-// buffer, when one is rendered, adds the motion of moving objects.
+// Motion blur, which averages the linear HDR scene color along each pixel's
+// motion on screen while the shutter is open. Camera motion is reconstructed
+// from planar depth through the previous frame's view-projection, and the
+// velocity buffer, when one is rendered, adds the motion of moving objects.
 
 uniform sampler2D input_color;
 uniform highp sampler2D input_depth;
@@ -17,7 +17,7 @@ prev_info;
 
 // blur_params x: shutter fraction. y: longest blur, in image widths. z: tap
 // count. screen_size xy: target size in pixels. zw: aspect correction (1,
-// height / width).
+// height over width).
 uniform MotionBlurInfo {
   vec4 blur_params;
   vec4 screen_size;

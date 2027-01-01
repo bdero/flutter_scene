@@ -1,4 +1,4 @@
-// A one-color dot screen: the image's brightness pushed through a rotated
+// A one-color dot screen, the image's brightness pushed through a rotated
 // grid of soft dots, which breaks midtones into a pattern.
 
 uniform sampler2D input_color;

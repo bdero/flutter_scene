@@ -1,5 +1,5 @@
-// The stylized post effects: what each packs for its shader, and that every
-// one names a base bundle entry in the stylized chunk. Drawing them needs a
+// What each stylized post effect packs for its shader, and that every one
+// names a base bundle entry in the stylized chunk. Drawing them needs a
 // GPU context and is covered by the smoke scene.
 
 import 'dart:math' as math;

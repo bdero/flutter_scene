@@ -1,4 +1,4 @@
-// Moves from one image to the live scene: a cross fade, a wipe along a
+// Moves from one image to the live scene by a cross fade, a wipe along a
 // direction, a circle opening from the center, or a dissolve in cells.
 
 uniform sampler2D input_color;

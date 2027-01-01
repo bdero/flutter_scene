@@ -1,4 +1,4 @@
-// Redraws the image as a print screen: a grid of dots whose size follows the
+// Redraws the image as a print screen, a grid of dots whose size follows the
 // brightness under each, one screen for the whole image or one per channel.
 
 uniform sampler2D input_color;

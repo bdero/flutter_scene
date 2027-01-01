@@ -2155,7 +2155,7 @@ void main() {
     final wall = linear(background);
     final surfaces = [(linear(red), red.a), (linear(blue), blue.a)];
 
-    // The layer: the alpha-weighted average color at the joint coverage.
+    // The layer, the alpha-weighted average color at the joint coverage.
     final sumAlpha = surfaces.fold(0.0, (sum, s) => sum + s.$2);
     final revealage = surfaces.fold(1.0, (r, s) => r * (1 - s.$2));
     final layered = [
