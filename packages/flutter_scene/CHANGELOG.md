@@ -52,6 +52,8 @@
 * Small text drawn from glyph curves costs up to a third less GPU time, with the same pixels.
 * `PhysicallyBasedMaterial.castsShadowWhenTranslucent` keeps a blended material's shadow, so a mesh that fades in or out does not lose it.
 * Fix the far shadow cascades lagging behind a directional light that turns every frame, then jumping when it stopped or had turned 5 degrees.
+* Fix `CameraShake` moving a hundred times slower than its `frequency`, so the default now shakes where it drifted. A game that raised `frequency` to make up for it should divide it by 100.
+* `CameraShake.update(0)` returns the offset the shake is holding, so a paused frame keeps the camera where it was.
 * `TextGeometry.extrude` builds a text layout as a solid mesh with the holes in letters cut through, and `TextBevel` rounds or chamfers its front edge. `TextGeometry.extrudeGlyphs` builds a solid and a position for each letter, to animate them one at a time.
 
 ## 0.25.3
