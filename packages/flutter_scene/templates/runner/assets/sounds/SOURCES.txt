@@ -1,6 +1,14 @@
 Recordings cut and leveled for this game. All of them are in the public
 domain or under CC0, free to reuse with no credit.
 
+wind_bed        Desert wind, Benbojangles on Freesound, CC0
+wind_gusts      Atacama wind, felix.blume on Freesound, CC0
+scarf_loop      Fabric flapping, IENBA on Freesound, CC0
+body_fall_*     Heavy bag dropped on dirt, burbujafilms on Freesound, CC0
+hinge_*         Old metal gate, ahill86 on Freesound, CC0
+hawk_*          Red shouldered hawk, kvgarlic on Freesound, CC0
+milestone_bell  Nepalese bells, VSCO 2 Community Edition, CC0
+best_bell       Nepalese bells, VSCO 2 Community Edition, CC0
 dusk_insects    Night crickets, Jillis Molenaar, radio aporee on the Internet
                 Archive, Public Domain Mark
 coyote_*        Coyotes howling, Yellowstone, US National Park Service, public

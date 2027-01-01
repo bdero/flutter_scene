@@ -6,6 +6,7 @@ import 'package:flutter_scene/kit.dart';
 import 'package:flutter_scene/scene.dart' show Node;
 
 import 'game.dart';
+import 'ragdoll.dart' show Thud;
 import 'world.dart';
 
 /// Everything the game sounds like.
@@ -29,8 +30,18 @@ class Sound {
 
   static const Duration _switching = Duration(milliseconds: 400);
 
-  /// How long a far call stays away, in seconds, at first and after one.
+  /// How long a coyote stays away, in seconds, at first and after a call.
   static const _firstCall = (6.0, 16.0), _nextCall = (40.0, 90.0);
+
+  /// The same for the hawk of the day.
+  static const _firstHawk = (20.0, 60.0), _nextHawk = (70.0, 160.0);
+
+  /// Seconds a gust takes to rise, to blow, to sink and to come back.
+  static const _rise = (5.0, 9.0), _blow = (1.0, 5.0);
+  static const _sink = (6.0, 11.0), _lull = (8.0, 22.0);
+
+  /// How many landings of a falling body are heard.
+  static const int _falls = 3;
 
   /// The notes a streak climbs, two octaves and a bit of a pentatonic scale
   /// from G. Each is a recording and how many semitones to shift it.
@@ -58,14 +69,19 @@ class Sound {
   final Map<AudioClip, String> _names = {};
   final Map<String, AudioClip> _tuned = {};
   late final AudioTakes _steps, _landings, _scuffs, _bells, _brushes, _calls;
-  late final AudioClip _pack;
-  late final AudioVoice _insects;
+  late final AudioTakes _bodies, _hinges, _hawks;
+  late final AudioClip _pack, _milestoneBell, _bestBell;
+  late final AudioVoice _wind, _gusts, _scarf, _insects;
   late final AudioBus _far;
   late final ClipAudioSource _weed;
 
   bool _ready = false, _on = false, _muffled = false, _left = false;
-  double _clock = 0, _landedAt = -1, _dusk = 0, _untilCall = 0, _weedAhead = 0;
+  double _clock = 0, _landedAt = -1, _untilCall = 0, _weedAhead = 0;
+  late double _untilHawk = _within(_firstHawk), _untilGust = _within(_lull);
+  double _hinge = 1;
+  int _thuds = 0;
   AudioClip? _lastCall;
+  AudioVoice? _bell;
 
   SundownRun get _run => world.run;
 
@@ -98,6 +114,8 @@ class Sound {
       debugPrint('The game goes on without sound. $error');
       return;
     }
+    // A sign that has barely begun to swing out still creaks.
+    if (world.hinge < 0.25) _hinge = 0;
     _ready = true;
   }
 
@@ -108,31 +126,45 @@ class Sound {
       return clip;
     }
 
-    Future<AudioTakes> takes(String name, int count) async => AudioTakes([
-      for (var i = 1; i <= count; i++)
-        await clip('${name}_${'$i'.padLeft(2, '0')}'),
-    ]);
-
-    _steps = await takes('step', 16);
-    _landings = await takes('step_grit', 10);
-    _scuffs = await takes('scuff', 5);
-    _bells = await takes('shard_bell', 6);
-    _brushes = await takes('brush', 8);
-    for (final note in _notes.keys) {
-      _tuned[note] = await clip('shard_note_$note');
-    }
-    _calls = AudioTakes([
-      await clip('coyote_lone'),
-      await clip('coyote_answer'),
-    ]);
-    _pack = await clip('coyote_pack');
-
-    // TODO(sound): loop a dry canyon wind under the whole run.
-    // TODO(sound): loop scarf cloth in wind, louder as the run speeds up.
-    final insects = await engine.loadStreamedClip(
-      'assets/sounds/dusk_insects.ogg',
+    Future<AudioTakes> takes(String name, int count) async => AudioTakes(
+      await Future.wait([
+        for (var i = 1; i <= count; i++)
+          clip('${name}_${'$i'.padLeft(2, '0')}'),
+      ]),
     );
-    _insects = engine.playMusic(insects, bus: _ambience, volume: 0);
+
+    // The loops never stop. [update] leads each one up from silence.
+    AudioVoice loop(AudioClip clip, AudioBus bus) =>
+        engine.playMusic(clip, bus: bus, volume: 0);
+    Future<AudioVoice> bed(String name) async => loop(
+      await engine.loadStreamedClip('assets/sounds/$name.ogg'),
+      _ambience,
+    );
+
+    // All at once, or the sign would swing out before its creak is here.
+    await Future.wait<void>([
+      takes('hinge', 3).then((takes) => _hinges = takes),
+      bed('wind_bed').then((loop) => _wind = loop),
+      bed('wind_gusts').then((loop) => _gusts = loop),
+      bed('dusk_insects').then((loop) => _insects = loop),
+      clip('scarf_loop').then((clip) => _scarf = loop(clip, _effects)),
+      takes('step', 16).then((takes) => _steps = takes),
+      takes('step_grit', 10).then((takes) => _landings = takes),
+      takes('scuff', 5).then((takes) => _scuffs = takes),
+      takes('brush', 8).then((takes) => _brushes = takes),
+      takes('body_fall', 4).then((takes) => _bodies = takes),
+      takes('shard_bell', 6).then((takes) => _bells = takes),
+      for (final note in _notes.keys)
+        clip('shard_note_$note').then((clip) => _tuned[note] = clip),
+      clip('milestone_bell').then((clip) => _milestoneBell = clip),
+      clip('best_bell').then((clip) => _bestBell = clip),
+      takes('hawk', 2).then((takes) => _hawks = takes),
+      Future.wait([
+        clip('coyote_lone'),
+        clip('coyote_answer'),
+      ]).then((clips) => _calls = AudioTakes(clips)),
+      clip('coyote_pack').then((clip) => _pack = clip),
+    ]);
 
     _weed = ClipAudioSource(
       bus: _effects,
@@ -170,13 +202,12 @@ class Sound {
         swerve();
       case Moment.pickup:
         pickUp();
-      case Moment.milestone || Moment.best:
-        // TODO(sound): strike a bowl for a milestone, and a fuller one for a
-        // new best.
-        break;
+      case Moment.milestone:
+        ring(best: false);
+      case Moment.best:
+        ring(best: true);
       case Moment.crash:
-        // TODO(sound): play rock knocks here, and a body fall on dirt for each
-        // of the ragdoll's thuds, as loud as its speed.
+        // TODO(sound): knock on rock as the runner hits it.
         break;
     }
   }
@@ -241,6 +272,44 @@ class Sound {
     );
   }
 
+  /// Bells for a milestone, and longer ones for a new best. Only one rings at a
+  /// time, and the best goes first.
+  void ring({required bool best}) {
+    if (!best && (_bell?.isPlaying ?? false)) return;
+    _bell?.fadeOut(const Duration(milliseconds: 600));
+    _bell = _play(
+      best ? _bestBell : _milestoneBell,
+      bus: _effects,
+      volume: 0.13,
+    );
+  }
+
+  /// The body comes down at [speed], [x] across the track.
+  void fall(double speed, double x) {
+    final weight = remap(speed, 2, 9, 0, 1, clamp: true);
+    _play(
+      _bodies.next(),
+      bus: _effects,
+      volume: (0.16 + 0.44 * weight) * _about(0.08),
+      rate: (1.06 - 0.12 * weight) * _about(0.03),
+      pan: x * 0.05,
+    );
+  }
+
+  /// The sign swings out on its hinge.
+  void creak() {
+    final take = _hinges.next();
+    _play(
+      take,
+      bus: _effects,
+      // The third take creaks all the way through.
+      volume: _names[take] == 'hinge_03' ? 0.07 : 0.13,
+      rate: _about(0.04),
+      // Beside the road on a wide view, over it on a tall one.
+      pan: world.viewSize.aspectRatio < 1 ? 0 : -0.35,
+    );
+  }
+
   /// The place on the [ladder] of the last shard of a [streak]. A streak that
   /// reached the top goes on around the highest octave.
   static int degreeOf(int streak) {
@@ -251,16 +320,19 @@ class Sound {
 
   // --- What goes on ---
 
-  /// Follows the evening and the slow motion. [dt] is real time.
+  /// Follows the run, the evening and the slow motion. [dt] is real time.
   void update(double dt) {
     _clock += dt;
     if (!_ready) return;
     _closeIn();
-    _bringNight();
+    _leadLoops();
     if (world.paused) return;
+    _swell(dt);
     _callFar(dt);
     _brushPast();
-    // TODO(sound): creak the sign's hinge as it swings out on `world.hinge`.
+    _followFall();
+    if (_hinge == 0 && world.hinge > 0) creak();
+    _hinge = world.hinge;
   }
 
   // Under the pause menu and at the depth of a crash the canyon sounds far
@@ -275,38 +347,72 @@ class Sound {
     );
   }
 
-  void _bringNight() {
-    final dusk = smoothstep(0.1, 0.9, world.hour.night);
-    if (dusk == _dusk || (dusk - _dusk).abs() < 0.02 && dusk > 0 && dusk < 1) {
-      return;
+  void _leadLoops() {
+    final pace = _run.difficulty;
+    final running = _run.phase == Phase.playing && !world.paused;
+    _lead(_wind, 0.55 + 0.2 * pace, 1.5);
+    _lead(_insects, 0.8 * smoothstep(0.1, 0.9, world.hour.night), 1.5);
+    _lead(_scarf, running ? 0.1 + 0.16 * pace : 0, running ? 0.8 : 0.3);
+    if (_scarf.pan != _pan) _scarf.pan = _pan;
+  }
+
+  void _lead(AudioVoice loop, double level, double seconds) {
+    final change = (level - loop.volume).abs();
+    // A level that creeps waits until it has come far enough for a new fade.
+    if (change == 0 || change < 0.01 && level > 0) return;
+    loop.fadeVolume(level, _seconds(seconds));
+  }
+
+  // The stronger wind comes and goes on its own.
+  void _swell(double dt) {
+    _untilGust -= dt;
+    if (_untilGust > 0) return;
+    final rises = _gusts.volume == 0;
+    final time = _within(rises ? _rise : _sink);
+    _gusts.fadeVolume(
+      rises ? 0.4 + 0.3 * _random.nextDouble() : 0,
+      _seconds(time),
+    );
+    _untilGust = time + _within(rises ? _blow : _lull);
+  }
+
+  void _followFall() {
+    final thuds = _run.body?.thuds ?? const <Thud>[];
+    for (final Thud(:at, :speed) in thuds.take(_falls).skip(_thuds)) {
+      fall(speed, at.x);
     }
-    _dusk = dusk;
-    _insects.fadeVolume(0.8 * dusk, const Duration(milliseconds: 1500));
+    _thuds = thuds.length;
   }
 
   void _callFar(double dt) {
-    double wait((double, double) range) =>
-        range.$1 + _random.nextDouble() * (range.$2 - range.$1);
     final night = world.hour.night;
+    if (night < 0.1) {
+      _untilHawk -= dt;
+      if (_untilHawk <= 0) {
+        _untilHawk = _within(_nextHawk);
+        _call(_hawks.next(), 0.22);
+      }
+    }
     if (night < 0.5) {
-      _untilCall = wait(_firstCall);
+      _untilCall = _within(_firstCall);
       return;
     }
     _untilCall -= dt;
     if (_untilCall > 0) return;
-    _untilCall = wait(_nextCall);
+    _untilCall = _within(_nextCall);
     final pack =
         night > 0.95 && _lastCall != _pack && _random.nextDouble() < 0.3;
     final call = _lastCall = pack ? _pack : _calls.next();
-    final level = _names[call] == 'coyote_lone' ? 0.08 : 0.12;
-    _play(
-      call,
-      bus: _far,
-      volume: level * _about(0.2),
-      rate: _about(0.04),
-      pan: (_random.nextDouble() - 0.5) * 1.4,
-    );
+    _call(call, _names[call] == 'coyote_lone' ? 0.08 : 0.12);
   }
+
+  void _call(AudioClip call, double level) => _play(
+    call,
+    bus: _far,
+    volume: level * _about(0.2),
+    rate: _about(0.04),
+    pan: (_random.nextDouble() - 0.5) * 1.4,
+  );
 
   // The rustle starts just ahead of the camera and follows the weed past it.
   void _brushPast() {
@@ -331,7 +437,13 @@ class Sound {
   // A factor at most [spread] away from 1, so that no two plays are the same.
   double _about(double spread) => AudioVariation.pitch(_random, spread);
 
-  void _play(
+  double _within((double, double) range) =>
+      range.$1 + _random.nextDouble() * (range.$2 - range.$1);
+
+  static Duration _seconds(double seconds) =>
+      Duration(milliseconds: (seconds * 1000).round());
+
+  AudioVoice _play(
     AudioClip clip, {
     required AudioBus bus,
     required double volume,
@@ -347,6 +459,7 @@ class Sound {
       ..setPositional(false)
       ..start();
     _log(clip, voice);
+    return voice;
   }
 
   // --- For the game's dev commands ---
@@ -376,6 +489,13 @@ class Sound {
           ...[engine.masterBus, _world, _ambience, _effects, _interface],
         ])
           bus.name: _level(bus),
+      },
+      'loops': {
+        for (final (name, loop) in [
+          ...[('wind', _wind), ('gusts', _gusts)],
+          ...[('scarf', _scarf), ('insects', _insects)],
+        ])
+          name: fixed(loop.volume),
       },
       'heard': [
         for (final (:at, :take, :voice) in _heard.reversed.take(24))

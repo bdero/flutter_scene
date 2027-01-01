@@ -363,7 +363,7 @@ class World {
   Hour hour = Hour.of(0);
 
   /// Bounds along beside the track, unless the look is too plain for it.
-  late final Node tumbleweed;
+  final Node tumbleweed = Node(name: 'Tumbleweed');
   late Fidelity fidelity;
   double time = 0;
 
@@ -618,7 +618,6 @@ class World {
       ),
       Palette.bush.first,
     ).mesh;
-    tumbleweed = Node(name: 'Tumbleweed');
     for (var i = 0; i < 6; i++) {
       tumbleweed.add(
         Node(mesh: hoop)
