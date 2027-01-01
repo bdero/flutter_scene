@@ -46,21 +46,29 @@ package:scene/physics.dart
   sphereOverlapsAabb function
   sphereOverlapsSphere function
 package:scene/scene.dart
-  AnimationChannelSpec class
+  AnimationClipResource class
+  AnimationCurveLane class
+  AnimationEventKey class
   AnimationInterpolation enum
-  AnimationPathChannelSpec class
-  AnimationProperty enum
-  AnimationSpec class
+  AnimationKeyInterp enum
+  AnimationLoopMode enum
+  AnimationStateMachineResource class
+  AnimationTrackData class
+  AnimationTrackProperties class
+  AnimationTrackSpec class
   AssetEnvironment class
   AssetRef class
   AsyncPrefabLoader type alias
   Attachment class
+  BoneMapResource class
   BoolValue class
   BoundsSpec class
   ColorValue class
   ComponentSpec class
   ConstantEnvironment class
   CuboidGeometrySpec class
+  DiscreteCurveLane class
+  DiscreteKey class
   DocumentId class
   DoubleValue class
   EditorCameraSpec class
@@ -71,6 +79,7 @@ package:scene/scene.dart
   EnvironmentSkySpec class
   EnvironmentSpec class
   FmatSkySpec class
+  FrameRate class
   FsceneEncodeException class
   FsceneFormatException class
   FsceneMigration type alias
@@ -83,9 +92,15 @@ package:scene/scene.dart
   IdAllocator class
   IdTokenResolver type alias
   IntValue class
+  KeyTangent class
+  KeyframedTrackData class
   ListValue class
   LoadPolicy enum
   LocalId class
+  MachineCondition class
+  MachineParameter class
+  MachineState class
+  MachineTransition class
   MapValue class
   MaterialResource class
   Matrix4Value class
@@ -113,6 +128,11 @@ package:scene/scene.dart
   RenderViewSpec class
   ResourceRefValue class
   ResourceSpec class
+  RotationCurveLane class
+  RotationKey class
+  SampledTrackData class
+  ScalarCurveLane class
+  ScalarKey class
   SceneDiff class
   SceneDocument class
   SkinSpec class
@@ -135,6 +155,7 @@ package:scene/scene.dart
   Vec4Value class
   applyMeshSplitHints function
   applyPrefabOverride function
+  buildExternalClipRef function
   canonicalJson function
   composeScene function
   composeSceneAsync function
@@ -152,12 +173,15 @@ package:scene/scene.dart
   encodeResource function
   encodeSkySource function
   encodeStage function
+  externalClipRef function
   isPayloadReferenced function
   kFscenebVersion getter
   migrateFscene function
   prefabOverrideAspect function
   readFscene function
   readFsceneb function
+  remapAnimationClip function
+  remapStateMachine function
   sceneLog getter
   sceneLog= setter
   splitTriangleMeshByGrid function
@@ -169,6 +193,7 @@ package:scene/scene.dart
 package:scene/schema.dart
   AngleRadians class
   AssetExtensions class
+  ComponentOptionsSources class
   ComponentPropertyDef class
   ComponentPropertyKind enum
   ComponentSchema class

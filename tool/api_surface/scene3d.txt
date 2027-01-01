@@ -303,8 +303,14 @@ package:scene3d/scene.dart
   AmbientOcclusionSettings class
   Animation class
   AnimationClip class
+  AnimationEventMarker class
+  AnimationLoopBehavior enum
   AnimationMask class
   AnimationPlayer class
+  AnimationPlayerComponent class
+  AnimationPlayerEvent class
+  AnimationStateChange class
+  AnimationStateMachineComponent class
   AntiAliasingMode enum
   AssetNotFoundException class
   AssetSource class
@@ -443,6 +449,10 @@ package:scene3d/scene.dart
   LoadStage enum
   LodComponent class
   LodLevel class
+  MachineConditionRuntime class
+  MachineStateRuntime class
+  MachineSwitchMode enum
+  MachineTransitionRuntime class
   Material class
   MaterialBlendFactor enum
   MaterialBlendOperation enum

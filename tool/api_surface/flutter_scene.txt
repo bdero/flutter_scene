@@ -138,16 +138,23 @@ package:flutter_scene/export.dart
   serializeSceneForExport function
 package:flutter_scene/fscene.dart
   AngleRadians class
-  AnimationChannelSpec class
+  AnimationClipResource class
+  AnimationCurveLane class
+  AnimationEventKey class
   AnimationInterpolation enum
-  AnimationProperty enum
-  AnimationSpec class
+  AnimationKeyInterp enum
+  AnimationLoopMode enum
+  AnimationStateMachineResource class
+  AnimationTrackData class
+  AnimationTrackProperties class
+  AnimationTrackSpec class
   AssetEnvironment class
   AssetExtensions class
   AssetRef class
   AsyncPrefabLoader type alias
   Attachment class
   AudioEngineBackendFactory type alias
+  BoneMapResource class
   BoolValue class
   BoundsSpec class
   ColorValue class
@@ -160,6 +167,8 @@ package:flutter_scene/fscene.dart
   ConstantEnvironment class
   CuboidGeometrySpec class
   DeclarativeComponentCodec class
+  DiscreteCurveLane class
+  DiscreteKey class
   DocumentId class
   DoubleValue class
   EmptyEnvironment class
@@ -168,6 +177,7 @@ package:flutter_scene/fscene.dart
   EnvironmentSpec class
   FmatSkySpec class
   ForeignComponent class
+  FrameRate class
   FsceneComponentRegistry class
   FsceneFormatException class
   FsceneUnsupportedFeatureException class
@@ -196,10 +206,16 @@ package:flutter_scene/fscene.dart
   IdAllocator class
   IntRange class
   IntValue class
+  KeyTangent class
+  KeyframedTrackData class
   LayerMask32 class
   ListValue class
   LoadPolicy enum
   LocalId class
+  MachineCondition class
+  MachineParameter class
+  MachineState class
+  MachineTransition class
   MapValue class
   MaterialResource class
   Matrix4Value class
@@ -233,6 +249,11 @@ package:flutter_scene/fscene.dart
   ResourceRefValue class
   ResourceSpec class
   RgbColor class
+  RotationCurveLane class
+  RotationKey class
+  SampledTrackData class
+  ScalarCurveLane class
+  ScalarKey class
   SceneDiff class
   SceneDocument class
   SerializeContext class
@@ -444,8 +465,14 @@ package:flutter_scene/scene.dart
   AmbientOcclusionSettings class
   Animation class
   AnimationClip class
+  AnimationEventMarker class
+  AnimationLoopBehavior enum
   AnimationMask class
   AnimationPlayer class
+  AnimationPlayerComponent class
+  AnimationPlayerEvent class
+  AnimationStateChange class
+  AnimationStateMachineComponent class
   AntiAliasingMode enum
   AssetBundleForScene extension
   AssetBundleSource class
@@ -600,6 +627,10 @@ package:flutter_scene/scene.dart
   LoadStage enum
   LodComponent class
   LodLevel class
+  MachineConditionRuntime class
+  MachineStateRuntime class
+  MachineSwitchMode enum
+  MachineTransitionRuntime class
   Material class
   MaterialBlendFactor enum
   MaterialBlendOperation enum
