@@ -2,7 +2,7 @@ name: flutter_scene_svg
 description: SVG drawings for the Flutter Scene 2D canvas, compiled offline or parsed at runtime and drawn on the GPU as paths, gradients, clips and layers.
 repository: https://github.com/bdero/flutter_scene
 homepage: https://fscene.dev
-version: 0.1.0
+version: 0.1.1
 
 topics:
   - svg
@@ -38,4 +38,4 @@ dev_dependencies:
   flutter_lints: ^5.0.0
   flutter_test:
     sdk: flutter
-  scene3d: 0.25.2
+  scene3d: 0.25.3

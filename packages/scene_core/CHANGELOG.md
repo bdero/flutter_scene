@@ -1,7 +1,8 @@
-## Unreleased
+## 0.25.3
 
 * `--dart-define=flutter_scene.web_backend=auto` builds a web app with both backends, which picks WebGPU when the browser hands out an adapter and WebGL2 otherwise. Each backend is a deferred library, so a page fetches only the one it runs. `gpuBackendName` says which. `flutter_scene.webgpu=true` stays the smallest build.
 * `CanvasPresenter.framesShown` counts the new frames a canvas has shown.
+* `PrimitiveType` is exported from `gpu.dart`.
 * Shader bundles are read and written by the package's own code, and the `flat_buffers` dependency is gone.
 
 ## 0.25.2

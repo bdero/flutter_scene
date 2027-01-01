@@ -1,5 +1,6 @@
-## Unreleased
+## 0.25.3
 
+* Restores the WASM-ready tag on pub.dev, and drops the `brotli_fast` and `flat_buffers` dependencies for the engine's own Brotli decoder and shader bundle reader.
 * On the web the shader variants built for an app ship one file a variant, and with `Scene.preload(shaderVariants: false)` each is fetched when a draw first needs it, where the whole set was fetched at startup.
 * The environment BRDF table ships packed, 6 KB gzip in place of 16.
 * On the web the tables rect, tube and sphere area lights are shaded with (48 KB gzip) are fetched when a scene first holds one, and `Scene.preload(areaLights: true)` fetches them up front.
@@ -24,6 +25,7 @@
 * `importGlbToSceneDocument` and `importGltfToSceneDocument` are exported from `export.dart`, for converting a file with no renderer.
 * `LoadCancelToken` stops a load that is no longer wanted. `loadScene`, `Node.fromGlbBytes`, `Node.fromGlbAsset` and `Node.fromGltfBytes` take `cancelToken` and complete with a `LoadCancelledException`, skipping the textures not yet decoded.
 * The same loaders take `onProgress`, which hears each `LoadStage` and each texture as it finishes, with `LoadProgress.fraction` for a progress bar.
+* `runWithLoadControl` gives a token and a progress callback to every loader started inside it, and `reportLoadProgress` reports to it.
 * `SceneModel` stops its import when the last widget showing the model is removed or given another source, and reports through `onProgress`. A custom `SceneModelSource` reads `LoadCancelToken.current` and calls `reportLoadProgress` for work of its own.
 * `enableDecodeWorkers` starts a pool of web workers that parse and pack glTF meshes, decode Draco and meshopt data, transcode KTX2 textures and decode splat files, so loading a model does not stall a web page. `dart run flutter_scene:decode_worker` compiles the worker script to serve beside the page. Without the pool, and natively, nothing changes.
 * Fix `serializeScene` throwing for a material whose texture is a `Texture2D`, which is what the glTF importer and `loadTexture` assign.

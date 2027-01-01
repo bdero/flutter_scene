@@ -1,4 +1,4 @@
-## Unreleased
+## 0.25.3
 
 * Fix `package:scene3d/web_build.dart` putting `dart:io` on the web import graph, which cost the package its WASM-ready tag on pub.dev.
 * On the web the shader variants built for an app ship one file a variant, and with `Scene.preload(shaderVariants: false)` each is fetched when a draw first needs it, where the whole set was fetched at startup.

@@ -1,4 +1,4 @@
-## Unreleased
+## 0.1.1
 
 * WOFF2 fonts decode with the package's own Brotli decoder, so `scene_text` no longer depends on a third-party one.
 
