@@ -132,8 +132,9 @@ void main() {
       expect(info[7], closeTo(0.3, 1e-6));
       expect(info[8], closeTo(-0.2, 1e-6));
 
+      // The headroom is 1 in standard range.
+      expect(info[9], 1.0);
       // Padding floats stay zero.
-      expect(info[9], 0.0);
       expect(info[10], 0.0);
       expect(info[11], 0.0);
       expect(info[15], 0.0);
