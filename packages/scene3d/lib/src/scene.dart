@@ -575,21 +575,24 @@ base class Scene implements SceneGraph {
       effectShadersLoadOnFirstUse = !effects;
       litShadersLoadOnFirstUse = !shaderVariants;
     }
+    // Listed outside the try, where dart2js would keep the loaders an app
+    // turns off, 7 KB of a small page.
+    final loads = [
+      initializeStaticResources(),
+      if (physicalMaterials) initializePhysicalMaterialResources(),
+      if (parallaxOcclusion) initializeParallaxShaderLibrary(),
+      if (triplanar) triplanarShaderBundle.initialize(),
+      if (canvas) initializeCanvasShaderLibrary(),
+      if (points) initializePointsShaderLibrary(),
+      if (terrain) TerrainMaterial.preload(),
+      if (smaa) SmaaPass.initializeStaticResources(),
+      if (compute) EngineComputeShaders.whenLoaded(),
+      if (areaLights) Material.loadAreaLightTables(),
+      ?stageInterfacesLoad,
+    ];
     _preloadsRunning++;
     try {
-      await Future.wait([
-        initializeStaticResources(),
-        if (physicalMaterials) initializePhysicalMaterialResources(),
-        if (parallaxOcclusion) initializeParallaxShaderLibrary(),
-        if (triplanar) triplanarShaderBundle.initialize(),
-        if (canvas) initializeCanvasShaderLibrary(),
-        if (points) initializePointsShaderLibrary(),
-        if (terrain) TerrainMaterial.preload(),
-        if (smaa) SmaaPass.initializeStaticResources(),
-        if (compute) EngineComputeShaders.whenLoaded(),
-        if (areaLights) Material.loadAreaLightTables(),
-        ?stageInterfacesLoad,
-      ]);
+      await Future.wait(loads);
     } finally {
       _preloadsRunning--;
     }
