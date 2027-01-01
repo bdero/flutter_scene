@@ -18,13 +18,31 @@ void bindIndexBufferCompat(
   int indexCount,
 ) => pass.bindIndexBuffer(bufferView, indexType);
 
-// Every engine draw funnels through these two, so the frame counters are
+// Engine draws funnel through these helpers, so the frame counters are
 // kept here rather than in each encoder.
 void _countDraw(int vertexCount, int instanceCount, {required bool indexed}) {
   activeRenderCounters.draws++;
   activeRenderCounters.instances += instanceCount;
   activeRenderCounters.vertices += vertexCount * instanceCount;
   activeDrawRecorder?.onDraw(vertexCount, instanceCount, indexed: indexed);
+}
+
+/// An indirect draw has no host-visible instance count. Record its element
+/// count with zero known instances and keep its draw counter separate.
+void drawIndirectCompat(
+  gpu.RenderPass pass,
+  gpu.DeviceBuffer arguments,
+  int elementCount, {
+  required bool indexed,
+  int offsetInBytes = 0,
+}) {
+  _countDraw(elementCount, 0, indexed: indexed);
+  activeRenderCounters.indirectDraws++;
+  if (indexed) {
+    gpu.drawIndexedIndirectPass(pass, arguments, offsetInBytes: offsetInBytes);
+  } else {
+    gpu.drawIndirectPass(pass, arguments, offsetInBytes: offsetInBytes);
+  }
 }
 
 void drawCompat(gpu.RenderPass pass, int vertexCount, {int instanceCount = 1}) {

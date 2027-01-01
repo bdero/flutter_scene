@@ -55,6 +55,7 @@ class _OpaqueCandidate implements OpaqueBatchRecord {
     this.receivesShadows = true,
     this.jointsTexture,
     this.morphWeights,
+    this.hasIndirectDraw = false,
   });
 
   @override
@@ -79,6 +80,8 @@ class _OpaqueCandidate implements OpaqueBatchRecord {
   final Object? morphWeights;
   @override
   bool get hasDrawSelector => false;
+  @override
+  final bool hasIndirectDraw;
 }
 
 RenderItem _item(Geometry geometry, Material material) =>
@@ -185,6 +188,7 @@ void main() {
       final material = _StubMaterial();
       final pipeline = Object();
       _OpaqueCandidate candidate({
+        bool indirect = false,
         double fade = 1,
         int lightListOffset = 0,
         int lightListCount = 0,
@@ -196,6 +200,7 @@ void main() {
         geometry: geometry,
         material: material,
         pipeline: pipeline,
+        hasIndirectDraw: indirect,
         fade: fade,
         lightListOffset: lightListOffset,
         lightListCount: lightListCount,
@@ -206,6 +211,9 @@ void main() {
       );
 
       expect(opaqueBatchEnd([candidate(), candidate(), candidate()], 0), 3);
+      final commands = [candidate(), candidate(indirect: true), candidate()];
+      expect(opaqueBatchEnd(commands, 0), 1);
+      expect(opaqueBatchEnd(commands, 1), 2);
       expect(
         opaqueBatchEnd([candidate(), candidate(lightListOffset: 1)], 0),
         1,

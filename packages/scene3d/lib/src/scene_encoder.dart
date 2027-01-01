@@ -28,6 +28,7 @@ import 'package:scene3d/src/render/draw_recorder.dart';
 import 'package:scene3d/src/mesh_draw.dart';
 import 'package:scene3d/src/render/mesh_draw_selection.dart';
 import 'package:scene3d/src/render/instance_packing.dart';
+import 'package:scene3d/src/render/instance_culling.dart';
 import 'package:scene3d/src/render/lod.dart';
 import 'package:scene3d/src/render/render_scene.dart';
 import 'package:scene3d/src/render/render_profile.dart';
@@ -63,6 +64,9 @@ base class _OpaqueRecord implements OpaqueBatchRecord {
   RenderItem get item => _item!;
   @override
   bool get hasDrawSelector => hasMeshDrawSelector(item);
+  CulledInstances? indirect;
+  @override
+  bool get hasIndirectDraw => indirect != null;
   // The geometry and material to draw, which differ from the item's own when
   // a level of detail was selected.
   Geometry? _geometry;
@@ -127,6 +131,7 @@ base class _OpaqueRecord implements OpaqueBatchRecord {
   Object? get morphWeights => item.morphWeights;
 
   void release() {
+    indirect = null;
     _item = null;
     _geometry = null;
     _material = null;
@@ -753,13 +758,18 @@ void drawOrRejectPipeline(
   gpu.RenderPipeline? pipeline, {
   int instanceCount = 1,
   Material? material,
+  gpu.DeviceBuffer? indirect,
 }) {
   // While a warm-up holds unready pipelines, the backend may put this draw
   // off to build its pipeline without stalling the frame.
   final deferrable = _holdingUnready && pipeline != null;
   if (deferrable) gpu.deferUnbuiltPipelines = true;
   try {
-    geometry.draw(pass, instanceCount: instanceCount);
+    if (indirect != null) {
+      geometry.drawIndirect(pass, indirect);
+    } else {
+      geometry.draw(pass, instanceCount: instanceCount);
+    }
   } on gpu.PipelinePending {
     if (pipeline == null) rethrow;
     _heldPipelines.add(pipeline);
@@ -841,7 +851,7 @@ base class SceneEncoder {
   int _opaqueSortMicros = 0;
   int _opaqueEncodeMicros = 0;
 
-  /// Creates an encoder that records into [renderPass], allocating
+  /// Creates an encoder that records into [_commands], allocating
   /// transient uniforms from [transientsBuffer].
   ///
   /// `dimensions` is the viewport size used to derive the camera's view
@@ -849,7 +859,7 @@ base class SceneEncoder {
   /// lights, passed to each material's `bind`. The render pass is
   /// configured for the opaque phase (depth writes on, blending off).
   SceneEncoder(
-    gpu.RenderPass renderPass,
+    this._commands,
     TransientWriter transientsBuffer,
     this._camera,
     this._dimensions,
@@ -862,8 +872,7 @@ base class SceneEncoder {
     DebugViewFrame? debugView,
     bool primaryView = true,
     Frustum? cullingFrustum,
-  }) : _renderPass = renderPass,
-       _transientsBuffer = transientsBuffer,
+  }) : _transientsBuffer = transientsBuffer,
        _debugView = debugView,
        _primaryView = primaryView {
     currentSceneEncoderViewport = _dimensions;
@@ -881,8 +890,11 @@ base class SceneEncoder {
     // their highest-detail level.
     final projection = ProjectionParams.of(_camera.projection, _dimensions);
     _lodProjection = projection.scaleY > 0.0 ? projection : null;
+  }
 
-    // Begin the opaque phase.
+  /// Open the color pass after submit has encoded visibility dispatches.
+  void beginOpaque(gpu.RenderPass pass) {
+    _renderPass = pass;
     _renderPass.setDepthWriteEnable(true);
     _renderPass.setColorBlendEnable(false);
     _renderPass.setDepthCompareOperation(_raster.nearerOrEqual);
@@ -964,7 +976,8 @@ base class SceneEncoder {
   final List<Plane> _cullingPlanes;
   final bool _cullInstances;
   // Not final because opaque and translucent draws can use separate passes.
-  gpu.RenderPass _renderPass;
+  final gpu.CommandBuffer _commands;
+  late gpu.RenderPass _renderPass;
   final TransientWriter _transientsBuffer;
   // The view-projection draws rasterize with (see DepthRaster); culling uses
   // [frustum], built from the standard mapping.
@@ -1050,7 +1063,11 @@ base class SceneEncoder {
       activeDrawRecorder?.onSkip(item, DrawSkipReason.layerMasked);
       return;
     }
-    if (_cullInstances) {
+    final indirect =
+        _cullInstances && item.gpuCullInstances && _cullingPlanes.isEmpty
+        ? InstanceCulling.encode(_commands, item, frustum)
+        : null;
+    if (_cullInstances && indirect == null) {
       if (!item.cullVisibleInstances(frustum, _cullingPlanes)) {
         activeRenderCounters.culled++;
         activeDrawRecorder?.onSkip(item, DrawSkipReason.frustumCulled);
@@ -1078,7 +1095,7 @@ base class SceneEncoder {
       }
       return;
     }
-    _record(item, item.geometry, item.material, 1.0);
+    _record(item, item.geometry, item.material, 1.0, indirect: indirect);
   }
 
   // What the last recorded draw resolved, for the next draw of the same mesh.
@@ -1095,8 +1112,9 @@ base class SceneEncoder {
     RenderItem item,
     Geometry geometry,
     Material material,
-    double fade,
-  ) {
+    double fade, {
+    CulledInstances? indirect,
+  }) {
     // Whether the node receives shadows decides whether the draw needs the
     // shadow features, so it must reach the material before the shader pick.
     material.drawReceivesShadows = item.receivesShadows;
@@ -1206,7 +1224,7 @@ base class SceneEncoder {
           coveragePipeline,
           identityHashCode(pipeline),
           item.windingFor(geometry),
-        ),
+        )..indirect = indirect,
       );
       return;
     }
@@ -1808,6 +1826,7 @@ base class SceneEncoder {
     Geometry geometry,
     Material material, {
     int instanceCount = 1,
+    gpu.DeviceBuffer? indirect,
   }) {
     if (profileRendering) {
       _encodedDraws++;
@@ -1818,6 +1837,7 @@ base class SceneEncoder {
       geometry,
       _boundPipeline,
       instanceCount: instanceCount,
+      indirect: indirect,
       material: material,
     );
   }
@@ -2011,6 +2031,7 @@ base class SceneEncoder {
     List<Vector4> colors,
     bool windingFlipped,
     double fade, {
+    CulledInstances? indirect,
     List<bool>? instanceWindingFlipped,
     List<int>? instanceIndices,
     Vector3? sortBackToFrontFrom,
@@ -2041,6 +2062,7 @@ base class SceneEncoder {
           windingFlipped,
           fade,
           instanceWindingFlipped: instanceWindingFlipped,
+          indirect: indirect,
           instanceIndices: instanceIndices,
           sortBackToFrontFrom: sortBackToFrontFrom,
           packedWorldData: packedWorldData,
@@ -2076,6 +2098,7 @@ base class SceneEncoder {
         windingFlipped,
         fade,
         instanceWindingFlipped: instanceWindingFlipped,
+        indirect: indirect,
         instanceIndices: instanceIndices,
         sortBackToFrontFrom: sortBackToFrontFrom,
         packedWorldData: packedWorldData,
@@ -2101,6 +2124,7 @@ base class SceneEncoder {
     List<Vector4> colors,
     bool windingFlipped,
     double fade, {
+    CulledInstances? indirect,
     List<bool>? instanceWindingFlipped,
     List<int>? instanceIndices,
     Vector3? sortBackToFrontFrom,
@@ -2165,6 +2189,25 @@ base class SceneEncoder {
     }
 
     _bindGeometry(geometry, nodeTransform, material, materialVertex);
+    if (indirect != null) {
+      _renderPass.bindVertexBuffer(
+        indirect.vertices,
+        slot: geometry.vertexStreamCount,
+      );
+      _setWindingOrder(
+        indirect.flipped
+            ? gpu.WindingOrder.clockwise
+            : gpu.WindingOrder.counterClockwise,
+      );
+      // Keep the unknown visible count out of CPU totals.
+      _drawGeometry(
+        geometry,
+        material,
+        instanceCount: 0,
+        indirect: indirect.arguments.buffer,
+      );
+      return;
+    }
     if (sortBackToFrontFrom == null &&
         allInstances &&
         packedWorldData != null &&
@@ -2524,6 +2567,7 @@ base class SceneEncoder {
         record.windingFlipped,
         fade,
         instanceWindingFlipped: item.instanceWindingFlipped,
+        indirect: record.indirect,
         instanceIndices: item.visibleInstanceIndices,
         packedWorldData: record.windingFlipped == item.windingFlipped
             ? item.instanceWorldData

@@ -123,6 +123,7 @@ class InstancedMeshComponent extends Component {
     item.instanceAttributeFloats = instancedMesh.instanceAttributeFloats;
     item.instanceWindingFlipped = instancedMesh.windingFlipped;
     item.cullInstances = instancedMesh.cullInstances;
+    item.gpuCullInstances = instancedMesh.gpuCullInstances;
     item.sortTransparentInstances = instancedMesh.sortTransparentInstances;
     if (staticShadowChanged) {
       node.internalRenderScene?.markStaticShadowDirty();

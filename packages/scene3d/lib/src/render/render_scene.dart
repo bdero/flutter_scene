@@ -331,6 +331,15 @@ class RenderItem {
   /// Whether each instance is culled after this item's aggregate BVH test.
   bool cullInstances = false;
 
+  /// Requests compute compaction for eligible color draws.
+  bool gpuCullInstances = false;
+
+  /// Changes on every repack, including parent motion and geometry edits
+  /// that do not change the mesh's instance revision.
+  int instanceDataVersion = 0;
+
+  Float32List? get instanceWorldBounds => _instanceWorldBounds;
+
   /// Whether translucent instances are sorted back to front within this item.
   bool sortTransparentInstances = true;
 
@@ -360,6 +369,7 @@ class RenderItem {
   /// instance layout, only the dirty index spans are repacked.
   @internal
   void refreshInstanceData({List<({int start, int end})>? dirtyRanges}) {
+    instanceDataVersion++;
     _depthFitInstanceBounds = null;
     final instances = instanceTransforms;
     final bounds = geometry.localBounds;

@@ -1,0 +1,51 @@
+// The two dispatches share a pipeline. The first initializes the indirect
+// command, the second tests the same world AABBs as RenderItem and appends
+// the complete vertex records. No workgroup waits on another workgroup.
+layout(local_size_x = 64) in;
+layout(std430) buffer;
+
+layout(binding = 0) readonly buffer InstanceBounds { float data[]; } bounds;
+layout(binding = 1) readonly buffer InstanceSource { uint data[]; } records;
+layout(binding = 2) writeonly buffer InstanceOutput { uint data[]; } compacted;
+layout(binding = 3) buffer InstanceDraw {
+  uint element_count;
+  uint instance_count;
+  uint first;
+  uint base;
+  uint first_instance;
+} args;
+
+uniform InstanceCullInfo {
+  vec4 planes[6];
+  // Instance count (zero for reset), record stride in words, element count.
+  uvec4 params;
+} info;
+
+void main() {
+  uint id = gl_GlobalInvocationID.x;
+  if (info.params.x == 0u) {
+    if (id == 0u) {
+      // Non-indexed draws use only the first four words.
+      args.element_count = info.params.z;
+      args.instance_count = 0u;
+      args.first = 0u;
+      args.base = 0u;
+      args.first_instance = 0u;
+    }
+    return;
+  }
+  if (id >= info.params.x) return;
+  uint b = id * 6u;
+  vec3 lo = vec3(bounds.data[b], bounds.data[b+1u], bounds.data[b+2u]);
+  vec3 hi = vec3(bounds.data[b+3u], bounds.data[b+4u], bounds.data[b+5u]);
+  for (int i = 0; i < 6; ++i) {
+    vec4 p = info.planes[i];
+    vec3 corner = mix(hi, lo, lessThan(p.xyz, vec3(0)));
+    if (dot(p.xyz, corner) + p.w < 0.0) return;
+  }
+  uint dst = atomicAdd(args.instance_count, 1u);
+  uint stride = info.params.y;
+  for (uint i = 0u; i < stride; ++i) {
+    compacted.data[dst * stride + i] = records.data[id * stride + i];
+  }
+}

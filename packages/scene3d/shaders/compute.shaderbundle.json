@@ -1,4 +1,8 @@
 {
+  "CullInstances": {
+    "type": "compute",
+    "file": "shaders/flutter_scene_cull_instances.comp"
+  },
   "SkinVertices": {
     "type": "compute",
     "file": "shaders/flutter_scene_skin_vertices.comp"

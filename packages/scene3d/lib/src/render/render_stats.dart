@@ -21,11 +21,15 @@ class RenderCounters {
   /// Draw calls issued (instanced draws count once).
   int draws = 0;
 
-  /// Instances drawn across all draw calls.
+  /// Draws whose instance counts stay on the GPU. Included in [draws]
+  /// but excluded from [instances] and [vertices].
+  int indirectDraws = 0;
+
+  /// Instances drawn across direct draw calls.
   int instances = 0;
 
   /// Vertices (or indices, for indexed draws) processed, multiplied by the
-  /// instance count.
+  /// instance count, for direct draws.
   int vertices = 0;
 
   /// Render items the pass considered, including hidden ones and the whole
@@ -57,6 +61,7 @@ class RenderCounters {
 
   void reset() {
     draws = 0;
+    indirectDraws = 0;
     instances = 0;
     vertices = 0;
     submitted = 0;
@@ -71,6 +76,7 @@ class RenderCounters {
 
   void copyFrom(RenderCounters other) {
     draws = other.draws;
+    indirectDraws = other.indirectDraws;
     instances = other.instances;
     vertices = other.vertices;
     submitted = other.submitted;
@@ -86,6 +92,7 @@ class RenderCounters {
   /// Sets this to `now - start`.
   void setDelta(RenderCounters start, RenderCounters now) {
     draws = now.draws - start.draws;
+    indirectDraws = now.indirectDraws - start.indirectDraws;
     instances = now.instances - start.instances;
     vertices = now.vertices - start.vertices;
     submitted = now.submitted - start.submitted;
@@ -100,6 +107,7 @@ class RenderCounters {
 
   Map<String, int> toJson() => {
     'draws': draws,
+    'indirectDraws': indirectDraws,
     'instances': instances,
     'vertices': vertices,
     'submitted': submitted,
