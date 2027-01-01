@@ -49,9 +49,12 @@ jobs:
           - { target: linux, runner: ubuntu-latest }
           - { target: macos, runner: macos-latest }
     steps:
+      # Only the app's source, since a Flutter that finds the workspace's root
+      # pubspec without its members fails before it creates anything.
       - uses: actions/checkout@v7
         with:
           sparse-checkout: tool/consumer_check
+          sparse-checkout-cone-mode: false
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -66,8 +69,9 @@ jobs:
         env:
           VERSION: ${{ inputs.flutter_scene_version }}
         run: |
-          flutter create --platforms=${{ matrix.target }} --project-name consumer_check "$RUNNER_TEMP/consumer_check"
-          cd "$RUNNER_TEMP/consumer_check"
+          cd "$RUNNER_TEMP"
+          flutter create --platforms=${{ matrix.target }} --project-name consumer_check consumer_check
+          cd consumer_check
           flutter pub add "flutter_scene${VERSION:+:$VERSION}" vector_math
           cp "$GITHUB_WORKSPACE/tool/consumer_check/main.dart" lib/main.dart
           rm -rf test
