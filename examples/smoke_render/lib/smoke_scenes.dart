@@ -5260,6 +5260,87 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
       }
     },
   ),
+  // A section through closed meshes. A clip plane facing the camera and a
+  // section box that trims the tops cut a torus, a cuboid traced by crease
+  // edge lines, and a blended sphere, and the cut faces of the opaque ones
+  // are filled. The ground opts out of the cut and takes the cut shapes'
+  // shadows. One scene covers the clip test in the color, depth and shadow
+  // passes, the stencil cap fill, and edge lines on every backend.
+  SmokeScene('section', () {
+    final scene = Scene();
+    scene.add(
+      _directionalLightNode(
+        // Shadows fall toward the camera, where the cut shows in them.
+        vm.Vector3(0.35, -1.0, 0.7),
+        DirectionalLight(castsShadow: true, shadowMaxDistance: 20.0),
+      ),
+    );
+    scene.add(
+      Node(
+        mesh: Mesh(
+          PlaneGeometry(width: 3.2, depth: 3.2),
+          PhysicallyBasedMaterial()
+            ..baseColorFactor = vm.Vector4(0.78, 0.78, 0.80, 1.0)
+            ..metallicFactor = 0.0
+            ..roughnessFactor = 0.9
+            ..vertexColorWeight = 0.0
+            ..clipsToScene = false
+            ..capsSections = false,
+        ),
+      ),
+    );
+    PhysicallyBasedMaterial surface(vm.Vector4 color) =>
+        PhysicallyBasedMaterial()
+          ..baseColorFactor = color
+          ..metallicFactor = 0.0
+          ..roughnessFactor = 0.55
+          ..vertexColorWeight = 0.0;
+    scene.add(
+      Node(
+        mesh: Mesh(
+          TorusGeometry(radius: 0.55, tubeRadius: 0.22),
+          surface(vm.Vector4(0.25, 0.55, 0.85, 1.0)),
+        ),
+      )..localTransform = vm.Matrix4.translation(vm.Vector3(-0.6, 0.3, -0.3)),
+    );
+    final box = CuboidGeometry(vm.Vector3(0.8, 0.8, 0.8));
+    scene.add(
+      Node(
+          mesh: Mesh.primitives(
+            primitives: [
+              MeshPrimitive(box, surface(vm.Vector4(0.9, 0.85, 0.7, 1.0))),
+              const MeshEdges(width: 0.02).primitiveFor(box)!,
+            ],
+          ),
+        )
+        ..localTransform =
+            vm.Matrix4.translation(vm.Vector3(0.7, 0.42, 0.0)) *
+            vm.Matrix4.rotationY(0.5),
+    );
+    scene.add(
+      Node(
+        mesh: Mesh(
+          SphereGeometry(radius: 0.32),
+          surface(vm.Vector4(0.2, 0.8, 0.35, 0.5))
+            ..alphaMode = AlphaMode.blend
+            ..doubleSided = true,
+        ),
+      )..localTransform = vm.Matrix4.translation(vm.Vector3(-0.05, 0.34, 0.35)),
+    );
+    // Keeps what is behind z = 0.3, as seen from the camera.
+    scene.clipPlanes = [vm.Plane.normalconstant(vm.Vector3(0, 0, -1), 0.3)];
+    // Trims the top of the cuboid, and on its own cuts nothing else.
+    scene.sectionBox = SectionBox(
+      center: vm.Vector3(0, 0.3, 0),
+      halfExtents: vm.Vector3(1.55, 0.36, 1.55),
+    );
+    scene.sectionCapMaterial = PhysicallyBasedMaterial()
+      ..baseColorFactor = vm.Vector4(0.9, 0.35, 0.15, 1.0)
+      ..metallicFactor = 0.0
+      ..roughnessFactor = 0.8
+      ..vertexColorWeight = 0.0;
+    return (scene: scene, camera: _shadowCamera());
+  }),
 ];
 
 /// A 128 texel tile of bricks or round cobbles, its height in the albedo's

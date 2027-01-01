@@ -4,6 +4,7 @@ import 'package:scene3d/src/clipping.dart';
 import 'package:scene3d/src/geometry/geometry.dart';
 import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/render/frame_transients.dart';
+import 'package:scene3d/src/render/section_caps.dart';
 import 'package:scene3d/src/render/uniform_slots.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:vector_math/vector_math.dart';
@@ -48,6 +49,17 @@ final class FrameClip {
   /// A hash of the scene's planes, zero with none, for caches that must drop
   /// what they drew when the planes move.
   int sceneSignature = 0;
+
+  /// How many plane rows the scene set, a section box counting six.
+  int get sceneCount => _sceneCount;
+
+  /// The scene's plane rows, a normal and a constant each.
+  Float32List get sceneRows => _sceneRows;
+
+  /// The fill for the cut faces the scene's planes leave in closed meshes,
+  /// and the material it is drawn with, or null for none.
+  SectionCaps? caps;
+  Material? capMaterial;
 
   /// Whether draws of [material] are cut by any plane.
   bool clips(Material material) =>
@@ -243,6 +255,33 @@ final class ClipBinding {
 
   static final Float32List _block = Float32List(_blockFloats);
   static final ByteData _blockBytes = ByteData.sublistView(_block);
+
+  /// Binds scene plane [row] alone to [shader]'s `ClipInfo`, for counting
+  /// the faces that one plane cuts.
+  void bindRow(
+    gpu.RenderPass pass,
+    gpu.Shader shader,
+    TransientWriter writer,
+    int row,
+  ) {
+    final slot = shader.cachedUniformSlot('ClipInfo');
+    final size = slot.sizeInBytes;
+    if (size == null || size == 0) return;
+    if (row != _row || !identical(writer, _rowWriter) || _rowView == null) {
+      final rows = FrameClip.current._sceneRows;
+      FrameClip.none._fill(_block, null);
+      _block.setRange(0, 4, rows, row * 4);
+      _block[kClipInfoPlaneCapacity * 4] = 1.0;
+      _rowView = writer.emplace(_blockBytes);
+      _row = row;
+      _rowWriter = writer;
+    }
+    pass.bindUniform(slot, _rowView!);
+  }
+
+  int _row = -1;
+  TransientWriter? _rowWriter;
+  gpu.BufferView? _rowView;
 
   /// Binds the planes that cut [material] to [shader]'s `ClipInfo`, when it
   /// declares one. With [cut] false it binds no planes, for a draw that

@@ -61,6 +61,18 @@ class Bvh {
   /// Items this tree was built over.
   int get itemCount => _items.length;
 
+  /// Grows [bounds] to hold every item. Returns false when the tree is
+  /// empty.
+  bool expandToInclude(Aabb3 bounds) {
+    if (_nodeCount == 0) return false;
+    final o = (_nodeCount - 1) * 6;
+    final b = _bounds;
+    bounds
+      ..hullPoint(Vector3(b[o], b[o + 1], b[o + 2]))
+      ..hullPoint(Vector3(b[o + 3], b[o + 4], b[o + 5]));
+    return true;
+  }
+
   /// Bumped by every [refit], so a consumer caching query results against
   /// this tree can tell its leaf bounds may have moved.
   int get revision => _revision;

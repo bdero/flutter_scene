@@ -592,6 +592,12 @@ abstract class Material {
   /// such as a ground plane or a gizmo.
   bool clipsToScene = true;
 
+  /// Whether `Scene.sectionCapMaterial` fills the faces the scene's clip
+  /// planes cut through meshes drawn with this material. Turn it off for a
+  /// surface that is not closed (a sheet, a ground plane), which would leave
+  /// stray fill.
+  bool capsSections = true;
+
   /// Whether this material's fragment writes a depth of its own, which the
   /// engine's coverage pre-draw cannot match.
   @internal

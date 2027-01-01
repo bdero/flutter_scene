@@ -7,7 +7,7 @@ import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/chunked_shader_library.dart';
 import 'package:scene3d/src/render/render_pass_compat.dart'
-    show applyMaterialBlendState;
+    show applyMaterialBlendState, bindVertexBufferCompat, drawCompat;
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene3d/src/camera.dart';
@@ -1794,13 +1794,17 @@ base class SceneEncoder {
       shader.getUniformSlot('CoverageInfo'),
       _transientsBuffer.emplace(_coverageInfoBytes),
     );
-    _clipBinding.bind(
-      _renderPass,
-      shader,
-      material,
-      _transientsBuffer,
-      cut: materialTakesClip(material),
-    );
+    if (_capRow >= 0) {
+      _clipBinding.bindRow(_renderPass, shader, _transientsBuffer, _capRow);
+    } else {
+      _clipBinding.bind(
+        _renderPass,
+        shader,
+        material,
+        _transientsBuffer,
+        cut: materialTakesClip(material),
+      );
+    }
     // A material's own coverage shader binds its mask with the rest of what
     // it reads.
     if (surface != null) {
@@ -2444,25 +2448,11 @@ base class SceneEncoder {
     _sortOpaque(froxelLighting);
     sortWatch?.stop();
     final encodeWatch = profileRendering ? (Stopwatch()..start()) : null;
+    final capping = _capsSections;
     var index = 0;
     while (index < _opaqueRecords.length) {
       final record = _opaqueRecords[index];
-      final item = record.item;
-      record.material.lightListOffset = froxelLighting
-          ? 0
-          : item.lightListOffset;
-      record.material.lightListCount = froxelLighting ? 0 : item.lightListCount;
-      record.material.lightChannelMask = item.lightChannelMask;
-      record.material.drawReceivesShadows = item.receivesShadows;
-      record.material.setModelScaleFromTransform(item.worldTransform);
-      item.applyJointsTexture(record.geometry);
-      item.applyMorphWeights(record.geometry);
-
-      final end = opaqueBatchEnd(
-        _opaqueRecords,
-        index,
-        froxelLighting: froxelLighting,
-      );
+      final end = _prepareOpaqueRun(index, froxelLighting);
       // Only a capture asks why a run ended; steady state skips the walk.
       final batchBreak = activeDrawRecorder == null
           ? BatchBreakReason.none
@@ -2471,18 +2461,14 @@ base class SceneEncoder {
               end < _opaqueRecords.length ? _opaqueRecords[end] : null,
               froxelLighting: froxelLighting,
             );
-      if (end > index + 1) {
-        activeRenderCounters.batches++;
-        activeRenderCounters.batchedItems += end - index;
-        _batchPool.reset();
-        for (var batchIndex = index; batchIndex < end; batchIndex++) {
-          final item = _opaqueRecords[batchIndex].item;
-          _batchPool.addFor(
-            item,
-            indices: item.visibleInstanceIndices,
-            windingFlipped: _opaqueRecords[batchIndex].windingFlipped,
-          );
-        }
+      if (capping &&
+          record.coveragePipeline != null &&
+          record.material.capsSections &&
+          record.material.clipsToScene &&
+          // A ribbon or a card has no inside to fill.
+          !record.geometry.isDoubleSided &&
+          record.geometry.primitiveType == gpu.PrimitiveType.triangle) {
+        _capRuns.add(index);
       }
       // A surface that cuts itself out first draws its coverage, writing
       // depth and a stencil mark only where it is kept, then shades exactly
@@ -2512,6 +2498,10 @@ base class SceneEncoder {
       }
       index = end;
     }
+    if (_capRuns.isNotEmpty) {
+      _encodeSectionCaps(froxelLighting);
+      _capRuns.clear();
+    }
     encodeWatch?.stop();
     if (profileRendering) {
       _opaqueSortMicros = sortWatch!.elapsedMicroseconds;
@@ -2523,6 +2513,196 @@ base class SceneEncoder {
       _opaqueRecordPool.add(record);
     }
     _opaqueRecords.clear();
+  }
+
+  // Readies the opaque run starting at [index] for encoding: the per-draw
+  // state its first record carries, and the instance batches when it holds
+  // more than one record. Returns where the run ends.
+  int _prepareOpaqueRun(int index, bool froxelLighting) {
+    final record = _opaqueRecords[index];
+    final item = record.item;
+    record.material.lightListOffset = froxelLighting ? 0 : item.lightListOffset;
+    record.material.lightListCount = froxelLighting ? 0 : item.lightListCount;
+    record.material.lightChannelMask = item.lightChannelMask;
+    record.material.drawReceivesShadows = item.receivesShadows;
+    record.material.setModelScaleFromTransform(item.worldTransform);
+    item.applyJointsTexture(record.geometry);
+    item.applyMorphWeights(record.geometry);
+
+    final end = opaqueBatchEnd(
+      _opaqueRecords,
+      index,
+      froxelLighting: froxelLighting,
+    );
+    if (end > index + 1) {
+      activeRenderCounters.batches++;
+      activeRenderCounters.batchedItems += end - index;
+      _batchPool.reset();
+      for (var batchIndex = index; batchIndex < end; batchIndex++) {
+        final item = _opaqueRecords[batchIndex].item;
+        _batchPool.addFor(
+          item,
+          indices: item.visibleInstanceIndices,
+          windingFlipped: _opaqueRecords[batchIndex].windingFlipped,
+        );
+      }
+    }
+    return end;
+  }
+
+  // Whether this flush fills the faces the scene's clip planes cut.
+  bool get _capsSections {
+    final clip = FrameClip.current;
+    return clip.caps != null && clip.capMaterial != null && _debugView == null;
+  }
+
+  // Where each run that takes part in section caps starts in the records.
+  final List<int> _capRuns = [];
+  // The scene plane row the cap count is being taken for, or -1.
+  int _capRow = -1;
+
+  // Counts front faces down and back faces up, so a pixel ends at zero
+  // unless its ray ends inside a mesh.
+  static final gpu.StencilConfig _countFront = gpu.StencilConfig(
+    depthFailureOperation: gpu.StencilOperation.decrementWrap,
+    depthStencilPassOperation: gpu.StencilOperation.decrementWrap,
+  );
+  static final gpu.StencilConfig _countBack = gpu.StencilConfig(
+    depthFailureOperation: gpu.StencilOperation.incrementWrap,
+    depthStencilPassOperation: gpu.StencilOperation.incrementWrap,
+  );
+  static final gpu.StencilConfig _fillCounted = gpu.StencilConfig(
+    compareFunction: gpu.CompareFunction.notEqual,
+    depthFailureOperation: gpu.StencilOperation.zero,
+    depthStencilPassOperation: gpu.StencilOperation.zero,
+  );
+  static final gpu.StencilConfig _zeroStencil = gpu.StencilConfig(
+    depthFailureOperation: gpu.StencilOperation.zero,
+    depthStencilPassOperation: gpu.StencilOperation.zero,
+  );
+  // Leaves the color target as it is.
+  static const MaterialBlendState _keepColor = MaterialBlendState(
+    sourceColorFactor: MaterialBlendFactor.zero,
+    destinationColorFactor: MaterialBlendFactor.one,
+    sourceAlphaFactor: MaterialBlendFactor.zero,
+    destinationAlphaFactor: MaterialBlendFactor.one,
+  );
+  static final gpu.Shader _fullscreenVertex =
+      baseShaderLibrary['FullscreenVertex']!;
+  static final gpu.Shader _copyFragment = baseShaderLibrary['CopyFragment']!;
+  static final gpu.BufferView _fullscreenQuad = () {
+    final buffer = gpu.gpuContext.createDeviceBufferWithCopy(
+      ByteData.sublistView(
+        Float32List.fromList(<double>[
+          -1.0, -1.0, 1.0, -1.0, -1.0, 1.0, //
+          -1.0, 1.0, 1.0, -1.0, 1.0, 1.0, //
+        ]),
+      ),
+    );
+    return gpu.BufferView(buffer, offsetInBytes: 0, lengthInBytes: 48);
+  }();
+  static final Matrix4 _identity = Matrix4.identity();
+
+  // Fills the faces the scene's clip planes cut through closed meshes.
+  //
+  // For one plane at a time: the stencil is zeroed, every capped run is
+  // drawn again cut by that plane alone with no depth test, counting its
+  // back faces up and front faces down, and the plane's cap polygon is
+  // shaded where the count is not zero. A ray that ends inside a mesh at the
+  // plane leaves an unmatched face, so the count marks the cross-section.
+  // The cap is depth tested, so whatever is in front still hides it.
+  void _encodeSectionCaps(bool froxelLighting) {
+    final clip = FrameClip.current;
+    final caps = clip.caps!;
+    final material = clip.capMaterial!;
+    if (ChunkedShaderLibrary.hasUnloadedChunks &&
+        material.fragmentShaderAwaited(_lighting)) {
+      shaderChunkMissed = true;
+      return;
+    }
+    for (var row = 0; row < caps.count; row++) {
+      final geometry = caps.geometryOf(row);
+      if (geometry == null) continue;
+      final vertexLayout = geometry.instancedVertexLayoutFor(
+        material.instanceAttributes,
+        material.vertexAttributesFor(null),
+      );
+      final fragment = material.fragmentShaderForLighting(_lighting);
+      final pipeline =
+          cachedRenderPipeline(geometry.vertexShader, fragment, vertexLayout) ??
+          _resolveRecordPipeline(
+            geometry.vertexShader,
+            fragment,
+            vertexLayout,
+            material,
+            geometry,
+          );
+      if (pipeline == null) continue;
+
+      // Zero the stencil over the whole target.
+      _clearBindings();
+      _boundPipeline = null;
+      _renderPass.bindPipeline(
+        resolvePipeline(_fullscreenVertex, _copyFragment),
+      );
+      _renderPass.setColorBlendEnable(true);
+      applyMaterialBlendState(_renderPass, _keepColor);
+      _renderPass.setDepthWriteEnable(false);
+      _renderPass.setDepthCompareOperation(gpu.CompareFunction.always);
+      _renderPass.setCullMode(gpu.CullMode.none);
+      _renderPass.setPrimitiveType(gpu.PrimitiveType.triangle);
+      _renderPass.setStencilReference(0);
+      _renderPass.setStencilConfig(_zeroStencil);
+      bindVertexBufferCompat(_renderPass, _fullscreenQuad, 6);
+      _renderPass.bindTexture(
+        _copyFragment.cachedUniformSlot('source_texture'),
+        Material.whitePlaceholder(null),
+      );
+      drawCompat(_renderPass, 6);
+      _clearBindings();
+
+      // Count the faces this plane leaves open.
+      _renderPass.setStencilConfig(
+        _countFront,
+        targetFace: gpu.StencilFace.front,
+      );
+      _renderPass.setStencilConfig(
+        _countBack,
+        targetFace: gpu.StencilFace.back,
+      );
+      _coveragePass = true;
+      _capRow = row;
+      _faceCull = gpu.CullMode.none;
+      for (final index in _capRuns) {
+        final end = _prepareOpaqueRun(index, froxelLighting);
+        _encodeOpaqueRun(
+          index,
+          end,
+          _opaqueRecords[index].coveragePipeline!,
+          1.0,
+          BatchBreakReason.none,
+        );
+      }
+      _coveragePass = false;
+      _capRow = -1;
+      _faceCull = null;
+
+      // Shade the cap where the count is not zero, clearing it.
+      _renderPass.setColorBlendEnable(false);
+      _renderPass.setDepthWriteEnable(true);
+      _renderPass.setDepthCompareOperation(_raster.nearerOrEqual);
+      _renderPass.setStencilConfig(_fillCounted);
+      material
+        ..lightListOffset = 0
+        ..lightListCount = 0
+        ..lightChannelMask = 0xFF
+        ..drawReceivesShadows = true;
+      _encode(pipeline, _identity, geometry, material, false, 1.0);
+    }
+    _renderPass.setStencilConfig(_noStencil);
+    _renderPass.setColorBlendEnable(false);
+    _renderPass.setDepthWriteEnable(true);
+    _renderPass.setDepthCompareOperation(_raster.nearerOrEqual);
   }
 
   // Sorts the opaque records by render order, then by the state that splits
