@@ -25,4 +25,5 @@ dependencies:
 
 dev_dependencies:
   lints: ^5.1.0
+  stress_scenes: any
   test: ^1.25.15
