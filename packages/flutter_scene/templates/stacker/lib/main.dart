@@ -480,15 +480,8 @@ class _CairnAppState extends State<CairnApp> with WidgetsBindingObserver {
   }
 
   int? _stoneAt(Offset at) {
-    final places = _world!.menuPlaces;
-    final index = places.indexWhere(
-      (place) =>
-          at.dx >= place.left &&
-          at.dx <= place.right &&
-          at.dy >= place.top &&
-          at.dy <= place.bottom,
-    );
-    return index < 0 || index >= _items.length ? null : index;
+    final index = _world!.menuStoneAt(at.dx, at.dy);
+    return index == null || index >= _items.length ? null : index;
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {

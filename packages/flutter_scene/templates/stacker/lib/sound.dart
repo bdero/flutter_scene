@@ -123,10 +123,11 @@ class Sound {
 
     final water = await engine.loadStreamedClip(asset('water_bed'));
     final air = await engine.loadStreamedClip(asset('high_air'));
+    // Low enough to be missed until it is gone.
     engine.playMusic(
       water,
       bus: _ambience,
-      volume: 1,
+      volume: 0.7,
       fadeIn: const Duration(seconds: 2),
     );
     _air = engine.playMusic(air, bus: _ambience, volume: 0);
