@@ -74,6 +74,12 @@ import 'example_depth_precision.dart';
 import 'example_raw_shader.dart';
 import 'example_toon.dart';
 import 'example_toon_fmat.dart';
+import 'example_hdr_output.dart';
+import 'example_motion_blur.dart';
+import 'example_stylized_effects.dart';
+import 'example_stylized_materials.dart';
+import 'example_transparency.dart';
+import 'example_upscaling.dart';
 import 'example_vertex_curve.dart';
 import 'example_xr.dart';
 
@@ -319,6 +325,12 @@ class _MyAppState extends State<MyApp> {
       'Raw shader': (context) => const ExampleRawShader(),
       'Debug views': (context) => const ExampleDebugViews(),
       'Toon (.fmat)': (context) => const ExampleToonFmat(),
+      'Stylized Materials': (context) => const ExampleStylizedMaterials(),
+      'Stylized Effects': (context) => const ExampleStylizedEffects(),
+      'Motion Blur': (context) => const ExampleMotionBlur(),
+      'Upscaling': (context) => const ExampleUpscaling(),
+      'Transparency': (context) => const ExampleTransparency(),
+      'HDR Output': (context) => const ExampleHdrOutput(),
       'Custom vertices (.fmat)': (context) => const ExampleVertexCurve(),
       'Materialize (.fmat)': (context) => const ExampleMaterialize(),
       'DICOM Volume': (context) => const ExampleDicom(),
