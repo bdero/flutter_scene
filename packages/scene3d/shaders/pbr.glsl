@@ -1,4 +1,10 @@
-#include <impeller/constants.glsl>
+// Sampled colors and data are read at medium precision unless a sampler
+// says otherwise, which is what these shaders have always been built with.
+// TODO(sampler-precision): declare each sampler's precision where it is
+// declared, and drop this default.
+#ifndef IMPELLER_TARGET_METAL_IOS
+precision mediump sampler2D;
+#endif
 
 // fp16 keeps this much; the GGX lobe of a mirror-smooth surface exceeds it.
 const float kMediumpFloatMax = 65504.0;
