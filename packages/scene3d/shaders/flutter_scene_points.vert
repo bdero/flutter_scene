@@ -14,7 +14,7 @@ uniform FrameInfo {
   // x size, y unit (0 pixels, 1 world), z and w the pixel size clamp of the
   // world unit.
   vec4 size;
-  vec4 viewport;         // xy pixels, z the node's scale, w unused
+  vec4 viewport;         // xy logical pixels, z the node's scale, w unused
   vec4 tint;             // linear RGBA multiplier
   // xy: the material's depth-layer offset (see ApplyDepthOffset).
   vec4 depth_offset;
@@ -51,7 +51,7 @@ void main() {
   vec3 world = (frame_info.model_transform * vec4(point_position, 1.0)).xyz;
   vec4 clip = frame_info.camera_transform * vec4(world, 1.0);
 
-  // Half the sprite's size in pixels.
+  // Half the sprite's size in logical pixels.
   float half_pixels = 0.5 * frame_info.size.x;
   if (frame_info.size.y > 0.5) {
     // Project a world offset along the camera's up axis, which holds under

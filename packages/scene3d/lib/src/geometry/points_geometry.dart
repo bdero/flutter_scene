@@ -13,6 +13,7 @@ import 'package:scene3d/src/render/depth_raster.dart';
 import 'package:scene3d/src/render/frame_transients.dart';
 import 'package:scene3d/src/render/render_pass_compat.dart';
 import 'package:scene3d/src/render/uniform_slots.dart';
+import 'package:scene3d/src/render/view_sizing.dart';
 import 'package:scene3d/src/scene_encoder.dart';
 
 /// Whether a bind draws the points the last view drew instead of choosing
@@ -23,7 +24,7 @@ bool pointsRepeatLastViewSelection = false;
 /// What a point's size is measured in.
 /// {@category Point clouds}
 enum PointSizeUnit {
-  /// Screen pixels of the render target, the same at every distance.
+  /// Logical pixels, the same at every distance and on every display.
   pixels,
 
   /// World units, so a point shrinks with distance like any object.
@@ -78,11 +79,11 @@ class PointsGeometry extends Geometry {
   /// What [size] is measured in.
   PointSizeUnit sizeUnit = PointSizeUnit.pixels;
 
-  /// The smallest a point sized in world units draws, in pixels, so a
-  /// distant cloud does not dissolve.
+  /// The smallest a point sized in world units draws, in logical pixels, so
+  /// a distant cloud does not dissolve.
   double minPixelSize = 1.0;
 
-  /// The largest a point sized in world units draws, in pixels.
+  /// The largest a point sized in world units draws, in logical pixels.
   double maxPixelSize = 256.0;
 
   /// Linear RGBA multiplied into every point's color.
@@ -255,8 +256,9 @@ class PointsGeometry extends Geometry {
     uploadBytesPerFrame = saved;
   }
 
-  /// The size of one of this geometry's sprites in pixels at [worldPosition]
-  /// under [cameraTransform], for a query that needs a point's footprint.
+  /// The size of one of this geometry's sprites at [worldPosition] under
+  /// [cameraTransform], in the pixels [viewportHeight] is measured in, for a
+  /// query that needs a point's footprint.
   @internal
   double pixelSizeAt(
     vm.Matrix4 cameraTransform,
@@ -315,7 +317,9 @@ class PointsGeometry extends Geometry {
     if (cloud.count == 0) return;
     _ensureQuad();
 
-    final viewport = currentSceneEncoderViewport;
+    // Sizes are logical pixels, so the shader and the chunk selection
+    // measure them against the view's logical size.
+    final viewport = currentSceneEncoderViewport / currentViewSizingPixelRatio;
     final world = sizeUnit == PointSizeUnit.world;
     // A pick looks through a few pixels of the view, where a chunk's share
     // of the screen says nothing about how much of it the view drew. It

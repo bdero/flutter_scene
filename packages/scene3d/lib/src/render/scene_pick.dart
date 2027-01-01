@@ -15,6 +15,7 @@ import 'package:scene3d/src/render/frame_transients.dart';
 import 'package:scene3d/src/render/object_filter.dart';
 import 'package:scene3d/src/render/render_layers.dart';
 import 'package:scene3d/src/render/render_scene.dart';
+import 'package:scene3d/src/render/view_sizing.dart';
 import 'package:scene3d/src/render/viewport_camera.dart';
 import 'package:scene3d/src/scene_encoder.dart'
     show currentSceneEncoderViewport;
@@ -212,10 +213,12 @@ class ScenePicker {
     final cameraTransform = window * camera.rasterViewTransform();
     final frustum = cullingFrustum(window * camera.getViewTransform(physical));
 
-    // A sprite sized in pixels measures them against the id image, which the
-    // window maps one to one onto the view's pixels.
+    // A sprite sized in logical pixels measures them against the id image,
+    // which the window maps one to one onto the view's physical pixels.
     final savedViewport = currentSceneEncoderViewport;
+    final savedPixelRatio = currentViewSizingPixelRatio;
     currentSceneEncoderViewport = Size2D(size.toDouble(), size.toDouble());
+    currentViewSizingPixelRatio = pixelRatio;
     pointsRepeatLastViewSelection = true;
     try {
       for (final (target, bytes) in [
@@ -242,6 +245,7 @@ class ScenePicker {
       }
     } finally {
       currentSceneEncoderViewport = savedViewport;
+      currentViewSizingPixelRatio = savedPixelRatio;
       pointsRepeatLastViewSelection = false;
     }
 

@@ -17,7 +17,7 @@ final points = PointsComponent(cloud)
 scene.add(Node()..addComponent(points));
 ```
 
-`size` is in pixels of the render target, the same at every distance, or in world units with `PointSizeUnit.world`, where a point shrinks with distance like anything else. `minPixelSize` and `maxPixelSize` bound a world-sized point on screen, so a distant cloud does not dissolve.
+`size` is in logical pixels, the same at every distance and on every display, or in world units with `PointSizeUnit.world`, where a point shrinks with distance like anything else. `minPixelSize` and `maxPixelSize` bound a world-sized point on screen, so a distant cloud does not dissolve.
 
 A `PointsMaterial` shapes each sprite, a disc by default, a square with `PointShape.square`, or an image with `sprite`. Points are unlit and opaque, cut out where the image's alpha falls under `alphaCutoff`, so they sort against the rest of the scene through the depth buffer. Set `translucent`, or an additive `blending`, to blend them instead. Blended points of one cloud draw unsorted, which suits glows and not surfaces. Points do not cast shadows.
 
@@ -65,7 +65,7 @@ An unlit cloud of one color reads as a flat patch. `EyeDomeLighting` shades each
 scene.postProcess.customEffects.add(EyeDomeLighting(strength: 1.0, radius: 1.4));
 ```
 
-It works from depth, so it shades every opaque surface in view and leaves the background alone.
+It works from depth, so it shades every opaque surface in view and leaves the background alone. `radius` is in logical pixels, so the outlines keep their width on every display.
 
 A `PostEffect` of your own can read depth the same way. Pass `inputs: {RenderInput.depth}` and declare `uniform sampler2D scene_depth`. See [post_processing.md](post_processing.md).
 
