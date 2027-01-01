@@ -8,12 +8,22 @@ import 'dart:typed_data';
 Future<ByteData> buildFixtureBundle() async {
   final impellerc = _findImpellerc();
   final fixtures = Directory('test/fixtures').absolute;
-  final out = Directory('.dart_tool/scene_native_test')
-    ..createSync(recursive: true);
+  // A directory of its own, since test files run side by side.
+  final out = (Directory(
+    '.dart_tool/scene_native_test',
+  )..createSync(recursive: true)).createTempSync('bundle');
   final bundle = File('${out.path}/fixtures.shaderbundle');
   final manifest = {
     'FlatVertex': {'type': 'vertex', 'file': '${fixtures.path}/flat.vert'},
     'FlatFragment': {'type': 'fragment', 'file': '${fixtures.path}/flat.frag'},
+    'TexturedVertex': {
+      'type': 'vertex',
+      'file': '${fixtures.path}/textured.vert',
+    },
+    'TexturedFragment': {
+      'type': 'fragment',
+      'file': '${fixtures.path}/textured.frag',
+    },
   };
   final result = await Process.run(impellerc.path, [
     '--sl=${bundle.path}',
@@ -24,7 +34,9 @@ Future<ByteData> buildFixtureBundle() async {
   if (result.exitCode != 0) {
     throw StateError('impellerc failed.\n${result.stdout}\n${result.stderr}');
   }
-  return ByteData.sublistView(bundle.readAsBytesSync());
+  final bytes = bundle.readAsBytesSync();
+  out.deleteSync(recursive: true);
+  return ByteData.sublistView(bytes);
 }
 
 // TODO(native-ci-impellerc): fetch the pinned impellerc where no Flutter SDK

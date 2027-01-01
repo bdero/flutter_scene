@@ -16,6 +16,14 @@ Future<void> main(List<String> arguments) async {
       defaultsTo: 'web',
       help: 'The directory the page is served from.',
     )
+    ..addOption(
+      'target',
+      allowed: ['web', 'macos', 'linux', 'windows'],
+      defaultsTo: 'web',
+      help:
+          'What to build for. A native target builds for an app that runs '
+          'without Flutter.',
+    )
     ..addMultiOption(
       'scene',
       help: 'A scene source outside assets/ to build, such as a .glb.',
@@ -69,6 +77,9 @@ Future<void> main(List<String> arguments) async {
   final output = options.option('output')!;
   await buildWebAssets(
     output: Uri.directory(output),
+    targetOS: options.option('target') == 'web'
+        ? null
+        : options.option('target'),
     scenes: options.multiOption('scene'),
     webGpu: options.flag('webgpu'),
     tint: options.option('tint'),

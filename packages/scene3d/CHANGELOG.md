@@ -2,6 +2,7 @@
 
 * `CameraController`, `OrbitCameraController`, `FlyCameraController` and `FollowCameraController` live here now, with no Flutter types, so a host of any kind can drive a camera. `handleKey` takes a key's USB HID usage.
 * `dart run scene3d:build --compiler=scenec` compiles the shaders with scenec, the engine's own compiler, downloaded from a pinned release. The output is the same, a web build takes a quarter of the time, and it needs no `impellerc`.
+* `dart run scene3d:build --target macos` (`buildWebAssets(targetOS: ...)`) builds the engine's shaders for a native app that runs without Flutter. `linux` and `windows` are accepted too.
 * `AnimationPlayerComponent` plays a node's clips, with `play(name, fadeDuration:)` to crossfade, an `events` stream of timeline markers and `bindingDiagnostics` for tracks that found no target.
 * `AnimationStateMachineComponent` drives clips from bool, number and trigger parameters through states and transitions held as scene data.
 * An animation can drive a component property, a material property or a node's visibility, as well as transforms and morph weights.

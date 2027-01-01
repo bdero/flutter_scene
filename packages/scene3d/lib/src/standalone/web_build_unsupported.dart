@@ -13,6 +13,7 @@ const String webAssetListingFileName = 'scene_assets.json';
 Never buildWebAssets({
   Uri? appRoot,
   required Uri output,
+  String? targetOS,
   bool webGpu = false,
   bool debugViews = false,
   String? tint,

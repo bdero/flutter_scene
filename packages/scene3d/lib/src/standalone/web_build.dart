@@ -11,6 +11,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:code_assets/code_assets.dart';
 import 'package:hooks/hooks.dart';
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
 
@@ -47,9 +48,14 @@ const String webAssetListingFileName = 'scene_assets.json';
 /// [scenec] compiles the shaders with the engine's own compiler, the binary
 /// at that path, or the pinned release for `pinned`. Null leaves them to
 /// `impellerc`.
+/// [targetOS] builds for a native app that runs without Flutter (`macos`,
+/// `linux` or `windows`) in place of a web page, which is what null means.
+// TODO(standalone-build-name): this builds for more than the web now. Give it
+// a name that says so and keep this one as a forwarder.
 Future<void> buildWebAssets({
   Uri? appRoot,
   required Uri output,
+  String? targetOS,
   bool webGpu = false,
   bool debugViews = false,
   String? tint,
@@ -81,8 +87,17 @@ Future<void> buildWebAssets({
       ),
     )
     ..setupBuildInput();
-  // No code assets, which is how a hook input names the web target.
   builder.config.setupBuild(linkingEnabled: false);
+  // No code assets is how a hook input names the web target. A native target
+  // is named the way a native build names it, so the builders pick its
+  // shader backends unchanged.
+  if (targetOS != null) {
+    CodeAssetExtension(
+      targetArchitecture: Architecture.current,
+      targetOS: OS.fromString(targetOS),
+      linkModePreference: LinkModePreference.dynamic,
+    ).setupBuildInput(builder);
+  }
   final input = builder.build();
 
   final shipsThroughPubspec = generatedTreeShipsThroughPubspec;
