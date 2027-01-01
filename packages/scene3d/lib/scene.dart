@@ -407,6 +407,7 @@ export 'src/warm_up_progress.dart' show WarmUpProgress;
 export 'src/math_extensions.dart'
     show QuaternionSlerp, Vector3Lerp, smoothingWeight;
 export 'src/mesh.dart' show Mesh, MeshPrimitive;
+export 'src/mesh_edges.dart' show MeshEdges;
 export 'src/render/planar_reflection.dart' show PlanarReflectionCamera;
 export 'src/mesh_draw.dart'
     show MeshDrawContext, MeshDrawPass, MeshDrawSelection, MeshDrawSelector;

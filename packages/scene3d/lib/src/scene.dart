@@ -44,7 +44,16 @@ import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_core/src/gpu/raster_sync.dart';
 import 'package:scene_core/src/gpu/shared/live_objects.dart';
 import 'package:vector_math/vector_math.dart'
-    show Frustum, Matrix3, Matrix4, Plane, Ray, Vector2, Vector3, Vector4;
+    show
+        Aabb3,
+        Frustum,
+        Matrix3,
+        Matrix4,
+        Plane,
+        Ray,
+        Vector2,
+        Vector3,
+        Vector4;
 
 import 'ambient_occlusion.dart';
 import 'global_illumination.dart';
@@ -98,6 +107,7 @@ import 'node.dart';
 import 'clipping.dart';
 import 'raycast.dart';
 import 'render/clip_state.dart';
+import 'render/section_caps.dart';
 import 'scene_tick_listener.dart';
 import 'physics/physics_world.dart';
 import 'environment_settings.dart';
@@ -1721,14 +1731,52 @@ base class Scene implements SceneGraph {
   /// [clipPlanes]. Null for none.
   SectionBox? sectionBox;
 
+  /// Fills the faces [clipPlanes] and [sectionBox] cut through closed meshes
+  /// with this material, so a sectioned model reads as solid. Null leaves
+  /// them open.
+  ///
+  /// The fill is one polygon a plane, in world space with texture
+  /// coordinates in world units along the plane, so a hatch pattern keeps
+  /// its scale. It is drawn for opaque meshes whose material leaves
+  /// `Material.capsSections` on, and only a mesh that is closed gets a clean
+  /// fill. Caps are drawn in the color pass alone, so they cast no shadow.
+  // TODO(section-caps): write caps into the depth prepass and the shadow
+  // maps too, so ambient occlusion sees them and a cut mesh shadows as a
+  // solid.
+  // TODO(section-caps): cap each mesh with a material of its own, for a cut
+  // that shows what each part is made of.
+  Material? sectionCapMaterial;
+
   int _clipSignature = 0;
   int _clipOwnEpoch = 0;
+  SectionCaps? _sectionCaps;
+  final Aabb3 _capBounds = Aabb3();
 
   // Packs the clip planes for the passes about to cull and draw, and drops
   // the cached shadows a moved plane leaves stale.
   void _resolveClip() {
     final clip = FrameClip.resolve(clipPlanes, sectionBox);
     FrameClip.current = clip;
+    final capMaterial = sectionCapMaterial;
+    if (capMaterial != null && clip.sceneCount > 0) {
+      _capBounds.min.setValues(
+        double.infinity,
+        double.infinity,
+        double.infinity,
+      );
+      _capBounds.max.setValues(
+        -double.infinity,
+        -double.infinity,
+        -double.infinity,
+      );
+      if (renderScene.bvh.expandToInclude(_capBounds)) {
+        final caps = _sectionCaps ??= SectionCaps();
+        caps.update(clip.sceneRows, clip.sceneCount, _capBounds);
+        clip
+          ..caps = caps
+          ..capMaterial = capMaterial;
+      }
+    }
     if (clip.sceneSignature != _clipSignature ||
         FrameClip.ownEpoch != _clipOwnEpoch) {
       _clipSignature = clip.sceneSignature;
@@ -4007,10 +4055,10 @@ base class Scene implements SceneGraph {
       if (!_inWarmUp) renderStats.activeFrame?.drewScene = true;
     }
 
-    _resolveClip();
     // Rebuild the spatial culling structure once if the pre-pass changed the
     // scene, before the views' render passes query it.
     renderScene.rebuildIfDirty();
+    _resolveClip();
 
     // A hidden node's lights stop contributing, matching its meshes.
     final visibleDirectionals = [

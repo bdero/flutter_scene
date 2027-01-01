@@ -45,6 +45,7 @@ import 'package:scene3d/src/hot_reload/hot_reload_coordinator.dart';
 import 'package:scene3d/src/load_control.dart';
 import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/mesh.dart';
+import 'package:scene3d/src/mesh_edges.dart';
 import 'package:scene3d/src/node.dart';
 import 'package:scene3d/src/resource_group.dart';
 import 'package:flutter_scene/src/widgets/scene_view.dart';
@@ -454,6 +455,7 @@ class SceneMesh extends _SceneNodeWidgetBase {
     super.key,
     required this.geometry,
     required this.material,
+    this.edges,
     super.name,
     super.position,
     super.rotation,
@@ -471,6 +473,12 @@ class SceneMesh extends _SceneNodeWidgetBase {
   /// The material shading [geometry].
   final Material material;
 
+  /// Lines drawn along the crease and boundary edges of [geometry], or null
+  /// for none. The geometry must keep readable triangles
+  /// (`Geometry.isReadable`), as meshes built from arrays and imported ones
+  /// do.
+  final MeshEdges? edges;
+
   @override
   State<SceneMesh> createState() => _SceneMeshState();
 }
@@ -479,7 +487,15 @@ class _SceneMeshState extends State<SceneMesh> with _NodeLifecycle<SceneMesh> {
   @override
   void initState() {
     super.initState();
-    _node.mesh = Mesh(widget.geometry, widget.material);
+    _node.mesh = _buildMesh();
+  }
+
+  Mesh _buildMesh() {
+    final lines = widget.edges?.primitiveFor(widget.geometry);
+    if (lines == null) return Mesh(widget.geometry, widget.material);
+    return Mesh.primitives(
+      primitives: [MeshPrimitive(widget.geometry, widget.material), lines],
+    );
   }
 
   @override
@@ -487,8 +503,9 @@ class _SceneMeshState extends State<SceneMesh> with _NodeLifecycle<SceneMesh> {
     super.didUpdateWidget(oldWidget);
     didUpdateProps(oldWidget);
     if (!identical(widget.geometry, oldWidget.geometry) ||
-        !identical(widget.material, oldWidget.material)) {
-      _node.mesh = Mesh(widget.geometry, widget.material);
+        !identical(widget.material, oldWidget.material) ||
+        widget.edges != oldWidget.edges) {
+      _node.mesh = _buildMesh();
     }
   }
 
