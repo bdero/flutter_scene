@@ -10,6 +10,52 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+/// Throws a [FormatException] unless [bytes] are well-formed UTF-8.
+///
+/// Checked here so that a corrupt string fails the same way on every runtime.
+/// Some decoders assert or trap on malformed input where they should throw.
+void _checkUtf8(Uint8List bytes) {
+  final end = bytes.length;
+  var i = 0;
+  while (i < end) {
+    final lead = bytes[i++];
+    if (lead < 0x80) continue;
+    // The range the first continuation byte may take, which rules out
+    // overlong forms, surrogates and code points past U+10FFFF.
+    final int extra, low, high;
+    if (lead >= 0xC2 && lead <= 0xDF) {
+      (extra, low, high) = (1, 0x80, 0xBF);
+    } else if (lead >= 0xE0 && lead <= 0xEF) {
+      (extra, low, high) = (
+        2,
+        lead == 0xE0 ? 0xA0 : 0x80,
+        lead == 0xED ? 0x9F : 0xBF,
+      );
+    } else if (lead >= 0xF0 && lead <= 0xF4) {
+      (extra, low, high) = (
+        3,
+        lead == 0xF0 ? 0x90 : 0x80,
+        lead == 0xF4 ? 0x8F : 0xBF,
+      );
+    } else {
+      throw FormatException('A string holds malformed UTF-8.', bytes, i - 1);
+    }
+    if (i + extra > end) {
+      throw FormatException('A string ends inside a character.', bytes, i - 1);
+    }
+    final first = bytes[i];
+    if (first < low || first > high) {
+      throw FormatException('A string holds malformed UTF-8.', bytes, i);
+    }
+    for (var k = 1; k < extra; k++) {
+      if (bytes[i + k] & 0xC0 != 0x80) {
+        throw FormatException('A string holds malformed UTF-8.', bytes, i + k);
+      }
+    }
+    i += extra;
+  }
+}
+
 /// A buffer in the FlatBuffers format, read in place.
 ///
 /// Every read is bounds checked, so a truncated or corrupt buffer throws a
@@ -124,7 +170,9 @@ class FlatTable {
   String? string(int field) {
     final position = _position(field);
     if (position == null) return null;
-    return utf8.decode(buffer._vector(buffer.indirect(position)));
+    final bytes = buffer._vector(buffer.indirect(position));
+    _checkUtf8(bytes);
+    return utf8.decode(bytes);
   }
 
   /// A view of a byte vector [field] that cannot be written through.
