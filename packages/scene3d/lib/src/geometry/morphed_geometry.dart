@@ -15,6 +15,7 @@
 /// fits, CPU otherwise; [usesGpuMorphing] reports the choice.
 library;
 
+import 'dart:collection' show HashMap;
 import 'dart:math' show max, min, sqrt;
 import 'dart:typed_data';
 
@@ -27,6 +28,17 @@ import 'package:scene3d/src/importer/constants.dart';
 import 'package:scene3d/src/render/frame_transients.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 import 'package:scene3d/src/render/uniform_slots.dart';
+
+final Map<gpu.Shader, bool> _morphStages = HashMap.identity();
+
+/// Whether the vertex stage [shader] applies a GPU-morphed geometry's
+/// targets, which it does when it declares the morph stage's block. The
+/// engine's morphed stages and their variants do; a `.fmat` vertex variant
+/// does not.
+@internal
+bool vertexStageAppliesMorphTargets(gpu.Shader shader) =>
+    _morphStages[shader] ??=
+        shader.cachedUniformSlot('MorphInfo').sizeInBytes != null;
 
 /// Unskinned geometry with morph targets.
 ///
@@ -338,9 +350,9 @@ mixin _MorphBlending on Geometry {
   }
 
   // Binds the morph texture and the active (index, weight) pairs for one
-  // draw. No-op on the CPU path (the vertex buffer already holds the
-  // blend). A custom material's vertex variant has no morph stage, so those
-  // draws render the unmorphed base.
+  // draw, on the vertex stage that draws it. No-op on the CPU path (the
+  // vertex buffer already holds the blend). A `.fmat` vertex variant has no
+  // morph stage, so those draws render the unmorphed base.
   // TODO(morph-custom-materials): generate morphed vertex variants for
   // `.fmat` materials with a `vertex { }` block.
   void _bindMorphStage(
@@ -350,7 +362,9 @@ mixin _MorphBlending on Geometry {
   ) {
     final packing = _packing;
     if (packing == null) return;
-    if (shaderOverride != null && !identical(shaderOverride, vertexShader)) {
+    final shader = shaderOverride ?? vertexShader;
+    if (!identical(shader, vertexShader) &&
+        !vertexStageAppliesMorphTargets(shader)) {
       if (!_warnedCustomVertexVariant) {
         _warnedCustomVertexVariant = true;
         debugPrint(
@@ -360,11 +374,11 @@ mixin _MorphBlending on Geometry {
       }
       return;
     }
-    _bindMorphTexture(pass, vertexShader, packing);
+    _bindMorphTexture(pass, shader, packing);
     _bindMorphInfo(
       pass,
       transientsBuffer,
-      vertexShader.cachedUniformSlot('MorphInfo'),
+      shader.cachedUniformSlot('MorphInfo'),
       packing,
       _gpuWeights ?? _morphData.defaultWeights,
     );

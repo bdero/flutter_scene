@@ -5,6 +5,8 @@ import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene3d/src/camera.dart';
 import 'package:scene3d/src/geometry/geometry.dart' show SkinnedGeometry;
 import 'package:scene3d/src/geometry/joint_palette.dart';
+import 'package:scene3d/src/geometry/morphed_geometry.dart'
+    show vertexStageAppliesMorphTargets;
 import 'package:scene3d/src/geometry/vertex_layout.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/importer/constants.dart' show kSkinnedPerVertexSize;
@@ -167,11 +169,14 @@ class VelocityPass extends RenderGraphPass {
       baseShaderLibrary['VelocityFragment']!;
 
   // Whether the depth prepass applies the morph targets of [item]. A material
-  // with its own vertex stage does not.
-  static bool _drawsMorphTargets(RenderItem item) =>
-      item.morphWeights != null &&
-      item.geometry.usesGpuMorphing &&
-      item.material.vertexShaderForGeometry(item.geometry) == null;
+  // with a vertex stage of its own does only when that stage morphs.
+  static bool _drawsMorphTargets(RenderItem item) {
+    if (item.morphWeights == null || !item.geometry.usesGpuMorphing) {
+      return false;
+    }
+    final vertex = item.material.vertexShaderForGeometry(item.geometry);
+    return vertex == null || vertexStageAppliesMorphTargets(vertex);
+  }
 
   static void _bindMorphVelocity(
     gpu.RenderPass renderPass,
