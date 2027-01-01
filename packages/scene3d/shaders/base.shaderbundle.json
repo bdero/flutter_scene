@@ -387,5 +387,9 @@
   "EffectTransitionFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_effect_transition.frag"
+  },
+  "MotionBlurFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_motion_blur.frag"
   }
 }
