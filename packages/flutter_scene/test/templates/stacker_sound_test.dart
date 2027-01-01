@@ -256,7 +256,7 @@ void main() {
     final water = engine.voices.singleWhere(
       (voice) => nameOf(voice) == 'water_bed',
     );
-    expect((water.looping, water.volume), (true, 1));
+    expect((water.looping, water.volume), (true, 0.7));
   });
 
   test('a loon calls once in a long while, and not in a pause', () {

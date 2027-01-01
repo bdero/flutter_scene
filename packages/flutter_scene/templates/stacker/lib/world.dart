@@ -1512,6 +1512,38 @@ class World {
 
   void hideMenu() => _menu.hide();
 
+  /// The menu stone drawn at a point of the view, in pixels from its top left.
+  ///
+  /// A ray through the point finds it, so the stone in front wins where two
+  /// overlap on screen. A stone still on its way in answers for the place it
+  /// is headed, so a press there does not miss.
+  int? menuStoneAt(double x, double y) {
+    final ray = scene.camera?.screenPointToRay(
+      Vector2(x, y),
+      Size2D(viewSize.width, viewSize.height),
+    );
+    int? found;
+    var nearest = double.infinity;
+    if (ray != null) {
+      for (final (i, rig) in _menuRigs.indexed) {
+        if (!rig.stone.isWanted || i >= menuPlaces.length) continue;
+        final hit = raycastNode(rig.body, ray);
+        if (hit == null || hit.distance >= nearest) continue;
+        nearest = hit.distance;
+        found = i;
+      }
+    }
+    if (found != null) return found;
+    final headed = menuPlaces.indexWhere(
+      (place) =>
+          x >= place.left &&
+          x <= place.right &&
+          y >= place.top &&
+          y <= place.bottom,
+    );
+    return headed < 0 ? null : headed;
+  }
+
   /// The notch under [x] pixels from the view's left on stone number [index].
   int notchUnder(double x, int index) {
     final place = menuPlaces[index], stone = _menuRigs[index].stone;
