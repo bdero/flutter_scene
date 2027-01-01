@@ -7,11 +7,12 @@ import 'dart:ffi';
 import 'package:ffi/ffi.dart';
 
 /// The ABI version these bindings were written against.
-const int abiVersion = 2;
+const int abiVersion = 3;
 
 /// What [snApi] returns.
 const int apiMetal = 1;
 const int apiVulkan = 2;
+const int apiD3D11 = 3;
 
 typedef NativeCompletion = Void Function(Uint64 token, Int32 status);
 typedef NativeReadback =
@@ -62,6 +63,16 @@ external int snBufferCreate(
   isLeaf: true,
 )
 external void snBufferRelease(Pointer<Void> device, int buffer);
+
+@Native<Void Function(Pointer<Void>, Pointer<Uint32>, Uint64)>(
+  symbol: 'sn_buffer_sync',
+  isLeaf: true,
+)
+external void snBufferSync(
+  Pointer<Void> device,
+  Pointer<Uint32> words,
+  int count,
+);
 
 @Native<Uint32 Function(Pointer<Void>, Pointer<Uint32>)>(
   symbol: 'sn_texture_create',

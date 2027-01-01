@@ -292,6 +292,13 @@ void sn_buffer_release(void* device, uint32_t buffer) {
   }
 }
 
+// Buffers are shared memory, so there is nothing to upload.
+void sn_buffer_sync(void* device, const uint32_t* words, uint64_t count) {
+  (void)device;
+  (void)words;
+  (void)count;
+}
+
 uint32_t sn_texture_create(void* device, const uint32_t* words) {
   @autoreleasepool {
     SNDevice* d = Device(device);
@@ -844,7 +851,9 @@ int32_t sn_submit(void* device, const uint32_t* words, uint64_t count,
       return 1;
     }
     [commands addCompletedHandler:^(id<MTLCommandBuffer> done) {
-      callback(token, done.status == MTLCommandBufferStatusCompleted ? 0 : 1);
+      if (callback != NULL) {
+        callback(token, done.status == MTLCommandBufferStatusCompleted ? 0 : 1);
+      }
     }];
     [commands commit];
     return 0;

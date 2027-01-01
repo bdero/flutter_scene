@@ -1,5 +1,5 @@
 name: scene_native
-description: The Scene engine on native platforms without Flutter, a GPU backend for Metal with a headless host. Early development.
+description: The Scene engine on native platforms without Flutter, GPU backends for Metal, Vulkan and Direct3D 11 with a headless host. Early development.
 version: 0.1.0-dev.1
 repository: https://github.com/bdero/flutter_scene
 homepage: https://fscene.dev
@@ -14,7 +14,9 @@ environment:
   sdk: ^3.10.0
 
 dependencies:
+  archive: ^4.0.0
   code_assets: '>=1.2.1 <3.0.0'
+  crypto: ^3.0.0
   ffi: ^2.1.0
   hooks: ^2.0.0
   image: ^4.3.0

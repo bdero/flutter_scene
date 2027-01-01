@@ -31,7 +31,7 @@ const int _errorCapacity = 1024;
 /// The shim's device, with the callbacks the GPU's threads post back
 /// through.
 final class NativeDevice {
-  NativeDevice._(this.handle) : isVulkan = snApi() == apiVulkan {
+  NativeDevice._(this.handle) : _api = snApi() {
     _completion = NativeCallable<NativeCompletion>.listener(_onCompletion)
       ..keepIsolateAlive = false;
     _readback = NativeCallable<NativeReadback>.listener(_onReadback)
@@ -56,18 +56,53 @@ final class NativeDevice {
 
   final Pointer<Void> handle;
 
-  /// Whether the shim drives Vulkan. It drives Metal otherwise.
-  final bool isVulkan;
+  final int _api;
+
+  /// The graphics API the shim drives, `metal`, `vulkan` or `d3d11`.
+  String get api => switch (_api) {
+    apiVulkan => 'vulkan',
+    apiD3D11 => 'd3d11',
+    _ => 'metal',
+  };
+
+  /// Whether shaders are the bundle's SPIR-V. They are Metal source
+  /// otherwise.
+  bool get _readsSpirv => _api != apiMetal;
 
   /// The buffer index of vertex stream [slot]. Metal's streams and uniform
   /// blocks share one index space, and the compiler numbers blocks from
-  /// zero, so streams count down from the top. Vulkan keeps them apart.
-  int _streamIndex(int slot) => isVulkan ? slot : 30 - slot;
+  /// zero, so streams count down from the top. The others keep them apart.
+  int _streamIndex(int slot) => _api == apiMetal ? 30 - slot : slot;
+
+  /// Whether a buffer's memory is a copy the shim uploads, which Direct3D
+  /// needs since its buffers cannot stay mapped.
+  bool get _copiesBuffers => _api == apiD3D11;
+
+  final List<NativeBuffer> _written = [];
+
+  // Hands the shim every range written since the last upload.
+  void _syncBuffers() {
+    if (_written.isEmpty) return;
+    final words = malloc<Uint32>(_written.length * 3);
+    var count = 0;
+    for (final buffer in _written) {
+      final start = buffer._writtenStart;
+      final end = buffer._writtenEnd;
+      buffer._writtenStart = buffer._writtenEnd = -1;
+      if (buffer._released) continue;
+      words[count++] = buffer._id;
+      words[count++] = start;
+      words[count++] = end - start;
+    }
+    _written.clear();
+    snBufferSync(handle, words, count);
+    malloc.free(words);
+  }
 
   final Pointer<Utf8> _error = malloc<Uint8>(_errorCapacity).cast();
   late final NativeCallable<NativeCompletion> _completion;
   late final NativeCallable<NativeReadback> _readback;
-  final Map<int, void Function(bool)?> _completions = {};
+  final Map<int, void Function(bool)> _completions = {};
   final Map<int, Completer<Uint8List>> _readbacks = {};
   final List<WordWriter> _idleStreams = [];
   int _token = 0;
@@ -130,11 +165,14 @@ final class NativeDevice {
 
   void _submit(WordWriter stream, void Function(bool ok)? done) {
     final token = ++_token;
+    _syncBuffers();
     final status = snSubmit(
       handle,
       stream.words,
       stream.length,
-      _completion.nativeFunction,
+      // Nothing calls back when nobody waits, so a submit made as the
+      // isolate ends leaves no callback to arrive after it is gone.
+      done == null ? nullptr : _completion.nativeFunction,
       token,
       _error,
       _errorCapacity,
@@ -142,6 +180,7 @@ final class NativeDevice {
     if (status != 0) {
       throw StateError('The GPU refused a command buffer. $_lastError');
     }
+    if (done == null) return;
     _completions[token] = done;
     _keepAlive();
   }
@@ -212,7 +251,7 @@ final class NativeGpuBackend extends GpuBackend {
   bool get isInitialized => _device != null;
 
   @override
-  String get name => _device?.isVulkan ?? false ? 'vulkan' : 'metal';
+  String get name => _device?.api ?? 'metal';
 
   @override
   GpuContext get context {

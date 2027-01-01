@@ -1,4 +1,4 @@
-@TestOn('mac-os || linux')
+@TestOn('mac-os || linux || windows')
 library;
 
 import 'dart:async';
@@ -163,7 +163,8 @@ void main() {
     drawFlat(second, everything, Vector4(0, 1, 0, 0.5));
     final rgba = await finish(commands, color);
     // Unblended, unculled and unclipped, so the second draw replaces all.
-    expect(at(rgba, 20, 20), [0, 255, 0, 128]);
+    // Half alpha lands between two steps, and GPUs round it either way.
+    expect(at(rgba, 20, 20), [0, 255, 0, anyOf(127, 128)]);
   });
 
   test('a scissor clips from the top left and past the edge', () async {

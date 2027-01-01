@@ -13,14 +13,20 @@
 
 #include <stdint.h>
 
+#if defined(_WIN32)
+#define SN_EXPORT __declspec(dllexport)
+#else
+#define SN_EXPORT __attribute__((visibility("default")))
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define SN_ABI_VERSION 2
+#define SN_ABI_VERSION 3
 
 // What sn_api returns.
-enum { SN_API_METAL = 1, SN_API_VULKAN = 2 };
+enum { SN_API_METAL = 1, SN_API_VULKAN = 2, SN_API_D3D11 = 3 };
 
 // Stream opcodes.
 enum {
@@ -61,38 +67,43 @@ typedef void (*sn_completion_fn)(uint64_t token, int32_t status);
 typedef void (*sn_readback_fn)(uint64_t token, uint8_t* bytes, uint64_t length,
                                int32_t status);
 
-uint32_t sn_abi_version(void);
+SN_EXPORT uint32_t sn_abi_version(void);
 // The graphics API this shim drives, one of SN_API_*.
-uint32_t sn_api(void);
-void sn_free(void* memory);
+SN_EXPORT uint32_t sn_api(void);
+SN_EXPORT void sn_free(void* memory);
 
-void* sn_device_create(void);
-void sn_device_destroy(void* device);
+SN_EXPORT void* sn_device_create(void);
+SN_EXPORT void sn_device_destroy(void* device);
 // Copies the device name into out, truncated to capacity.
-void sn_device_name(void* device, char* out, uint32_t capacity);
+SN_EXPORT void sn_device_name(void* device, char* out, uint32_t capacity);
 
 // Creates a buffer and stores the address of its memory in contents.
-uint32_t sn_buffer_create(void* device, uint64_t size, void** contents);
-void sn_buffer_release(void* device, uint32_t buffer);
+SN_EXPORT uint32_t sn_buffer_create(void* device, uint64_t size, void** contents);
+SN_EXPORT void sn_buffer_release(void* device, uint32_t buffer);
+// Uploads what was written to buffers since the last call. words: per range,
+// the buffer, the offset and the length in bytes. Only a shim whose buffers
+// are not the GPU's own memory does anything here, and sn_api tells which.
+SN_EXPORT void sn_buffer_sync(void* device, const uint32_t* words, uint64_t count);
 
 // words: type, format, width, height, depth or layers, mip levels, sample
 // count, usage bits, storage mode.
-uint32_t sn_texture_create(void* device, const uint32_t* words);
-void sn_texture_release(void* device, uint32_t texture);
+SN_EXPORT uint32_t sn_texture_create(void* device, const uint32_t* words);
+SN_EXPORT void sn_texture_release(void* device, uint32_t texture);
 // Replaces one mip level of one slice with tightly packed texels.
-int32_t sn_texture_write(void* device, uint32_t texture, uint32_t mip,
+SN_EXPORT int32_t sn_texture_write(void* device, uint32_t texture, uint32_t mip,
                          uint32_t slice, const uint8_t* bytes,
                          uint64_t length);
 // Reads one mip level of one slice once everything submitted so far is done.
-int32_t sn_texture_read(void* device, uint32_t texture, uint32_t mip,
+SN_EXPORT int32_t sn_texture_read(void* device, uint32_t texture, uint32_t mip,
                         uint32_t slice, sn_readback_fn callback,
                         uint64_t token);
 
 // Compiles source and returns its entry point, or 0 with a message in error.
-uint32_t sn_shader_create(void* device, const uint8_t* source, uint64_t length,
+// source is Metal Shading Language for Metal and SPIR-V for the others.
+SN_EXPORT uint32_t sn_shader_create(void* device, const uint8_t* source, uint64_t length,
                           const char* entrypoint, char* error,
                           uint32_t error_capacity);
-void sn_shader_release(void* device, uint32_t shader);
+SN_EXPORT void sn_shader_release(void* device, uint32_t shader);
 
 // words: vertex shader, fragment shader, sample count, depth format, stencil
 // format, topology class (0 triangles, 1 lines, 2 points), polygon mode,
@@ -102,13 +113,14 @@ void sn_shader_release(void* device, uint32_t shader);
 // then attribute count and per attribute (location, format, offset, buffer
 // index), then uniform block count and per block (index, stage, size), then
 // texture count and per texture (index, stage, texture type).
-uint32_t sn_render_pipeline_create(void* device, const uint32_t* words,
+SN_EXPORT uint32_t sn_render_pipeline_create(void* device, const uint32_t* words,
                                    char* error, uint32_t error_capacity);
-void sn_render_pipeline_release(void* device, uint32_t pipeline);
+SN_EXPORT void sn_render_pipeline_release(void* device, uint32_t pipeline);
 
 // Runs a stream. Returns 0 when it was committed, and callback then fires
 // once. A nonzero return leaves a message in error and never calls back.
-int32_t sn_submit(void* device, const uint32_t* words, uint64_t count,
+// callback may be null when nobody waits for the stream to finish.
+SN_EXPORT int32_t sn_submit(void* device, const uint32_t* words, uint64_t count,
                   sn_completion_fn callback, uint64_t token, char* error,
                   uint32_t error_capacity);
 

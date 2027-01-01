@@ -49,8 +49,10 @@ File _findImpellerc() {
   final engine = Directory('${cache.path}/artifacts/engine');
   if (engine.existsSync()) {
     for (final host in engine.listSync().whereType<Directory>()) {
-      final candidate = File('${host.path}/impellerc');
-      if (candidate.existsSync()) return candidate;
+      for (final name in ['impellerc', 'impellerc.exe']) {
+        final candidate = File('${host.path}/$name');
+        if (candidate.existsSync()) return candidate;
+      }
     }
   }
   throw StateError(

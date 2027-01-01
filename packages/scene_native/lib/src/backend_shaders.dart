@@ -23,18 +23,24 @@ final class NativeShaderLibrary extends ShaderLibrary {
     );
     final entries = {
       for (final entry in bundle.shaders ?? const <fb.Shader>[])
-        if ((entry.name, _device.isVulkan ? entry.vulkan : entry.metalDesktop)
+        if ((
+              entry.name,
+              _device._readsSpirv ? entry.vulkan : entry.metalDesktop,
+            )
             case (final name?, final backend?))
           name: backend,
     };
     if (entries.isEmpty) {
       throw FormatException(
-        'The shader bundle has no ${_device.isVulkan ? 'Vulkan' : 'Metal'} '
+        'The shader bundle has no ${_device._readsSpirv ? 'SPIR-V' : 'Metal'} '
         'entries. Build it for this platform.',
       );
     }
     return entries;
   }
+
+  /// The names of the shaders this library holds for the device.
+  Iterable<String> get shaderNames => _entries.keys;
 
   @override
   Shader? operator [](String shaderName) {
@@ -118,7 +124,7 @@ final class NativeShader extends Shader {
   Map<int, TextureType> get _sampledTypes {
     final cached = _textureTypes;
     if (cached != null) return cached;
-    if (_device.isVulkan) {
+    if (_device._readsSpirv) {
       return _textureTypes = spirvSampledTypes(_backend.shader ?? const []);
     }
     final types = <int, TextureType>{};
@@ -138,6 +144,10 @@ final class NativeShader extends Shader {
   ShaderStage get stage => _backend.stage == fb.ShaderStage.kFragment
       ? ShaderStage.fragment
       : ShaderStage.vertex;
+
+  /// Compiles the shader now, where a draw would otherwise do it on first
+  /// use. Throws with the compiler's message when it fails.
+  void compile() => _compiled;
 
   /// The compiled function's handle.
   int get _compiled {

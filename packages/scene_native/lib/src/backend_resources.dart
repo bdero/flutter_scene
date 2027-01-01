@@ -1,7 +1,8 @@
 part of 'backend.dart';
 
 /// A GPU buffer whose memory is mapped into Dart, so a write is a copy with
-/// no native call.
+/// no native call. Where the GPU cannot share memory it is a copy the shim
+/// uploads before the next command buffer runs.
 final class NativeBuffer extends DeviceBuffer {
   NativeBuffer._(
     this._device,
@@ -46,6 +47,9 @@ final class NativeBuffer extends DeviceBuffer {
   final int _id;
   final Uint8List _bytes;
   bool _released = false;
+  // The range written since the last upload, or -1 when there is none.
+  int _writtenStart = -1;
+  int _writtenEnd = -1;
 
   @override
   final StorageMode storageMode;
@@ -68,10 +72,20 @@ final class NativeBuffer extends DeviceBuffer {
       offset + length,
       source.buffer.asUint8List(source.offsetInBytes, length),
     );
+    if (_device._copiesBuffers && length > 0) {
+      if (_writtenStart < 0) {
+        _device._written.add(this);
+        _writtenStart = offset;
+        _writtenEnd = offset + length;
+      } else {
+        if (offset < _writtenStart) _writtenStart = offset;
+        if (offset + length > _writtenEnd) _writtenEnd = offset + length;
+      }
+    }
     return true;
   }
 
-  // Shared memory needs no flush.
+  // A write is seen at the next submit with no flush.
   @override
   void flush({int offsetInBytes = 0, int lengthInBytes = -1}) {}
 

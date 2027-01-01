@@ -1060,6 +1060,9 @@ void sn_buffer_release(void* device, uint32_t handle) {
   });
 }
 
+// Buffers are mapped memory, so there is nothing to upload.
+void sn_buffer_sync(void*, const uint32_t*, uint64_t) {}
+
 uint32_t sn_texture_create(void* device, const uint32_t* words) {
   Device* d = AsDevice(device);
   Collect(d);
@@ -1769,7 +1772,7 @@ int32_t sn_submit(void* device,
     return 1;
   }
   bool ok = Submit(d, commands, [callback, token](bool done) {
-    callback(token, done ? 0 : 1);
+    if (callback != nullptr) callback(token, done ? 0 : 1);
   });
   if (!ok) {
     SetError(error, error_capacity, "Vulkan refused the command buffer.");

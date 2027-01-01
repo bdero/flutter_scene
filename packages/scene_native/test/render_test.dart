@@ -1,4 +1,4 @@
-@TestOn('mac-os || linux')
+@TestOn('mac-os || linux || windows')
 library;
 
 import 'dart:async';
@@ -61,7 +61,7 @@ void main() {
   }
 
   test('opens a device', () {
-    expect(backend.name, anyOf('metal', 'vulkan'));
+    expect(backend.name, anyOf('metal', 'vulkan', 'd3d11'));
     expect(backend.device.name, isNotEmpty);
   });
 
