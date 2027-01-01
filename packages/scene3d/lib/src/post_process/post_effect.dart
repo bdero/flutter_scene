@@ -73,6 +73,19 @@ enum PostInsertion {
 /// A [PostInsertion.beforeTonemap] effect should output linear HDR
 /// premultiplied by alpha; a [PostInsertion.afterTonemap] effect works on
 /// the display-referred image.
+///
+/// ## Reading the previous frame
+///
+/// Set [keepsHistory] for an effect that builds on its own last result, a
+/// trail or an accumulation. The engine then keeps what the effect drew and
+/// binds it the next frame as a second sampler:
+///
+/// ```glsl
+/// uniform sampler2D previous_color;
+/// ```
+///
+/// On a view's first frame, and the frame after it resizes, there is no last
+/// result, and `previous_color` is the same image as `input_color`.
 /// {@category Rendering}
 class PostEffect {
   PostEffect({
@@ -81,6 +94,7 @@ class PostEffect {
     this.enabled = true,
     this.useFrameInfo = false,
     this.inputs = const {},
+    this.keepsHistory = false,
   }) : assert(
          inputs.every((input) => input == RenderInput.depth),
          'A PostEffect reads RenderInput.depth only; use a CustomRenderPass '
@@ -127,6 +141,26 @@ class PostEffect {
   /// Whether the engine binds the `PostFrameInfo` block. Set this when the
   /// shader declares and uses it.
   bool useFrameInfo;
+
+  /// Whether the engine keeps this effect's output and binds it the next
+  /// frame as `sampler2D previous_color`. Costs a pair of textures the size
+  /// of the view for as long as the effect runs. Fixed when the effect is
+  /// made, so a build with no such effect carries none of the bookkeeping.
+  final bool keepsHistory;
+
+  /// The chunks of the engine's base shader bundle this effect draws with,
+  /// for the effects the engine ships. A frame waits for them.
+  @internal
+  List<String> get shaderChunks => const [];
+
+  /// Called before the effect draws, once its [shaderChunks] have loaded.
+  /// [input] is the image it is about to read, and [copyInputTo] copies that
+  /// image into a texture of the effect's own.
+  @internal
+  void prepareInput(
+    gpu.Texture input,
+    void Function(gpu.Texture destination) copyInputTo,
+  ) {}
 
   final ShaderUniformBindings _bindings = ShaderUniformBindings();
 

@@ -428,6 +428,17 @@ export 'src/texture/mipmap.dart' show TextureContent;
 // Physics is an optional contract, exported from
 // `package:flutter_scene/physics.dart`.
 export 'src/post_process/post_effect.dart' show PostEffect, PostInsertion;
+export 'src/post_process/stylized_effects.dart'
+    show
+        AfterimageEffect,
+        DotScreenEffect,
+        EdgeDetectEffect,
+        GlitchEffect,
+        HalftoneEffect,
+        PixelationEffect,
+        ScanlinesEffect,
+        SceneTransitionEffect,
+        SceneTransitionStyle;
 export 'src/post_process/color_lut.dart' show ColorLut;
 export 'src/post_process/post_process.dart'
     show

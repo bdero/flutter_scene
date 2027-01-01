@@ -41,6 +41,9 @@ abstract final class ShaderChunk {
   /// The surface debug views and the depth conflict overlay.
   static const debug = 'debug';
 
+  /// The stylized post effects.
+  static const stylized = 'stylized';
+
   /// Every effect chunk, the ones `Scene.preload` loads up front unless told
   /// not to.
   static const List<String> effects = [
@@ -55,6 +58,7 @@ abstract final class ShaderChunk {
     denoise,
     resolveEffects,
     debug,
+    stylized,
   ];
 }
 
@@ -90,6 +94,14 @@ const Map<String, String> _baseEffectEntries = {
   'ResolveFragment': ShaderChunk.resolveEffects,
   'DebugSurfaceFragment': ShaderChunk.debug,
   'DepthConflictOverlayFragment': ShaderChunk.debug,
+  'EffectPixelateFragment': ShaderChunk.stylized,
+  'EffectHalftoneFragment': ShaderChunk.stylized,
+  'EffectDotScreenFragment': ShaderChunk.stylized,
+  'EffectGlitchFragment': ShaderChunk.stylized,
+  'EffectEdgeDetectFragment': ShaderChunk.stylized,
+  'EffectAfterimageFragment': ShaderChunk.stylized,
+  'EffectScanlinesFragment': ShaderChunk.stylized,
+  'EffectTransitionFragment': ShaderChunk.stylized,
 };
 
 /// Whether the engine splits the bundle [bundle] into chunks.
