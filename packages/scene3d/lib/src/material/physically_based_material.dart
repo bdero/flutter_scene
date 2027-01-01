@@ -680,8 +680,11 @@ class PhysicallyBasedMaterial extends Material {
   /// blends the three by the surface normal, so a mesh needs no UVs and a
   /// texture never stretches. It suits terrain, rocks and level geometry.
   /// Every slot is projected, the normal map included, three reads for each
-  /// one. The slots' UV transforms are not applied. The projection is fixed
-  /// in the world, so a texture slides across a mesh that moves.
+  /// one. A texture reads upright and unmirrored from outside the surface,
+  /// its top toward +Y on walls and toward -Z on floors and ceilings. The
+  /// slots' UV transforms are not applied, and anisotropy is off, since its
+  /// direction comes from the mesh's tangents. The projection is fixed in the
+  /// world, so a texture slides across a mesh that moves.
   ///
   /// The effect lives in its own shaders, which load the first time a
   /// material turns it on (a scene holds its previous frame meanwhile, and
@@ -2428,7 +2431,12 @@ class PhysicallyBasedMaterial extends Material {
       _bindParallaxInfo(pass, shader, transientsBuffer);
     }
     if (_standardLayout == SurfaceLayout.triplanar) {
-      _bindTriplanarInfo(pass, shader, transientsBuffer);
+      _bindTriplanarInfo(
+        pass,
+        shader,
+        transientsBuffer,
+        lighting.cameraPosition,
+      );
     }
   }
 
@@ -2436,12 +2444,14 @@ class PhysicallyBasedMaterial extends Material {
     gpu.RenderPass pass,
     gpu.Shader shader,
     TransientWriter transientsBuffer,
+    Vector3? near,
   ) => bindTriplanarInfo(
     pass,
     shader,
     transientsBuffer,
     scale: triplanarScale,
     sharpness: triplanarSharpness,
+    near: near,
   );
 
   void _bindParallaxInfo(
@@ -2620,7 +2630,7 @@ class PhysicallyBasedMaterial extends Material {
       );
     }
     if (_surfacePassLayout == SurfaceLayout.triplanar) {
-      _bindTriplanarInfo(pass, shader, transientsBuffer);
+      _bindTriplanarInfo(pass, shader, transientsBuffer, cameraPosition);
       return;
     }
     _bindParallaxInfo(pass, shader, transientsBuffer);

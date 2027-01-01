@@ -665,6 +665,70 @@ MeshGeometry _lightmapQuad() => MeshGeometry.fromArrays(
   );
 }
 
+/// A raised letter F on a pale ground, one to a texture, as a color map and a
+/// normal map of the same relief. The letter reads one way only, so a
+/// projection that flips or mirrors it shows, and so does a normal map lit
+/// from the wrong side.
+({Texture2D color, Texture2D normal}) _letterTextures() {
+  const size = 64, cell = 8;
+  const glyph = [
+    '........',
+    '.XXXXX..',
+    '.X......',
+    '.XXXX...',
+    '.X......',
+    '.X......',
+    '.X......',
+    '........',
+  ];
+  final raised = Float64List(size * size);
+  for (var y = 0; y < size; y++) {
+    for (var x = 0; x < size; x++) {
+      raised[y * size + x] = glyph[y ~/ cell][x ~/ cell] == 'X' ? 1.0 : 0.0;
+    }
+  }
+  // A bevel two texels wide, so the edges have a slope to light.
+  double h(int x, int y) {
+    var sum = 0.0;
+    for (var dy = -2; dy <= 2; dy++) {
+      for (var dx = -2; dx <= 2; dx++) {
+        sum += raised[((y + dy) & (size - 1)) * size + ((x + dx) & (size - 1))];
+      }
+    }
+    return sum / 25.0;
+  }
+
+  final color = Uint8List(size * size * 4);
+  final normal = Uint8List(size * size * 4);
+  for (var y = 0; y < size; y++) {
+    for (var x = 0; x < size; x++) {
+      final i = (y * size + x) * 4;
+      final t = raised[y * size + x];
+      color[i] = (215 + (150 - 215) * t).round();
+      color[i + 1] = (215 + (40 - 215) * t).round();
+      color[i + 2] = (205 + (40 - 205) * t).round();
+      color[i + 3] = 255;
+      // Tangent-space normal with +Y up the image (v grows down).
+      final gx = (h(x + 1, y) - h(x - 1, y)) * 4.0;
+      final gy = (h(x, y - 1) - h(x, y + 1)) * 4.0;
+      final n = vm.Vector3(-gx, -gy, 1.0)..normalize();
+      normal[i] = (n.x * 127.5 + 127.5).round();
+      normal[i + 1] = (n.y * 127.5 + 127.5).round();
+      normal[i + 2] = (n.z * 127.5 + 127.5).round();
+      normal[i + 3] = 255;
+    }
+  }
+  return (
+    color: Texture2D.fromPixels(color, size, size),
+    normal: Texture2D.fromPixels(
+      normal,
+      size,
+      size,
+      content: TextureContent.normal,
+    ),
+  );
+}
+
 /// An opaque blue and a clear cell in turn, four cells a side, for an alpha
 /// mask whose holes show where a slot was read.
 Texture2D _holeCheckerTexture() {
@@ -4401,7 +4465,9 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
   // stretched up the tall faces. Next, the same textures by triplanar
   // projection, square on every face. Then a sphere on the physical shader
   // (a clearcoat puts it there), and last a post cut by an alpha mask read
-  // the same way, whose holes show in its shadow too.
+  // the same way, whose holes show in its shadow too. In front, a cube with
+  // one raised letter to a face, which reads upright and unmirrored on each
+  // and is lit from the light's side.
   SmokeScene('triplanar', () {
     final scene = Scene();
     scene.add(
@@ -4475,6 +4541,25 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
         ..alphaMode = AlphaMode.mask
         ..doubleSided = true
         ..triplanarScale = 1.0,
+    );
+    // Half a unit wide at two repeats a unit, on the half-unit grid, so each
+    // face holds one letter.
+    final letter = _letterTextures();
+    scene.add(
+      Node(
+        mesh: Mesh(
+          CuboidGeometry(vm.Vector3(0.5, 0.5, 0.5)),
+          PhysicallyBasedMaterial(
+              definition: _triplanarDefinition,
+              baseColorTexture: letter.color,
+              normalTexture: letter.normal,
+            )
+            ..metallicFactor = 0.0
+            ..roughnessFactor = 0.6
+            ..vertexColorWeight = 0.0
+            ..triplanarScale = 2.0,
+        ),
+      )..localTransform = vm.Matrix4.translation(vm.Vector3(-0.75, 0.25, 0.75)),
     );
     return (scene: scene, camera: _shadowCamera());
   }, preload: () => Scene.preload(triplanar: true)),

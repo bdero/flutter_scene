@@ -450,8 +450,13 @@ final material = PhysicallyBasedMaterial(
   compiles none of it.
 - `triplanarSharpness` (default 4) narrows the blend between the three
   projections.
+- A texture reads upright and unmirrored from outside the surface, its top
+  toward +Y on walls and toward -Z on floors and ceilings.
 - The projection is fixed in the world, so the texture slides across a mesh
-  that moves. Slot UV transforms are not applied.
+  that moves. Slot UV transforms are not applied, and anisotropy is off,
+  since its direction comes from the mesh's tangents.
+- Each map costs three reads, so a material with five maps reads fifteen
+  times a fragment.
 - A material with a lightmap or transmission draws by its UVs, and one with
   `parallaxScale` draws without parallax.
 - `material_features: triplanar: false` under flutter_scene's hook

@@ -32,7 +32,9 @@
 // The triplanar mapping, bound by the engine for the triplanar entries only.
 uniform TriplanarInfo {
   // The rows of the matrix that takes a world position into the mapping's
-  // space, the drawn node's or the world's.
+  // space. World space mapping moves it to an origin near the camera, a whole
+  // number of repeats away, so the coordinates stay small far from the
+  // world's origin.
   highp vec4 position_row_0;
   highp vec4 position_row_1;
   highp vec4 position_row_2;
@@ -45,11 +47,15 @@ uniform TriplanarInfo {
 }
 triplanar_info;
 
-// Where a fragment sits in the mapping's space.
+// Where a fragment sits in the mapping's space, and how its three planes
+// blend.
 struct TriplanarMapping {
   // Scaled by the repeats per unit.
   highp vec3 position;
-  vec3 normal;
+  // The side of each axis the surface faces, 1 or -1.
+  vec3 side;
+  // Each plane's share, summing to 1. x is the plane across the x axis.
+  vec3 weights;
 };
 
 // A world normal in the mapping's space.
@@ -61,27 +67,65 @@ vec3 TriplanarNormalToMapping(vec3 normal) {
 
 TriplanarMapping BeginTriplanarMapping() {
   highp vec4 world = vec4(v_position, 1.0);
+  vec3 normal = TriplanarNormalToMapping(GetWorldNormal());
   TriplanarMapping mapping;
   mapping.position = vec3(dot(triplanar_info.position_row_0, world),
                           dot(triplanar_info.position_row_1, world),
                           dot(triplanar_info.position_row_2, world)) *
                      triplanar_info.params.x;
-  mapping.normal = TriplanarNormalToMapping(GetWorldNormal());
+  mapping.side = vec3(normal.x >= 0.0 ? 1.0 : -1.0,
+                      normal.y >= 0.0 ? 1.0 : -1.0,
+                      normal.z >= 0.0 ? 1.0 : -1.0);
+  mapping.weights = TriplanarWeights(normal, triplanar_info.params.y);
   return mapping;
 }
 
+// Each plane's texture coordinates. A texture reads upright and unmirrored
+// from outside the surface, its top toward +y on the four walls and toward
+// -z on a floor or ceiling. v grows down the image, so it runs against +y.
+// The directions here are the ones TriplanarSlotNormal lays slopes along.
+highp vec2 TriplanarPlaneX(TriplanarMapping mapping) {
+  return vec2(-mapping.side.x * mapping.position.z, -mapping.position.y);
+}
+
+highp vec2 TriplanarPlaneY(TriplanarMapping mapping) {
+  return vec2(mapping.side.y * mapping.position.x, mapping.position.z);
+}
+
+highp vec2 TriplanarPlaneZ(TriplanarMapping mapping) {
+  return vec2(mapping.side.z * mapping.position.x, -mapping.position.y);
+}
+
 vec4 TriplanarSlotTexture(sampler2D tex, TriplanarMapping mapping) {
-  return SampleTriplanar(tex, mapping.position, mapping.normal, 1.0,
-                         triplanar_info.params.y);
+  return texture(tex, TriplanarPlaneX(mapping)) * mapping.weights.x +
+         texture(tex, TriplanarPlaneY(mapping)) * mapping.weights.y +
+         texture(tex, TriplanarPlaneZ(mapping)) * mapping.weights.z;
+}
+
+// The slope a tangent-space normal texel stands for, along +u and +v. Its
+// green axis points up the image, against v.
+vec2 TriplanarSlope(sampler2D tex, highp vec2 uv) {
+  vec3 map = texture(tex, uv).xyz * 255. / 127. - 128. / 127.;
+  return vec2(-map.x, map.y) / max(map.z, 1e-4);
 }
 
 // `normal` (world space) bent by a normal map projected from the three
-// planes, in world space.
+// planes, in world space. The planes' slopes add up as one surface gradient
+// in the mapping's space, so no plane needs a tangent frame.
 vec3 TriplanarSlotNormal(sampler2D tex, TriplanarMapping mapping, vec3 normal,
                          float strength) {
-  vec3 mapped = SampleTriplanarNormal(
-      tex, mapping.position, TriplanarNormalToMapping(normal), 1.0,
-      triplanar_info.params.y, strength);
+  vec2 slope_x = TriplanarSlope(tex, TriplanarPlaneX(mapping));
+  vec2 slope_y = TriplanarSlope(tex, TriplanarPlaneY(mapping));
+  vec2 slope_z = TriplanarSlope(tex, TriplanarPlaneZ(mapping));
+  // Each plane's slope along its +u and +v, as directions in the mapping's
+  // space (see the planes above).
+  vec3 gradient =
+      vec3(0.0, -slope_x.y, -mapping.side.x * slope_x.x) * mapping.weights.x +
+      vec3(mapping.side.y * slope_y.x, 0.0, slope_y.y) * mapping.weights.y +
+      vec3(mapping.side.z * slope_z.x, -slope_z.y, 0.0) * mapping.weights.z;
+  vec3 mapped = TriplanarNormalToMapping(normal);
+  gradient -= mapped * dot(gradient, mapped);
+  mapped = ResolveSurfaceGradient(mapped, gradient, strength);
   // A normal leaves the mapping's space by the transpose of the matrix that
   // takes a position in.
   return normalize(triplanar_info.position_row_0.xyz * mapped.x +
