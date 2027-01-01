@@ -1596,9 +1596,16 @@ class World {
         ahead * depth;
 
     final tall = unit * _cosE;
+    // The stones stand high over the water, so their shadows land well to one
+    // side of them. A stone shoved in starts far enough out for its shadow to
+    // be out of view too, and so comes in behind it.
+    final light = _toLight;
+    final top = _menuRigs.fold(0.0, (top, rig) => max(top, rig.stone.middle.y));
+    final height = max(0.0, foot.y + (top + MenuStone.thick) * scale);
+    final cast = light.dot(right).abs() * height / max(0.05, light.y) / toWorld;
     _menu
       ..isCalm = reducedMotion
-      ..shoveReach = (w / 2 + (_isTall ? x.abs() : x)) / unit + 2.6
+      ..shoveReach = (w / 2 + (_isTall ? x.abs() : x) + cast) / unit + 3.6
       ..raiseReach = (h / 2 - bottom) / tall + 4
       ..update(dt);
 
