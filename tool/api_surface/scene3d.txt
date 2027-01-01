@@ -29,6 +29,7 @@ package:scene3d/audio.dart
   AudioPriority enum
   AudioRolloff enum
   AudioSource class
+  AudioVariation class
   AudioVoice class
   ClipAudioSource class
   CompressorEffect class
@@ -245,22 +246,38 @@ package:scene3d/gpu.dart
   wrapExternalColorTarget function
 package:scene3d/kit.dart
   AtmosphericLighting class
+  AudioTakes class
   BoundsFraming class
   CameraShake class
   CameraShakeOffset class
   DayNightCycleComponent class
   DebugDraw class
+  Ease class
+  EaseCurve type alias
   FloatingMotionComponent class
   GerstnerWave class
   NodePool class
   PoissonDiscSampler class
   SoundManager class
+  Spring class
+  Spring2 class
+  Spring3 class
   SpringArmComponent class
+  SpringRotation class
   Steering class
   SurfaceFootstepAudio class
   SurfaceMaterialType enum
   ThirdPersonControllerComponent class
+  Timeline class
+  TimelineComponent class
   WaterSurfaceComponent class
+  Wiggle class
+  damp function
+  dampAngle function
+  pingPong function
+  remap function
+  saturate function
+  smoothstep function
 package:scene3d/noise.dart
   CellularDistanceFunction enum
   CellularReturnType enum
@@ -385,6 +402,7 @@ package:scene3d/scene.dart
   ExrFormatException class
   ExternalRenderTarget class
   ExtrudeGeometry class
+  ExtrudedGlyph class
   EyeDomeLighting class
   FilmGrainSettings class
   FlipbookModule class
@@ -550,6 +568,8 @@ package:scene3d/scene.dart
   RenderInput enum
   RenderPassContext class
   RenderPassStats class
+  RenderQualityDecision class
+  RenderQualityDecisionReason enum
   RenderQualitySettings class
   RenderQualityTier enum
   RenderStage enum
@@ -572,6 +592,13 @@ package:scene3d/scene.dart
   Scene class
   SceneCapture class
   SceneDebugSettings class
+  SceneDevArgument class
+  SceneDevArgumentType enum
+  SceneDevCommand class
+  SceneDevCommandHandler type alias
+  SceneDevCommands class
+  SceneDevException class
+  SceneDevTools class
   SceneFeature extension type
   SceneFeatures class
   SceneGraph mixin
@@ -672,6 +699,8 @@ package:scene3d/scene.dart
   TerrainRect class
   TerrainRegion class
   TerrainRegionCoord class
+  TextBevel class
+  TextGeometry class
   Texture2D class
   Texture2DArray class
   Texture3D class
