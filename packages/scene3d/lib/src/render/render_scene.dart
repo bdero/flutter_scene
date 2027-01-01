@@ -111,6 +111,17 @@ class RenderItem {
   /// Set by the shadow encoder, which consumes it before the next map.
   int shadowMergeKey = 0;
 
+  /// The level of [lod] the shadow map being recorded draws, or null for
+  /// [geometry] and [material]. Set and consumed like [shadowMergeKey].
+  LodLevel? shadowLevel;
+
+  /// What the shadow map being recorded draws.
+  Geometry get shadowGeometry => shadowLevel?.geometry ?? geometry;
+  Material get shadowMaterial => shadowLevel?.material ?? material;
+  int get shadowGeometryIdentity => shadowLevel == null
+      ? geometryIdentity
+      : identityHashCode(shadowLevel!.geometry);
+
   /// Level-of-detail state, set by an [LodComponent] when the item is
   /// registered. When non-null the encoder picks one of its levels per view
   /// (or culls) from the item's projected screen size, instead of drawing

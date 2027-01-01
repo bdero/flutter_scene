@@ -4,6 +4,7 @@ import 'package:vector_math/vector_math.dart';
 
 import 'package:scene3d/src/geometry/geometry.dart';
 import 'package:scene3d/src/material/material.dart';
+import 'package:scene3d/src/render/projection_params.dart';
 
 // TODO(impostors): a far level that draws a baked octahedral atlas of the
 // mesh on a camera-facing quad. It wants a level chosen once for every pass
@@ -46,6 +47,25 @@ double lodScreenSizeOrthographic({
   required double radius,
   required double halfHeight,
 }) => radius / halfHeight;
+
+/// The projected size of [worldBounds] in a view from [cameraPosition] through
+/// [projection], by its circumscribed sphere (conservative, so detail is kept
+/// slightly longer than a tight sphere would).
+double lodScreenSizeInView(
+  Aabb3 worldBounds,
+  Vector3 cameraPosition,
+  ProjectionParams projection,
+) {
+  final radius = worldBounds.max.distanceTo(worldBounds.min) * 0.5;
+  return projection.orthographic
+      ? lodScreenSizeOrthographic(radius: radius, halfHeight: projection.scaleY)
+      : lodScreenSize(
+          center: worldBounds.center,
+          radius: radius,
+          cameraPosition: cameraPosition,
+          fovRadiansY: 2.0 * math.atan(projection.scaleY),
+        );
+}
 
 /// Selects the level-of-detail index for a projected [screenSize] against a
 /// list of [thresholds], or `-1` to cull (draw nothing).
@@ -180,6 +200,7 @@ class LodSelection {
     this.lodBias = 1.0,
     this.hysteresis = 0.1,
     this.blendRange = 0.0,
+    this.shadowFollowsLod = false,
   }) : assert(levels.isNotEmpty, 'LOD needs at least one level'),
        assert(
          _strictlyDescending(levels),
@@ -212,6 +233,10 @@ class LodSelection {
   /// [blendLodLevels].
   double blendRange;
 
+  /// Whether the shadow is drawn from the level the camera sees rather than
+  /// the highest detail.
+  bool shadowFollowsLod;
+
   final List<double> _thresholds;
   int _currentLevel = -1;
 
@@ -237,5 +262,30 @@ class LodSelection {
       currentLevel: _currentLevel,
     );
     return _currentLevel < 0 ? const [] : [(level: _currentLevel, fade: 1.0)];
+  }
+
+  /// The level whose shadow to draw for a projected [screenSize]: the one
+  /// [resolve] draws, the stronger of two that cross-fade, and the last one
+  /// below the cull floor, where the shadow stays.
+  ///
+  /// Shadows are drawn before the color pass, so this leaves the [hysteresis]
+  /// memory to [resolve].
+  int shadowLevel(double screenSize) {
+    final size = screenSize * lodBias;
+    final last = levels.length - 1;
+    if (blendRange > 0) {
+      final blended = blendLodLevels(size, _thresholds, blendRange: blendRange);
+      if (blended.isEmpty) return last;
+      return blended.first.fade >= 0.5
+          ? blended.first.level
+          : blended.last.level;
+    }
+    final level = selectLodLevel(
+      size,
+      _thresholds,
+      hysteresis: hysteresis,
+      currentLevel: _currentLevel,
+    );
+    return level < 0 ? last : level;
   }
 }

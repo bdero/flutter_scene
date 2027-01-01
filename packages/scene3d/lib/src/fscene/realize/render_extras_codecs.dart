@@ -220,6 +220,13 @@ class LodCodec extends DeclarativeComponentCodec<LodComponent> {
       get: (c) => c.blendRange,
       set: (c, v) => c.blendRange = v,
     ),
+    ComponentField.boolean(
+      'shadowFollowsLod',
+      defaultValue: false,
+      doc: 'Cast the shadow from the level the camera sees.',
+      get: (c) => c.shadowFollowsLod,
+      set: (c, v) => c.shadowFollowsLod = v,
+    ),
   ];
 
   @override
@@ -278,6 +285,7 @@ class LodCodec extends DeclarativeComponentCodec<LodComponent> {
       lodBias: props.number('lodBias'),
       hysteresis: props.number('hysteresis'),
       blendRange: props.number('blendRange'),
+      shadowFollowsLod: props.boolean('shadowFollowsLod'),
     );
   }
 

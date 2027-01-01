@@ -148,6 +148,7 @@ void main() {
       lodBias: 2,
       hysteresis: 0.3,
       blendRange: 0.05,
+      shadowFollowsLod: true,
     );
     final clone = (Node()..addComponent(lod)).clone();
 
@@ -156,6 +157,7 @@ void main() {
     expect(copy.lodBias, 2);
     expect(copy.hysteresis, 0.3);
     expect(copy.blendRange, 0.05);
+    expect(copy.shadowFollowsLod, isTrue);
 
     // Tuning or reskinning the clone leaves the original alone.
     copy.lodBias = 1;

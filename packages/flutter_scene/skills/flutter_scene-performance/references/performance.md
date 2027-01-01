@@ -75,8 +75,8 @@ node.addComponent(LodComponent([
 
 - `screenSize` is the projected bounding-sphere diameter as a fraction of viewport height. Levels are highest detail first, strictly descending. The engine draws the highest-detail level whose threshold the object still meets, and draws nothing below the last threshold (the cull floor).
 - Selection is screen-size based, so it is field-of-view aware and resolution independent, and it is per view (a split-screen frame can pick different levels per view).
-- `LodComponent(levels, {lodBias = 1.0, hysteresis = 0.1, blendRange = 0.0})`. `lodBias` above `1` keeps detail farther away; `hysteresis` is a dead-band so an object on a boundary does not flip-flop; `blendRange` above `0` dither-cross-fades adjacent levels to remove the pop (honored by the built-in lit and unlit materials).
-- **Limitation that matters for shadows.** The shadow and depth-prepass passes always draw the highest-detail level and ignore the LOD cull. So LOD lightens the color pass, not shadow or depth cost. A shadow-heavy scene needs step 6, not LOD.
+- `LodComponent(levels, {lodBias = 1.0, hysteresis = 0.1, blendRange = 0.0, shadowFollowsLod = false})`. `lodBias` above `1` keeps detail farther away; `hysteresis` is a dead-band so an object on a boundary does not flip-flop; `blendRange` above `0` dither-cross-fades adjacent levels to remove the pop (honored by the built-in lit and unlit materials).
+- **Shadows need opting in.** By default the shadow draws the highest-detail level, once for each cascade, spot, and point face it falls in. Set `shadowFollowsLod: true` to draw it from the level the camera sees (nodes with `shadowStatic` keep the highest detail). The depth prepass always draws the highest-detail level. Both ignore the LOD cull.
 - **Not for instanced draws.** A `LodComponent` draws a single mesh and picks one level for the whole node; it does not combine with hardware instancing.
 
 ## Step 3, culling

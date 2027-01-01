@@ -16,7 +16,9 @@ import 'package:scene3d/src/fmat/fmat_ast.dart' show DepthSurfaceKind;
 import 'package:scene3d/src/mesh_draw.dart';
 import 'package:scene3d/src/render/instance_packing.dart';
 import 'package:scene3d/src/render/mesh_draw_selection.dart';
+import 'package:scene3d/src/render/lod.dart';
 import 'package:scene3d/src/render/pass_camera.dart';
+import 'package:scene3d/src/render/projection_params.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene3d/src/render/render_scene.dart';
@@ -71,8 +73,8 @@ bool materialCastsDepthShadow(Material material) {
 /// for.
 bool castsFromBothFaces(RenderItem item) =>
     item.shadowDoubleSided ||
-    item.geometry.castsShadowFromBothFaces ||
-    item.material.renderCullMode == gpu.CullMode.none;
+    item.shadowGeometry.castsShadowFromBothFaces ||
+    item.shadowMaterial.renderCullMode == gpu.CullMode.none;
 
 /// The [RenderItem.shadowMergeKey] of [item] in an opaque shadow map.
 ///
@@ -81,8 +83,8 @@ bool castsFromBothFaces(RenderItem item) =>
 /// draw whatever their materials. [tinted] is a colored transmission map, which
 /// records the material's color.
 int shadowMergeKeyFor(RenderItem item, {bool tinted = false}) {
-  final material = item.material;
-  final geometry = item.geometry;
+  final material = item.shadowMaterial;
+  final geometry = item.shadowGeometry;
   final bothFaces = castsFromBothFaces(item);
   final needsMaterial =
       tinted ||
@@ -94,7 +96,36 @@ int shadowMergeKeyFor(RenderItem item, {bool tinted = false}) {
       material.vertexShaderForGeometry(geometry) != null ||
       material.vertexShaderForGeometry(geometry, depth: true) != null;
   if (!needsMaterial) return bothFaces ? -2 : -1;
-  return item.materialIdentity * 2 + (bothFaces ? 1 : 0);
+  final identity = item.shadowLevel == null
+      ? item.materialIdentity
+      : identityHashCode(material);
+  return identity * 2 + (bothFaces ? 1 : 0);
+}
+
+/// The level of detail [item]'s shadow is drawn from in a view from
+/// [cameraPosition] through [projection], or null for its highest detail.
+///
+/// A `shadowStatic` caster keeps the highest detail: its shadow is cached past
+/// the view that would pick the level. So does a level whose material casts no
+/// shadow, or the shadow would come and go with the distance.
+LodLevel? shadowLevelFor(
+  RenderItem item,
+  Vector3 cameraPosition,
+  ProjectionParams? projection,
+) {
+  final lod = item.lod;
+  final bounds = item.worldBounds;
+  if (lod == null ||
+      !lod.shadowFollowsLod ||
+      item.shadowStatic ||
+      bounds == null ||
+      projection == null ||
+      projection.scaleY <= 0.0) {
+    return null;
+  }
+  final size = lodScreenSizeInView(bounds, cameraPosition, projection);
+  final level = lod.levels[lod.shadowLevel(size)];
+  return materialCastsDepthShadow(level.material) ? level : null;
 }
 
 /// Records each opaque shadow caster's depth into a shadow-map render
@@ -117,7 +148,9 @@ class ShadowEncoder {
     int casterChannelMask = 0xFF,
     this.receiverPlanes = const [],
     bool coloredTransmissionOnly = false,
+    ProjectionParams? lodProjection,
   }) : _filter = filter,
+       _lodProjection = lodProjection,
        _casterChannelMask = casterChannelMask,
        _coloredTransmissionOnly = coloredTransmissionOnly {
     frustum = Frustum.matrix(_lightSpaceMatrix);
@@ -158,6 +191,11 @@ class ShadowEncoder {
   // bends shadow casters the same way as the color pass. The depth fragment
   // shader ignores it, so it is harmless for materials without a vertex stage.
   final Vector3 _cameraPosition;
+
+  // The scene camera's projection, which picks each caster's level of detail
+  // (see [shadowLevelFor]). Null draws the highest detail, for tiles that
+  // outlive the view.
+  final ProjectionParams? _lodProjection;
 
   // The light's view, handed to a surface depth fragment so a cut that
   // depends on the view (a parallax silhouette) cuts as the light sees it.
@@ -240,6 +278,7 @@ class ShadowEncoder {
     // Select instances for this light's volume, not the camera's. The
     // selection lives on the item, so this encoder's flush must consume it.
     if (!item.cullVisibleInstances(frustum, receiverPlanes)) return;
+    item.shadowLevel = shadowLevelFor(item, _cameraPosition, _lodProjection);
     item.shadowMergeKey = shadowMergeKeyFor(
       item,
       tinted: _coloredTransmissionOnly,
@@ -264,7 +303,7 @@ class ShadowEncoder {
       if (a.shadowMergeKey != b.shadowMergeKey) {
         return a.shadowMergeKey - b.shadowMergeKey;
       }
-      return a.geometryIdentity - b.geometryIdentity;
+      return a.shadowGeometryIdentity - b.shadowGeometryIdentity;
     });
     var index = 0;
     while (index < _records.length) {
@@ -292,7 +331,7 @@ class ShadowEncoder {
       _encodeBody(item, batches: batches);
       return;
     }
-    final geometry = item.geometry;
+    final geometry = item.shadowGeometry;
     final selection = beginMeshDraw(
       item,
       geometry,
@@ -316,7 +355,7 @@ class ShadowEncoder {
     List<InstanceDataBatch>? batches,
     int? instanceLimit,
   }) {
-    final geometry = item.geometry;
+    final geometry = item.shadowGeometry;
     // Skinned casters bind their joints texture through the full-vertex
     // path below; apply this item's skeleton to the (possibly shared)
     // geometry first.
@@ -331,15 +370,15 @@ class ShadowEncoder {
     // surface alpha; it culls like a masked caster.
     // An explicitly configured mask wins over the automatic surface variant.
     final surfaceShader =
-        _coloredTransmissionOnly || item.material.depthAlphaMasked
+        _coloredTransmissionOnly || item.shadowMaterial.depthAlphaMasked
         ? null
-        : item.material.depthSurfaceShader(DepthSurfaceKind.shadow);
+        : item.shadowMaterial.depthSurfaceShader(DepthSurfaceKind.shadow);
     // The user clip planes cut a caster in the masked fragment too.
     final clipped =
         clipInUse &&
         !_coloredTransmissionOnly &&
-        clipCutsDraw(geometry, item.material);
-    final cutout = surfaceShader != null || item.material.depthAlphaMasked;
+        clipCutsDraw(geometry, item.shadowMaterial);
+    final cutout = surfaceShader != null || item.shadowMaterial.depthAlphaMasked;
     final masked = !_coloredTransmissionOnly && (cutout || clipped);
     // A clipped caster takes the masked shader's twin that tests the planes,
     // which a page may still be fetching.
@@ -357,7 +396,7 @@ class ShadowEncoder {
     // light leak through single-sided geometry. A double-sided material casts
     // from both faces too: it has no inside for the caster-face mode to pick
     // against, and culling one side of a card drops half of it from the map.
-    final materialCull = item.material.renderCullMode;
+    final materialCull = item.shadowMaterial.renderCullMode;
     final cullMode = castsFromBothFaces(item)
         ? gpu.CullMode.none
         : (cutout && masked ? materialCull : _casterCullMode);
@@ -370,10 +409,10 @@ class ShadowEncoder {
     // A `vertex { }` material displaces geometry in the color pass, so run its
     // vertex variant here too or the shadow detaches from the visible surface.
     final depthVertex =
-        masked || item.material.needsFullVertexForDepth(geometry)
+        masked || item.shadowMaterial.needsFullVertexForDepth(geometry)
         ? null
         : geometry.depthOnlyVertex;
-    final materialVertex = item.material.vertexShaderForGeometry(
+    final materialVertex = item.shadowMaterial.vertexShaderForGeometry(
       geometry,
       depth: depthVertex != null,
     );
@@ -388,7 +427,7 @@ class ShadowEncoder {
     // its per-instance attribute inputs, so the instance record has to be as
     // wide here as in the color pass.
     final instanceSchema = depthVertex == null
-        ? item.material.instanceAttributes
+        ? item.shadowMaterial.instanceAttributes
         : null;
     assert(
       item.shadowMergeKey >= 0 ||
@@ -399,7 +438,7 @@ class ShadowEncoder {
     // The full-vertex path supplies the custom attributes its vertex shader
     // reads; the position-only path fetches none.
     final attributes = depthVertex == null
-        ? item.material.vertexAttributesFor(materialVertex)
+        ? item.shadowMaterial.vertexAttributesFor(materialVertex)
         : VertexAttributeSchema.none;
     geometry.useVertexAttributes(attributes);
     // A caster whose pipeline cannot build skips its own draw rather than
@@ -424,7 +463,7 @@ class ShadowEncoder {
         phase: DrawPhase.shadow,
         item: item,
         geometry: geometry,
-        material: item.material,
+        material: item.shadowMaterial,
         vertexShader: activeVertex,
         fragmentShader: fragmentShader,
         pipeline: pipeline,
@@ -656,14 +695,14 @@ class ShadowEncoder {
       _boundFrameInfoShader = null;
     }
     if (materialVertex != null) {
-      item.material.bindVertexStage(
+      item.shadowMaterial.bindVertexStage(
         _renderPass,
         materialVertex,
         _transientsBuffer,
       );
     }
     if (_coloredTransmissionOnly) {
-      final tint = item.material.shadowTransmissionColor!;
+      final tint = item.shadowMaterial.shadowTransmissionColor!;
       _transmissionScratch[0] = tint.x;
       _transmissionScratch[1] = tint.y;
       _transmissionScratch[2] = tint.z;
@@ -673,7 +712,7 @@ class ShadowEncoder {
         _transientsBuffer.emplace(ByteData.sublistView(_transmissionScratch)),
       );
     } else if (surfaceShader != null) {
-      item.material.bindDepthSurface(
+      item.shadowMaterial.bindDepthSurface(
         _renderPass,
         fragmentShader,
         _transientsBuffer,
@@ -684,8 +723,8 @@ class ShadowEncoder {
         orthographic: _lightView.orthographic,
         viewProjection: _lightSpaceMatrix,
       );
-    } else if (item.material.depthAlphaMasked) {
-      item.material.bindDepthAlphaMask(
+    } else if (item.shadowMaterial.depthAlphaMasked) {
+      item.shadowMaterial.bindDepthAlphaMask(
         _renderPass,
         fragmentShader,
         _transientsBuffer,
@@ -699,7 +738,7 @@ class ShadowEncoder {
       _clipBinding.bind(
         _renderPass,
         fragmentShader,
-        item.material,
+        item.shadowMaterial,
         _transientsBuffer,
         cut: clipInUse && _drawClipped,
       );

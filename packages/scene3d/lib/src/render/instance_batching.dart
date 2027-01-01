@@ -125,8 +125,10 @@ BatchBreakReason opaqueBatchBreakReason(
 /// does not depend on the material merge across materials.
 int depthBatchEnd(List<RenderItem> records, int start, {bool shadow = false}) {
   final first = records[start];
-  if (first.geometry.instancedVertexLayout == null ||
-      !first.geometry.bindsModelTransformInstance ||
+  final geometry = shadow ? first.shadowGeometry : first.geometry;
+  final material = shadow ? first.shadowMaterial : first.material;
+  if (geometry.instancedVertexLayout == null ||
+      !geometry.bindsModelTransformInstance ||
       first.jointsTexture != null ||
       first.morphWeights != null ||
       hasMeshDrawSelector(first)) {
@@ -136,9 +138,13 @@ int depthBatchEnd(List<RenderItem> records, int start, {bool shadow = false}) {
   var end = start + 1;
   while (end < records.length) {
     final next = records[end];
-    if (!identical(first.geometry, next.geometry) ||
+    if (!identical(geometry, shadow ? next.shadowGeometry : next.geometry) ||
         (shadow && first.shadowMergeKey != next.shadowMergeKey) ||
-        (!anyMaterial && !identical(first.material, next.material)) ||
+        (!anyMaterial &&
+            !identical(
+              material,
+              shadow ? next.shadowMaterial : next.material,
+            )) ||
         next.jointsTexture != null ||
         next.morphWeights != null ||
         hasMeshDrawSelector(next)) {

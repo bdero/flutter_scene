@@ -1490,21 +1490,9 @@ base class SceneEncoder {
     if (worldBounds == null || projection == null) {
       return const [(level: 0, fade: 1.0)];
     }
-    // The circumscribed sphere of the world AABB (conservative, so detail is
-    // kept slightly longer than a tight sphere would).
-    final radius = worldBounds.max.distanceTo(worldBounds.min) * 0.5;
-    final size = projection.orthographic
-        ? lodScreenSizeOrthographic(
-            radius: radius,
-            halfHeight: projection.scaleY,
-          )
-        : lodScreenSize(
-            center: worldBounds.center,
-            radius: radius,
-            cameraPosition: _cameraPosition,
-            fovRadiansY: 2.0 * math.atan(projection.scaleY),
-          );
-    return lod.resolve(size);
+    return lod.resolve(
+      lodScreenSizeInView(worldBounds, _cameraPosition, projection),
+    );
   }
 
   double _depthOf(Matrix4 worldTransform, [Geometry? geometry]) {

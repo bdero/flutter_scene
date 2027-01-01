@@ -24,10 +24,10 @@ import 'package:scene3d/src/render/lod.dart';
 /// frustum culling, so culling stays conservative.
 ///
 /// Current limitations:
-/// - The shadow and depth-prepass passes always draw the highest-detail
-///   level and ignore the LOD cull, so a tiny object culled in the color
-///   pass can still cast a shadow or write depth (a per-pass LOD bias is
-///   future work).
+/// - The depth prepass always draws the highest-detail level, and so does the
+///   shadow unless [shadowFollowsLod] is set. Both ignore the LOD cull, so a
+///   tiny object culled in the color pass can still cast a shadow or write
+///   depth.
 /// - Selection memory (for the [hysteresis] dead-band) is shared across
 ///   views, so a multi-view frame can see one view's last choice bias
 ///   another's.
@@ -52,16 +52,20 @@ class LodComponent extends MeshComponent {
   /// of hard-switching, removing the pop. Cross-fade is honored by the
   /// built-in lit and unlit materials; a translucent level fades its opacity
   /// instead of dithering.
+  ///
+  /// [shadowFollowsLod] draws the shadow from the level the camera sees.
   LodComponent(
     List<LodLevel> levels, {
     double lodBias = 1.0,
     double hysteresis = 0.1,
     double blendRange = 0.0,
+    bool shadowFollowsLod = false,
   }) : _selection = LodSelection(
          levels,
          lodBias: lodBias,
          hysteresis: hysteresis,
          blendRange: blendRange,
+         shadowFollowsLod: shadowFollowsLod,
        ),
        super(Mesh(levels.first.geometry, levels.first.material));
 
@@ -84,6 +88,17 @@ class LodComponent extends MeshComponent {
   double get lodBias => _selection.lodBias;
   set lodBias(double value) => _selection.lodBias = value;
 
+  /// Whether the shadow is drawn from the level the camera sees rather than
+  /// always from the highest detail, which costs less in every shadow map and
+  /// keeps a simplified level from being shaded by its detailed self.
+  ///
+  /// The last level should have a shape worth casting (not a camera-facing
+  /// card), since an object below the cull floor casts from it. A node with
+  /// `shadowStatic` set keeps casting from the highest detail, as its shadow
+  /// is cached past the view that would pick the level. Settable at runtime.
+  bool get shadowFollowsLod => _selection.shadowFollowsLod;
+  set shadowFollowsLod(bool value) => _selection.shadowFollowsLod = value;
+
   /// Clones share the levels, and each selects its own.
   @override
   Component? cloneFor(Node cloneOwner) => LodComponent(
@@ -91,6 +106,7 @@ class LodComponent extends MeshComponent {
     lodBias: lodBias,
     hysteresis: hysteresis,
     blendRange: blendRange,
+    shadowFollowsLod: shadowFollowsLod,
   )..mesh = mesh.clone();
 
   @override
