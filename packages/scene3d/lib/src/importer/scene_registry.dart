@@ -3,6 +3,7 @@ import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/base/assets.dart';
 
 import 'package:scene/scene.dart';
+import 'package:scene/scene.dart' deferred as prefabs show composeSceneAsync;
 
 import '../fscene/fsceneb_async.dart';
 import '../fscene/realize/component_codec.dart';
@@ -46,6 +47,15 @@ final Map<String, int> _sceneTemplateHolders = {};
 /// The token belongs to the template and not to a caller, since callers
 /// share it, and is cancelled when the last caller waiting gives up.
 final Map<String, _TemplateLoad> _sceneTemplateLoads = {};
+
+// A web page fetches the composer with the first scene that has a prefab.
+Future<SceneDocument> _composeSceneAsync(
+  SceneDocument document, {
+  required AsyncPrefabLoader load,
+}) async {
+  await prefabs.loadLibrary();
+  return prefabs.composeSceneAsync(document, load: load);
+}
 
 class _TemplateLoad {
   final LoadCancelToken token = LoadCancelToken();
@@ -303,7 +313,7 @@ final class SceneRegistry {
     Future<SceneDocument> readComposed(Set<String> seen) async {
       final document = _resolveRefs(await _readDocument(key, assetBundle), key);
       return document.nodes.values.any((n) => n.instance != null)
-          ? await composeSceneAsync(
+          ? await _composeSceneAsync(
               document,
               load: (ref) {
                 final refKey = ref.key;
@@ -340,7 +350,7 @@ final class SceneRegistry {
     if (!document.nodes.values.any((n) => n.instance != null)) {
       return document;
     }
-    return composeSceneAsync(
+    return _composeSceneAsync(
       document,
       load: (ref) {
         final refKey = ref.key;

@@ -8,6 +8,7 @@
 - `AnimationStateMachineResource` and `BoneMapResource` hold animation state machines and rig name maps as data.
 - `SequenceResource` is a timeline of roles, curve tracks, blocks that place clips and other sequences with their own local time, markers, a transcript and named outputs.
 - A `SequenceTime` can follow a marker, a block edge, a cue or a word, and `resolveSequenceTimes` recomputes its frame when what it follows moves.
+- `readFscenebDeferred` reads a container as `readFsceneb` does, with the version migrations as a deferred library that a web page fetches only for an older file.
 
 ## 0.5.1
 

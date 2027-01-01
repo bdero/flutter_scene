@@ -60,6 +60,7 @@
 * `RenderQualitySettings.upscaling = UpscaleFilter.spatial` brings a view at a low `renderScale` up to the display's resolution with an edge-preserving filter and sharpening, in place of a linear stretch.
 * `MaterialBlending.orderIndependent` blends translucent surfaces that cross each other the same in any draw order, and `MaterialBlending.depthPrepass` blends only a mesh's nearest layer.
 * `Scene.hdrOutput` draws in extended range on the WebGPU backend where the frame goes to a page canvas (`BrowserSceneView`, or `SceneView` with `ScenePresentation.domCanvas`), so highlights come out brighter than display white.
+* A web page fetches the code that expands prefabs and upgrades older `.fsceneb` files with the first scene that needs it, about 9 KB of gzip less in the first download.
 
 ## 0.25.3
 
