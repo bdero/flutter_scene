@@ -147,7 +147,7 @@ void main() async {
         if ((value as Map)['type'] == 'fragment') key: value,
   };
   test('the build writes entries from the registry to check', () {
-    expect(standard, hasLength(44));
+    expect(standard, hasLength(52));
   });
   for (final debugViews in [false, true]) {
     final suffix = debugViews ? ' with debug views' : '';

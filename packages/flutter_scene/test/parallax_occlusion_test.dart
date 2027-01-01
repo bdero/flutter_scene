@@ -165,10 +165,10 @@ void main() {
     final silhouette = manifest.keys.where(isParallaxSilhouetteEntry);
     expect(lit, hasLength(8));
     expect(silhouette, {
-      'ParallaxCoverageFragment',
-      'ParallaxDepthOnlyFragment',
-      'ParallaxLinearDepthFragment',
-      'ParallaxLinearDepthNormalFragment',
+      for (final pass in SurfacePass.values) ...[
+        pass.entryName('Parallax'),
+        pass.entryName('Parallax', clip: true),
+      ],
     });
     // Each lit entry is one define over a base entry of the same tier, so
     // the two keep the same binding interface apart from ParallaxInfo.
@@ -189,6 +189,13 @@ void main() {
       expect(entry['file'], pass.sourceFile, reason: pass.name);
       expect(entry['defines'], ['FLUTTER_SCENE_PARALLAX_SILHOUETTE']);
       expect(File(entry['file'] as String).existsSync(), isTrue);
+      // Its twin also cuts at the clip planes.
+      final clip = manifest[pass.entryName('Parallax', clip: true)]! as Map;
+      expect(clip['file'], pass.sourceFile, reason: pass.name);
+      expect(clip['defines'], [
+        'FLUTTER_SCENE_PARALLAX_SILHOUETTE',
+        'FLUTTER_SCENE_CLIP_PLANES',
+      ]);
     }
   });
 
