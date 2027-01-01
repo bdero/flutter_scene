@@ -10,6 +10,7 @@ import 'package:scene3d/src/render/bloom_pass.dart';
 import 'package:scene3d/src/render/render_graph.dart';
 import 'package:scene3d/src/render/resolve_info.dart';
 import 'package:scene3d/src/render/scene_pass.dart';
+import 'package:scene3d/src/shader_chunks.dart' show ShaderChunk;
 import 'package:scene3d/src/shaders.dart';
 import 'package:scene3d/src/tone_mapping.dart';
 import 'package:scene3d/src/scene_encoder.dart'
@@ -70,10 +71,10 @@ class ResolvePass extends RenderGraphPass {
       baseShaderLibrary['FullscreenVertex']!;
   // Two builds of one shader. The plain one leaves out the effects, whose code
   // slows every pixel on some GPUs even while they are off.
-  static final gpu.Shader _effectsShader =
-      baseShaderLibrary['ResolveFragment']!;
   static final gpu.Shader _plainShader =
       baseShaderLibrary['ResolvePlainFragment']!;
+  // Null until its chunk arrives, where the engine's shaders are fetched.
+  static gpu.Shader? get _effectsShader => baseShaderLibrary['ResolveFragment'];
 
   // Pipelines that have drawn, which is when some drivers compile them.
   static final Expando<bool> _drawn = Expando();
@@ -111,6 +112,31 @@ class ResolvePass extends RenderGraphPass {
   @override
   String get name => 'ResolvePass';
 
+  // Counts bloom as on before its pass has run, so the shader is there for a
+  // frame that gets a bloom texture.
+  @override
+  List<String> get shaderChunks =>
+      resolveInfoHasEffects(_packInfo(bloom: _wantsBloom))
+      ? const [ShaderChunk.resolveEffects]
+      : const [];
+
+  bool get _wantsBloom => _postProcess.bloom.enabled && !_debugSkipsPost;
+
+  // Render-to-texture content is stored top-down on every backend, so the
+  // resolve samples without a fragment-stage V-flip (flipY is always false).
+  Float32List _packInfo({required bool bloom}) => packResolveInfo(
+    exposure: _exposure,
+    toneMappingMode: _toneMappingMode,
+    agxWhite: _agxWhite,
+    agxContrast: _agxContrast,
+    flipY: false,
+    time: _time,
+    settings: _postProcess,
+    debugViewActive: _debugViewActive,
+    debugViewSplit: _debugViewSplit,
+    bloomEnabled: bloom,
+  );
+
   @override
   void execute(RenderGraphContext context) {
     final hdrColor = context.blackboard.require<gpu.Texture>(
@@ -128,24 +154,7 @@ class ResolvePass extends RenderGraphPass {
       kBloomTextureBlackboardKey,
     );
 
-    final timeSeconds = _time;
-    // Render-to-texture content is stored top-down on every backend, so the
-    // resolve samples without a fragment-stage V-flip (flipY is always false).
-    final info = packResolveInfo(
-      exposure: _exposure,
-      toneMappingMode: _toneMappingMode,
-      agxWhite: _agxWhite,
-      agxContrast: _agxContrast,
-      flipY: false,
-      time: timeSeconds,
-      settings: _postProcess,
-      debugViewActive: _debugViewActive,
-      debugViewSplit: _debugViewSplit,
-      bloomEnabled:
-          bloomTexture != null &&
-          _postProcess.bloom.enabled &&
-          !_debugSkipsPost,
-    );
+    final info = _packInfo(bloom: bloomTexture != null && _wantsBloom);
     final infoView = context.transientsBuffer.emplace(
       ByteData.sublistView(info),
     );
@@ -155,6 +164,7 @@ class ResolvePass extends RenderGraphPass {
     final exposureFactor =
         context.blackboard.get<gpu.Texture>(kAutoExposureFactorBlackboardKey) ??
         Material.getWhitePlaceholderTexture();
+    final effectsShader = _effectsShader;
     void draw(gpu.Shader shader, gpu.RenderPipeline pipeline) {
       renderPass.clearBindings();
       renderPass.bindPipeline(pipeline);
@@ -170,7 +180,7 @@ class ResolvePass extends RenderGraphPass {
         exposureFactor,
         sampler: _nearestClamp,
       );
-      if (identical(shader, _effectsShader)) {
+      if (identical(shader, effectsShader)) {
         renderPass.bindTexture(
           shader.cachedUniformSlot('bloom_color'),
           Material.whitePlaceholder(bloomTexture),
@@ -192,13 +202,17 @@ class ResolvePass extends RenderGraphPass {
     final hasEffects = resolveInfoHasEffects(info);
     // The entry this frame does not need draws once, under the one it does, so
     // switching an effect on or off later compiles nothing. One still building
-    // draws in a later frame.
-    final spareShader = hasEffects ? _plainShader : _effectsShader;
-    final spare = resolvePipelineOrDefer(_vertexShader, spareShader);
-    if (spare != null && _drawn[spare] == null && gpu.isPipelineReady(spare)) {
-      draw(spareShader, spare);
+    // draws in a later frame, and one not fetched yet is not fetched for this.
+    final spareShader = hasEffects ? _plainShader : effectsShader;
+    if (spareShader != null) {
+      final spare = resolvePipelineOrDefer(_vertexShader, spareShader);
+      if (spare != null &&
+          _drawn[spare] == null &&
+          gpu.isPipelineReady(spare)) {
+        draw(spareShader, spare);
+      }
     }
-    final shader = hasEffects ? _effectsShader : _plainShader;
+    final shader = hasEffects ? effectsShader! : _plainShader;
     draw(shader, resolvePipeline(_vertexShader, shader));
     context.finishCommandBuffer(commandBuffer);
 

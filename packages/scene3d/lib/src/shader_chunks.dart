@@ -33,6 +33,11 @@ abstract final class ShaderChunk {
   /// share.
   static const denoise = 'denoise';
 
+  /// The final resolve with its effects (grading, LUT, vignette, grain,
+  /// chromatic aberration, dither, bloom). A frame with none on resolves with
+  /// the plain shader every app loads.
+  static const resolveEffects = 'resolve';
+
   /// The surface debug views and the depth conflict overlay.
   static const debug = 'debug';
 
@@ -48,6 +53,7 @@ abstract final class ShaderChunk {
     taa,
     bloom,
     denoise,
+    resolveEffects,
     debug,
   ];
 }
@@ -81,6 +87,7 @@ const Map<String, String> _baseEffectEntries = {
   'LensFlareFragment': ShaderChunk.bloom,
   'SvgfTemporalFragment': ShaderChunk.denoise,
   'SvgfAtrousFragment': ShaderChunk.denoise,
+  'ResolveFragment': ShaderChunk.resolveEffects,
   'DebugSurfaceFragment': ShaderChunk.debug,
   'DepthConflictOverlayFragment': ShaderChunk.debug,
 };

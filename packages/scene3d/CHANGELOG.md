@@ -32,7 +32,7 @@
 * Fix adaptive quality reading a `SceneView.maxFrameRate` cap as a permanent overrun, and measuring during warm-up, loading, the first window after a resume and on-demand idle gaps.
 * Adaptive quality decides about once a second on a slow device instead of every 30 frames, treats a run of very slow frames as slow instead of paused, and cannot lower quality during the first two seconds of running or in a window that built a pipeline.
 * Fix translucent strokes drawn one after another in a world `CanvasLayer` not blending where they cross.
-* The final resolve pass uses a plain shader when no grading, LUT, vignette, grain, chromatic aberration or bloom is on, about a third of the cost on a weak GPU with the same output.
+* The final resolve pass uses a plain shader when no grading, LUT, vignette, grain, chromatic aberration or bloom is on, about a third of the cost on a weak GPU with the same output. On the web the full one is fetched when a scene first turns one of them on, 9 KB gzip off a page without.
 * Fix a `CanvasGradient` stop brighter than 1 wrapping to another hue. It now bakes as full brightness.
 * Fix a `CanvasLayer` under a hidden node still drawing.
 * `Scene.timeScale` slows or stops the scene's own tick, for slow motion and hit stop, and `Scene.maxTickDelta` (0.25 s) bounds one step after a hitch.
