@@ -1,0 +1,13 @@
+Recordings cut and leveled for this game. All of them are in the public
+domain or under CC0, free to reuse with no credit.
+
+dusk_insects    Night crickets, Jillis Molenaar, radio aporee on the Internet
+                Archive, Public Domain Mark
+coyote_*        Coyotes howling, Yellowstone, US National Park Service, public
+                domain
+shard_note_*    Glockenspiel, VSCO 2 Community Edition, CC0
+shard_bell_*    Nepalese bells, VSCO 2 Community Edition, CC0
+step_[0-9]*     Running on soil in light shoes, sturmankin on Freesound, CC0
+step_grit_*     Boots on gritty ground, Nox_Sound on Freesound, CC0
+scuff_*         Foot drag on dirt, worthahep88 on Freesound, CC0
+brush_*         Dry leaf rustles, qubodup on OpenGameArt, CC0

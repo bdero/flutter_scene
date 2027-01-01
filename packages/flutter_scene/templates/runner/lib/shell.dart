@@ -50,10 +50,14 @@ class Settings extends ChangeNotifier {
 
   /// Frames per second to hold to, or null for every refresh.
   int? frameRate;
+  bool sound = true;
   bool haptics = true;
   bool knowsSides = false, knowsJump = false;
   int bestScore = 0;
   double bestDistance = 0;
+
+  /// Whether what was saved has been read, or could not be.
+  bool loaded = false;
 
   Future<void> load() async {
     try {
@@ -63,6 +67,7 @@ class Settings extends ChangeNotifier {
         final int rate when rate > 0 => rate,
         _ => null,
       };
+      sound = saved['sound'] as bool? ?? sound;
       haptics = saved['haptics'] as bool? ?? haptics;
       knowsSides = saved['knowsSides'] as bool? ?? knowsSides;
       knowsJump = saved['knowsJump'] as bool? ?? knowsJump;
@@ -75,6 +80,7 @@ class Settings extends ChangeNotifier {
     } catch (error) {
       debugPrint('Settings could not be read. $error');
     }
+    loaded = true;
     notifyListeners();
   }
 
@@ -91,6 +97,7 @@ class Settings extends ChangeNotifier {
   Map<String, Object> get _values => {
     'quality': quality?.name ?? 'auto',
     'frameRate': frameRate ?? 0,
+    'sound': sound,
     'haptics': haptics,
     'knowsSides': knowsSides,
     'knowsJump': knowsJump,
@@ -149,12 +156,22 @@ class Shell {
       (rate) => settings.frameRate = rate,
       (rate) => '${rate ?? 'auto'}',
     );
-    _rocker = _choice(
-      'Vibration',
+    Control rocker(
+      String name,
+      bool Function() read,
+      void Function(bool on) write,
+    ) => _choice(
+      name,
       const [false, true],
+      read,
+      write,
+      (on) => on ? 'on' : 'off',
+    );
+    _sound = rocker('Sound', () => settings.sound, (on) => settings.sound = on);
+    _buzz = rocker(
+      'Vibration',
       () => settings.haptics,
       (on) => settings.haptics = on,
-      (on) => on ? 'on' : 'off',
     );
   }
 
@@ -184,9 +201,10 @@ class Shell {
   bool _focusShown = false;
   Control? _held;
 
-  late final Control _medal, _go, _tune, _home, _done, _tuner, _knob, _rocker;
+  late final Control _medal, _go, _tune, _home, _done;
+  late final Control _tuner, _knob, _sound, _buzz;
   late final Set<Control> _all = {
-    ...[_medal, _go, _tune, _home, _done, _tuner, _knob, _rocker],
+    ...[_medal, _go, _tune, _home, _done, _tuner, _knob, _sound, _buzz],
   };
   final SignPainter _p = SignPainter();
 
@@ -205,7 +223,7 @@ class Shell {
   final Spring _jewel = _spring(0.34, 0.3), _flagSwing = _spring(0.9, 0.16);
   final Spring _jolt = _spring(0.22, 0.25), _float = _spring(0.95, 0.2);
   final Spring _tunerAt = _spring(0.42, 0.5), _knobAt = _spring(0.34, 0.45);
-  final Spring _rockerAt = _spring(0.2, 0.55);
+  final Spring _soundAt = _spring(0.2, 0.55), _buzzAt = _spring(0.2, 0.55);
   final List<Spring> _lamps = [for (var i = 0; i < 3; i++) _spring(0.3, 1)];
   final List<Spring> _sway = [
     for (var i = 0; i < 4; i++) _spring(0.8 + 0.1 * i, 0.16 + 0.08 * i),
@@ -217,10 +235,16 @@ class Shell {
   double get _h => world.viewSize.height;
   bool get _narrow => _w < 600;
 
+  /// Whether the dashboard has room for its controls in one row.
+  bool get _wide => _w >= 680;
+
   /// What can be pressed now, in the order the keyboard walks it.
   List<Control> get controls => switch (menu) {
     Menu.pause => [_go, _tune, _home],
-    Menu.settings => [_tuner, _knob, _rocker, _done],
+    Menu.settings =>
+      _wide
+          ? [_tuner, _knob, _sound, _buzz, _done]
+          : [_tuner, _sound, _buzz, _knob, _done],
     Menu.none => [_medal],
   };
 
@@ -496,7 +520,8 @@ class Shell {
     final quality = settings.quality;
     _tunerAt.target = quality == null ? 0 : quality.index + 1;
     _knobAt.target = _rates.indexOf(settings.frameRate) - 1;
-    _rockerAt.target = when(settings.haptics);
+    _soundAt.target = when(settings.sound);
+    _buzzAt.target = when(settings.haptics);
     // The compass leans with the dashboard's own motion.
     _float.target = world.calm ? 0 : _board.velocity * -0.04;
     for (final (i, lamp) in _lamps.indexed) {
@@ -509,7 +534,7 @@ class Shell {
     for (final spring in [
       ...[_pod, _medalIn, _signs, _board, _flag, _again, _dim, _tear],
       ...[_podX, _face, _needle, _count, _jewel, _flagSwing, _jolt, _float],
-      ...[_tunerAt, _knobAt, _rockerAt, ..._lamps, ..._sway],
+      ...[_tunerAt, _knobAt, _soundAt, _buzzAt, ..._lamps, ..._sway],
     ]) {
       spring.update(dt);
       // The last of the way is too short to see, and moving would keep
@@ -882,12 +907,12 @@ class Shell {
   // --- The dashboard ---
 
   static final Outline _wideBoard = Outline(const [
-    (-398, 66, 80),
-    (-250, 0, 120),
-    (250, 0, 120),
-    (398, 66, 80),
-    (414, 460, 1),
-    (-414, 460, 1),
+    (-446, 66, 80),
+    (-298, 0, 120),
+    (298, 0, 120),
+    (446, 66, 80),
+    (462, 460, 1),
+    (-462, 460, 1),
   ]);
   static final Outline _tallBoard = Outline(const [
     (-192, 46, 60),
@@ -905,11 +930,11 @@ class Shell {
         ..addDashed(shape.inset(8).path, const [8, 5]);
 
   void _drawBoard() {
-    final wide = _w >= 680;
-    final height = wide ? 252.0 : 510.0;
+    final wide = _wide;
+    final height = wide ? 252.0 : 545.0;
     final scale = [
       wide ? 1.2 : 1.1,
-      _w / (wide ? 790 : 372),
+      _w / (wide ? 886 : 372),
       (_h - 20) / (height + 50),
     ].reduce(math.min);
     final shape = wide ? _wideBoard : _tallBoard;
@@ -940,7 +965,7 @@ class Shell {
     p.at(_w / 2, top, () {
       p.list.scale(scale);
       final face = shape.inset(17);
-      p.at(wide ? 236 : 104, wide ? -30 : -26, _drawCompass);
+      p.at(wide ? 284 : 104, wide ? -30 : -26, _drawCompass);
       p
         ..fill(shape.path, p.paint(Enamel.plum))
         ..fill(
@@ -952,15 +977,22 @@ class Shell {
         ..stroke(face.inset(6).path, p.paint(Enamel.cream), 2.6)
         ..stroke(face.inset(11).path, p.paint(Enamel.mustard), 1.2)
         ..at(0, wide ? 52 : 54, () {
-          p.still(() => _drawBadge(wide ? 250 : 0), settled: still);
+          p.still(() => _drawBadge(wide ? 298 : 0), settled: still);
         });
-      control(_tuner, wide ? (-190, 144) : (0, 138), (158, 46), _drawTuner);
-      control(_knob, wide ? (62, 150) : (-84, 288), (62, 58), _drawKnob);
-      control(_rocker, wide ? (196, 146) : (84, 284), (44, 52), _drawRocker);
-      control(_done, wide ? (310, 156) : (0, 434), (44, 44), _drawDone);
-      legend('Picture quality', wide ? -190 : 0, wide ? 217 : 208);
-      legend('Frame rate', wide ? 62 : -84, wide ? 217 : 356);
-      legend('Vibration', wide ? 196 : 84, wide ? 217 : 356);
+      control(_tuner, wide ? (-238, 144) : (0, 138), (158, 46), _drawTuner);
+      control(_knob, wide ? (14, 150) : (-84, 446), (62, 58), _drawKnob);
+      for (final (rocker, at, name, x) in [
+        (_sound, _soundAt, 'Sound', wide ? 138.0 : -84.0),
+        (_buzz, _buzzAt, 'Vibration', wide ? 244.0 : 84.0),
+      ]) {
+        control(rocker, (x, wide ? 146 : 284), (44, 52), () {
+          _drawRocker(rocker, at.value);
+        });
+        legend(name, x, wide ? 217 : 356);
+      }
+      control(_done, wide ? (358, 156) : (84, 446), (44, 44), _drawDone);
+      legend('Picture quality', wide ? -238 : 0, wide ? 217 : 208);
+      legend('Frame rate', wide ? 14 : -84, wide ? 217 : 514);
     });
   }
 
@@ -1190,10 +1222,10 @@ class Shell {
   static final Outline _bezel = Outline.box(62, 84, 11);
 
   // A rocker switch. The half that is pushed in is short, and lit.
-  void _drawRocker() {
+  void _drawRocker(Control rocker, double at) {
     final p = _p;
-    final on = saturate(_rockerAt.value), plum = p.paint(Enamel.plum);
-    final split = 14 * (_rockerAt.value - 0.5);
+    final on = saturate(at), plum = p.paint(Enamel.plum);
+    final split = 14 * (at - 0.5);
     Rgba lit(double t) =>
         p.light(p.blend(Enamel.clay, Enamel.amber, 0.15 + 0.85 * t));
     p
@@ -1203,7 +1235,7 @@ class Shell {
       ..letter(Face.solid, 'On', -6, (split - 35) / 2, 15, plum)
       ..letter(Face.solid, 'Off', 0, (split + 35) / 2, 15, plum)
       ..bulb(16, (split - 35) / 2, 4, on)
-      ..marquee(_bezel, 20, 4.2, alpha: saturate(_rocker.focus.value));
+      ..marquee(_bezel, 20, 4.2, alpha: saturate(rocker.focus.value));
   }
 
   void _drawDone() {

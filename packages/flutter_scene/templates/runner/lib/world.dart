@@ -310,8 +310,8 @@ class _Dressed {
     ..material = print ? surface.flat : surface.lit;
 }
 
-/// Beats of a run that the view and the player's hands should feel.
-enum Moment { pickup, land, milestone, best, crash }
+/// Beats of a run that the view, the sound and the player's hands follow.
+enum Moment { step, jump, land, swerve, pickup, milestone, best, crash }
 
 /// Draws a [SundownRun]. The runner heads down -Z and the camera follows, so
 /// a distance along the track is a negative z.
@@ -330,7 +330,7 @@ class World {
   final Scene scene = Scene();
   final PerspectiveCamera camera = PerspectiveCamera(fovFar: 1200);
 
-  /// Told about each beat, for haptics and the score display.
+  /// Told about each beat, for sound, haptics and the score display.
   void Function(Moment moment)? onMoment;
 
   /// Logical size of the view. A tall one moves the camera back.
@@ -361,6 +361,9 @@ class World {
   double bestLine = 0;
 
   Hour hour = Hour.of(0);
+
+  /// Bounds along beside the track, unless the look is too plain for it.
+  late final Node tumbleweed;
   late Fidelity fidelity;
   double time = 0;
 
@@ -373,7 +376,6 @@ class World {
   late final Map<ObstacleKind, _Pool> _obstacles;
   late final Map<ObstacleKind, List<Cast>> _shadows;
   late final _Pool _shards, _motes;
-  late final Node _tumbleweed;
   late final _Surface _glow;
   late final List<List<Cast>> _casts;
   late final _RunnerFigure _runner;
@@ -386,7 +388,7 @@ class World {
   final Matrix4 _scratch = Matrix4.identity();
   double _crashAge = 0;
   Phase _shown = Phase.title;
-  int _lastShards = 0, _lastMark = 0, _lastThud = 0;
+  int _lastShards = 0, _lastMark = 0, _lastThud = 0, _lastLane = 0;
   bool _wasGrounded = true;
 
   Future<void> load() async {
@@ -447,7 +449,7 @@ class World {
     // The opening may still be playing, so it finishes on the way.
     final rest = swing ? [crane, sunrise, hinge] : const [1.0, 1.0, 1.0];
     ending = _crashAge = 0;
-    _lastShards = 0;
+    _lastShards = _lastLane = 0;
     _lastMark = from ~/ milestone;
     _opening = Timeline()
       ..tween(
@@ -529,7 +531,7 @@ class World {
     for (final pool in [..._obstacles.values, _shards]) {
       pool.wear(scene, print: f.printed);
     }
-    _tumbleweed.visible = !f.printed;
+    tumbleweed.visible = !f.printed;
     for (final (i, piece) in _canyon.indexed) {
       piece
         ..removeAll()
@@ -616,15 +618,15 @@ class World {
       ),
       Palette.bush.first,
     ).mesh;
-    _tumbleweed = Node(name: 'Tumbleweed');
+    tumbleweed = Node(name: 'Tumbleweed');
     for (var i = 0; i < 6; i++) {
-      _tumbleweed.add(
+      tumbleweed.add(
         Node(mesh: hoop)
           ..rotation = _turn(1, 0, i * 0.4, i * 0.55)
           ..scale = Vector3.all(0.75 + 0.06 * i),
       );
     }
-    scene.add(_tumbleweed);
+    scene.add(tumbleweed);
   }
 
   /// Advances everything drawn. [deltaSeconds] is scene time, so slow motion
@@ -638,11 +640,14 @@ class World {
     _lightTheHour(dt);
     _placeCanyon(z);
     _placeRun(z);
-    _runner.pose(run, z, dt, onStep: () => _art.kickDust(fidelity.puffs));
+    _runner.pose(run, z, dt, onStep: _step);
     _notice();
     _placeCamera(dt, z);
     _art.update(dt, z);
   }
+
+  /// Whether a crash has all but stopped time.
+  bool get slowed => scene.timeScale < 0.35;
 
   // A crash holds still for a beat, then plays out slowly and catches up.
   void _paceCrash(double dt) {
@@ -655,6 +660,11 @@ class World {
     if (calm) return;
     final slow = Ease.inQuad(remap(_crashAge, 0.35, 1.2, 0, 1));
     scene.timeScale = _crashAge < 0.1 ? 0.04 : _mix(0.28, 1, slow);
+  }
+
+  void _step() {
+    _art.kickDust(fidelity.puffs);
+    onMoment?.call(Moment.step);
   }
 
   // Turns changes in the run into the beats everything else reacts to.
@@ -671,6 +681,9 @@ class World {
         _art.kickDust(fidelity.puffs * 2, spread: 2);
         beat(Moment.land);
       }
+      if (!run.grounded && _wasGrounded) beat(Moment.jump);
+      // In the air there is nothing to push off from.
+      if (run.lane != _lastLane && run.grounded) beat(Moment.swerve);
       if (run.distance ~/ milestone > _lastMark) beat(Moment.milestone);
       if (bestLine > 0 && run.distance > bestLine) {
         _art.celebrateBest();
@@ -695,6 +708,7 @@ class World {
     }
     _lastThud = thuds.length;
     _lastShards = run.shards;
+    _lastLane = run.lane;
     _lastMark = run.distance ~/ milestone;
     _wasGrounded = run.grounded;
     _shown = run.phase;
@@ -805,7 +819,7 @@ class World {
     // A tumbleweed bounds along beside the track now and then.
     final along = (time * 5 + 150) % 260;
     final hop = 0.42 + math.sin(along * 1.1).abs() * 0.5;
-    _tumbleweed
+    tumbleweed
       ..position = Vector3(-5.6 - along * 0.03, hop, z - 60 + along)
       ..rotation = _turn(1, 0, 0.2, along * 1.8);
 

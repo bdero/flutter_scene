@@ -87,6 +87,9 @@ class SundownRun {
 
   double height = 0;
   double climb = 0;
+
+  /// How fast the runner came down the last time it landed.
+  double landing = 0;
   int shards = 0;
 
   /// Shards taken in a row. Letting one go by ends it.
@@ -212,7 +215,7 @@ class SundownRun {
   void _reset([double from = 0]) {
     _random = math.Random(seed);
     time = distance = carry = _carrySpeed = 0;
-    x = sideSpeed = height = climb = 0;
+    x = sideSpeed = height = climb = landing = 0;
     lane = shards = streak = longestStreak = 0;
     newBest = false;
     body = null;
@@ -252,7 +255,9 @@ class SundownRun {
     if (grounded && climb <= 0) return;
     climb -= _gravity * dt;
     height += climb * dt;
-    if (height <= 0) height = climb = 0;
+    if (height > 0) return;
+    landing = -climb;
+    height = climb = 0;
   }
 
   // The legs draw up in a jump, on a spring like the one across the track.
