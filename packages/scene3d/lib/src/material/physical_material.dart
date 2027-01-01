@@ -1,3 +1,4 @@
+import 'triplanar_space.dart';
 import 'package:vector_math/vector_math.dart';
 import 'package:scene_core/src/base/foundation.dart';
 
@@ -83,6 +84,7 @@ class PhysicalMaterialDescriptor {
     this.parallaxSilhouette,
     this.triplanarScale = 0.0,
     this.triplanarSharpness = 4.0,
+    this.triplanarSpace = TriplanarSpace.world,
     this.alphaMode = AlphaMode.opaque,
     this.alphaCutoff = 0.5,
     this.doubleSided = false,
@@ -283,6 +285,9 @@ class PhysicalMaterialDescriptor {
 
   /// How tightly the three triplanar projections blend.
   final double triplanarSharpness;
+
+  /// The space the triplanar mapping is fixed in.
+  final TriplanarSpace triplanarSpace;
 
   /// Alpha interpretation.
   final AlphaMode alphaMode;

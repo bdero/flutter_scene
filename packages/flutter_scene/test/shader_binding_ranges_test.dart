@@ -136,10 +136,15 @@ void main() async {
   }
 
   // The standard lit entries and the surface passes, which the build writes
-  // from the feature registry in place of a source file each.
+  // from the feature registry in place of a source file each. The registry's
+  // vertex entries are the engine's vertex stages under a define, with no
+  // fragment resource to place.
   final standard = {
     for (final bundle in ['base', 'parallax', 'triplanar', 'canvas'])
-      ...generatedManifestEntries(bundle),
+      for (final MapEntry(:key, :value) in generatedManifestEntries(
+        bundle,
+      ).entries)
+        if ((value as Map)['type'] == 'fragment') key: value,
   };
   test('the build writes entries from the registry to check', () {
     expect(standard, hasLength(44));
@@ -151,7 +156,7 @@ void main() async {
         '$name$suffix reflects no fragment resource below the binding base',
         () async {
           final file = File('${tmp.path}/$name.frag')
-            ..writeAsStringSync(engineEntrySource(entry! as Map));
+            ..writeAsStringSync(engineEntrySource(entry));
           expect(await lowBindings(file, debugViews: debugViews), isEmpty);
         },
         skip: skip,

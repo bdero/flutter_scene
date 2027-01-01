@@ -452,9 +452,14 @@ final material = PhysicallyBasedMaterial(
   projections.
 - A texture reads upright and unmirrored from outside the surface, its top
   toward +Y on walls and toward -Z on floors and ceilings.
-- The projection is fixed in the world, so the texture slides across a mesh
-  that moves. Slot UV transforms are not applied, and anisotropy is off,
-  since its direction comes from the mesh's tangents.
+- `triplanarSpace` says what the projection is fixed to. In
+  `TriplanarSpace.world` (the default) textures line up across meshes that
+  touch and slide across a mesh that moves. In `TriplanarSpace.object` they
+  follow the mesh, each instance of an instanced mesh, and a skinned or
+  morphed mesh from its rest pose, and they stretch under a scale that
+  differs along the axes.
+- Slot UV transforms are not applied, and anisotropy is off, since its
+  direction comes from the mesh's tangents.
 - Each map costs three reads, so a material with five maps reads fifteen
   times a fragment.
 - A material with a lightmap or transmission draws by its UVs, and one with

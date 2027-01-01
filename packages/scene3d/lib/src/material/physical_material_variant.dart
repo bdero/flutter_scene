@@ -24,6 +24,7 @@ import 'physically_based_material.dart' show AlphaMode, TextureTransform;
 import 'fmat_material.dart';
 import 'surface_layout.dart';
 import 'triplanar_shaders.dart' show bindTriplanarInfo;
+import 'triplanar_space.dart';
 import 'shader_features.dart'
     show ShaderFeature3D, physicalExtensionFeatureBits;
 import 'package:scene3d/src/material/shader_interface.dart'
@@ -463,6 +464,7 @@ class PhysicalMaterialVariant extends FmatMaterial {
     _parallaxSilhouette = descriptor.parallaxSilhouette;
     _triplanarScale = descriptor.triplanarScale;
     _triplanarSharpness = descriptor.triplanarSharpness;
+    _triplanarObjectSpace = descriptor.triplanarSpace == TriplanarSpace.object;
     _reflectionRoughnessTexture = descriptor.metallicRoughnessTexture;
     _reflectionRoughnessFactor = descriptor.roughness;
     _reflectionMetallicFactor = descriptor.metallic;
@@ -493,6 +495,7 @@ class PhysicalMaterialVariant extends FmatMaterial {
   ParallaxSilhouette? _parallaxSilhouette;
   double _triplanarScale = 0.0;
   double _triplanarSharpness = 4.0;
+  bool _triplanarObjectSpace = false;
   PhysicalTexture _reflectionRoughnessTexture = PhysicalTexture();
   double _reflectionRoughnessFactor = 1.0;
   double _reflectionMetallicFactor = 0.0;
@@ -549,6 +552,7 @@ class PhysicalMaterialVariant extends FmatMaterial {
         transientsBuffer,
         scale: _triplanarScale,
         sharpness: _triplanarSharpness,
+        objectSpace: _triplanarObjectSpace,
         near: lighting.cameraPosition,
       );
     }

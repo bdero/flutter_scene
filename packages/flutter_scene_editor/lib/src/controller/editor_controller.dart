@@ -2686,6 +2686,7 @@ class EditorController extends ChangeNotifier {
         ..parallaxSilhouette = from.parallaxSilhouette
         ..triplanarScale = from.triplanarScale
         ..triplanarSharpness = from.triplanarSharpness
+        ..triplanarSpace = from.triplanarSpace
         ..doubleSided = from.doubleSided
         ..alphaMode = from.alphaMode
         ..alphaCutoff = from.alphaCutoff

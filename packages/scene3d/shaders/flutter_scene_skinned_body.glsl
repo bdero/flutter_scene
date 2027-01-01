@@ -129,6 +129,19 @@ void main() {
   v_color = vertex.color;
   v_tangent = vec4(UnitOrZero(vertex.world_tangent.xyz), vertex.world_tangent.w);
 
+#ifdef FLUTTER_SCENE_REST_POSE_VARYINGS
+  // A surface mapped in the mesh's own space reads the rest pose in place of
+  // the UVs and the tangent, which it does not use: the position and normal
+  // before morphing, skinning and the model transform.
+  v_texture_coords = position.xy;
+  v_texture_coords_1 = vec2(position.z, 0.0);
+  v_tangent = vec4(UnitOrZero(normal), 0.0);
+  // Keep the attributes that leaves unread behind a runtime zero (see
+  // VertexKeepAlive), so the vertex layout stays the one the geometry binds.
+  gl_Position += vertex_keep_alive.keep_alive.x *
+      vec4(vec3(texture_coords + texture_coords_1, 0.0) + tangent.xyz, 0.0);
+#endif
+
 #ifdef MATERIAL_INSTANCE_VARYINGS
   // Forward the material's declared per-instance attributes to the fragment
   // stage (defined only when Surface() reads one through its accessor).

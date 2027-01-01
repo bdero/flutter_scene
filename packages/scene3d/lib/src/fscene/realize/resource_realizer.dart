@@ -30,6 +30,7 @@ import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/material/parallax_silhouette.dart';
 import 'package:scene3d/src/material/physical_material.dart';
 import 'package:scene3d/src/material/physically_based_material.dart';
+import 'package:scene3d/src/material/triplanar_space.dart';
 import 'package:scene3d/src/material/fmat_material.dart';
 import 'package:scene3d/src/material/unlit_material.dart';
 import 'package:scene3d/src/texture/ktx2_loading.dart';
@@ -1297,6 +1298,7 @@ class ResourceRealizer {
       'triplanarSharpness',
       m.triplanarSharpness,
     );
+    m.triplanarSpace = _triplanarSpace(p);
     m.doubleSided = readBool(p, 'doubleSided', m.doubleSided);
     m.alphaMode = _alphaMode(readString(p, 'alphaMode', 'opaque'));
     m.alphaCutoff = readDouble(p, 'alphaCutoff', m.alphaCutoff);
@@ -1392,11 +1394,17 @@ class ResourceRealizer {
       parallaxSilhouette: _parallaxSilhouette(p),
       triplanarScale: readDouble(p, 'triplanarScale', 0.0),
       triplanarSharpness: readDouble(p, 'triplanarSharpness', 4.0),
+      triplanarSpace: _triplanarSpace(p),
       alphaMode: _alphaMode(readString(p, 'alphaMode', 'opaque')),
       alphaCutoff: readDouble(p, 'alphaCutoff', 0.5),
       doubleSided: readBool(p, 'doubleSided', false),
     );
   }
+
+  TriplanarSpace _triplanarSpace(Map<String, PropertyValue> p) =>
+      readString(p, 'triplanarSpace', '') == TriplanarSpace.object.name
+      ? TriplanarSpace.object
+      : TriplanarSpace.world;
 
   ParallaxSilhouette? _parallaxSilhouette(Map<String, PropertyValue> p) {
     final max = readVec2(p, 'parallaxSilhouetteMax', Vector2.all(1.0));

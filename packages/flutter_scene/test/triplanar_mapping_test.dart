@@ -210,8 +210,25 @@ void main() {
     final passes = {
       for (final pass in SurfacePass.values) pass.entryName('Triplanar'),
     };
-    final lit = manifest.keys.where((name) => !passes.contains(name));
+    final vertices = {
+      for (final vertex in RestPoseVertex.values) vertex.entryName('Triplanar'),
+    };
+    final lit = manifest.keys.where(
+      (name) => !passes.contains(name) && !vertices.contains(name),
+    );
     expect(lit, hasLength(8));
+    // Each kind of mesh has a vertex stage that passes its rest pose.
+    for (final vertex in RestPoseVertex.values) {
+      final entry = manifest[vertex.entryName('Triplanar')]! as Map;
+      expect(entry['type'], 'vertex', reason: vertex.name);
+      expect(entry['file'], vertex.sourceFile, reason: vertex.name);
+      expect(entry['defines'], ['FLUTTER_SCENE_REST_POSE_VARYINGS']);
+      expect(File(entry['file'] as String).existsSync(), isTrue);
+      expect(
+        triplanarShaderBundle.holds(vertex.entryName('Triplanar')),
+        isTrue,
+      );
+    }
     expect(manifest.keys.toSet().containsAll(passes), isTrue);
     for (final name in lit) {
       final twin = name.replaceFirst('Triplanar', '');
@@ -299,6 +316,47 @@ void main() {
       File('shaders/material_slots.glsl').readAsStringSync(),
       contains('#else\n#define SLOT_MAPPING_BEGIN\n#endif'),
     );
+  });
+
+  test('the mapping is in world space unless the material says object', () {
+    final material = _material({PhysicallyBasedFeature.triplanar})
+      ..triplanarScale = 1.0;
+    expect(material.triplanarSpace, TriplanarSpace.world);
+    triplanarShaderBundle.debugReadyOverride = true;
+    material
+      ..triplanarScale = 0.0
+      ..triplanarScale = 1.0;
+    final geometry = UnskinnedGeometry();
+    // World space draws with the engine's own vertex stages.
+    expect(material.vertexShaderForGeometry(geometry), isNull);
+    material.triplanarSpace = TriplanarSpace.object;
+    expect(material.triplanarSpace, TriplanarSpace.object);
+    // The position-only depth path reads no slot in either space.
+    expect(material.vertexShaderForGeometry(geometry, depth: true), isNull);
+  });
+
+  test('the rest pose is written only under its define', () {
+    enterEngineRoot();
+    for (final path in [
+      'shaders/flutter_scene_unskinned_body.glsl',
+      'shaders/flutter_scene_skinned_body.glsl',
+    ]) {
+      final source = File(path).readAsStringSync();
+      final start = source.indexOf('#ifdef FLUTTER_SCENE_REST_POSE_VARYINGS');
+      expect(start, isNonNegative, reason: path);
+      final end = source.indexOf('#endif', start);
+      final block = source.substring(start, end);
+      expect(block, contains('v_texture_coords = position.xy;'));
+      expect(block, contains('v_tangent = vec4(UnitOrZero(normal), 0.0);'));
+      // The attributes it stops reading stay in the vertex layout.
+      expect(block, contains('vertex_keep_alive.keep_alive.x'));
+      final outside = source.substring(0, start) + source.substring(end);
+      expect(
+        outside,
+        isNot(contains('v_texture_coords = position')),
+        reason: path,
+      );
+    }
   });
 
   test(
