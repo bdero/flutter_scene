@@ -46,6 +46,7 @@ package:flutter_scene/audio.dart
   AudioPriority enum
   AudioRolloff enum
   AudioSource class
+  AudioVariation class
   AudioVoice class
   ClipAudioSource class
   CompressorEffect class
@@ -402,11 +403,14 @@ package:flutter_scene/gpu.dart
   wrapExternalColorTarget function
 package:flutter_scene/kit.dart
   AtmosphericLighting class
+  AudioTakes class
   BoundsFraming class
   CameraShake class
   CameraShakeOffset class
   DayNightCycleComponent class
   DebugDraw class
+  Ease class
+  EaseCurve type alias
   FloatingMotionComponent class
   GerstnerWave class
   JoystickCallback type alias
@@ -414,13 +418,26 @@ package:flutter_scene/kit.dart
   PerformanceOverlay3D class
   PoissonDiscSampler class
   SoundManager class
+  Spring class
+  Spring2 class
+  Spring3 class
   SpringArmComponent class
+  SpringRotation class
   Steering class
   SurfaceFootstepAudio class
   SurfaceMaterialType enum
   ThirdPersonControllerComponent class
+  Timeline class
+  TimelineComponent class
   VirtualJoystick class
   WaterSurfaceComponent class
+  Wiggle class
+  damp function
+  dampAngle function
+  pingPong function
+  remap function
+  saturate function
+  smoothstep function
 package:flutter_scene/noise.dart
   CellularDistanceFunction enum
   CellularReturnType enum
@@ -579,6 +596,7 @@ package:flutter_scene/scene.dart
   ExternalTextureSampling class
   ExternalTextureUpdate class
   ExtrudeGeometry class
+  ExtrudedGlyph class
   EyeDomeLighting class
   FilmGrainSettings class
   FilterQualityToSamplingQuality extension
@@ -681,9 +699,19 @@ package:flutter_scene/scene.dart
   MeshVariant enum
   MeshoptMode enum
   MipmapFilter enum
+  ModelHotspot class
+  ModelLoadProgress class
+  ModelView class
+  ModelViewer class
+  ModelViewerController class
+  ModelViewerInteraction class
+  ModelViewerPlaceholderBuilder type alias
+  ModelViewerStatus enum
   MorphTargetData class
   MorphedSkinnedGeometry class
   MorphedUnskinnedGeometry class
+  NetworkModelException class
+  NetworkModelSource class
   Node class
   NodeCamera class
   NodeFilter class
@@ -755,6 +783,8 @@ package:flutter_scene/scene.dart
   RenderInput enum
   RenderPassContext class
   RenderPassStats class
+  RenderQualityDecision class
+  RenderQualityDecisionReason enum
   RenderQualitySettings class
   RenderQualityTier enum
   RenderStage enum
@@ -783,6 +813,13 @@ package:flutter_scene/scene.dart
   SceneCanvasRendering extension
   SceneCapture class
   SceneDebugSettings class
+  SceneDevArgument class
+  SceneDevArgumentType enum
+  SceneDevCommand class
+  SceneDevCommandHandler type alias
+  SceneDevCommands class
+  SceneDevException class
+  SceneDevTools class
   SceneErrorBuilder type alias
   SceneFeature extension type
   SceneFeatures class
@@ -905,6 +942,8 @@ package:flutter_scene/scene.dart
   TerrainRect class
   TerrainRegion class
   TerrainRegionCoord class
+  TextBevel class
+  TextGeometry class
   Texture2D class
   Texture2DArray class
   Texture3D class
@@ -942,6 +981,7 @@ package:flutter_scene/scene.dart
   VignetteSettings class
   WarmUpProgress class
   WedgeGeometry class
+  WheelZoom enum
   WidgetComponent class
   WidgetHost class
   WidgetInput enum
