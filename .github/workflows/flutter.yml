@@ -443,10 +443,12 @@ jobs:
             dart compile js -O4 -Ddart.vm.product=true ${{ matrix.define }} \
               -o "web/${page}${{ matrix.suffix }}.dart.js" "web/${page}.dart"
           done
-          # The budget pages keep only the components a model needs.
+          # The budget pages keep only the components a model needs, and
+          # leave out the library that batches and culls large scenes.
           for page in viewer stage minimal; do
             dart compile js -O4 -Ddart.vm.product=true ${{ matrix.define }} \
               -Dflutter_scene.component_codecs=core \
+              -Dflutter_scene.scene_scale=false \
               -o "web/${page}${{ matrix.suffix }}.dart.js" "web/${page}.dart"
           done
       - name: Render in Chrome

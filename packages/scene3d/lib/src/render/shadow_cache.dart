@@ -7,6 +7,7 @@ import 'package:vector_math/vector_math.dart';
 import 'package:scene3d/src/components/point_light_component.dart';
 import 'package:scene3d/src/components/spot_light_component.dart';
 import 'package:scene3d/src/light.dart';
+import 'package:scene3d/src/clipping.dart' show clipInUse;
 import 'package:scene3d/src/render/clip_state.dart';
 import 'package:scene3d/src/render/point_shadow.dart'
     show PointShadowFrame, kMaxPointShadows, kPointShadowTilesPerLight;
@@ -318,11 +319,13 @@ int hashStaticShadowItem(RenderItem item) {
   h = 0x3fffffff & (h * 31 + item.lightChannelMask);
   h = 0x3fffffff & (h * 31 + (item.nodeWindingFlipped ? 1 : 0));
   // Clip planes cut casters, so a moved plane redraws what it cut.
-  if (item.material.clipsToScene) {
-    h = 0x3fffffff & (h * 31 + FrameClip.current.sceneSignature);
-  }
-  if (item.material.hasOwnClip) {
-    h = 0x3fffffff & (h * 31 + item.material.clipSignature);
+  if (clipInUse) {
+    if (item.material.clipsToScene) {
+      h = 0x3fffffff & (h * 31 + FrameClip.current.sceneSignature);
+    }
+    if (item.material.hasOwnClip) {
+      h = 0x3fffffff & (h * 31 + item.material.clipSignature);
+    }
   }
   for (var i = 0; i < 16; i++) {
     h = 0x3fffffff & (h * 31 + _floatHash(t[i]));

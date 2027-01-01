@@ -2,7 +2,6 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:scene3d/src/render/bvh_build.dart';
-import 'package:scene3d/src/render/occlusion_buffer.dart';
 import 'package:scene3d/src/render/render_scene.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -157,15 +156,16 @@ class Bvh {
   /// inside every plane hands out its whole subtree. Planes past the first
   /// 30 are tested at every node.
   ///
-  /// With [occlusion], a node holding at least [occlusionMinItems] items is
-  /// also dropped, subtree and all, when the occluders hide its whole box.
+  /// With [hidden], a node holding at least [occlusionMinItems] items is
+  /// also dropped, subtree and all, when it says the node's whole box (its
+  /// least then greatest corner) is out of sight.
   /// Smaller nodes are not asked, which bounds what the question costs a
   /// view where little is hidden.
   int query(
     Frustum frustum,
     void Function(RenderItem) visit, {
     List<Plane> additionalPlanes = const [],
-    OcclusionBuffer? occlusion,
+    bool Function(double, double, double, double, double, double)? hidden,
     int occlusionMinItems = 8,
   }) {
     occlusionCulled = 0;
@@ -238,8 +238,8 @@ class Bvh {
             0;
       }
       if (outside) continue;
-      if (occlusion != null && leafCounts[node] >= occlusionMinItems) {
-        if (occlusion.hides(minX, minY, minZ, maxX, maxY, maxZ)) {
+      if (hidden != null && leafCounts[node] >= occlusionMinItems) {
+        if (hidden(minX, minY, minZ, maxX, maxY, maxZ)) {
           occlusionCulled += leafCounts[node];
           continue;
         }
@@ -259,7 +259,7 @@ class Bvh {
       // is too small for the question.
       if (crossed == 0 &&
           unmaskedStart == unmaskedEnd &&
-          (occlusion == null || leafCounts[node] < occlusionMinItems * 2)) {
+          (hidden == null || leafCounts[node] < occlusionMinItems * 2)) {
         // The build numbers a subtree's leaves in one run.
         var first = left;
         while (first >= 0) {

@@ -250,10 +250,10 @@ class MeshComponent extends Component {
       }
       // A plain mesh that holds still may be drawn in a batch with others.
       if (settled && _plain) {
-        final batches = node.internalRenderScene?.staticBatches;
-        if (batches != null) {
+        final scene = node.internalRenderScene;
+        if (scene != null) {
           for (final item in _renderItems) {
-            batches.noteSettled(item);
+            scene.noteSettled(item);
           }
         }
       }
@@ -278,7 +278,6 @@ class MeshComponent extends Component {
     final layers = node.layers;
     final lightChannelMask = node.lightChannelMask;
     final highlightColor = node.highlightColor;
-    final batches = renderScene?.staticBatches;
     for (var index = 0; index < _renderItems.length; index++) {
       final item = _renderItems[index];
       final primitive = _mesh.primitives[index];
@@ -286,7 +285,7 @@ class MeshComponent extends Component {
       // An item that moves every frame is in neither state, and pays two
       // reads.
       if (item.staticBatch != null || item.settledFrame >= 0) {
-        batches?.noteChanged(item);
+        renderScene?.noteChanged(item);
       }
       // The node's mode and the primitive's opt-out stay separate: the mode
       // decides the color gate, the opt-out only subtracts casting.
@@ -437,13 +436,13 @@ class MeshComponent extends Component {
         primitive.notePrePassReader(node);
       }
     }
-    final batches = node.internalRenderScene?.staticBatches;
+    final scene = node.internalRenderScene;
     for (final item in _renderItems) {
       if (item.visible && item.shadowStatic && item.castsShadows) {
         node.internalRenderScene?.markStaticShadowDirty();
       }
       if (item.staticBatch != null || item.settledFrame >= 0) {
-        batches?.noteChanged(item);
+        scene?.noteChanged(item);
       }
       item.visible = false;
     }
