@@ -36,7 +36,7 @@ dependencies:
   web: ^1.1.0
 
 dev_dependencies:
-  scene_core: 0.25.2
+  scene_core: 0.25.3
   flutter_lints: ^5.0.0
   flutter_test:
     sdk: flutter

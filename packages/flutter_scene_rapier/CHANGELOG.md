@@ -1,4 +1,4 @@
-## Unreleased
+## 0.6.0
 
 * `build_from_source: true` under `hooks: user_defines: flutter_scene_rapier:` forces a source build, and `prebuilt_base_url` moves the download. The environment variables that did this never reached the hook under `flutter build`.
 * A source build resolves its crates from the package's `Cargo.lock`.
