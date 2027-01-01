@@ -1,33 +1,42 @@
 // scenec, the engine's shader compiler.
 //
-// Compiles GLSL to SPIR-V with shaderc, writes each target asked for (GLSL
-// ES text through SPIRV-Cross, or the SPIR-V itself for Vulkan), and
+// Compiles GLSL to SPIR-V with shaderc, writes each target asked for, and
 // describes what every shader declares, its uniform blocks with their
-// members, its textures with their kinds, and the values each stage takes
-// in and puts out.
+// members, its textures with their kinds, its storage buffers, and the
+// values each stage takes in and puts out.
 //
 //   scenec --out=<file> --entries=<file> [--include=<dir>]...
 //          [--targets=gles,vulkan] [--gles-version=300] [--no-opt]
 //          [--jobs=<count>]
 //
+// The targets are `gles` (GLSL ES text), `vulkan` (SPIR-V), `metal` and
+// `metal-ios` (Metal Shading Language for macOS and for every other Apple
+// platform) and `hlsl` (HLSL for shader model 5).
+//
 // The entries file names one shader a line, fields separated by tabs, its
-// name, `vertex` or `fragment`, its source file, then any macros to define
-// for it (`NAME` or `NAME=value`).
+// name, `vertex`, `fragment` or `compute`, its source file, then any macros
+// to define for it (`NAME` or `NAME=value`).
 //
 // The output is one file.
 //
 //   bytes 0 to 3   "SCNC"
-//   u32            the format version, 1
+//   u32            the format version, 2
 //   u32            the length of the description in bytes
 //                  the description, as JSON in UTF-8
 //                  the code region
 //
 // A target's `code` in the description is an offset into the code region
-// and a length. Integers are little endian.
+// and a length. Integers are little endian. A resource's `index` is where
+// the target's API binds it, the binding number for `gles` and `vulkan`,
+// the buffer or texture index for Metal, and the register for `hlsl`.
 //
-// The compile options and the text conventions of the GLSL ES target follow
-// the compiler Flutter GPU bundles are built with, so that the same source
-// gives the same code from both while the engine uses both.
+// Version 2 added compute shaders, the Metal and HLSL targets, `index`,
+// storage buffers and workgroup sizes. A reader of version 2 reads version
+// 1, which has none of them.
+//
+// The compile options and the conventions of the GLSL ES and Metal targets
+// follow the compiler Flutter GPU bundles are built with, so that the same
+// source gives the same code from both while the engine uses both.
 
 #include <algorithm>
 #include <atomic>
@@ -37,6 +46,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -49,6 +59,8 @@
 
 #include "shaderc/shaderc.hpp"
 #include "spirv_glsl.hpp"
+#include "spirv_hlsl.hpp"
+#include "spirv_msl.hpp"
 #include "spirv_parser.hpp"
 
 #ifndef SCENEC_REVISIONS
@@ -57,15 +69,62 @@
 
 namespace {
 
-constexpr uint32_t kFormatVersion = 1;
+constexpr uint32_t kFormatVersion = 2;
 // A stage's uniform blocks may not total more than this many bytes, which
 // is what the smallest uniform budget among the targets leaves.
 constexpr uint32_t kMaxUniformBytes = 6208;
 
-enum class Target { kGles, kVulkan };
+enum class Target { kGles, kVulkan, kMetal, kMetalIos, kHlsl };
+
+enum class Stage { kVertex, kFragment, kCompute };
 
 const char* TargetName(Target target) {
-  return target == Target::kGles ? "gles" : "vulkan";
+  switch (target) {
+    case Target::kGles:
+      return "gles";
+    case Target::kVulkan:
+      return "vulkan";
+    case Target::kMetal:
+      return "metal";
+    case Target::kMetalIos:
+      return "metal-ios";
+    case Target::kHlsl:
+      return "hlsl";
+  }
+  return "";
+}
+
+std::optional<Target> TargetNamed(const std::string& name) {
+  for (Target target : {Target::kGles, Target::kVulkan, Target::kMetal,
+                        Target::kMetalIos, Target::kHlsl}) {
+    if (name == TargetName(target))
+      return target;
+  }
+  return std::nullopt;
+}
+
+const char* StageName(Stage stage) {
+  switch (stage) {
+    case Stage::kVertex:
+      return "vertex";
+    case Stage::kFragment:
+      return "fragment";
+    case Stage::kCompute:
+      return "compute";
+  }
+  return "";
+}
+
+spv::ExecutionModel ModelOf(Stage stage) {
+  switch (stage) {
+    case Stage::kVertex:
+      return spv::ExecutionModelVertex;
+    case Stage::kFragment:
+      return spv::ExecutionModelFragment;
+    case Stage::kCompute:
+      return spv::ExecutionModelGLCompute;
+  }
+  return spv::ExecutionModelMax;
 }
 
 struct Options {
@@ -80,7 +139,7 @@ struct Options {
 
 struct Entry {
   std::string name;
-  bool fragment = false;
+  Stage stage = Stage::kVertex;
   std::string file;
   std::vector<std::string> defines;
 };
@@ -318,8 +377,25 @@ shaderc::CompileOptions CompileOptionsFor(const Options& options,
   // these only for the Flutter GPU target once the shaders stop reading
   // them.
   o.AddMacroDefinition("IMPELLER_DEVICE");
-  o.AddMacroDefinition(target == Target::kGles ? "IMPELLER_TARGET_OPENGLES"
-                                               : "IMPELLER_TARGET_VULKAN");
+  switch (target) {
+    case Target::kGles:
+      o.AddMacroDefinition("IMPELLER_TARGET_OPENGLES");
+      break;
+    case Target::kMetal:
+      o.AddMacroDefinition("IMPELLER_TARGET_METAL");
+      o.AddMacroDefinition("IMPELLER_TARGET_METAL_DESKTOP");
+      break;
+    case Target::kMetalIos:
+      o.AddMacroDefinition("IMPELLER_TARGET_METAL");
+      o.AddMacroDefinition("IMPELLER_TARGET_METAL_IOS");
+      break;
+    case Target::kVulkan:
+    // HLSL is written from the module the Vulkan target ships, so a shader
+    // takes the same branches for both.
+    case Target::kHlsl:
+      o.AddMacroDefinition("IMPELLER_TARGET_VULKAN");
+      break;
+  }
   for (const std::string& define : entry.defines) {
     size_t equals = define.find('=');
     if (equals == std::string::npos) {
@@ -376,7 +452,7 @@ std::string StripUnderscoresAndUpper(std::string_view name) {
   return result;
 }
 
-std::string EntryPointName(const std::string& file, bool fragment) {
+std::string EntryPointName(const std::string& file, Stage stage) {
   size_t slash = file.find_last_of("/\\");
   std::string stem = slash == std::string::npos ? file : file.substr(slash + 1);
   size_t dot = stem.find_last_of('.');
@@ -391,7 +467,7 @@ std::string EntryPointName(const std::string& file, bool fragment) {
       name.push_back(ch);
     }
   }
-  return name + (fragment ? "_fragment_main" : "_vertex_main");
+  return name + "_" + StageName(stage) + "_main";
 }
 
 const char* BaseTypeName(spirv_cross::SPIRType::BaseType type) {
@@ -428,9 +504,24 @@ const char* BaseTypeName(spirv_cross::SPIRType::BaseType type) {
   }
 }
 
+// A member's name as the source wrote it. The module's own copy is read,
+// since writing a target renames any member whose name is a reserved word
+// there.
+std::string MemberName(const spirv_cross::ParsedIR& ir,
+                       const spirv_cross::SPIRType& type,
+                       uint32_t index) {
+  auto found = ir.meta.find(type.self);
+  if (found != ir.meta.end() && index < found->second.members.size() &&
+      !found->second.members[index].alias.empty()) {
+    return found->second.members[index].alias;
+  }
+  return "unnamed_" + std::to_string(index);
+}
+
 // The members of a struct as a JSON array. Offsets, strides and sizes are
 // in bytes, as the shader's layout gives them.
-std::string DescribeMembers(const spirv_cross::Compiler& compiler,
+std::string DescribeMembers(const spirv_cross::ParsedIR& ir,
+                            const spirv_cross::Compiler& compiler,
                             const spirv_cross::SPIRType& type) {
   std::string out = "[";
   for (uint32_t i = 0; i < type.member_types.size(); i++) {
@@ -443,7 +534,7 @@ std::string DescribeMembers(const spirv_cross::Compiler& compiler,
       // A size given by a specialization constant reads as no array.
       elements = member.array_size_literal.front() ? member.array.front() : 0;
     }
-    out += "{\"name\":" + Quote(compiler.get_member_name(type.self, i));
+    out += "{\"name\":" + Quote(MemberName(ir, type, i));
     out += ",\"type\":" + Quote(BaseTypeName(member.basetype));
     out += ",\"bits\":" + std::to_string(member.width);
     out += ",\"components\":" + std::to_string(member.vecsize);
@@ -463,7 +554,7 @@ std::string DescribeMembers(const spirv_cross::Compiler& compiler,
     }
     if (member.basetype == spirv_cross::SPIRType::Struct) {
       out += ",\"struct\":" + Quote(compiler.get_name(member.self));
-      out += ",\"members\":" + DescribeMembers(compiler, member);
+      out += ",\"members\":" + DescribeMembers(ir, compiler, member);
     }
     out += "}";
   }
@@ -514,10 +605,12 @@ std::optional<std::vector<uint32_t>> CompileToSpirv(const Options& options,
                                                     bool debug_info,
                                                     std::string* error) {
   shaderc::Compiler compiler;
+  shaderc_shader_kind kind =
+      entry.stage == Stage::kVertex     ? shaderc_vertex_shader
+      : entry.stage == Stage::kFragment ? shaderc_fragment_shader
+                                        : shaderc_compute_shader;
   auto result = compiler.CompileGlslToSpv(
-      source.data(), source.size(),
-      entry.fragment ? shaderc_fragment_shader : shaderc_vertex_shader,
-      entry.name.c_str(), name.c_str(),
+      source.data(), source.size(), kind, entry.name.c_str(), name.c_str(),
       CompileOptionsFor(options, entry, target, debug_info));
   if (result.GetCompilationStatus() != shaderc_compilation_status_success) {
     std::stringstream s;
@@ -530,12 +623,47 @@ std::optional<std::vector<uint32_t>> CompileToSpirv(const Options& options,
   return std::vector<uint32_t>(result.cbegin(), result.cend());
 }
 
+// The sampled images of a module in the order their locations give, the
+// ones with no location last in the order met.
+std::vector<spirv_cross::ID> ImagesInDeclaredOrder(
+    const spirv_cross::ParsedIR& ir,
+    const spirv_cross::Compiler& compiler) {
+  std::vector<spirv_cross::ID> images;
+  ir.for_each_typed_id<spirv_cross::SPIRVariable>(
+      [&](uint32_t, const spirv_cross::SPIRVariable& variable) {
+        if (variable.storage != spv::StorageClassUniformConstant)
+          return;
+        if (compiler.get_type(variable.basetype).basetype ==
+            spirv_cross::SPIRType::SampledImage) {
+          images.push_back(variable.self);
+        }
+      });
+  std::sort(images.begin(), images.end(),
+            [&ir](spirv_cross::ID a, spirv_cross::ID b) {
+              const auto& flags_a = ir.get_decoration_bitset(a);
+              const auto& flags_b = ir.get_decoration_bitset(b);
+              if (!flags_a.get(spv::DecorationLocation))
+                return false;
+              if (!flags_b.get(spv::DecorationLocation))
+                return true;
+              return ir.get_decoration(a, spv::DecorationLocation) <
+                     ir.get_decoration(b, spv::DecorationLocation);
+            });
+  return images;
+}
+
 Compiled CompileTarget(const Options& options,
                        const Entry& entry,
                        const std::string& source,
                        Target target) {
   Compiled out;
-  out.entry_point = EntryPointName(entry.file, entry.fragment);
+  out.entry_point = EntryPointName(entry.file, entry.stage);
+  if (target == Target::kHlsl && entry.stage == Stage::kCompute) {
+    // TODO(scenec-hlsl-compute): write compute shaders as HLSL, with their
+    // storage buffers on registers of their own.
+    out.error = "The hlsl target has no compute shaders yet.\n";
+    return out;
+  }
   // The description is read from a module that keeps its names.
   auto spirv = CompileToSpirv(options, entry, target, source, out.entry_point,
                               true, &out.error);
@@ -544,36 +672,141 @@ Compiled CompileTarget(const Options& options,
 
   spirv_cross::Parser parser(spirv->data(), spirv->size());
   parser.parse();
-  spirv_cross::CompilerGLSL cross(parser.get_parsed_ir());
-  spirv_cross::CompilerGLSL::Options cross_options;
-  cross_options.force_zero_initialized_variables = true;
-  cross_options.vertex.fixup_clipspace = true;
-  if (target == Target::kVulkan) {
-    cross_options.vulkan_semantics = true;
-  } else {
-    cross_options.version = options.gles_version;
-    cross_options.es = true;
+  // Kept apart from the compiler's own copy, which compiling changes.
+  const spirv_cross::ParsedIR ir = parser.get_parsed_ir();
+  const spv::ExecutionModel model = ModelOf(entry.stage);
+
+  std::unique_ptr<spirv_cross::CompilerGLSL> cross;
+  spirv_cross::CompilerMSL* metal = nullptr;
+  // Binding number to register, for HLSL.
+  std::map<uint32_t, uint32_t> registers;
+  switch (target) {
+    case Target::kGles:
+    case Target::kVulkan: {
+      cross = std::make_unique<spirv_cross::CompilerGLSL>(ir);
+      spirv_cross::CompilerGLSL::Options cross_options;
+      cross_options.force_zero_initialized_variables = true;
+      cross_options.vertex.fixup_clipspace = true;
+      if (target == Target::kVulkan) {
+        cross_options.vulkan_semantics = true;
+      } else {
+        cross_options.version = options.gles_version;
+        // Compute needs GLSL ES 3.10.
+        if (entry.stage == Stage::kCompute && cross_options.version < 310) {
+          cross_options.version = 310;
+        }
+        cross_options.es = true;
+      }
+      cross->set_common_options(cross_options);
+      break;
+    }
+    case Target::kMetal:
+    case Target::kMetalIos: {
+      auto compiler = std::make_unique<spirv_cross::CompilerMSL>(ir);
+      spirv_cross::CompilerMSL::Options metal_options;
+      metal_options.platform = target == Target::kMetalIos
+                                   ? spirv_cross::CompilerMSL::Options::iOS
+                                   : spirv_cross::CompilerMSL::Options::macOS;
+      metal_options.msl_version =
+          spirv_cross::CompilerMSL::Options::make_msl_version(1, 2, 0);
+      metal_options.use_framebuffer_fetch_subpasses = true;
+      compiler->set_msl_options(metal_options);
+      // A texture and its sampler share an index, and the indices follow
+      // the order the textures were declared in, not the order of use.
+      uint32_t index = 0;
+      for (spirv_cross::ID image : ImagesInDeclaredOrder(ir, *compiler)) {
+        spirv_cross::MSLResourceBinding binding;
+        // Compute shaders are left to the automatic numbering.
+        binding.stage = entry.stage == Stage::kVertex
+                            ? spv::ExecutionModelVertex
+                            : spv::ExecutionModelFragment;
+        binding.basetype = spirv_cross::SPIRType::SampledImage;
+        binding.desc_set =
+            compiler->get_decoration(image, spv::DecorationDescriptorSet);
+        binding.binding =
+            compiler->get_decoration(image, spv::DecorationBinding);
+        binding.count = 1;
+        binding.msl_texture = index;
+        binding.msl_sampler = index;
+        compiler->add_msl_resource_binding(binding);
+        index++;
+      }
+      metal = compiler.get();
+      cross = std::move(compiler);
+      break;
+    }
+    case Target::kHlsl: {
+      auto compiler = std::make_unique<spirv_cross::CompilerHLSL>(ir);
+      spirv_cross::CompilerHLSL::Options hlsl_options;
+      hlsl_options.shader_model = 50;
+      compiler->set_hlsl_options(hlsl_options);
+      // Direct3D 11 has 14 constant buffer slots and 16 sampler slots a
+      // stage, and the binding numbers run past both, so each kind is
+      // numbered from zero in binding order. A texture and its sampler
+      // share a number.
+      const spirv_cross::ShaderResources declared =
+          compiler->get_shader_resources();
+      auto assign =
+          [&](const spirv_cross::SmallVector<spirv_cross::Resource>& resources,
+              bool texture) {
+            std::vector<spirv_cross::Resource> ordered(resources.begin(),
+                                                       resources.end());
+            std::sort(ordered.begin(), ordered.end(),
+                      [&](const spirv_cross::Resource& a,
+                          const spirv_cross::Resource& b) {
+                        return compiler->get_decoration(
+                                   a.id, spv::DecorationBinding) <
+                               compiler->get_decoration(b.id,
+                                                        spv::DecorationBinding);
+                      });
+            uint32_t next = 0;
+            for (const spirv_cross::Resource& resource : ordered) {
+              spirv_cross::HLSLResourceBinding binding;
+              binding.stage = model;
+              binding.desc_set = compiler->get_decoration(
+                  resource.id, spv::DecorationDescriptorSet);
+              binding.binding =
+                  compiler->get_decoration(resource.id, spv::DecorationBinding);
+              if (texture) {
+                binding.srv.register_binding = next;
+                binding.sampler.register_binding = next;
+              } else {
+                binding.cbv.register_binding = next;
+              }
+              compiler->add_hlsl_resource_binding(binding);
+              registers[binding.binding] = next++;
+            }
+          };
+      assign(declared.uniform_buffers, false);
+      assign(declared.sampled_images, true);
+      cross = std::move(compiler);
+      break;
+    }
   }
-  cross.set_common_options(cross_options);
-  const spirv_cross::ShaderResources resources = cross.get_shader_resources();
+  // Metal and Vulkan name the entry point after the shader, so several
+  // shaders can share a library. The others need it to be main.
+  if (target == Target::kMetal || target == Target::kMetalIos ||
+      target == Target::kVulkan) {
+    cross->rename_entry_point("main", out.entry_point, model);
+  }
 
   if (target == Target::kGles) {
     // A GL program finds a block's members by the block's instance name, so
     // a block whose instance is not named after it is given that name.
-    for (const auto& block : resources.uniform_buffers) {
-      const std::string block_name = cross.get_name(block.base_type_id);
-      const std::string instance_name = cross.get_name(block.id);
+    for (const auto& block : cross->get_shader_resources().uniform_buffers) {
+      const std::string block_name = cross->get_name(block.base_type_id);
+      const std::string instance_name = cross->get_name(block.id);
       if (StripUnderscoresAndUpper(instance_name) ==
           StripUnderscoresAndUpper(block_name)) {
         continue;
       }
-      cross.set_name(block.id, "_" + block_name);
+      cross->set_name(block.id, "_" + block_name);
     }
   }
   uint32_t uniform_bytes = 0;
-  for (const auto& block : resources.uniform_buffers) {
+  for (const auto& block : cross->get_shader_resources().uniform_buffers) {
     uniform_bytes += static_cast<uint32_t>(
-        cross.get_declared_struct_size(cross.get_type(block.base_type_id)));
+        cross->get_declared_struct_size(cross->get_type(block.base_type_id)));
   }
   if (uniform_bytes > kMaxUniformBytes) {
     out.error = "Uniform buffer size exceeds max (" +
@@ -582,51 +815,16 @@ Compiled CompileTarget(const Options& options,
     return out;
   }
 
-  // Described before the code is written, since writing GLSL ES renames
-  // any member whose name is a reserved word there.
-  // TODO(scenec-gl-names): carry the renamed names too, so a GL backend can
-  // find such a member.
-  std::string& d = out.description;
-  d += "\"entry\":" + Quote(out.entry_point);
-  d += ",\"blocks\":[";
-  bool first = true;
-  for (const auto& block : resources.uniform_buffers) {
-    const spirv_cross::SPIRType& type = cross.get_type(block.base_type_id);
-    if (!first)
-      d += ",";
-    first = false;
-    d += "{\"name\":" + Quote(block.name);
-    d += ",\"instance\":" + Quote(cross.get_name(block.id));
-    d += ",\"set\":" + std::to_string(cross.get_decoration(
-                           block.id, spv::DecorationDescriptorSet));
-    d += ",\"binding\":" +
-         std::to_string(cross.get_decoration(block.id, spv::DecorationBinding));
-    d += ",\"size\":" + std::to_string(cross.get_declared_struct_size(type));
-    d += ",\"members\":" + DescribeMembers(cross, type);
-    d += "}";
+  // Every target is written, the Vulkan one included, since a resource's
+  // index and name are only settled once it has been.
+  std::string text;
+  try {
+    text = cross->compile();
+  } catch (const std::exception& error) {
+    out.error = std::string("SPIR-V to ") + TargetName(target) + " failed; " +
+                error.what() + "\n";
+    return out;
   }
-  d += "],\"textures\":[";
-  first = true;
-  for (const auto& image : resources.sampled_images) {
-    const spirv_cross::SPIRType& type = cross.get_type(image.type_id);
-    if (!first)
-      d += ",";
-    first = false;
-    d += "{\"name\":" + Quote(image.name);
-    d += ",\"set\":" + std::to_string(cross.get_decoration(
-                           image.id, spv::DecorationDescriptorSet));
-    d += ",\"binding\":" +
-         std::to_string(cross.get_decoration(image.id, spv::DecorationBinding));
-    d += ",\"kind\":" + Quote(TextureKind(type));
-    d += ",\"sampled\":" +
-         Quote(BaseTypeName(cross.get_type(type.image.type).basetype));
-    d += std::string(",\"depth\":") + (type.image.depth ? "true" : "false");
-    d += std::string(",\"multisampled\":") + (type.image.ms ? "true" : "false");
-    d += "}";
-  }
-  d += "],\"inputs\":" + DescribeInterface(cross, resources.stage_inputs);
-  d += ",\"outputs\":" + DescribeInterface(cross, resources.stage_outputs);
-
   if (target == Target::kVulkan) {
     // The module shipped carries no debug information.
     auto stripped = CompileToSpirv(options, entry, target, source,
@@ -636,16 +834,115 @@ Compiled CompileTarget(const Options& options,
     out.code.assign(reinterpret_cast<const char*>(stripped->data()),
                     stripped->size() * sizeof(uint32_t));
   } else {
-    try {
-      out.code = cross.compile();
-    } catch (const std::exception& error) {
-      out.error = std::string("SPIR-V to GLSL ES failed; ") + error.what();
-      return out;
-    }
-    if (!entry.fragment)
+    out.code = std::move(text);
+    if (target == Target::kGles && entry.stage == Stage::kVertex) {
       out.code = InjectYFlip(std::move(out.code));
+    }
   }
 
+  const spirv_cross::ShaderResources resources = cross->get_shader_resources();
+  // Where the target's API binds a resource.
+  auto index_of = [&](spirv_cross::ID id) -> uint32_t {
+    if (metal != nullptr)
+      return metal->get_automatic_msl_resource_binding(id);
+    uint32_t binding = cross->get_decoration(id, spv::DecorationBinding);
+    if (target == Target::kHlsl) {
+      auto found = registers.find(binding);
+      return found == registers.end() ? binding : found->second;
+    }
+    return binding;
+  };
+  auto place = [&](spirv_cross::ID id) {
+    return ",\"set\":" +
+           std::to_string(
+               cross->get_decoration(id, spv::DecorationDescriptorSet)) +
+           ",\"binding\":" +
+           std::to_string(cross->get_decoration(id, spv::DecorationBinding)) +
+           ",\"index\":" + std::to_string(index_of(id));
+  };
+
+  std::string& d = out.description;
+  d += "\"entry\":" + Quote(out.entry_point);
+  d += ",\"blocks\":[";
+  bool first = true;
+  for (const auto& block : resources.uniform_buffers) {
+    const spirv_cross::SPIRType& type = cross->get_type(block.base_type_id);
+    if (!first)
+      d += ",";
+    first = false;
+    d += "{\"name\":" + Quote(block.name);
+    d += ",\"instance\":" + Quote(cross->get_name(block.id));
+    d += place(block.id);
+    d += ",\"size\":" + std::to_string(cross->get_declared_struct_size(type));
+    d += ",\"members\":" + DescribeMembers(ir, *cross, type);
+    d += "}";
+  }
+  d += "],\"textures\":[";
+  first = true;
+  for (const auto& image : resources.sampled_images) {
+    const spirv_cross::SPIRType& type = cross->get_type(image.type_id);
+    if (!first)
+      d += ",";
+    first = false;
+    d += "{\"name\":" + Quote(image.name);
+    d += place(image.id);
+    d += ",\"kind\":" + Quote(TextureKind(type));
+    d += ",\"sampled\":" +
+         Quote(BaseTypeName(cross->get_type(type.image.type).basetype));
+    d += std::string(",\"depth\":") + (type.image.depth ? "true" : "false");
+    d += std::string(",\"multisampled\":") + (type.image.ms ? "true" : "false");
+    d += "}";
+  }
+  d += "],\"storageBuffers\":[";
+  first = true;
+  for (const auto& buffer : resources.storage_buffers) {
+    const spirv_cross::SPIRType& type = cross->get_type(buffer.base_type_id);
+    // The qualifiers may sit on the block or on every member of it.
+    const auto flags = cross->get_buffer_block_flags(buffer.id);
+    const bool no_write = flags.get(spv::DecorationNonWritable);
+    const bool no_read = flags.get(spv::DecorationNonReadable);
+    const size_t fixed = cross->get_declared_struct_size_runtime_array(type, 0);
+    if (!first)
+      d += ",";
+    first = false;
+    d += "{\"name\":" + Quote(buffer.name);
+    d += place(buffer.id);
+    d += std::string(",\"access\":") + (no_write && !no_read ? "\"read\""
+                                        : no_read && !no_write
+                                            ? "\"write\""
+                                            : "\"readWrite\"");
+    // The bytes before the trailing array, and the bytes each of its
+    // elements adds.
+    d += ",\"size\":" + std::to_string(fixed);
+    d += ",\"arrayStride\":" +
+         std::to_string(cross->get_declared_struct_size_runtime_array(type, 1) -
+                        fixed);
+    d += "}";
+  }
+  d += "],\"inputs\":" + DescribeInterface(*cross, resources.stage_inputs);
+  d += ",\"outputs\":" + DescribeInterface(*cross, resources.stage_outputs);
+  if (entry.stage == Stage::kCompute) {
+    // A size driven by a specialization constant reads as zero, which a
+    // runtime that must know the size up front cannot use.
+    spirv_cross::SpecializationConstant x, y, z;
+    cross->get_work_group_size_specialization_constants(x, y, z);
+    const spirv_cross::SpecializationConstant* specs[3] = {&x, &y, &z};
+    d += ",\"workgroup\":[";
+    for (uint32_t axis = 0; axis < 3; axis++) {
+      const uint32_t size = specs[axis]->id != 0
+                                ? 0
+                                : cross->get_execution_mode_argument(
+                                      spv::ExecutionModeLocalSize, axis);
+      if (size == 0) {
+        out.error =
+            "A compute shader must size its workgroup with a literal "
+            "local_size, not a specialization constant.\n";
+        return out;
+      }
+      d += (axis == 0 ? "" : ",") + std::to_string(size);
+    }
+    d += "]";
+  }
   out.ok = true;
   return out;
 }
@@ -658,7 +955,8 @@ void PutU32(std::string* out, uint32_t value) {
 
 int Usage() {
   std::cerr << "usage: scenec --out=<file> --entries=<file> "
-               "[--include=<dir>]... [--targets=gles,vulkan] "
+               "[--include=<dir>]... "
+               "[--targets=gles,vulkan,metal,metal-ios,hlsl] "
                "[--gles-version=300] [--no-opt] [--jobs=<count>]\n";
   return 2;
 }
@@ -694,15 +992,13 @@ int main(int argc, char** argv) {
     } else if (auto targets = value("--targets=")) {
       options.targets.clear();
       for (const std::string& name : Split(*targets, ',')) {
-        if (name == "gles") {
-          options.targets.push_back(Target::kGles);
-        } else if (name == "vulkan") {
-          options.targets.push_back(Target::kVulkan);
-        } else {
-          // TODO(scenec-targets): Metal, HLSL and WGSL.
+        std::optional<Target> target = TargetNamed(name);
+        if (!target) {
+          // TODO(scenec-targets): WGSL.
           std::cerr << "scenec: unknown target " << name << "\n";
           return 2;
         }
+        options.targets.push_back(*target);
       }
     } else {
       std::cerr << "scenec: unknown option " << arg << "\n";
@@ -726,17 +1022,23 @@ int main(int argc, char** argv) {
     if (line.empty())
       continue;
     const std::vector<std::string> fields = Split(line, '\t');
-    if (fields.size() < 3 ||
-        (fields[1] != "vertex" && fields[1] != "fragment")) {
-      // TODO(scenec-compute): compile compute shaders.
-      std::cerr << "scenec: an entry needs a name, vertex or fragment, and "
-                   "a file: "
+    std::optional<Stage> stage;
+    if (fields.size() >= 3) {
+      for (Stage candidate :
+           {Stage::kVertex, Stage::kFragment, Stage::kCompute}) {
+        if (fields[1] == StageName(candidate))
+          stage = candidate;
+      }
+    }
+    if (!stage) {
+      std::cerr << "scenec: an entry needs a name, vertex, fragment or "
+                   "compute, and a file: "
                 << line << "\n";
       return 2;
     }
     Entry entry;
     entry.name = fields[0];
-    entry.fragment = fields[1] == "fragment";
+    entry.stage = *stage;
     entry.file = fields[2];
     entry.defines.assign(fields.begin() + 3, fields.end());
     entries.push_back(std::move(entry));
@@ -797,8 +1099,8 @@ int main(int argc, char** argv) {
     if (i != 0)
       description += ",";
     description += "{\"name\":" + Quote(entries[i].name);
-    description += std::string(",\"stage\":") +
-                   (entries[i].fragment ? "\"fragment\"" : "\"vertex\"");
+    description +=
+        std::string(",\"stage\":") + Quote(StageName(entries[i].stage));
     description += ",\"targets\":{";
     for (size_t t = 0; t < target_count; t++) {
       const Compiled& target = compiled[i * target_count + t];
