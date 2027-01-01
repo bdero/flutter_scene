@@ -82,7 +82,7 @@ float Luma(vec3 color) {
 }
 
 float LumaAt(vec2 uv) {
-  return Luma(texture(scene_color, uv).rgb);
+  return Luma(textureLod(scene_color, uv, 0.0).rgb);
 }
 
 void main() {
