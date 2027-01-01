@@ -55,6 +55,7 @@ package:scene_text/scene_text.dart
   VariationAxis class
   VerticalOrientation enum
   WordBreak enum
+  WordDictionary class
   WritingDirection enum
   cubicToQuadratic function
   decodePng function
