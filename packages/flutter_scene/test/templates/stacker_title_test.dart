@@ -44,6 +44,33 @@ void main() {
     expect(dot.place.y, closeTo(stem.bounds.max.y, 0.02));
   });
 
+  test('every letter lands hard once, and goes under once', () {
+    final landed = <int>[], sunk = <int>[];
+    title
+      ..onLand = (stone) {
+        if (stone.height.velocity < -2) landed.add(stone.order);
+      }
+      ..onSink = (stone) => sunk.add(stone.order);
+    void run(double seconds) {
+      for (var t = 0.0; t < seconds; t += 1 / 60) {
+        title.update(1 / 60);
+      }
+    }
+
+    for (var i = 0; i < 2; i++) {
+      title.drop(delay: 0.3);
+      run(4);
+      expect(landed, [0, 1, 2, 3, 4, 5]);
+      expect(sunk, isEmpty);
+      title.knock();
+      run(4);
+      expect(landed, hasLength(6));
+      expect(sunk, unorderedEquals([0, 1, 2, 3, 4, 5]));
+      landed.clear();
+      sunk.clear();
+    }
+  });
+
   test('each letter stands against the next', () {
     final stones = title.stones.take(5).toList();
     for (var i = 1; i < stones.length; i++) {

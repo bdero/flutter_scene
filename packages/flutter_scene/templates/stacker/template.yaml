@@ -1,12 +1,16 @@
 dependencies:
+  flutter_scene_soloud: ^0.3.1
   scene_text: ^0.1.0
   shared_preferences: ^2.3.0
   vector_math: ^2.1.4
 assets:
   - assets/fonts/
+  - assets/sounds/
 fonts:
   - family: Fraunces
     fonts:
       - asset: assets/fonts/Fraunces.ttf
       - asset: assets/fonts/Fraunces-Italic.ttf
         style: italic
+web_scripts:
+  - assets/packages/flutter_soloud/web/init_soloud.js

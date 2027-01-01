@@ -10,6 +10,7 @@ import 'package:vector_math/vector_math.dart';
 import 'game.dart';
 import 'interface.dart';
 import 'menu.dart';
+import 'sound.dart';
 import 'title.dart';
 
 /// What each quality tier means for this game, all in one place.
@@ -224,7 +225,7 @@ final class _Layer extends Node {
 /// Everything on screen but the menus. Reads the [Game] each frame and never
 /// changes it.
 class World {
-  World(this.game, this.type) {
+  World(this.game, this.type, this.sound) {
     _buildStage();
     scene.renderQuality.adaptive = true;
     _applyLook();
@@ -233,6 +234,7 @@ class World {
 
   final Game game;
   final Lettering type;
+  final Sound sound;
   final Scene scene = Scene();
 
   /// The logical size of the view, which decides how the cairn is framed.
@@ -381,6 +383,8 @@ class World {
   void replayOpening() => _shownPhase = null;
 
   void update(double dt) {
+    // Sound keeps to real time through the slow motion of a miss.
+    final realTime = dt / scene.timeScale;
     _hold.target = isHeld || _isMisty ? 1 : 0;
     final still = dt * (1 - saturate(_hold.update(dt)));
     _time += still;
@@ -396,6 +400,18 @@ class World {
     for (final layer in _layers) {
       layer.refresh();
     }
+    sound.update(
+      realTime,
+      isHeld: isHeld,
+      flow: flow,
+      across: _across(_sliding.node.position),
+    );
+  }
+
+  /// How far across the view [point] is, from -1 to 1.
+  double _across(Vector3 point) {
+    final half = _zoom.value * _aspect / 2;
+    return ((point - _camera.position).dot(_camera.right) / half).clamp(-1, 1);
   }
 
   // --- Building ---
@@ -429,10 +445,19 @@ class World {
         ..addComponent(CanvasLayer(followFactor: 0))
         ..add(Node2D()..addComponent(DrawList2DComponent(onDraw: _drawHands))),
     );
-    title.onLand = (x) {
-      final at = _word.globalTransform.transform3(Vector3(x, 0, 0));
-      _ripples.add(_Ripple(at.x, at.z, 0.1, 0.9, 1.2, 0.6));
-    };
+    Vector3 placeOf(LetterStone stone) =>
+        _word.globalTransform.transform3(Vector3(stone.place.x, 0, 0));
+    title
+      ..onLand = (stone) {
+        final at = placeOf(stone);
+        // It bounces, too lightly the second time to be heard.
+        if (stone.height.velocity < -2) sound.setLetter(_across(at));
+        // The dot lands on a letter.
+        if (stone.place.y > 0) return;
+        _ripples.add(_Ripple(at.x, at.z, 0.1, 0.9, 1.2, 0.6));
+      }
+      ..onSink = (stone) => sound.sinkLetter(_across(placeOf(stone)));
+    _menu.onMove = (move) => sound.moveMenu(move, _menuAcross);
     scene.add(_word..addAll([for (final letter in _letters) letter.node]));
     scene.addAll([for (final offcut in _offcuts) offcut.stone.node]);
   }
@@ -960,10 +985,12 @@ class World {
         ..at(0.9, () {
           _sink.impulse(-1.6);
           _ripples.add(_Ripple(0, 0, 2.9, 4.5, 3.2, 1));
+          sound.arrive(isTop: false);
         })
         ..at(1.15, () {
           _squash.impulse(-4.5);
           _sink.impulse(-0.8);
+          sound.arrive(isTop: true);
         }),
     );
   }
@@ -1372,18 +1399,23 @@ class World {
     return mixInk(sky, _tones.pageInk, saturate(numeral.onPage.value));
   }
 
+  /// How far the page has drawn up to make room for the settings.
+  final Spring _aside = Spring.withResponse(response: 0.5);
+
   void _moveInterface(double dt) {
     final w = viewSize.width, h = viewSize.height;
     final isOver = game.phase == Phase.over && _phaseTime > 0.7;
     final digits = '${game.score}'.length;
 
+    _aside.target = isOver && !_isTall && _hasNotes ? 1 : 0;
+    final aside = saturate(_aside.update(dt));
     page
       ..digits = digits
-      ..width = _isTall ? w * 0.9 : min(w * 0.42, h * 0.72)
+      ..width = _isTall ? w * 0.9 : min(w * 0.42, h * 0.72) * (1 - 0.27 * aside)
       ..height = page.width * 0.8
       ..center = _isTall
           ? Vector2(0, safeTop + 86 + page.height / 2 - h / 2)
-          : Vector2(-w * 0.255, -h * 0.1)
+          : Vector2(-w * 0.255, -h * (0.1 + 0.145 * aside))
       ..update(dt);
 
     final foot = Vector2(
@@ -1448,6 +1480,8 @@ class World {
 
   /// Where the menu stands, in pixels from the middle of the view.
   final Spring2 _menuAt = Spring2.withResponse(response: 0.6);
+  double get _menuAcross =>
+      (_menuAt.target.x * 2 / viewSize.width).clamp(-1, 1);
 
   /// How far right the menu will reach once it has settled.
   double _menuEdge = double.negativeInfinity;
@@ -1489,6 +1523,9 @@ class World {
   /// Presses the focused stone, which gives a little under the hand.
   void pressMenu() => _menuRigs[menuFocus].stone.press.impulse(-5);
 
+  /// Whether the settings are out, which have notes penciled to their left.
+  bool get _hasNotes => _menuRigs.any((rig) => rig.stone.hasNote);
+
   void _moveMenu(double dt) {
     final w = viewSize.width, h = viewSize.height;
     final toWorld = _zoom.value / h;
@@ -1498,13 +1535,12 @@ class World {
     final depth = _cameraDistance - (_cameraDistance - _lens.near) * 0.46;
 
     final isLow = _menu.arrival == Arrival.raised;
-    // Notes are penciled to the left of the stones that need them.
-    final hasNotes = _menuRigs.any((rig) => rig.stone.hasNote);
     final side = _isTall
-        ? (hasNotes ? w * 0.115 : 0.0)
-        : (isLow
-              ? page.center.x
-              : max(-w * 0.25, hasNotes ? unit * 1.75 + 124 - w / 2 : -w));
+        ? (_hasNotes ? w * 0.115 : 0.0)
+        : max(
+            isLow ? page.center.x : -w * 0.25,
+            _hasNotes ? unit * 1.75 + 124 - w / 2 : -w,
+          );
     final level = isLow
         ? h / 2 - safeBottom - 34
         : (_isTall
@@ -1796,6 +1832,7 @@ class World {
   void _splash(_Offcut offcut) {
     final at = offcut.position;
     _splashSize = offcut.size;
+    sound.splash(offcut.area, _across(at), isWhole: offcut._isMiss);
     _sinceSplash = 0;
     _spray.position = Vector3(at.x, 0.02, at.z);
     _ripples.add(_Ripple(at.x, at.z, 0.15, 1.6 + _splashSize, 1.8, 0.85));
@@ -2425,7 +2462,7 @@ class _Offcut {
   double _arm = 0, _rise = 0;
   double _age = 0, _angle = 0, _spin = 0, _sunk = -1;
   bool _isFree = false, _isMiss = false;
-  double size = 1;
+  double size = 1, area = 1;
 
   static const double _gravity = 15;
   static final Vector3 _up = Vector3(0, 1, 0);
@@ -2439,6 +2476,7 @@ class _Offcut {
     _arm = (drop.alongX ? slab.width : slab.depth) / 2;
     _rise = slab.height / 2;
     size = min(1.6, 0.5 + _arm * 2);
+    area = slab.width * slab.depth;
     _pivot = position - _out * _arm - _up * _rise;
     _age = _angle = _spin = 0;
     _sunk = -1;

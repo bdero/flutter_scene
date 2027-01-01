@@ -1183,7 +1183,18 @@ void drawFlag(
 }
 
 /// What a settings stone shows on a face beside its word.
-enum Picture { none, balance, one, two, three, groove, sunny, shaded }
+enum Picture {
+  none,
+  balance,
+  one,
+  two,
+  three,
+  groove,
+  sunny,
+  shaded,
+  ringing,
+  sunken, //
+}
 
 /// One stone of a menu.
 class MenuItem {
@@ -1254,6 +1265,13 @@ class MenuStone {
   final Spring _noted = Spring.withResponse(response: 0.7);
   double wait = 0;
   bool isWanted = false;
+
+  /// Whether it has come to rest since it last set off.
+  bool isSettled = true;
+
+  /// Whether it is down on the stone below with a face to the front.
+  bool get isInPlace =>
+      isWanted && out.value > 0.98 && (turn.value - turns).abs() < 0.03;
 
   /// Whether any of it could be in view.
   bool get isShown => out.value > 0.01 || out.target > 0;
@@ -1431,7 +1449,8 @@ class MenuStone {
     final lit = saturate(focus.value) * _facing(face);
     // After dark the letters are rubbed with chalk, or they could not be read,
     // and so are the ones on a stone's dark underside.
-    final isUnder = item.picture == Picture.shaded;
+    final isUnder =
+        item.picture == Picture.shaded || item.picture == Picture.sunken;
     final chalked = isUnder ? 1.0 : saturate(tones.night * 1.6);
     final deep = mixInk(tones.pageInk, const Rgba(0.09, 0.04, 0.1), 0.6);
     final cut = mixInk(
@@ -1457,6 +1476,10 @@ class MenuStone {
         carving.sunnySide(width.value);
       case Picture.shaded:
         carving.underside(width.value);
+      case Picture.ringing:
+        carving.ringing(width.value, _facing(face));
+      case Picture.sunken:
+        carving.sunken(width.value);
       case Picture.balance:
         carving.balance(-width.value / 2 + 0.78, level.value);
       case Picture.one:
@@ -1759,6 +1782,93 @@ class _Carving {
         Vector2(at + 0.07, y - tall),
         Vector2(at - 0.07, y + tall),
         _at(tones.paper, 0.5 + 0.2 * quirk(i, 1.6)),
+        width: 0.03,
+        cap: StrokeCap2D.round,
+      );
+    }
+  }
+
+  // One stone stood on another, the two of them [foot] down the face.
+  void _pair(double x, double foot, {required Rgba high, required Rgba low}) {
+    for (final (i, (width, height, y, color)) in [
+      (0.5, 0.17, foot - 0.08, low),
+      (0.27, 0.36, foot - 0.31, high),
+    ].indexed) {
+      final unit = CornerStones._unit[i + 1];
+      list
+        ..save()
+        ..translate(x, y)
+        ..rotate(i == 0 ? 0.03 : 0.07)
+        ..scale(width, height)
+        ..drawCanvasPath(unit, _at(deep), smoothEdges: true)
+        ..scale(1 - 0.05 / width, 1 - 0.05 / height)
+        ..translate(tones.slip * 0.03, tones.slip * 0.04)
+        ..drawCanvasPath(unit, _at(color), smoothEdges: true)
+        ..restore();
+    }
+  }
+
+  // Each one's distance out, and the pair of arcs it is at a distance of one.
+  static final List<(double, CanvasPath)> _echoes = [
+    for (final (reach, half) in const [(0.26, 0.62), (0.39, 0.56), (0.52, 0.5)])
+      (
+        reach,
+        CanvasPath()
+          ..addArc(const Rect2D.fromLTRB(-1, -1, 1, 1), -half, half * 2)
+          ..addArc(const Rect2D.fromLTRB(-1, -1, 1, 1), pi - half, half * 2),
+      ),
+  ];
+
+  /// A stone that has been struck, over the day's pale water. It rings wider as
+  /// the face is [turned] to the front.
+  void ringing(double width, double turned) {
+    _wash(width, _at(mixInk(Palette.moonlight, Palette.slate, 0.4), 0.75));
+    final x = -width / 2 + 0.78;
+    for (final (i, (reach, arcs)) in _echoes.indexed) {
+      final t = Ease.outCubic(saturate(turned * 2.2 - 0.45 * i - 0.3));
+      if (t <= 0) continue;
+      final r = reach * (0.55 + 0.45 * t);
+      list
+        ..save()
+        ..translate(x, -0.08)
+        ..scale(r);
+      final wide = 0.05 - 0.008 * i, alpha = t * (1 - 0.22 * i);
+      for (final (width, color) in [
+        // Like a word, it keeps the dark of its cut when it is filled with sun.
+        if (lit > 0.01) (wide + 0.035, _at(deep, 0.75 * lit * alpha)),
+        (wide, _at(cut, alpha)),
+      ]) {
+        list.drawCanvasPath(
+          arcs,
+          color,
+          strokeWidth: width / r,
+          cap: StrokeCap2D.round,
+        );
+      }
+      list.restore();
+    }
+    _pair(x, 0.28, high: Palette.apricot, low: Palette.slate);
+  }
+
+  /// The same two stones at the bottom of still water, where nothing rings.
+  void sunken(double width) {
+    _wash(width, _at(mixInk(Palette.slate, deep, 0.62), 0.94));
+    final x = -width / 2 + 0.78;
+    _pair(
+      x,
+      0.31,
+      high: mixInk(Palette.slate, Palette.moonlight, 0.35),
+      low: mixInk(Palette.slate, deep, 0.25),
+    );
+    // The water lies flat over them.
+    for (final (from, to, y) in const [
+      (-0.58, 0.3, -0.27), (0.4, 0.58, -0.27), //
+      (-0.5, -0.28, -0.17), (0.24, 0.5, -0.17),
+    ]) {
+      list.drawLine(
+        Vector2(x + from, y),
+        Vector2(x + to, y),
+        _at(tones.paper, y < -0.2 ? 0.8 : 0.45),
         width: 0.03,
         cap: StrokeCap2D.round,
       );

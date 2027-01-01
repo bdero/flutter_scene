@@ -72,7 +72,12 @@ final _pause = [
 ];
 final _ending = [_word('Build again'), _word('Walk away')];
 
-List<MenuItem> _settings({int detail = 0, int pace = 0, bool touch = true}) {
+List<MenuItem> _settings({
+  int detail = 0,
+  int pace = 0,
+  bool sound = true,
+  bool touch = true,
+}) {
   const names = ['Auto', 'Low', 'Medium', 'High'];
   return [
     MenuItem(names[detail % 4], note: 'Detail', next: _word('next')),
@@ -83,6 +88,7 @@ List<MenuItem> _settings({int detail = 0, int pace = 0, bool touch = true}) {
       notches: const ['Auto', '60', '30'],
       notch: pace,
     ),
+    MenuItem(sound ? 'Heard' : 'Hushed', note: 'Sound', next: _word('other')),
     MenuItem(touch ? 'Felt' : 'Still', note: 'Touch', next: _word('other')),
     _word('Done'),
   ];
@@ -131,6 +137,8 @@ class _Watch {
       if (_last case final last?) {
         for (var i = 0; i < now.length; i++) {
           if (!shown[i] || !_wasShown[i]) continue;
+          // Well under the water, out of view.
+          if (max(now[i].y, last[i].y) < -2) continue;
           fastest = max(fastest, now[i].distanceTo(last[i]) / dt);
         }
       }
@@ -139,7 +147,7 @@ class _Watch {
     }
   }
 
-  List<bool> _wasShown = List.filled(4, false);
+  List<bool> _wasShown = List.filled(5, false);
 }
 
 void main() {
@@ -182,6 +190,8 @@ void main() {
         }
         watch
           ..show(_settings(touch: false))
+          ..run(0.8)
+          ..show(_settings(sound: false, touch: false))
           ..run(0.8);
         check('changing the settings');
         watch
@@ -225,9 +235,9 @@ void main() {
           case 2:
             watch.stack.hide();
           case 3:
-            watch.stack.stones[random.nextInt(4)].press.impulse(-5);
+            watch.stack.stones[random.nextInt(5)].press.impulse(-5);
           default:
-            watch.stack.focus = random.nextInt(4);
+            watch.stack.focus = random.nextInt(5);
         }
         watch.run(
           random.nextDouble() * 0.5,
@@ -243,12 +253,61 @@ void main() {
     }
   });
 
+  test('each stone is heard to set off once and to rest once', () {
+    for (final arrival in Arrival.values) {
+      final watch = _Watch(), heard = <MenuMove>[];
+      watch.stack.onMove = heard.add;
+      void expectHeard(Map<MenuMove, int> counts, String what) {
+        expect(
+          {
+            for (final move in heard)
+              move: heard.where((m) => m == move).length,
+          },
+          counts,
+          reason: '$arrival, $what',
+        );
+        heard.clear();
+      }
+
+      watch
+        ..show(_pause, arrival: arrival)
+        ..run(3);
+      expectHeard({MenuMove.arrive: 4, MenuMove.rest: 4}, 'opening');
+      watch
+        ..show(_settings(), arrival: arrival)
+        ..run(3);
+      expectHeard({
+        MenuMove.roll: 4,
+        MenuMove.arrive: 1,
+        MenuMove.rest: 5,
+      }, 'to the settings');
+      watch
+        ..show(_settings(sound: false), arrival: arrival)
+        ..run(3);
+      expectHeard({MenuMove.roll: 1, MenuMove.rest: 1}, 'a choice');
+      watch
+        ..show(_settings(sound: false, pace: 1), arrival: arrival)
+        ..run(3);
+      expectHeard({MenuMove.slide: 1}, 'the peg');
+      // The same stones shown again say nothing.
+      watch
+        ..show(_settings(sound: false, pace: 1), arrival: arrival)
+        ..stack.focus = 2
+        ..run(3);
+      expectHeard({}, 'nothing new');
+      watch
+        ..stack.hide()
+        ..run(3);
+      expectHeard({MenuMove.leave: 5}, 'closing');
+    }
+  });
+
   test('a settled stack is stones set on stones', () {
     final watch = _Watch()
       ..show(_settings())
       ..run(3);
     final stones = watch.stack.stones;
-    for (var i = 0; i < 3; i++) {
+    for (var i = 0; i < 4; i++) {
       final gap =
           stones[i].middle.y -
           stones[i].reach.below -

@@ -67,6 +67,10 @@ class SaveData extends ChangeNotifier {
   bool _haptics = true;
   set haptics(bool value) => _change(() => _haptics = value);
 
+  bool get sound => _sound;
+  bool _sound = true;
+  set sound(bool value) => _change(() => _sound = value);
+
   int get best => _best;
   int _best = 0;
   set best(int value) => _change(() => _best = value);
@@ -75,6 +79,10 @@ class SaveData extends ChangeNotifier {
   bool get hasLearned => _hasLearned;
   bool _hasLearned = false;
   set hasLearned(bool value) => _change(() => _hasLearned = value);
+
+  /// Whether what was saved has been read, if there was anything to read.
+  bool get isLoaded => _isLoaded;
+  bool _isLoaded = false;
 
   void _change(void Function() apply) {
     apply();
@@ -91,14 +99,17 @@ class SaveData extends ChangeNotifier {
       _frameRate =
           FrameRateChoice.values.asNameMap()[data['frameRate']] ?? _frameRate;
       if (data['haptics'] case final bool value) _haptics = value;
+      if (data['sound'] case final bool value) _sound = value;
       if (data['hasLearned'] case final bool value) {
         _hasLearned = _hasLearned || value;
       }
       // A run may have finished before the saved score arrived.
       if (data['best'] case final int value) _best = max(_best, value);
-      notifyListeners();
     } catch (error) {
       debugPrint('Starting fresh, the saved game could not be read. $error');
+    } finally {
+      _isLoaded = true;
+      notifyListeners();
     }
   }
 
@@ -109,6 +120,7 @@ class SaveData extends ChangeNotifier {
           'quality': _quality.name,
           'frameRate': _frameRate.name,
           'haptics': _haptics,
+          'sound': _sound,
           'best': _best,
           'hasLearned': _hasLearned,
         }),

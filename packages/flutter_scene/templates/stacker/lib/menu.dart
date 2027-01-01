@@ -13,13 +13,31 @@ enum Arrival {
   raised,
 }
 
+/// What a stone of the menu is heard to do.
+enum MenuMove {
+  arrive,
+  leave,
+
+  /// Turns over to another face.
+  roll,
+
+  /// Slides its peg along the groove.
+  slide,
+
+  /// Comes to rest after an arrival or a roll.
+  rest,
+}
+
 /// A menu as a stack of loose stones. Each moves in its own time, and none is
 /// ever let into the one below it.
 ///
 /// Everything here is in units of the stones, x to the right, y up from the
 /// foot of the stack and z toward the viewer.
 class MenuStack {
-  final List<MenuStone> stones = [for (var i = 0; i < 4; i++) MenuStone(i)];
+  final List<MenuStone> stones = [for (var i = 0; i < 5; i++) MenuStone(i)];
+
+  /// Called as a stone sets off and as it comes to rest.
+  void Function(MenuMove move)? onMove;
 
   /// The stone that has the focus, counting from the top.
   int focus = 0;
@@ -68,10 +86,18 @@ class MenuStack {
         ..isWanted = isIn;
       if (isFresh) stone.presence.snap(isIn ? 1 : 0);
       if (!isIn) continue;
+      final turns = stone.turns, notch = stone.peg.target;
       stone
         ..take(items[i], direction: direction)
         ..width.target = lengthOf(stone, items[i]);
-      if (!stone.isShown) stone.width.snap(stone.width.target);
+      if (!stone.isShown) {
+        stone.width.snap(stone.width.target);
+      } else if (stone.turns != turns) {
+        stone.isSettled = false;
+        onMove?.call(MenuMove.roll);
+      } else if (stone.peg.target != notch) {
+        onMove?.call(MenuMove.slide);
+      }
     }
   }
 
@@ -103,9 +129,18 @@ class MenuStack {
           stone.index == 0 || stones[stone.index - 1].out.value > 0.3,
       };
       if (stone.wait <= 0 && (isClear || !stone.isWanted)) {
-        stone.out.target = stone.isWanted ? 1 : 0;
+        final out = stone.isWanted ? 1.0 : 0.0;
+        if (stone.out.target != out) {
+          stone.isSettled = false;
+          onMove?.call(stone.isWanted ? MenuMove.arrive : MenuMove.leave);
+        }
+        stone.out.target = out;
       }
       stone.update(dt);
+      if (!stone.isSettled && stone.isInPlace) {
+        stone.isSettled = true;
+        onMove?.call(MenuMove.rest);
+      }
       final room = saturate(stone.presence.value);
       if (!stone.isShown) {
         rest += (MenuStone.thick + joint) * room;
