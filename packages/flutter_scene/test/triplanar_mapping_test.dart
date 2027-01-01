@@ -263,7 +263,10 @@ void main() {
     final manifest = engineManifest('triplanar').cast<String, Object?>();
     final base = engineManifest('base').cast<String, Object?>();
     final passes = {
-      for (final pass in SurfacePass.values) pass.entryName('Triplanar'),
+      for (final pass in SurfacePass.values) ...[
+        pass.entryName('Triplanar'),
+        pass.entryName('Triplanar', clip: true),
+      ],
     };
     final vertices = {
       for (final vertex in RestPoseVertex.values) vertex.entryName('Triplanar'),
@@ -302,6 +305,15 @@ void main() {
       expect(entry['file'], pass.sourceFile, reason: pass.name);
       expect(entry['defines'], ['FLUTTER_SCENE_TRIPLANAR']);
       expect(triplanarShaderBundle.holds(pass.entryName('Triplanar')), isTrue);
+      // Its twin also cuts at the clip planes.
+      final clipName = pass.entryName('Triplanar', clip: true);
+      final clip = manifest[clipName]! as Map;
+      expect(clip['file'], pass.sourceFile, reason: pass.name);
+      expect(clip['defines'], [
+        'FLUTTER_SCENE_TRIPLANAR',
+        'FLUTTER_SCENE_CLIP_PLANES',
+      ]);
+      expect(triplanarShaderBundle.holds(clipName), isTrue);
     }
     expect(manifest.keys, contains(triplanarBundleProbeName));
     // The base and parallax entries are not this bundle's.
