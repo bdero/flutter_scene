@@ -368,9 +368,15 @@ Future<void> compileShaderBundleManifest({
   int? glesLanguageVersion,
 }) async {
   if (scenecSelection != null) {
-    final missing = _scenecCannotCompile(buildInput, manifest);
+    final scenec = await resolveScenecBinary(
+      buildInput.outputDirectoryShared.resolve('scenec/'),
+    );
+    final format = await scenecFormat(scenec);
+    final missing = _scenecCannotCompile(buildInput, manifest, format);
     if (missing == null) {
       return _compileWithScenec(
+        scenec: scenec,
+        format: format,
         buildInput: buildInput,
         buildOutput: buildOutput,
         manifest: manifest,
@@ -383,7 +389,7 @@ Future<void> compileShaderBundleManifest({
     }
     if (_scenecGapsReported.add(missing)) {
       stderr.writeln(
-        'flutter_scene: scenec has no $missing yet, so impellerc compiles '
+        'flutter_scene: this scenec has no $missing, so impellerc compiles '
         'the bundles that need it.',
       );
     }
@@ -438,13 +444,14 @@ Future<void> compileShaderBundleManifest({
 
 final Set<String> _scenecGapsReported = {};
 
-// What [manifest] or the build's target needs that scenec does not write
-// yet, or null when scenec can compile it.
-// TODO(scenec-targets): Metal, and compute shaders.
+// What [manifest] or the build's target needs that a scenec writing
+// [format] cannot compile, or null when it can compile all of it.
 String? _scenecCannotCompile(
   HookInput buildInput,
   Map<String, Object?> manifest,
+  int format,
 ) {
+  if (format >= 2) return null;
   for (final backend in shaderBundleBackendsForBuild(buildInput)) {
     if (backend != ShaderBundleBackend.openglEs &&
         backend != ShaderBundleBackend.vulkan) {
@@ -498,6 +505,8 @@ Set<Uri> shaderIncludeClosure(
 // compiler. Its output is turned into a bundle, so nothing after this step
 // can tell which compiler ran.
 Future<void> _compileWithScenec({
+  required String scenec,
+  required int format,
   required HookInput buildInput,
   required HookOutputBuilder buildOutput,
   required Map<String, Object?> manifest,
@@ -507,9 +516,6 @@ Future<void> _compileWithScenec({
   required List<Uri> includeDirectories,
   int? glesLanguageVersion,
 }) async {
-  final scenec = await resolveScenecBinary(
-    buildInput.outputDirectoryShared.resolve('scenec/'),
-  );
   final out = outputFile.toFilePath();
   final sources = <String, Uri>{
     for (final MapEntry(:key, :value) in manifest.entries)
@@ -529,6 +535,9 @@ Future<void> _compileWithScenec({
   final result = await Process.run(scenec, [
     '--out=${compiled.path}',
     '--entries=${entries.path}',
+    // Every target a bundle holds, so that nothing later can tell which
+    // compiler ran. The first scenec had no Metal.
+    if (format >= 2) '--targets=metal-ios,metal,gles,vulkan',
     // The bundle compiler writes GLSL ES 1.00 unless told otherwise.
     '--gles-version=${glesLanguageVersion ?? 100}',
     for (final directory in includes) '--include=${directory.toFilePath()}',
