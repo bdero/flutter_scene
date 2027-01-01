@@ -2816,8 +2816,12 @@ class PhysicallyBasedMaterial extends Material {
 
   // A subclass may read the draw's transform, so only the class itself. An
   // opaque draw reads no model scale, which only volume thickness uses.
+  // Triplanar mapping fixed to the mesh reads each mesh's rest pose, which a
+  // bake into world space loses.
   @override
-  bool get bakesIntoStaticBatch => runtimeType == PhysicallyBasedMaterial;
+  bool get bakesIntoStaticBatch =>
+      runtimeType == PhysicallyBasedMaterial &&
+      !(_triplanarScale > 0.0 && _triplanarSpace == TriplanarSpace.object);
 
   @override
   // A surface pass family's own depth and coverage shaders apply the mask
