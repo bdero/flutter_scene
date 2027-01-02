@@ -2826,14 +2826,10 @@ class PhysicallyBasedMaterial extends Material {
   static final Float32List _maskInfoScratch = Float32List(12);
   static final ByteData _maskInfoBytes = ByteData.sublistView(_maskInfoScratch);
 
-  @override
-  void bindDepthAlphaMask(
-    gpu.RenderPass pass,
-    gpu.Shader shader,
-    TransientWriter transientsBuffer,
-  ) {
-    // Mirrors the coverage the color pass tests in Surface():
-    // texture.a * weighted vertex-color alpha * baseColorFactor alpha.
+  // Packs the mask a cut depth or coverage draw reads. It mirrors the
+  // coverage the color pass tests in Surface(), texture.a * weighted
+  // vertex-color alpha * baseColorFactor alpha.
+  void _packDepthAlphaMask() {
     final params = _maskInfoScratch
       ..[0] = alphaCutoff
       // The cutoff shapes a blended surface by its texture, and the color
@@ -2847,6 +2843,24 @@ class PhysicallyBasedMaterial extends Material {
       baseColorTextureTransform,
       baseColorTextureTexCoord,
     );
+  }
+
+  /// The packed `MaskInfo` this material's depth and coverage draws cut
+  /// with, whichever shaders draw them, or null when they cut nothing.
+  @visibleForTesting
+  Float32List? get debugDepthAlphaMask {
+    if (!_cutsCoverage) return null;
+    _packDepthAlphaMask();
+    return Float32List.fromList(_maskInfoScratch);
+  }
+
+  @override
+  void bindDepthAlphaMask(
+    gpu.RenderPass pass,
+    gpu.Shader shader,
+    TransientWriter transientsBuffer,
+  ) {
+    _packDepthAlphaMask();
     pass.bindUniform(
       shader.cachedUniformSlot('MaskInfo'),
       transientsBuffer.emplace(_maskInfoBytes),
