@@ -16,6 +16,17 @@ flutter drive --driver=test_driver/integration_test.dart \
 Every platform's recipe (Metal, GLES, Vulkan, WebGL2, Android, Windows) lives in
 the repo's `notes/ci/local_smoke_render_matrix.md`.
 
+## Known failures
+
+A test known to fail on some lanes is listed in `kSmokeExpectations`
+(`integration_test/smoke_expectations.dart`) with the lanes and a reason. It
+still runs there and the lane stays green, with a `SMOKE_EXPECTED` line in the
+log. When it starts passing the lane fails until the entry is removed.
+
+The lane name follows from the platform and backend. A run on a named device
+sets it with `--dart-define=SMOKE_LANE=android_vulkan_<device>`, and an entry
+for `android` or `android_vulkan` covers it too.
+
 ## Asset modes
 
 By default the build hook writes every generated asset into
