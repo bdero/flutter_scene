@@ -20,7 +20,7 @@ resolution: workspace
 dependencies:
   # The scene document the whole-scene writers take.
   scene: ^0.5.1
-  scene3d: ^0.25.3
+  scene_3d: ^0.25.4-dev.1
   vector_math: ^2.2.0
 dev_dependencies:
   lints: ^5.1.0

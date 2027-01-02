@@ -9,8 +9,8 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:scene3d/src/generated_assets/shader_text.dart';
-import 'package:scene3d/src/generated_assets/wgsl_sidecar.dart';
+import 'package:scene_3d/src/generated_assets/shader_text.dart';
+import 'package:scene_3d/src/generated_assets/wgsl_sidecar.dart';
 import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 import 'package:flutter_test/flutter_test.dart';
 

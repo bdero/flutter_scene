@@ -1,3 +1,7 @@
+## 0.25.4-dev.1
+
+* The engine's assets and shaders are under `packages/scene_3d/`. A path under `packages/scene3d/` still loads.
+
 ## 0.25.3
 
 * `--dart-define=flutter_scene.web_backend=auto` builds a web app with both backends, which picks WebGPU when the browser hands out an adapter and WebGL2 otherwise. Each backend is a deferred library, so a page fetches only the one it runs. `gpuBackendName` says which. `flutter_scene.webgpu=true` stays the smallest build.

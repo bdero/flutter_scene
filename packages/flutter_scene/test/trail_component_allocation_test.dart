@@ -9,9 +9,9 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/components/trail_component.dart';
-import 'package:scene3d/src/geometry/polyline_geometry.dart';
-import 'package:scene3d/src/particles/distribution.dart';
+import 'package:scene_3d/src/components/trail_component.dart';
+import 'package:scene_3d/src/geometry/polyline_geometry.dart';
+import 'package:scene_3d/src/particles/distribution.dart';
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:vector_math/vector_math.dart';
 

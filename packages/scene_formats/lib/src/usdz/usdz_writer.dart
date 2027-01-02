@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:scene/scene.dart' show SceneDocument, sceneLog;
-import 'package:scene3d/export.dart';
-import 'package:scene3d/gpu.dart' show PrimitiveType;
-import 'package:scene3d/scene.dart' show MeshData;
+import 'package:scene_3d/export.dart';
+import 'package:scene_3d/gpu.dart' show PrimitiveType;
+import 'package:scene_3d/scene.dart' show MeshData;
 
 import 'zip_store.dart';
 

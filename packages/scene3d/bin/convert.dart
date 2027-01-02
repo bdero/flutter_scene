@@ -1,11 +1,4 @@
-import 'dart:io';
+import 'package:scene3d/src/forward.dart';
 
-// ignore: implementation_imports
-import 'package:scene3d/src/importer/convert_command.dart';
-
-/// Converts FBX and USD sources to `.glb` files to commit beside them.
-///
-///     dart run scene3d:convert assets/model.fbx
-void main(List<String> arguments) {
-  exitCode = runConvertCommand(arguments);
-}
+/// Runs `dart run scene_3d:convert`.
+Future<void> main(List<String> arguments) => forward('convert', arguments);

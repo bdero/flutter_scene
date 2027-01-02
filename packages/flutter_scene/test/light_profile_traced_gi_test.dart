@@ -10,7 +10,7 @@ import 'dart:ui' as ui;
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/render/gi_scene.dart' show giBuildOnIsolate;
+import 'package:scene_3d/src/render/gi_scene.dart' show giBuildOnIsolate;
 import 'package:vector_math/vector_math.dart';
 
 import 'support/gpu_available.dart';

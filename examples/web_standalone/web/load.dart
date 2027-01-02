@@ -3,8 +3,8 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
-import 'package:scene3d/browser.dart';
-import 'package:scene3d/scene.dart';
+import 'package:scene_3d/browser.dart';
+import 'package:scene_3d/scene.dart';
 import 'package:vector_math/vector_math.dart';
 import 'package:web/web.dart' as web;
 

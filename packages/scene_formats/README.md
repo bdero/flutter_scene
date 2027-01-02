@@ -1,6 +1,6 @@
 # scene_formats
 
-Mesh file format readers and writers for the Scene engine, in pure Dart. Each format is its own library, takes bytes and returns a `MeshData` from `package:scene3d`, so it runs on every platform including the web, and inside a build hook.
+Mesh file format readers and writers for the Scene engine, in pure Dart. Each format is its own library, takes bytes and returns a `MeshData` from `package:scene_3d`, so it runs on every platform including the web, and inside a build hook.
 
 | Library | Reads | Writes |
 | --- | --- | --- |
@@ -65,7 +65,7 @@ final usdz = writeUsdz(document);
 
 `writeUsdz` takes a `SceneDocument` and writes a package an augmented reality viewer on a phone opens, with each mesh at its world transform and a preview surface material with its textures. Animation is not written. `writeSceneStl` in `stl.dart` writes the same scene as one solid.
 
-A document comes from `importGlbToSceneDocument` in `package:scene3d/export.dart`, or from a live node graph through `serializeSceneForExport`.
+A document comes from `importGlbToSceneDocument` in `package:scene_3d/export.dart`, or from a live node graph through `serializeSceneForExport`.
 
 ## Other formats
 

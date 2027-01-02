@@ -1,4 +1,4 @@
-import 'package:scene3d/src/particles/spawner.dart';
+import 'package:scene_3d/src/particles/spawner.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

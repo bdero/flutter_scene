@@ -1829,6 +1829,6 @@ list before suspecting the platform.
   showing the `vertex { }` stage, custom varyings, and custom attributes.
 - `examples/flutter_app/assets/toon.fmat` and `example_toon_fmat.dart`: a
   fragment-only `.fmat`; `example_toon.dart` is the raw-`ShaderMaterial` toon.
-- `packages/scene3d/shaders/flutter_scene_standard.frag` and
+- `packages/scene_3d/shaders/flutter_scene_standard.frag` and
   `material_lighting.glsl`: the engine's PBR shader and the lighting framework a
   `lit` material composes against.

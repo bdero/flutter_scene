@@ -1,6 +1,6 @@
-import 'package:scene3d/browser.dart';
-import 'package:scene3d/gpu.dart' as gpu;
-import 'package:scene3d/scene.dart';
+import 'package:scene_3d/browser.dart';
+import 'package:scene_3d/gpu.dart' as gpu;
+import 'package:scene_3d/scene.dart';
 import 'package:vector_math/vector_math.dart';
 import 'package:web/web.dart' as web;
 

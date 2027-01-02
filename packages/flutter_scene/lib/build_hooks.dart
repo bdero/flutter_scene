@@ -29,4 +29,4 @@
 /// ```
 library;
 
-export 'package:scene3d/build_hooks.dart';
+export 'package:scene_3d/build_hooks.dart';

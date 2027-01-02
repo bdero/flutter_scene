@@ -9,12 +9,12 @@ import 'dart:io';
 import 'package:flutter_gpu_shaders/environment.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/fmat/build_materials.dart'
+import 'package:scene_3d/src/fmat/build_materials.dart'
     show emitFragmentShaderVariants;
 // ignore: implementation_imports
-import 'package:scene3d/src/fmat/fmat.dart';
+import 'package:scene_3d/src/fmat/fmat.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/terrain/terrain_palette.dart';
+import 'package:scene_3d/src/terrain/terrain_palette.dart';
 
 Future<Map<String, Object?>> _reflect(
   Uri impellerc,

@@ -1,7 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/render/draw_sorter.dart';
+import 'package:scene_3d/src/render/draw_sorter.dart';
 
 typedef _Draw = ({double order, int state, double depth});
 

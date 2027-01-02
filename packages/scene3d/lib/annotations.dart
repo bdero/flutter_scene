@@ -1,22 +1,4 @@
-/// The part of `annotations.dart` this package provides.
+/// `package:scene_3d/annotations.dart` under the package's old name.
 library;
 
-export 'src/fscene/annotations.dart'
-    show
-        AngleProperty,
-        AssetProperty,
-        BoolProperty,
-        ColorProperty,
-        EnumProperty,
-        IntProperty,
-        NodeProperty,
-        NumberProperty,
-        QuaternionProperty,
-        ResourceProperty,
-        SceneComponent,
-        SceneGizmo,
-        SceneProperty,
-        StringProperty,
-        Vec2Property,
-        Vec3Property,
-        Vec4Property;
+export 'package:scene_3d/annotations.dart';

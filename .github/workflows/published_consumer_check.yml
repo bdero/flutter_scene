@@ -75,7 +75,7 @@ jobs:
           flutter pub add "flutter_scene${VERSION:+:$VERSION}" vector_math
           cp "$GITHUB_WORKSPACE/tool/consumer_check/main.dart" lib/main.dart
           rm -rf test
-          flutter pub deps --style=compact | grep -E '^- (flutter_scene|scene|scene3d|scene_core|scene_text) '
+          flutter pub deps --style=compact | grep -E '^- (flutter_scene|scene|scene_3d|scene_core|scene_text) '
       - name: Analyze
         working-directory: ${{ runner.temp }}/consumer_check
         run: flutter analyze

@@ -1,4 +1,4 @@
-/// The part of `gpu.dart` this package provides.
+/// `package:scene_3d/gpu.dart` under the package's old name.
 library;
 
-export 'package:scene_core/gpu.dart';
+export 'package:scene_3d/gpu.dart';

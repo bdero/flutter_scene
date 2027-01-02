@@ -15,10 +15,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_scene/physics.dart' show Collider;
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/fscene/realize/component_codec.dart';
+import 'package:scene_3d/src/fscene/realize/component_codec.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/fscene/realize/component_schema.dart';
-import 'package:scene3d/physics.dart' show NodePoseTarget;
+import 'package:scene_3d/src/fscene/realize/component_schema.dart';
+import 'package:scene_3d/physics.dart' show NodePoseTarget;
 import 'package:scene/scene.dart' as doc;
 import 'package:vector_math/vector_math.dart' as vm;
 

@@ -60,7 +60,7 @@ jobs:
         run: >
           dart run tool/wasm_ready.dart
           packages/scene packages/scene_core packages/scene_text
-          packages/scene3d packages/scene_formats packages/flutter_scene
+          packages/scene_3d packages/scene_formats packages/flutter_scene
           packages/flutter_scene_input
           packages/flutter_scene_svg packages/flutter_scene_net
           packages/flutter_scene_rapier packages/flutter_scene_box3d
@@ -115,7 +115,7 @@ jobs:
             .dart_tool/hooks_runner/flutter_scene
             .dart_tool/hooks_runner/shared/flutter_scene
             packages/flutter_scene/flutter_scene_generated
-          key: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-${{ hashFiles('packages/flutter_scene/hook/**', 'packages/scene3d/hook/**', 'packages/scene3d/lib/**', 'packages/scene_core/lib/**', 'packages/scene3d/shaders/**', 'packages/scene3d/assets/**') }}
+          key: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-${{ hashFiles('packages/flutter_scene/hook/**', 'packages/scene_3d/hook/**', 'packages/scene_3d/lib/**', 'packages/scene_core/lib/**', 'packages/scene_3d/shaders/**', 'packages/scene_3d/assets/**') }}
           restore-keys: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-
       - name: Build
         working-directory: apps/flutter_scene_editor_app
@@ -174,7 +174,7 @@ jobs:
             .dart_tool/hooks_runner/flutter_scene
             .dart_tool/hooks_runner/shared/flutter_scene
             packages/flutter_scene/flutter_scene_generated
-          key: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-${{ hashFiles('packages/flutter_scene/hook/**', 'packages/scene3d/hook/**', 'packages/scene3d/lib/**', 'packages/scene_core/lib/**', 'packages/scene3d/shaders/**', 'packages/scene3d/assets/**') }}
+          key: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-${{ hashFiles('packages/flutter_scene/hook/**', 'packages/scene_3d/hook/**', 'packages/scene_3d/lib/**', 'packages/scene_core/lib/**', 'packages/scene_3d/shaders/**', 'packages/scene_3d/assets/**') }}
           restore-keys: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-
       - name: Run tests
         working-directory: ${{ matrix.package }}
@@ -218,7 +218,7 @@ jobs:
             .dart_tool/hooks_runner/flutter_scene
             .dart_tool/hooks_runner/shared/flutter_scene
             packages/flutter_scene/flutter_scene_generated
-          key: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-${{ hashFiles('packages/flutter_scene/hook/**', 'packages/scene3d/hook/**', 'packages/scene3d/lib/**', 'packages/scene_core/lib/**', 'packages/scene3d/shaders/**', 'packages/scene3d/assets/**') }}
+          key: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-${{ hashFiles('packages/flutter_scene/hook/**', 'packages/scene_3d/hook/**', 'packages/scene_3d/lib/**', 'packages/scene_core/lib/**', 'packages/scene_3d/shaders/**', 'packages/scene_3d/assets/**') }}
           restore-keys: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-
       - name: Run tests
         working-directory: packages/flutter_scene
@@ -327,7 +327,7 @@ jobs:
       - name: Resolve workspace dependencies
         run: flutter pub get
       - name: Export the corpus
-        working-directory: packages/scene3d
+        working-directory: packages/scene_3d
         run: >-
           dart run tool/export_corpus_glb.dart ../../build/gltf_exports
           ../../examples/assets_src/*.glb ../../examples/assets_src/formats/*.glb
@@ -431,7 +431,7 @@ jobs:
       - name: Build the engine assets
         working-directory: examples/web_standalone
         run: >-
-          dart run scene3d:build --output web --scene assets_src/dash.glb
+          dart run scene_3d:build --output web --scene assets_src/dash.glb
           --scene assets_src/flutter_logo_baked.glb ${{ matrix.build }}
       # dart.vm.product is what makes these release builds of the engine,
       # which Flutter's tool passes and a plain compile does not.
@@ -518,7 +518,7 @@ jobs:
         if: matrix.backend == 'webgl2'
         working-directory: examples/web_standalone
         run: |
-          dart run scene3d:decode_worker --output web/decode_worker.dart.js
+          dart run scene_3d:decode_worker --output web/decode_worker.dart.js
           dart compile js -O2 -Ddart.vm.product=true -o web/load.dart.js web/load.dart
           cp assets_src/dash.glb web/dash.glb
       - name: Load a model through the decode workers
@@ -575,7 +575,7 @@ jobs:
           --
           --root examples/stress_bench/build/web --gzip --runs 3
           --min-colors 50 --timeout 300
-          --include '/assets/packages/(flutter_scene|scene3d)/'
+          --include '/assets/packages/(flutter_scene|scene_3d)/'
           --screenshot flutter_viewer.png
           --flag=--use-angle=swiftshader --flag=--enable-unsafe-swiftshader
           --flag=--no-sandbox

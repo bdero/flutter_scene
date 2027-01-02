@@ -1,11 +1,5 @@
-import 'dart:io';
+import 'package:scene3d/src/forward.dart';
 
-// ignore: implementation_imports
-import 'package:scene3d/src/workers/decode_worker_command.dart';
-
-/// Compiles the decode worker script a web page serves.
-///
-///     dart run scene3d:decode_worker --output web/decode_worker.dart.js
-Future<void> main(List<String> arguments) async {
-  exitCode = await runDecodeWorkerCommand(arguments);
-}
+/// Runs `dart run scene_3d:decode_worker`.
+Future<void> main(List<String> arguments) =>
+    forward('decode_worker', arguments);

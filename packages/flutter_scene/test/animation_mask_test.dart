@@ -4,7 +4,7 @@ library;
 
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/animation.dart'
+import 'package:scene_3d/src/animation.dart'
     show AnimationChannel, AnimationPlayer, BindKey, PropertyResolver;
 import 'package:test/test.dart';
 import 'package:vector_math/vector_math.dart';

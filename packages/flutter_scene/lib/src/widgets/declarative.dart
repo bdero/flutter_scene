@@ -36,17 +36,17 @@ import 'package:flutter/widgets.dart'
         WidgetBuilder;
 import 'package:vector_math/vector_math.dart' show Matrix4, Quaternion, Vector3;
 
-import 'package:scene3d/src/animation.dart'
+import 'package:scene_3d/src/animation.dart'
     show AnimationClip, DecomposedTransform;
-import 'package:scene3d/src/components/component.dart';
-import 'package:scene3d/src/components/materials_variants_component.dart';
-import 'package:scene3d/src/geometry/geometry.dart';
-import 'package:scene3d/src/hot_reload/hot_reload_coordinator.dart';
-import 'package:scene3d/src/load_control.dart';
-import 'package:scene3d/src/material/material.dart';
-import 'package:scene3d/src/mesh.dart';
-import 'package:scene3d/src/node.dart';
-import 'package:scene3d/src/resource_group.dart';
+import 'package:scene_3d/src/components/component.dart';
+import 'package:scene_3d/src/components/materials_variants_component.dart';
+import 'package:scene_3d/src/geometry/geometry.dart';
+import 'package:scene_3d/src/hot_reload/hot_reload_coordinator.dart';
+import 'package:scene_3d/src/load_control.dart';
+import 'package:scene_3d/src/material/material.dart';
+import 'package:scene_3d/src/mesh.dart';
+import 'package:scene_3d/src/node.dart';
+import 'package:scene_3d/src/resource_group.dart';
 import 'package:flutter_scene/src/widgets/scene_view.dart';
 
 /// The declarative scene layer, widgets that own and reconcile [Node]s in a

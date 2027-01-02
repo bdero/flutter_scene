@@ -2,7 +2,7 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/generated_assets/shader_text.dart';
+import 'package:scene_3d/src/generated_assets/shader_text.dart';
 import 'package:scene_core/src/gpu/shared/glsl_transpile.dart';
 
 void main() {

@@ -5,7 +5,7 @@
 library;
 
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene3d/src/texture/texture2d.dart';
+import 'package:scene_3d/src/texture/texture2d.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/gpu_available.dart';

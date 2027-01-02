@@ -1,6 +1,6 @@
 // Checks that packages keep pub.dev's WASM-ready tag.
 //
-//   dart run tool/wasm_ready.dart packages/scene_text packages/scene3d
+//   dart run tool/wasm_ready.dart packages/scene_text packages/scene_3d
 //
 // Walks the import graph from every public library the way pub.dev's
 // analysis does for the wasm runtime, and fails on a `dart:` library that

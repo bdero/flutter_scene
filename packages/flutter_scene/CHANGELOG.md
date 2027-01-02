@@ -1,3 +1,7 @@
+## 0.25.4-dev.1
+
+* `scene3d` is now `scene_3d`. Apps that only import `package:flutter_scene/` change nothing, and existing `scene3d` imports and asset paths keep working.
+
 ## 0.25.3
 
 * Restores the WASM-ready tag on pub.dev, and drops the `brotli_fast` and `flat_buffers` dependencies for the engine's own Brotli decoder and shader bundle reader.

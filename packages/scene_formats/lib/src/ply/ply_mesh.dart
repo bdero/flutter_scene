@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
-import 'package:scene3d/gpu.dart' show PrimitiveType;
-import 'package:scene3d/scene.dart' show MeshData;
+import 'package:scene_3d/gpu.dart' show PrimitiveType;
+import 'package:scene_3d/scene.dart' show MeshData;
 
 import '../up_axis.dart';
 import 'ply_file.dart';

@@ -4,11 +4,11 @@ import 'dart:typed_data';
 import 'package:flutter_scene_editor_core/flutter_scene_editor_core.dart';
 import 'package:scene/physics.dart';
 import 'package:scene/scene.dart' hide NodeChange;
-import 'package:scene3d/physics.dart' show NodePoseTarget, RigidBody;
-import 'package:scene3d/scene.dart'
+import 'package:scene_3d/physics.dart' show NodePoseTarget, RigidBody;
+import 'package:scene_3d/scene.dart'
     show InstancedMeshComponent, MeshComponent, Node;
 // ignore: implementation_imports
-import 'package:scene3d/src/fscene/realize/physics_codecs.dart';
+import 'package:scene_3d/src/fscene/realize/physics_codecs.dart';
 import 'package:vector_math/vector_math.dart';
 
 const fitColliderToMeshCommand = 'fitColliderToMesh';

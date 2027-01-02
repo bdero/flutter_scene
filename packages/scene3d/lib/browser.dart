@@ -1,8 +1,4 @@
-/// Shows a scene on a plain web page, with no Flutter.
-///
-/// Web only. It imports `dart:js_interop`.
+/// `package:scene_3d/browser.dart` under the package's old name.
 library;
 
-export 'package:scene_core/browser.dart';
-
-export 'src/browser/browser_scene_view.dart' show BrowserSceneView;
+export 'package:scene_3d/browser.dart';

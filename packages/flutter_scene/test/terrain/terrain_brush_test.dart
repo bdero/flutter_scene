@@ -1,8 +1,8 @@
 // The terrain brush engine. Pure edits over the region store, so brush
 // behaviour is testable without a viewport or a GPU.
-import 'package:scene3d/src/terrain/terrain_brush.dart';
-import 'package:scene3d/src/terrain/terrain_control.dart';
-import 'package:scene3d/src/terrain/terrain_data.dart';
+import 'package:scene_3d/src/terrain/terrain_brush.dart';
+import 'package:scene_3d/src/terrain/terrain_control.dart';
+import 'package:scene_3d/src/terrain/terrain_data.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// A flat 33x33-sample single-region store at 1 m spacing.

@@ -7,9 +7,9 @@ import 'dart:ui' as ui;
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene3d/src/render/instance_batching.dart';
-import 'package:scene3d/src/render/render_scene.dart';
-import 'package:scene3d/src/render/shadow_encoder.dart';
+import 'package:scene_3d/src/render/instance_batching.dart';
+import 'package:scene_3d/src/render/render_scene.dart';
+import 'package:scene_3d/src/render/shadow_encoder.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'support/gpu_available.dart';

@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene/scene.dart';
-import 'package:scene3d/src/importer/scene_registry.dart';
+import 'package:scene_3d/src/importer/scene_registry.dart';
 
 bool _isManifest(String key) =>
     key == 'AssetManifest.bin' || key == 'AssetManifest.bin.json';

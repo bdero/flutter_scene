@@ -1,5 +1,5 @@
 /// The hand-off of an app's hook switches from flutter_scene's link hook to
-/// scene3d's.
+/// scene_3d's.
 @TestOn('vm')
 library;
 
@@ -8,11 +8,11 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks/hooks.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/generated_assets/lighting_features.dart';
+import 'package:scene_3d/src/generated_assets/lighting_features.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/importer/build_cache.dart';
+import 'package:scene_3d/src/importer/build_cache.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/shader_variants/link_settings.dart';
+import 'package:scene_3d/src/shader_variants/link_settings.dart';
 
 void main() {
   late Directory work;
@@ -51,7 +51,7 @@ void main() {
   List<EncodedAsset> forwarded(LinkInput sender) {
     final output = LinkOutputBuilder();
     forwardLinkSettings(sender, output);
-    return LinkOutput(output.json).assets.encodedAssetsForLink['scene3d']!;
+    return LinkOutput(output.json).assets.encodedAssetsForLink['scene_3d']!;
   }
 
   test("the receiver reads the sender's switches in place of its own", () {
@@ -67,13 +67,13 @@ void main() {
     );
     final received = receiveLinkSettings(
       input(
-        'scene3d',
+        'scene_3d',
         defines: {'shader_variants': 'generic', 'debug_views': true},
         sent: sent,
       ),
     );
 
-    expect(received.input.packageName, 'scene3d');
+    expect(received.input.packageName, 'scene_3d');
     expect(received.input.userDefines['shader_variants'], 'exact');
     expect(received.input.userDefines['debug_views'], isNull);
     // A path still resolves beside the pubspec that set it.
@@ -90,7 +90,7 @@ void main() {
   test("a sender with no switches clears the receiver's own", () {
     final received = receiveLinkSettings(
       input(
-        'scene3d',
+        'scene_3d',
         defines: {'shader_variants': 'generic'},
         sent: forwarded(input('flutter_scene')),
       ),
@@ -100,7 +100,7 @@ void main() {
   });
 
   test('with nothing sent the input is left alone', () {
-    final own = input('scene3d', defines: {'shader_variants': 'generic'});
+    final own = input('scene_3d', defines: {'shader_variants': 'generic'});
     final received = receiveLinkSettings(own);
     expect(received.input, same(own));
     expect(received.engineTree, isNull);

@@ -1,7 +1,7 @@
 import 'dart:io';
 
 // ignore: implementation_imports
-import 'package:scene3d/src/workers/decode_worker_command.dart';
+import 'package:scene_3d/src/workers/decode_worker_command.dart';
 
 /// Compiles the decode worker script a web page serves.
 ///
