@@ -230,7 +230,10 @@ void main() {
     });
 
     test('finds the way a turned bone faces from the model', () async {
-      head.rotation = Quaternion.axisAngle(Vector3(1, 0.4, 0.2).normalized(), 2);
+      head.rotation = Quaternion.axisAngle(
+        Vector3(1, 0.4, 0.2).normalized(),
+        2,
+      );
       root.rotation = Quaternion.axisAngle(Vector3(0, 1, 0), 0.8);
       final front = root.globalTransform.rotated3(Vector3(0, 0, 1));
       final inHead = (head.globalTransform.clone()..invert()).rotated3(front);
@@ -253,6 +256,7 @@ void main() {
       tick(0.5);
       final full = math.pi / 4;
       expect(look.yaw, closeTo(full * (1 - math.exp(-1)), 1e-5));
+      expect(look.requiresContinuousTick, isTrue);
       look.target = null;
       tick(0.5);
       expect(look.yaw, closeTo(full * (1 - math.exp(-1)) * math.exp(-1), 1e-5));

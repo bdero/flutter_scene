@@ -837,14 +837,25 @@ class RenderScene {
   /// Every registered render item, in no particular order.
   final List<RenderItem> items = [];
 
-  /// Blends and writes every animation source mounted in this scene.
-  SceneAnimationResolver? animationResolver;
+  /// Blends and writes every animation source mounted in this scene. Null
+  /// until the first one registers.
+  SceneAnimationResolver? get animationResolver => _animationResolver;
+  SceneAnimationResolver? _animationResolver;
+
+  /// Steps [animationResolver] by a tick's seconds. A hook and not a call to
+  /// the resolver, so a web script that animates nothing is not made to carry
+  /// the code that does.
+  void Function(double deltaSeconds)? stepAnimation;
 
   /// The resolver, made when the first animation source registers. A scene
-  /// that animates nothing never has one, so a build of such a scene does
-  /// not carry it.
-  SceneAnimationResolver ensureAnimationResolver() =>
-      animationResolver ??= SceneAnimationResolver();
+  /// with no animation never has one.
+  SceneAnimationResolver ensureAnimationResolver() {
+    final existing = _animationResolver;
+    if (existing != null) return existing;
+    final made = _animationResolver = SceneAnimationResolver();
+    stepAnimation = made.update;
+    return made;
+  }
 
   /// Skins whose joint matrices this frame's pre-pass computed but has not
   /// uploaded yet (see [flushJointUploads]).

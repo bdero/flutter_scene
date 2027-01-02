@@ -45,6 +45,9 @@ class AnimationGraphComponent extends Component
     this.weight = 1,
   }) : _graph = graph;
 
+  // TODO(animation-graph-resource): a scene file carries only state machines
+  // whose states are single clips. Grow its states into trees this can build,
+  // and give the modifier components codecs, so a graph is authored as data.
   AnimationGraph _graph;
 
   /// The graph. Setting another, or the same one after changing its

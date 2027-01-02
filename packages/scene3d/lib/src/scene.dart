@@ -3213,7 +3213,7 @@ base class Scene implements SceneGraph {
     _stepPhysics(deltaSeconds);
     // Before the walk, so a pose reaches the descendants of the nodes it
     // moves this frame.
-    renderScene.animationResolver?.update(deltaSeconds);
+    renderScene.stepAnimation?.call(deltaSeconds);
     root.scenePrePass(deltaSeconds);
     _syncAudio(deltaSeconds);
   }

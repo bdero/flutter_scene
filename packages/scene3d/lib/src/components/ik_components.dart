@@ -248,6 +248,13 @@ class LookAtComponent extends PoseModifierComponent {
   double _yaw = 0;
   double _pitch = 0;
 
+  bool _turning = false;
+
+  // A view that draws only when something changes keeps drawing until the
+  // head has got there.
+  @override
+  bool get requiresContinuousTick => enabled && weight > 0 && _turning;
+
   /// The turn to the side of the last solve, in radians, before [weight].
   double get yaw => _yaw;
 
@@ -280,6 +287,7 @@ class LookAtComponent extends PoseModifierComponent {
         : smoothingWeight(deltaSeconds, rate: 1 / smoothing);
     _yaw += (yaw - _yaw) * step;
     _pitch += (pitch - _pitch) * step;
+    _turning = (yaw - _yaw).abs() + (pitch - _pitch).abs() > 1e-4;
     final share = clampDouble(weight, 0, 1);
     turn(
       bone,
