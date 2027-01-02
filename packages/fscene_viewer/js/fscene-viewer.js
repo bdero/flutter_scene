@@ -442,6 +442,7 @@ export class FsceneViewerElement extends HTMLElement {
 
   get variants() { return this.#loaded ? this.#handle.getVariants() : []; }
   get animations() { return this.#loaded ? this.#handle.getAnimations() : []; }
+  get materials() { return this.#loaded ? this.#handle.getMaterials() : []; }
   get playing() { return this.#loaded ? this.#handle.getPlaying() ?? null : null; }
 
   get camera() {
@@ -469,6 +470,16 @@ export class FsceneViewerElement extends HTMLElement {
   }
 
   stop() { if (this.#loaded) this.#handle.stop(); }
+
+  async setMaterial(source, options = {}) {
+    this.#checkLoaded('setMaterial');
+    const tools = new URL('shader_tools/', FsceneViewerElement.assetBase).href;
+    const problem = await this.#handle.setMaterial(source ?? null, options.name ?? null, tools);
+    if (!problem) return;
+    throw Object.assign(new Error(problem.message), {
+      name: 'MaterialError', line: problem.line ?? null, inShader: problem.inShader,
+    });
+  }
 
   pick(clientX, clientY) {
     if (!this.#loaded) return null;

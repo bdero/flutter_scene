@@ -7,7 +7,7 @@
 //
 // Needs dist/, which tool/build.dart writes.
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -208,10 +208,90 @@ try {
     assert.ok(magics.every(([, size]) => size > 1000));
   });
 
+  // dist/ has the shader compilers only when tool/build.dart was given them.
+  if (existsSync(join(here, '../dist/shader_tools'))) {
+    const flat = (rgb) => `material { name: "Flat", shading_model: unlit }
+      fragment { void Surface(inout MaterialInputs material) {
+        material.base_color = vec4(${rgb}, 1.0);
+      } }`;
+    const middle = () => page.evaluate(`(async () => {
+      const bitmap = await createImageBitmap(await ${viewer}.capture());
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+      context.drawImage(bitmap, 0, 0);
+      return [...context.getImageData(bitmap.width / 2, bitmap.height / 2, 1, 1).data];
+    })()`);
+    await check('draws a material compiled in the page', async () => {
+      assert.ok(!server.requests.some((path) => path.includes('shader_tools')),
+        'the compilers were fetched before they were asked for');
+      const before = await middle();
+      await page.evaluate(`${viewer}.setMaterial(${JSON.stringify(flat('0.0, 1.0, 0.0'))})`);
+      await page.wait(300);
+      const green = await middle();
+      assert.ok(green[1] > 150 && green[0] < 100 && green[2] < 100, `${green}`);
+      await page.evaluate(`${viewer}.setMaterial(${JSON.stringify(flat('1.0, 0.0, 0.0'))})`);
+      await page.wait(300);
+      const red = await middle();
+      assert.ok(red[0] > 150 && red[1] < 100 && red[2] < 100, `${red}`);
+      await shot('material');
+      await page.evaluate(`${viewer}.setMaterial(null)`);
+      await page.wait(300);
+      assert.deepEqual(await middle(), before);
+    });
+    await check('says what is wrong with a material', async () => {
+      const problem = (source) => page.evaluate(
+        `${viewer}.setMaterial(${JSON.stringify(source)}).then(() => null,
+          (e) => ({ name: e.name, message: e.message, line: e.line, inShader: e.inShader }))`);
+      const declaration = await problem(flat('0.0, 0.0, 0.0').replace('unlit', 'sideways'));
+      assert.equal(declaration.name, 'MaterialError');
+      assert.equal(declaration.inShader, false);
+      assert.equal(declaration.line, 1);
+      const shader = await problem(flat('undeclared'));
+      assert.equal(shader.inShader, true);
+      assert.equal(shader.line, 3);
+      assert.match(shader.message, /undeclared/);
+    });
+  }
+
   await check('offers no augmented reality on a desktop', async () => {
     await page.evaluate(`${viewer}.toggleAttribute('ar', true)`);
     assert.equal(await page.evaluate(`${viewer}.canActivateAR`), false);
     assert.equal(await page.evaluate(`${viewer}.activateAR()`), false);
+  });
+
+  await check('hands the model to the phone\'s viewer', async () => {
+    // What the engine asks of the page, answered as each phone does.
+    await page.evaluate(`(() => {
+      window.links = [];
+      HTMLAnchorElement.prototype.click = function () {
+        links.push({ href: this.href, rel: this.rel, child: this.firstChild?.localName });
+      };
+      window.supports = DOMTokenList.prototype.supports;
+      window.agent = Object.getOwnPropertyDescriptor(Navigator.prototype, 'userAgent');
+      Object.defineProperty(Navigator.prototype, 'userAgent', {
+        configurable: true, get: () => 'Mozilla/5.0 (Linux; Android 16)',
+      });
+    })()`);
+    // The model itself is not at an https address.
+    assert.equal(await page.evaluate(`${viewer}.canActivateAR`), false);
+    await page.evaluate(`${viewer}.setAttribute('ar-glb', 'https://example.com/m.glb')`);
+    assert.equal(await page.evaluate(`${viewer}.canActivateAR`), true);
+    assert.equal(await page.evaluate(
+      `getComputedStyle(${viewer}.shadowRoot.querySelector('#ar')).display`), 'block');
+    assert.equal(await page.evaluate(`${viewer}.activateAR()`), true);
+    const [android] = await page.evaluate('links');
+    assert.match(android.href, /^intent:\/\/arvr\.google\.com\/scene-viewer\/.*file=https%3A%2F%2Fexample\.com%2Fm\.glb/);
+
+    await page.evaluate(`(() => {
+      links.length = 0;
+      Object.defineProperty(Navigator.prototype, 'userAgent', agent);
+      DOMTokenList.prototype.supports = (token) => token === 'ar';
+    })()`);
+    assert.equal(await page.evaluate(`${viewer}.activateAR()`), true);
+    const [ios] = await page.evaluate('links');
+    assert.match(ios.href, /^blob:/);
+    assert.equal(ios.rel, 'ar');
+    assert.equal(ios.child, 'img');
+    await page.evaluate('DOMTokenList.prototype.supports = supports');
   });
 
   await check('a missing model sends an error', async () => {

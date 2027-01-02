@@ -54,7 +54,7 @@ target_compile_definitions(scenec PRIVATE SCENEC_REVISIONS="${SCENEC_REVISIONS}"
 target_include_directories(scenec PRIVATE ${D}/spirv-cross)
 if(EMSCRIPTEN)
   # The module a page compiles materials with. It is run through its command
-  # line over an in-memory file system (packages/scene3d/web/shader_tool_worker.js).
+  # line over an in-memory file system (packages/scene3d/lib/src/fmat/page/shader_tool_worker.js).
   target_compile_definitions(scenec PRIVATE SCENEC_WEB)
   target_link_libraries(scenec PRIVATE
     shaderc spirv-cross-glsl spirv-cross-core)

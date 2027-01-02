@@ -8,6 +8,7 @@ import 'package:scene3d/scene.dart';
 import 'package:vector_math/vector_math.dart';
 import 'package:web/web.dart' as web;
 
+import 'material_override.dart' deferred as materials;
 import 'model_export.dart' deferred as writers;
 
 /// What a viewer calls back on the element that owns it.
@@ -51,6 +52,17 @@ extension type PlacementLiteral._(JSObject _) implements JSObject {
   external factory PlacementLiteral({double x, double y, double opacity});
 }
 
+/// Why a material's source does not compile.
+extension type MaterialProblem._(JSObject _) implements JSObject {
+  external factory MaterialProblem({
+    String message,
+    // The line of the source, when the problem has one.
+    int? line,
+    // Whether the GLSL is what failed, which the line cannot say.
+    bool inShader,
+  });
+}
+
 /// What to hand to the phone's augmented reality viewer.
 extension type ArLiteral._(JSObject _) implements JSObject {
   external String? get glb;
@@ -80,12 +92,19 @@ final class ViewerHandle {
 
   /// Loads the model at [url]. Resolves to whether it is shown, false when
   /// another load took over.
-  JSPromise<JSBoolean> load(String url, JSFunction onProgress) => _viewer
-      .show(_UrlModelSource(url, onProgress))
-      .then((shown) => shown.toJS)
-      .toJS;
+  JSPromise<JSBoolean> load(String url, JSFunction onProgress) =>
+      _viewer.show(_UrlModelSource(url, onProgress)).then((shown) {
+        if (shown) {
+          _materialNames = _namesOf(_viewer.model!);
+          _applyOverrides();
+        }
+        return shown.toJS;
+      }).toJS;
 
-  void dispose() => _viewer.dispose();
+  void dispose() {
+    if (_hasOverrides) materials.disposeOverrides(_overrides!);
+    _viewer.dispose();
+  }
 
   /// Lights the model with the image at [url], or with the built-in studio
   /// for null.
@@ -203,12 +222,80 @@ final class ViewerHandle {
 
   JSArray<JSString> getVariants() => _strings(_viewer.variants);
   String? getVariant() => _viewer.variant;
-  void setVariant(String? name) => _viewer.variant = name;
+  void setVariant(String? name) {
+    _viewer.variant = name;
+    _applyOverrides();
+  }
+
+  /// The names of the materials the model came with.
+  JSArray<JSString> getMaterials() => _strings(_materialNames);
 
   JSArray<JSString> getAnimations() => _strings(_viewer.animations);
   String? getPlaying() => _viewer.playing;
   bool play(String? name, bool loop) => _viewer.play(name: name, loop: loop);
   void stop() => _viewer.stop();
+
+  // ----- materials compiled in the page -----
+
+  // A MaterialOverrides, whose library may not have been fetched.
+  Object? _overrides;
+  bool get _hasOverrides => _overrides != null;
+  List<String> _materialNames = const [];
+
+  /// Draws the model's material [name], or all of them for null, with the
+  /// `.fmat` [source], compiled by the tools served from [tools]. Null
+  /// [source] puts the model's own back.
+  ///
+  /// Resolves to null, or to why the source does not compile.
+  JSPromise<MaterialProblem?> setMaterial(
+    String? source,
+    String? name,
+    String tools,
+  ) => () async {
+    final model = _viewer.model;
+    if (model == null) throw StateError('No model is shown yet.');
+    await materials.loadLibrary();
+    final overrides = _overrides ??= materials.newOverrides(Uri.parse(tools));
+    try {
+      await materials.setOverride(overrides, model, name, source);
+    } on FmatException catch (error) {
+      return MaterialProblem(
+        message: error.message,
+        line: error.line,
+        inShader: false,
+      );
+    } on FmatCompileException catch (error) {
+      return _shaderProblem(error);
+    }
+    _viewer.view.requestFrame();
+    return null;
+  }().toJS;
+
+  // Every shader of a material holds the same source, so each error is
+  // reported many times over.
+  static MaterialProblem _shaderProblem(FmatCompileException error) {
+    final errors = {
+      for (final d in error.diagnostics)
+        // A line in an include is not one in the source.
+        if (d.isError)
+          (d.file?.endsWith('.glsl') ?? false ? null : d.line, d.message),
+    };
+    if (errors.isEmpty) {
+      return MaterialProblem(message: error.message, inShader: true);
+    }
+    return MaterialProblem(
+      message: [for (final e in errors) e.$2].join('\n'),
+      line: errors.first.$1,
+      inShader: true,
+    );
+  }
+
+  void _applyOverrides() {
+    final model = _viewer.model;
+    if (_hasOverrides && model != null) {
+      materials.applyOverrides(_overrides!, model);
+    }
+  }
 
   // ----- points -----
 
@@ -282,6 +369,12 @@ final class ViewerHandle {
       ),
     );
   }
+
+  static List<String> _namesOf(Node model) => {
+    for (final node in model.meshNodes)
+      for (final primitive in node.mesh?.primitives ?? const <MeshPrimitive>[])
+        primitive.material.name,
+  }.toList();
 
   static JSArray<JSString> _strings(List<String> values) =>
       [for (final value in values) value.toJS].toJS;

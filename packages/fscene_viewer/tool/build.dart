@@ -10,6 +10,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:args/args.dart';
+// ignore: implementation_imports
+import 'package:scene3d/src/standalone/shader_tools_command.dart';
 import 'package:scene3d/web_build.dart';
 
 const _define = [
@@ -25,6 +27,12 @@ Future<void> main(List<String> arguments) async {
       help: 'Compile the shaders. Off keeps what an earlier build wrote.',
     )
     ..addOption('scenec', help: 'A scenec binary to compile the shaders with.')
+    ..addOption(
+      'modules',
+      help:
+          'The WebAssembly builds of scenec and flutter_scene_tint, which '
+          'setMaterial() needs. Left out, the package has no setMaterial().',
+    )
     ..addFlag('help', abbr: 'h', negatable: false);
   final options = parser.parse(arguments);
   if (options.flag('help')) {
@@ -43,6 +51,14 @@ Future<void> main(List<String> arguments) async {
       output: dist.uri.resolve('assets/'),
       webGpu: true,
       scenec: options.option('scenec') ?? 'pinned',
+    );
+  }
+  final modules = options.option('modules');
+  if (modules != null) {
+    publishShaderTools(
+      output: Directory.fromUri(dist.uri.resolve('shader_tools/')),
+      modules: Directory(modules),
+      library: Directory.fromUri(root.uri.resolve('../scene3d/lib/')),
     );
   }
   final compiled = await Future.wait([

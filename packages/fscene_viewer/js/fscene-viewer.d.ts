@@ -32,6 +32,15 @@ export interface LoadDetail {
   animations: string[];
 }
 
+/** Why a material's source does not compile. */
+export interface MaterialError extends Error {
+  name: 'MaterialError';
+  /** The line of the source, when the problem has one. */
+  line: number | null;
+  /** Whether its GLSL is what failed, and not the declaration around it. */
+  inShader: boolean;
+}
+
 export interface ProgressDetail {
   /** From 0 to 1, or null while the size of the download is unknown. */
   fraction: number | null;
@@ -85,6 +94,8 @@ export declare class FsceneViewerElement extends HTMLElement {
   readonly variants: string[];
   /** The names of the model's animations. */
   readonly animations: string[];
+  /** The names of the model's own materials. */
+  readonly materials: string[];
   /** The animation that is playing, or null. */
   readonly playing: string | null;
 
@@ -112,6 +123,16 @@ export declare class FsceneViewerElement extends HTMLElement {
   play(name?: string | null, options?: { loop?: boolean }): boolean;
   /** Stops the animation, leaving the model in its pose. */
   stop(): void;
+
+  /**
+   * Draws the model with a `.fmat` material compiled in the page, in place of
+   * its material `name` or of all of them. Null puts the model's own back.
+   * Rejects with a `MaterialError` when the source does not compile, and the
+   * model keeps what it had.
+   *
+   * The first call fetches the shader compilers, one to two megabytes.
+   */
+  setMaterial(source: string | null, options?: { name?: string }): Promise<void>;
 
   /**
    * The point of the model under a pointer event's `clientX` and `clientY`,
