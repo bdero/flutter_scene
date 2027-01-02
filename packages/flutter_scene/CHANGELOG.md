@@ -1,4 +1,4 @@
-## 0.25.4-dev.1
+## 0.25.4
 
 * `scene3d` is now `scene_3d`. Apps that only import `package:flutter_scene/` change nothing, and existing `scene3d` imports and asset paths keep working.
 

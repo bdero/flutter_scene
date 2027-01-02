@@ -1,4 +1,4 @@
-## 0.25.4-dev.1
+## 0.25.4
 
 * Renamed to `scene_3d`. This package exports it, so existing imports and commands keep working.
 

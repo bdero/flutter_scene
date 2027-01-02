@@ -1,6 +1,6 @@
 name: scene3d
 description: The old name of scene_3d, the Flutter-free 3D world of the Scene engine. Exports scene_3d so existing imports keep working.
-version: 0.25.4-dev.1
+version: 0.25.4
 repository: https://github.com/bdero/flutter_scene
 homepage: https://fscene.dev
 platforms:
@@ -18,7 +18,7 @@ environment:
 
 dependencies:
   # A caret, so this one release follows every later 0.25 patch.
-  scene_3d: ^0.25.4-dev.1
+  scene_3d: ^0.25.4
 
 dev_dependencies:
   lints: ^5.1.0

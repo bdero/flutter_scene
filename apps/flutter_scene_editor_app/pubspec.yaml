@@ -3,7 +3,7 @@ description: The standalone Flutter Scene Editor desktop application.
 publish_to: none
 
 # Tracks the flutter_scene release this build pairs with.
-version: 0.25.3
+version: 0.25.4
 
 resolution: workspace
 
@@ -16,7 +16,7 @@ dependencies:
   flutter:
     sdk: flutter
   file_selector: ^1.0.0
-  flutter_scene: ^0.25.3
+  flutter_scene: ^0.25.4
   scene: ^0.5.0
   vector_math: ^2.1.4
   flutter_scene_codegen:

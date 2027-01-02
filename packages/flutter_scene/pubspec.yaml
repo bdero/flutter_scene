@@ -1,6 +1,6 @@
 name: flutter_scene
 description: A 3D game engine for Flutter, built on Flutter GPU. Renders glTF models with PBR lighting, shadows, animation, physics, and audio, with a scene editor.
-version: 0.25.4-dev.1
+version: 0.25.4
 repository: https://github.com/bdero/flutter_scene
 homepage: https://fscene.dev
 documentation: https://fscene.dev/getting-started/
@@ -57,8 +57,8 @@ dependencies:
   # The hook that reports engine build switches left under this package's name.
   hooks: ^2.0.0
   scene: ^0.5.1
-  scene_core: 0.25.4-dev.1
-  scene_3d: 0.25.4-dev.1
+  scene_core: 0.25.4
+  scene_3d: 0.25.4
   vector_math: ^2.1.4
   web: ^1.1.0
 

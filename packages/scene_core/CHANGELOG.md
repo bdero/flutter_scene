@@ -1,4 +1,4 @@
-## 0.25.4-dev.1
+## 0.25.4
 
 * The engine's assets and shaders are under `packages/scene_3d/`. A path under `packages/scene3d/` still loads.
 

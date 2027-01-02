@@ -1,4 +1,4 @@
-## 0.25.4-dev.1
+## 0.25.4
 
 * The first release under this name. The package was `scene3d`, which now exports this one.
 
