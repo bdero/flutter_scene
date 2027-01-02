@@ -43,6 +43,7 @@ import 'example_fscene_prefab.dart';
 import 'example_fscene_stream.dart';
 import 'example_lod.dart';
 import 'example_terrain.dart';
+import 'example_locomotion.dart';
 import 'example_logo.dart';
 import 'example_materialize.dart';
 import 'example_model_viewer.dart';
@@ -52,7 +53,9 @@ import 'example_physics.dart';
 import 'example_physics_box3d.dart';
 import 'example_physics_car.dart';
 import 'example_render_target.dart';
+import 'example_retarget.dart';
 import 'example_luts.dart';
+import 'example_scroll_story.dart';
 import 'example_settings.dart';
 import 'example_chrome.dart';
 import 'example_shapes.dart';
@@ -300,6 +303,9 @@ class _MyAppState extends State<MyApp> {
     examples = {
       'Car': (context) => const ExampleCar(),
       'Animation': (context) => const ExampleAnimation(),
+      'Animation Graph': (context) => const ExampleLocomotion(),
+      'Retargeting': (context) => const ExampleRetarget(),
+      'Scroll Story': (context) => const ExampleScrollStory(),
       'Flutter Logo': (context) => const ExampleLogo(),
       'Multiplayer': (context) => const ExampleMultiplayer(),
       'Configurator': (context) => const ExampleConfigurator(),
