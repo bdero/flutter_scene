@@ -2,6 +2,10 @@
 
 * The WebGL2 and WebGPU backends check GPU calls with one set of rules, so a bad texture, buffer, render target, binding or draw fails alike on both with a message naming the call.
 
+## 0.25.4
+
+* The engine's assets and shaders are under `packages/scene_3d/`. A path under `packages/scene3d/` still loads.
+
 ## 0.25.3
 
 * The WebGPU backend shows a half-float frame on a page canvas in extended range. `GpuCapabilities.extendedRangeCanvas` reports where that works.

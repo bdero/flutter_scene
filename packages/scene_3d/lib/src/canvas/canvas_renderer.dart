@@ -4,13 +4,15 @@ import 'package:scene_core/src/base/foundation.dart' show internal;
 import 'package:scene_core/src/base/host.dart';
 import 'package:scene_3d/src/canvas/canvas_encoder.dart';
 import 'package:scene_3d/src/canvas/draw_list_2d.dart';
-import 'package:scene_3d/src/canvas/canvas_shaders.dart' show canvasShadersReady;
+import 'package:scene_3d/src/canvas/canvas_shaders.dart'
+    show canvasShadersReady;
 import 'package:scene_3d/src/canvas/quad_records.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_3d/src/render/frame_transients.dart';
 import 'package:scene_3d/src/render/render_graph.dart'
     show TransientTextureDescriptor;
-import 'package:scene_3d/src/scene.dart' show Scene, defaultMaxGpuFramesInFlight;
+import 'package:scene_3d/src/scene.dart'
+    show Scene, defaultMaxGpuFramesInFlight;
 import 'package:scene_3d/src/surface.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 import 'package:scene_core/src/base/geometry.dart';

@@ -32,7 +32,8 @@ import 'package:scene_3d/src/fmat/material_registry.dart'
 // ignore: implementation_imports
 import 'package:scene_3d/src/components/text_component.dart';
 // ignore: implementation_imports
-import 'package:scene_3d/src/text/text_glyphs.dart' show TextOutline, TextShadow;
+import 'package:scene_3d/src/text/text_glyphs.dart'
+    show TextOutline, TextShadow;
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/gpu.dart' as gpu_shim;
 // ignore: implementation_imports, invalid_use_of_visible_for_testing_member

@@ -5,7 +5,8 @@ import 'dart:ui' as ui;
 import 'package:scene_3d/src/canvas/canvas_encoder.dart'
     show canvasBlendEquation;
 import 'package:scene_3d/src/canvas/canvas_renderer.dart';
-import 'package:scene_3d/src/canvas/canvas_shaders.dart' show canvasShadersReady;
+import 'package:scene_3d/src/canvas/canvas_shaders.dart'
+    show canvasShadersReady;
 import 'package:scene_3d/src/canvas/draw_list_2d.dart';
 import 'package:flutter_scene/src/canvas/frame_balance.dart';
 import 'package:flutter_scene/src/canvas/path_recovery.dart';

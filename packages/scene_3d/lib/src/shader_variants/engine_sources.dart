@@ -23,7 +23,8 @@ const String terrainCutoutSourcePath =
 const String toonSourcePath = 'packages/scene_3d/assets/materials/toon.fmat';
 const String toonOutlineSourcePath =
     'packages/scene_3d/assets/materials/toon_outline.fmat';
-const String matcapSourcePath = 'packages/scene_3d/assets/materials/matcap.fmat';
+const String matcapSourcePath =
+    'packages/scene_3d/assets/materials/matcap.fmat';
 const String normalDebugSourcePath =
     'packages/scene_3d/assets/materials/debug_normal.fmat';
 const String depthDebugSourcePath =

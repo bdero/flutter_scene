@@ -9,7 +9,8 @@ import 'package:scene_3d/src/geometry/morphed_geometry.dart'
     show vertexStageAppliesMorphTargets;
 import 'package:scene_3d/src/geometry/vertex_layout.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene_3d/src/importer/constants.dart' show kSkinnedPerVertexSize;
+import 'package:scene_3d/src/importer/constants.dart'
+    show kSkinnedPerVertexSize;
 import 'package:scene_3d/src/render/depth_prepass.dart'
     show
         kLinearDepthBlackboardKey,

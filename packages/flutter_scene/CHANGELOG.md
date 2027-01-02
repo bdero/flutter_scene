@@ -84,6 +84,10 @@
 * Fix `Node.clone` resetting `visible`, `layers`, `lightChannelMask`, `renderOrder`, `shadowStatic`, `raycastable` and `frustumCulled`, and a `MeshPrimitive`'s `visible` and `castsShadow`. A copy of a hidden node is now hidden until it is shown, and `SceneModel` no longer shows the parts its model hides.
 * `LodComponent.shadowFollowsLod` draws an object's shadow from the level of detail the camera sees, in place of the highest detail, which takes the full-detail triangles of distant objects out of every shadow map. Off by default.
 
+## 0.25.4
+
+* `scene3d` is now `scene_3d`. Apps that only import `package:flutter_scene/` change nothing, and existing `scene3d` imports and asset paths keep working.
+
 ## 0.25.3
 
 * Restores the WASM-ready tag on pub.dev, and drops the `brotli_fast` and `flat_buffers` dependencies for the engine's own Brotli decoder and shader bundle reader.

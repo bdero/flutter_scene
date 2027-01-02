@@ -41,7 +41,8 @@ export 'package:scene_core/src/fmat/fmat_definition.dart'
     show FmatDefinition, FmatFeature, FmatSource;
 export 'package:scene_3d/src/material/material_parameters.dart'
     show MaterialParameters;
-export 'package:scene_3d/src/canvas/draw_list_2d.dart' show DrawList2D, TextLane;
+export 'package:scene_3d/src/canvas/draw_list_2d.dart'
+    show DrawList2D, TextLane;
 export 'package:scene_3d/src/canvas/draw_list_2d_component.dart'
     show DrawList2DComponent, Text2D;
 export 'package:scene_3d/src/canvas/node_2d.dart' show Node2D;

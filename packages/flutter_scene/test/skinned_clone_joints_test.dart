@@ -15,7 +15,8 @@ import 'package:scene_3d/src/geometry/geometry.dart'
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 // ignore: implementation_imports
-import 'package:scene_3d/src/importer/constants.dart' show kSkinnedPerVertexSize;
+import 'package:scene_3d/src/importer/constants.dart'
+    show kSkinnedPerVertexSize;
 // ignore: implementation_imports
 import 'package:scene_3d/src/render/render_scene.dart';
 

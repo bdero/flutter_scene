@@ -734,6 +734,32 @@ flutter:
       );
     });
 
+    test('an output recorded for another owner is not fresh', () {
+      final tree = GeneratedAssetTree.open(temp.uri, 'app');
+      final file = tree.fileUri(
+        GeneratedAssetFamily.shaderBundle,
+        nameId: 'base',
+        extension: '.shaderbundle',
+      );
+      File.fromUri(file).writeAsBytesSync(const [1]);
+      tree.recordFile(
+        family: GeneratedAssetFamily.shaderBundle,
+        id: 'base',
+        uri: file,
+        stamp: 'one',
+        owner: 'scene3d',
+      );
+      bool isFresh(String owner) => tree.isFresh(
+        GeneratedAssetFamily.shaderBundle,
+        'base',
+        'one',
+        [file],
+        owner: owner,
+      );
+      expect(isFresh('scene3d'), isTrue);
+      expect(isFresh('scene_3d'), isFalse);
+    });
+
     test(
       'dropOwned removes only the entries that owner has in that family',
       () {

@@ -628,6 +628,7 @@ Future<void> _buildMaterials({
           bundleName,
           stamp,
           outputs.map((file) => file.uri).toList(),
+          owner: assetOwner,
           target: target,
         )
       : isBuildCacheFresh(stampFile, stamp, outputs);

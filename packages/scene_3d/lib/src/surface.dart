@@ -4,7 +4,8 @@ import 'package:scene_3d/src/external_bytes.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 
 import 'package:scene_3d/src/render/render_graph.dart';
-import 'package:scene_3d/src/texture/texture_registry.dart' show gpuTextureBytes;
+import 'package:scene_3d/src/texture/texture_registry.dart'
+    show gpuTextureBytes;
 
 /// Manages the swapchain color textures a [Scene] composites onto the
 /// Flutter canvas, plus the pools of transient render-graph attachments.

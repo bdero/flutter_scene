@@ -8,7 +8,8 @@ import 'package:scene_3d/src/canvas/canvas_encoder.dart';
 import 'package:scene_3d/src/canvas/canvas_gradient.dart';
 import 'package:scene_3d/src/canvas/canvas_layers.dart';
 import 'package:scene_3d/src/canvas/canvas_path.dart';
-import 'package:scene_3d/src/canvas/canvas_shaders.dart' show canvasShadersReady;
+import 'package:scene_3d/src/canvas/canvas_shaders.dart'
+    show canvasShadersReady;
 import 'package:scene_3d/src/canvas/coverage_atlas.dart';
 import 'package:scene_3d/src/canvas/material_2d.dart';
 import 'package:scene_3d/src/canvas/polygons.dart';

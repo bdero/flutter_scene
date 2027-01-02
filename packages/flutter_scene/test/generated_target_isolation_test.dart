@@ -285,15 +285,25 @@ void main() {
       );
 
       expect(
-        tree.isFresh(GeneratedAssetFamily.shaderBundle, 'base', 'metal', [
-          uri,
-        ], target: metal),
+        tree.isFresh(
+          GeneratedAssetFamily.shaderBundle,
+          'base',
+          'metal',
+          [uri],
+          owner: 'flutter_scene',
+          target: metal,
+        ),
         isTrue,
       );
       expect(
-        tree.isFresh(GeneratedAssetFamily.shaderBundle, 'base', 'gles', [
-          uri,
-        ], target: gles),
+        tree.isFresh(
+          GeneratedAssetFamily.shaderBundle,
+          'base',
+          'gles',
+          [uri],
+          owner: 'flutter_scene',
+          target: gles,
+        ),
         isFalse,
         reason:
             'the GLES build must compile its own bundle, not adopt this one',
