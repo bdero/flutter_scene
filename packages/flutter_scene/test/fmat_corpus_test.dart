@@ -11,6 +11,9 @@
 // must still produce a clean bundle, since that is what an app would ship.
 // Add the material from every fmat bug report to test/fmat_corpus/,
 // minimized, so the corpus only grows.
+//
+// The corpus runs once through each compiler a build can use, and each must
+// pass on its own.
 @TestOn('vm')
 @Timeout(Duration(minutes: 20))
 library;
@@ -33,6 +36,11 @@ import 'package:scene3d/src/fmat/fmat_emitter.dart'
 // ignore: implementation_imports
 import 'package:scene3d/src/fmat/shader_bundle_lint.dart';
 // ignore: implementation_imports
+import 'package:scene3d/src/fmat/target_shader_bundle.dart'
+    show compileShaderBundleWithScenec;
+// ignore: implementation_imports
+import 'package:scene3d/src/generated_assets/scenec_binary.dart';
+// ignore: implementation_imports
 import 'package:scene3d/src/generated_assets/tint_binary.dart';
 // ignore: implementation_imports
 import 'package:scene3d/src/generated_assets/wgsl_sidecar.dart';
@@ -40,75 +48,141 @@ import 'package:scene3d/src/generated_assets/wgsl_sidecar.dart';
 import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 import 'package:flutter_test/flutter_test.dart';
 
+// Compiles a manifest whose entry files are in a directory into a bundle
+// there, and returns what the compiler said when it failed.
+typedef _Compile =
+    Future<String?> Function(
+      Map<String, Object?> manifest,
+      Directory dir,
+      File bundle,
+    );
+
 void main() {
   test('every material builds and passes the bundle lint', () async {
     final impellerc = await findImpellerC();
-    final translator = await _tintTranslator();
-    final repo = Directory.current.uri.resolve('../../');
-    final sources = _corpus(repo);
-    expect(sources, isNotEmpty);
+    await _checkCorpus('impellerc', (manifest, dir, bundle) async {
+      final result = await Process.run(
+        impellerc.toFilePath(),
+        shaderBundleImpellercArguments(
+          outputBundleFilePath: bundle.uri,
+          manifestJson: jsonEncode(manifest),
+          manifestDirectory: dir.uri,
+          shaderLibDirectory: impellerc.resolve('./shader_lib'),
+          includeDirectories: [Directory.current.uri.resolve('shaders/')],
+          glesLanguageVersion: 300,
+        ),
+        workingDirectory: dir.path,
+      );
+      return result.exitCode == 0 ? null : '${result.stderr}\n${result.stdout}';
+    });
+  });
 
-    final temp = Directory.systemTemp.createTempSync('fmat_corpus');
-    final failures = <String>[];
-    final fallbacks = <String>[];
-    final jobs = <Future<void> Function()>[];
-    var forced = 0;
-    try {
-      for (final MapEntry(key: path, value: source) in sources.entries) {
-        final FmatCompilation original;
+  test(
+    'every material builds with scenec and passes the bundle lint',
+    () async {
+      addTearDown(debugClearScenecSelection);
+      if (scenecSelection == null) selectScenec();
+      final String scenec;
+      try {
+        scenec = await resolveScenecBinary(
+          Directory.current.uri.resolve('.dart_tool/flutter_scene_scenec/'),
+        );
+      } on ScenecBinaryException catch (e) {
+        if (scenecSelection != 'pinned') rethrow;
+        markTestSkipped('$e');
+        return;
+      }
+      final format = await scenecFormat(scenec);
+      await _checkCorpus('scenec', (manifest, dir, bundle) async {
         try {
-          original = compileFmat(source, fileName: path);
-        } on FmatException catch (e) {
-          failures.add('$path does not parse: $e');
-          continue;
-        }
-        final variants = {path: (original, false)};
-        final forcedSource = _withDepthFeature(source, original.material);
-        if (forcedSource != null) {
-          try {
-            variants['$path (depth passes forced)'] = (
-              compileFmat(forcedSource, fileName: path),
-              true,
-            );
-            forced++;
-          } on FmatException {
-            // The forced flag is not valid for this material, which is fine.
-          }
-        }
-        for (final MapEntry(key: label, value: (compiled, allowFallback))
-            in variants.entries) {
-          final dir = Directory.fromUri(temp.uri.resolve('${jobs.length}/'))
-            ..createSync();
-          jobs.add(
-            () => _buildAndLint(
-              label,
-              compiled,
-              dir,
-              impellerc,
-              translator,
-              failures,
-              fallbacks,
-              allowFallback: allowFallback,
-            ),
+          await compileShaderBundleWithScenec(
+            scenec: scenec,
+            format: format,
+            manifest: manifest,
+            entryRoot: dir.uri,
+            outputFile: bundle.uri,
+            includeDirectories: [
+              dir.uri,
+              Directory.current.uri.resolve('shaders/'),
+            ],
+            glesLanguageVersion: 300,
           );
+          return null;
+        } on Exception catch (e) {
+          return '$e';
+        }
+      });
+    },
+  );
+}
+
+Future<void> _checkCorpus(String compiler, _Compile compile) async {
+  final translator = await _tintTranslator();
+  final repo = Directory.current.uri.resolve('../../');
+  final sources = _corpus(repo);
+  expect(sources, isNotEmpty);
+
+  final temp = Directory.systemTemp.createTempSync('fmat_corpus');
+  final failures = <String>[];
+  final fallbacks = <String>[];
+  final jobs = <Future<void> Function()>[];
+  var forced = 0;
+  try {
+    for (final MapEntry(key: path, value: source) in sources.entries) {
+      final FmatCompilation original;
+      try {
+        original = compileFmat(source, fileName: path);
+      } on FmatException catch (e) {
+        failures.add('$path does not parse: $e');
+        continue;
+      }
+      final variants = {path: (original, false)};
+      final forcedSource = _withDepthFeature(source, original.material);
+      if (forcedSource != null) {
+        try {
+          variants['$path (depth passes forced)'] = (
+            compileFmat(forcedSource, fileName: path),
+            true,
+          );
+          forced++;
+        } on FmatException {
+          // The forced flag is not valid for this material, which is fine.
         }
       }
-      await _pool(jobs, Platform.numberOfProcessors);
-    } finally {
-      temp.deleteSync(recursive: true);
+      for (final MapEntry(key: label, value: (compiled, allowFallback))
+          in variants.entries) {
+        final dir = Directory.fromUri(temp.uri.resolve('${jobs.length}/'))
+          ..createSync();
+        jobs.add(
+          () => _buildAndLint(
+            label,
+            compiled,
+            dir,
+            compile,
+            translator,
+            failures,
+            fallbacks,
+            allowFallback: allowFallback,
+          ),
+        );
+      }
     }
+    await _pool(jobs, Platform.numberOfProcessors);
+  } finally {
+    temp.deleteSync(recursive: true);
+  }
+  // ignore: avoid_print
+  print(
+    'fmat corpus, $compiler: ${sources.length} materials, $forced forced '
+    'variants, '
+    '${jobs.length} bundles, ${fallbacks.length} fell back to engine depth '
+    'passes${translator == null ? ', WGSL not checked' : ''}',
+  );
+  for (final fallback in fallbacks) {
     // ignore: avoid_print
-    print(
-      'fmat corpus: ${sources.length} materials, $forced forced variants, '
-      '${jobs.length} bundles, ${fallbacks.length} fell back to engine depth '
-      'passes${translator == null ? ', WGSL not checked' : ''}',
-    );
-    for (final fallback in fallbacks) {
-      // ignore: avoid_print
-      print('  fell back: $fallback');
-    }
-    expect(failures, isEmpty, reason: failures.join('\n\n'));
-  });
+    print('  fell back: $fallback');
+  }
+  expect(failures, isEmpty, reason: failures.join('\n\n'));
 }
 
 /// Every `.fmat` the workspace ships or tests with, keyed by repo-relative
@@ -161,7 +235,7 @@ Future<void> _buildAndLint(
   String label,
   FmatCompilation compiled,
   Directory dir,
-  Uri impellerc,
+  _Compile compile,
   WgslBatchTranslator? translator,
   List<String> failures,
   List<String> fallbacks, {
@@ -197,22 +271,9 @@ Future<void> _buildAndLint(
   var fellBack = false;
   while (true) {
     final String problem;
-    final result = await Process.run(
-      impellerc.toFilePath(),
-      shaderBundleImpellercArguments(
-        outputBundleFilePath: bundle.uri,
-        manifestJson: jsonEncode(manifest),
-        manifestDirectory: dir.uri,
-        shaderLibDirectory: impellerc.resolve('./shader_lib'),
-        includeDirectories: [Directory.current.uri.resolve('shaders/')],
-        glesLanguageVersion: 300,
-      ),
-      workingDirectory: dir.path,
-    );
-    if (result.exitCode != 0) {
-      problem =
-          'does not build:\n'
-          '${_firstErrors('${result.stderr}\n${result.stdout}')}';
+    final failure = await compile(manifest, dir, bundle);
+    if (failure != null) {
+      problem = 'does not build:\n${_firstErrors(failure)}';
     } else {
       final bytes = bundle.readAsBytesSync();
       final lint = lintShaderBundle(
