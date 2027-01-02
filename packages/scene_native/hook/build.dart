@@ -1,9 +1,6 @@
-import 'dart:io';
-
 import 'package:code_assets/code_assets.dart';
 import 'package:hooks/hooks.dart';
 import 'package:native_toolchain_c/native_toolchain_c.dart';
-import 'package:scene_native/src/spirv_cross_source.dart';
 
 /// Compiles the graphics shim for the target OS.
 ///
@@ -36,21 +33,13 @@ void main(List<String> args) async {
         libraries: ['vulkan'],
       ).run(input: input, output: output);
     } else if (os == OS.windows) {
-      final spirvCross = await fetchSpirvCross(
-        Directory.fromUri(input.outputDirectoryShared),
-      );
       await CBuilder.library(
         name: 'scene_native_d3d11',
         assetName: 'src/ffi.dart',
         language: Language.cpp,
         std: 'c++17',
-        sources: [
-          'native/d3d11/sn_d3d11.cc',
-          for (final source in spirvCrossSources) '${spirvCross.path}/$source',
-        ],
-        includes: [spirvCross.path],
-        // The translator reports a shader it cannot handle by throwing.
-        flags: ['/EHsc', '/MP', '/nologo'],
+        sources: ['native/d3d11/sn_d3d11.cc'],
+        flags: ['/EHsc', '/nologo'],
         libraries: ['d3d11', 'd3dcompiler', 'dxgi', 'user32'],
       ).run(input: input, output: output);
     } else {

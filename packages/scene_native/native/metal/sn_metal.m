@@ -440,8 +440,10 @@ int32_t sn_texture_read(void* device, uint32_t texture, uint32_t mip,
 }
 
 uint32_t sn_shader_create(void* device, const uint8_t* source, uint64_t length,
-                          const char* entrypoint, char* error,
+                          uint32_t stage, const char* entrypoint, char* error,
                           uint32_t error_capacity) {
+  // The source names its own stage.
+  (void)stage;
   @autoreleasepool {
     SNDevice* d = Device(device);
     // The bundle pads its source with a trailing NUL.

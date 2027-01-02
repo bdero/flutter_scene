@@ -895,7 +895,8 @@ Future<void> _buildMaterials({
       if (tree != null) {
         writeGeneratedBytes(
           shippedBundleFile.uri,
-          bundleFile.readAsBytesSync(),
+          shippedCompiledShaders(bundleFile.path) ??
+              bundleFile.readAsBytesSync(),
         );
       }
       if (wholeWgsl != null) writeGeneratedString(wgslFile!.uri, wholeWgsl);

@@ -28,7 +28,13 @@ Future<String> engineIdentity() async {
   final engine = _cached ??= await _resolve();
   // The engine's own compiler is versioned apart from the engine.
   final scenec = scenecIdentity();
-  return scenec == null ? engine : '$engine $scenec';
+  if (scenec == null) return engine;
+  // A build that publishes scenec's own file writes another file than one
+  // that publishes a bundle, and each must count the other's as stale.
+  final shipped = shippedCompiledTargets;
+  return shipped == null
+      ? '$engine $scenec'
+      : '$engine $scenec files=${shipped.join('+')}';
 }
 
 /// Appended to a file variant when the surface debug views are compiled in, so

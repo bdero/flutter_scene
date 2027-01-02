@@ -14,26 +14,65 @@ final class NativeShaderLibrary extends ShaderLibrary {
   /// The asset this library was loaded from, or null for bytes.
   final String? assetKey;
   late Map<String, fb.BackendShader> _entries;
+  // The kind of texture at each index of each shader, where the file says.
+  Map<String, Map<int, TextureType>> _kinds = const {};
   final Map<String, NativeShader> _shaders = {};
 
-  // TODO(native-ios): read the metalIos entry on iOS.
+  // A native build ships the file scenec writes. A shader bundle is read
+  // too, since a Flutter build's assets hold those, except on Direct3D,
+  // whose HLSL a bundle has no place for.
+  // TODO(native-ios): read the metal-ios target, or metalIos entry, on iOS.
   Map<String, fb.BackendShader> _entriesOf(ByteData data) {
-    final bundle = fb.ShaderBundle(
-      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+    final bytes = data.buffer.asUint8List(
+      data.offsetInBytes,
+      data.lengthInBytes,
     );
+    if (CompiledShaders.isCompiledShaders(bytes)) {
+      final compiled = CompiledShaders.parse(bytes);
+      final target = switch (_device._api) {
+        apiVulkan => 'vulkan',
+        apiD3D11 => 'hlsl',
+        _ => 'metal',
+      };
+      _kinds = {
+        for (final shader in compiled.shaders)
+          if (shader.targets[target] case final code?)
+            shader.name: {
+              for (final texture in code.textures)
+                texture.index: switch (texture.kind) {
+                  'cube' => TextureType.textureCube,
+                  '2dArray' => TextureType.texture2DArray,
+                  '3d' => TextureType.texture3D,
+                  _ => TextureType.texture2D,
+                },
+            },
+      };
+      // A shader the API has no code for, such as a compute shader on
+      // Direct3D, is absent, and a library of only those is empty.
+      return compiled.bundleEntries(target);
+    }
+    if (_device._api == apiD3D11) {
+      throw const FormatException(
+        'Direct3D draws with HLSL, which a shader bundle does not hold. '
+        'Build the shaders with `dart run scene3d:build --target windows`.',
+      );
+    }
+    _kinds = const {};
+    final bundle = fb.ShaderBundle(bytes);
     final entries = {
       for (final entry in bundle.shaders ?? const <fb.Shader>[])
         if ((
               entry.name,
-              _device._readsSpirv ? entry.vulkan : entry.metalDesktop,
+              _device._api == apiVulkan ? entry.vulkan : entry.metalDesktop,
             )
             case (final name?, final backend?))
           name: backend,
     };
     if (entries.isEmpty) {
       throw FormatException(
-        'The shader bundle has no ${_device._readsSpirv ? 'SPIR-V' : 'Metal'} '
-        'entries. Build it for this platform.',
+        'The shader bundle has no '
+        '${_device._api == apiVulkan ? 'Vulkan' : 'Metal'} entries. Build '
+        'it for this platform.',
       );
     }
     return entries;
@@ -48,7 +87,12 @@ final class NativeShaderLibrary extends ShaderLibrary {
     if (cached != null) return cached;
     final entry = _entries[shaderName];
     if (entry == null) return null;
-    return _shaders[shaderName] = NativeShader._(_device, shaderName, entry);
+    return _shaders[shaderName] = NativeShader._(
+      _device,
+      shaderName,
+      entry,
+      _kinds[shaderName],
+    );
   }
 
   // Shader objects keep their identity, so held pipelines and slots follow.
@@ -56,15 +100,20 @@ final class NativeShaderLibrary extends ShaderLibrary {
     _entries = _entriesOf(bytes);
     for (final MapEntry(:key, :value) in _shaders.entries) {
       final entry = _entries[key];
-      if (entry != null) value._adopt(entry);
+      if (entry != null) value._adopt(entry, _kinds[key]);
     }
   }
 }
 
 /// One shader of a bundle, compiled the first time a pipeline needs it.
 final class NativeShader extends Shader {
-  NativeShader._(this._device, this.name, fb.BackendShader backend) {
-    _adopt(backend);
+  NativeShader._(
+    this._device,
+    this.name,
+    fb.BackendShader backend,
+    Map<int, TextureType>? kinds,
+  ) {
+    _adopt(backend, kinds);
   }
 
   final NativeDevice _device;
@@ -84,9 +133,12 @@ final class NativeShader extends Shader {
   int _blockMask = 0;
   int _largestBlock = 0;
   Map<int, TextureType>? _textureTypes;
+  // The kinds the compiler wrote down, or null for a shader from a bundle.
+  Map<int, TextureType>? _declaredKinds;
 
-  void _adopt(fb.BackendShader backend) {
+  void _adopt(fb.BackendShader backend, Map<int, TextureType>? kinds) {
     _backend = backend;
+    _declaredKinds = kinds;
     _generation++;
     if (_function != 0) {
       snShaderRelease(_device.handle, _function);
@@ -116,15 +168,13 @@ final class NativeShader extends Shader {
     r'\s*<[^>]*>\s+\w+\s*\[\[texture\((\d+)\)\]\]',
   );
 
-  /// The kind of texture each texture index samples. The bundle's reflection
-  /// names a texture's index and not its kind, so this reads the kind off
-  /// the compiled source.
-  // TODO(native-texture-reflection): carry the kind in the bundle once the
-  // engine's own shader tool writes it, and stop reading the source.
+  /// The kind of texture each texture index samples. scenec's file says. A
+  /// bundle's reflection names a texture's index and not its kind, so for
+  /// one the kind is read off the compiled code.
   Map<int, TextureType> get _sampledTypes {
-    final cached = _textureTypes;
+    final cached = _textureTypes ?? _declaredKinds;
     if (cached != null) return cached;
-    if (_device._readsSpirv) {
+    if (_device._api == apiVulkan) {
       return _textureTypes = spirvSampledTypes(_backend.shader ?? const []);
     }
     final types = <int, TextureType>{};
@@ -165,6 +215,11 @@ final class NativeShader extends Shader {
         _device.handle,
         bytes,
         source.length,
+        switch (_backend.stage) {
+          fb.ShaderStage.kFragment => 1,
+          fb.ShaderStage.kCompute => 2,
+          _ => 0,
+        },
         symbol,
         _device._error,
         _errorCapacity,

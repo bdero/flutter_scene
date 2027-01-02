@@ -260,6 +260,34 @@ void main() {
     },
   );
 
+  test('a file cut down to one target reads back the same', () {
+    final compiled = CompiledShaders.parse(file);
+    final cut = compiled.encode(targets: {'vulkan'});
+    expect(CompiledShaders.isCompiledShaders(cut), isTrue);
+    expect(CompiledShaders.isCompiledShaders(Uint8List(16)), isFalse);
+    final shader = CompiledShaders.parse(cut).shaders.single;
+    expect(shader.targets.keys, ['vulkan']);
+    expect(shader.targets['vulkan']!.code, [5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(shader.targets['vulkan']!.entry, 'flat_vertex_main');
+    expect(cut.length, lessThan(file.length));
+
+    // A shader with none of the targets stays listed, with no code.
+    final none = CompiledShaders.parse(compiled.encode(targets: {'hlsl'}));
+    expect(none.shaders.single.name, 'FlatVertex');
+    expect(none.shaders.single.targets, isEmpty);
+    expect(none.bundleEntries('hlsl'), isEmpty);
+  });
+
+  test('one target reads in bundle terms, bound where the target binds', () {
+    final entries = CompiledShaders.parse(file).bundleEntries('gles');
+    final entry = entries['FlatVertex']!;
+    expect(entry.shader, [1, 2, 3, 4]);
+    expect(entry.stage, fb.ShaderStage.kVertex);
+    expect(entry.uniformStructs!.single.extRes0, 2);
+    expect(entry.uniformTextures!.single.extRes0, 3);
+    expect(entry.inputs, hasLength(2));
+  });
+
   test('anything else is refused', () {
     expect(
       () => CompiledShaders.parse(Uint8List.fromList([1, 2, 3])),

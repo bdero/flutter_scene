@@ -23,7 +23,7 @@
 extern "C" {
 #endif
 
-#define SN_ABI_VERSION 4
+#define SN_ABI_VERSION 5
 
 // What sn_api returns.
 enum { SN_API_METAL = 1, SN_API_VULKAN = 2, SN_API_D3D11 = 3 };
@@ -59,8 +59,9 @@ enum {
   SN_USAGE_SHADER_WRITE = 4,
 };
 
-// Shader stages in SN_OP_SET_UNIFORM and SN_OP_SET_TEXTURE.
-enum { SN_STAGE_VERTEX = 0, SN_STAGE_FRAGMENT = 1 };
+// Shader stages, in sn_shader_create, SN_OP_SET_UNIFORM and
+// SN_OP_SET_TEXTURE.
+enum { SN_STAGE_VERTEX = 0, SN_STAGE_FRAGMENT = 1, SN_STAGE_COMPUTE = 2 };
 
 // Reports the end of a submitted stream. status is 0 on success.
 typedef void (*sn_completion_fn)(uint64_t token, int32_t status);
@@ -101,11 +102,13 @@ SN_EXPORT int32_t sn_texture_read(void* device, uint32_t texture, uint32_t mip,
                         uint32_t slice, sn_readback_fn callback,
                         uint64_t token);
 
-// Compiles source and returns its entry point, or 0 with a message in error.
-// source is Metal Shading Language for Metal and SPIR-V for the others.
-SN_EXPORT uint32_t sn_shader_create(void* device, const uint8_t* source, uint64_t length,
-                          const char* entrypoint, char* error,
-                          uint32_t error_capacity);
+// Compiles source for stage, one of SN_STAGE_*, and returns its entry point,
+// or 0 with a message in error. source is Metal Shading Language for Metal,
+// SPIR-V for Vulkan and HLSL for Direct3D 11.
+SN_EXPORT uint32_t sn_shader_create(void* device, const uint8_t* source,
+                                    uint64_t length, uint32_t stage,
+                                    const char* entrypoint, char* error,
+                                    uint32_t error_capacity);
 SN_EXPORT void sn_shader_release(void* device, uint32_t shader);
 
 // words: vertex shader, fragment shader, sample count, depth format, stencil

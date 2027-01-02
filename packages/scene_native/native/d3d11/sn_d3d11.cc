@@ -6,9 +6,9 @@
 //
 // A buffer's memory cannot stay mapped here, so each buffer keeps a copy in
 // ordinary memory that Dart writes, and sn_buffer_sync uploads what changed
-// before a stream runs. Shaders arrive as SPIR-V and are translated to HLSL
-// by SPIRV-Cross, then compiled. The compiler is slow, so its output is kept
-// on disk.
+// before a stream runs. Shaders arrive as HLSL, which the engine's shader
+// compiler wrote with each resource on a register, and are compiled here.
+// The compiler is slow, so its output is kept on disk.
 //
 // Clip space needs no adjustment. Direct3D's Y points up and its depth runs
 // from 0 to 1, as the engine's does.
@@ -43,8 +43,6 @@
 #include <unordered_map>
 #include <vector>
 
-#include "spirv_hlsl.hpp"
-
 #include "../sn_abi.h"
 
 using Microsoft::WRL::ComPtr;
@@ -55,7 +53,7 @@ constexpr uint32_t kMaxBindings = 128;
 constexpr uint32_t kMaxStreams = 16;
 // Constant buffer ranges are bound in units of 16 constants of 16 bytes.
 constexpr uint32_t kConstantRange = 256;
-constexpr uint32_t kCacheVersion = 2;
+constexpr uint32_t kCacheVersion = 3;
 
 void SetError(char* out, uint32_t capacity, const std::string& message) {
   if (out == nullptr || capacity == 0)
@@ -142,10 +140,6 @@ struct Texture {
 struct Shader {
   bool fragment = false;
   uint64_t hash = 0;
-  // Binding number to register. Direct3D has 14 constant buffer slots and 16
-  // sampler slots a stage, and the bundle's bindings run past both.
-  std::map<uint32_t, uint32_t> constant_registers;
-  std::map<uint32_t, uint32_t> texture_registers;
 
   // A vertex shader is compiled when it is created. Its bytecode is kept
   // for input layouts, and its outputs for the fragment shaders it meets.
@@ -157,11 +151,12 @@ struct Shader {
   // outputs by register, in the order each declares them, where the other
   // APIs match by location. So a fragment shader is compiled once for each
   // set of outputs it is paired with, keyed here by those outputs.
-  std::vector<uint32_t> spirv;
   std::string hlsl;
   std::map<std::string, ComPtr<ID3D11PixelShader>> linked;
 };
 
+// A uniform block or a texture a pipeline reads, at the register the
+// shader was written with.
 struct Binding {
   uint32_t index = 0;
   uint32_t stage = 0;
@@ -574,19 +569,8 @@ void Put(std::vector<uint8_t>* out, uint32_t value) {
   out->insert(out->end(), bytes, bytes + 4);
 }
 
-void PutMap(std::vector<uint8_t>* out,
-            const std::map<uint32_t, uint32_t>& map) {
-  Put(out, static_cast<uint32_t>(map.size()));
-  for (const auto& entry : map) {
-    Put(out, entry.first);
-    Put(out, entry.second);
-  }
-}
-
 // What the cache keeps of one compiled shader.
 struct Compiled {
-  std::map<uint32_t, uint32_t> constant_registers;
-  std::map<uint32_t, uint32_t> texture_registers;
   std::vector<std::string> outputs;
   std::vector<uint8_t> bytecode;
 };
@@ -614,22 +598,9 @@ bool ReadCached(const std::wstring& path, Compiled* compiled) {
     at += 4;
     return true;
   };
-  auto take_map = [&](std::map<uint32_t, uint32_t>* map) {
-    uint32_t count;
-    if (!take(&count) || count > kMaxBindings)
-      return false;
-    for (uint32_t i = 0; i < count; i++) {
-      uint32_t key, value;
-      if (!take(&key) || !take(&value))
-        return false;
-      (*map)[key] = value;
-    }
-    return true;
-  };
   uint32_t version, count, size;
-  if (!take(&version) || version != kCacheVersion ||
-      !take_map(&compiled->constant_registers) ||
-      !take_map(&compiled->texture_registers) || !take(&count) || count > 64) {
+  if (!take(&version) || version != kCacheVersion || !take(&count) ||
+      count > 64) {
     return false;
   }
   for (uint32_t i = 0; i < count; i++) {
@@ -650,8 +621,6 @@ void WriteCached(const std::wstring& path, const Compiled& compiled) {
     return;
   std::vector<uint8_t> bytes;
   Put(&bytes, kCacheVersion);
-  PutMap(&bytes, compiled.constant_registers);
-  PutMap(&bytes, compiled.texture_registers);
   Put(&bytes, static_cast<uint32_t>(compiled.outputs.size()));
   for (const std::string& output : compiled.outputs) {
     Put(&bytes, static_cast<uint32_t>(output.size()));
@@ -667,82 +636,6 @@ void WriteCached(const std::wstring& path, const Compiled& compiled) {
   std::fwrite(bytes.data(), 1, bytes.size(), file);
   std::fclose(file);
   MoveFileExW(partial.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);
-}
-
-// The stage of a SPIR-V module's entry point, 0 for vertex and 4 for
-// fragment, or -1.
-int StageOf(const std::vector<uint32_t>& words) {
-  for (size_t at = 5; at < words.size();) {
-    uint32_t length = words[at] >> 16;
-    if (length == 0)
-      break;
-    if ((words[at] & 0xFFFF) == 15 && at + 1 < words.size()) {
-      return static_cast<int>(words[at + 1]);
-    }
-    at += length;
-  }
-  return -1;
-}
-
-// Translates a SPIR-V module to HLSL, handing out registers on the way.
-// Returns a message on failure.
-std::string Translate(const std::vector<uint32_t>& words,
-                      Compiled* compiled,
-                      std::string* hlsl) {
-  try {
-    spirv_cross::CompilerHLSL compiler(words);
-    spirv_cross::CompilerHLSL::Options options;
-    options.shader_model = 50;
-    compiler.set_hlsl_options(options);
-    spv::ExecutionModel model = compiler.get_execution_model();
-    spirv_cross::ShaderResources resources = compiler.get_shader_resources();
-    // Registers are handed out in binding order, which packs them into the
-    // few slots a stage has.
-    auto by_binding = [&](const spirv_cross::Resource& a,
-                          const spirv_cross::Resource& b) {
-      return compiler.get_decoration(a.id, spv::DecorationBinding) <
-             compiler.get_decoration(b.id, spv::DecorationBinding);
-    };
-    std::vector<spirv_cross::Resource> blocks(resources.uniform_buffers.begin(),
-                                              resources.uniform_buffers.end());
-    std::sort(blocks.begin(), blocks.end(), by_binding);
-    for (const spirv_cross::Resource& block : blocks) {
-      spirv_cross::HLSLResourceBinding binding;
-      binding.stage = model;
-      binding.desc_set =
-          compiler.get_decoration(block.id, spv::DecorationDescriptorSet);
-      binding.binding =
-          compiler.get_decoration(block.id, spv::DecorationBinding);
-      binding.cbv.register_binding =
-          static_cast<uint32_t>(compiled->constant_registers.size());
-      compiler.add_hlsl_resource_binding(binding);
-      compiled->constant_registers[binding.binding] =
-          binding.cbv.register_binding;
-    }
-    std::vector<spirv_cross::Resource> images(resources.sampled_images.begin(),
-                                              resources.sampled_images.end());
-    std::sort(images.begin(), images.end(), by_binding);
-    for (const spirv_cross::Resource& image : images) {
-      spirv_cross::HLSLResourceBinding binding;
-      binding.stage = model;
-      binding.desc_set =
-          compiler.get_decoration(image.id, spv::DecorationDescriptorSet);
-      binding.binding =
-          compiler.get_decoration(image.id, spv::DecorationBinding);
-      // A texture and its sampler share a register number.
-      binding.srv.register_binding =
-          static_cast<uint32_t>(compiled->texture_registers.size());
-      binding.sampler.register_binding = binding.srv.register_binding;
-      compiler.add_hlsl_resource_binding(binding);
-      compiled->texture_registers[binding.binding] =
-          binding.srv.register_binding;
-    }
-    *hlsl = compiler.compile();
-  } catch (const std::exception& error) {
-    return std::string("SPIRV-Cross could not translate the shader. ") +
-           error.what();
-  }
-  return "";
 }
 
 // Returns a message on failure.
@@ -875,22 +768,12 @@ ID3D11PixelShader* Link(Device* d,
                         key.size(), fragment->hash));
   if (!ReadCached(cached, &compiled)) {
     compiled = Compiled();
-    if (fragment->hlsl.empty()) {
-      *failure = Translate(fragment->spirv, &compiled, &fragment->hlsl);
-      if (!failure->empty())
-        return nullptr;
-    } else {
-      compiled.constant_registers = fragment->constant_registers;
-      compiled.texture_registers = fragment->texture_registers;
-    }
     *failure = CompileHlsl(LinkInputs(fragment->hlsl, vertex->outputs), true,
                            &compiled.bytecode);
     if (!failure->empty())
       return nullptr;
     WriteCached(cached, compiled);
   }
-  fragment->constant_registers = compiled.constant_registers;
-  fragment->texture_registers = compiled.texture_registers;
   ComPtr<ID3D11PixelShader> shader;
   if (FAILED(d->device->CreatePixelShader(compiled.bytecode.data(),
                                           compiled.bytecode.size(), nullptr,
@@ -1175,13 +1058,7 @@ std::string ApplyBindings(Device* d, PassState* pass) {
   }
   for (const Binding& binding : pipeline->bindings) {
     bool fragment = binding.stage == SN_STAGE_FRAGMENT;
-    Shader* shader =
-        fragment ? pipeline->fragment.get() : pipeline->vertex.get();
     if (binding.texture) {
-      auto found = shader->texture_registers.find(binding.index);
-      // The compiler dropped a texture the shader never reads.
-      if (found == shader->texture_registers.end())
-        continue;
       const PassState::Sampled& sampled =
           pass->textures[binding.stage][binding.index];
       if (sampled.texture == nullptr || sampled.texture->sampled == nullptr) {
@@ -1190,17 +1067,14 @@ std::string ApplyBindings(Device* d, PassState* pass) {
       ID3D11ShaderResourceView* view = sampled.texture->sampled.Get();
       ID3D11SamplerState* sampler = SamplerFor(d, sampled.sampler);
       if (fragment) {
-        d->context->PSSetShaderResources(found->second, 1, &view);
-        d->context->PSSetSamplers(found->second, 1, &sampler);
+        d->context->PSSetShaderResources(binding.index, 1, &view);
+        d->context->PSSetSamplers(binding.index, 1, &sampler);
       } else {
-        d->context->VSSetShaderResources(found->second, 1, &view);
-        d->context->VSSetSamplers(found->second, 1, &sampler);
+        d->context->VSSetShaderResources(binding.index, 1, &view);
+        d->context->VSSetSamplers(binding.index, 1, &sampler);
       }
       continue;
     }
-    auto found = shader->constant_registers.find(binding.index);
-    if (found == shader->constant_registers.end())
-      continue;
     const PassState::Uniform& uniform =
         pass->uniforms[binding.stage][binding.index];
     if (uniform.buffer == nullptr) {
@@ -1220,10 +1094,10 @@ std::string ApplyBindings(Device* d, PassState* pass) {
     UINT first = static_cast<UINT>(uniform.offset / 16);
     UINT count = range / 16;
     if (fragment) {
-      d->context->PSSetConstantBuffers1(found->second, 1, &buffer, &first,
+      d->context->PSSetConstantBuffers1(binding.index, 1, &buffer, &first,
                                         &count);
     } else {
-      d->context->VSSetConstantBuffers1(found->second, 1, &buffer, &first,
+      d->context->VSSetConstantBuffers1(binding.index, 1, &buffer, &first,
                                         &count);
     }
   }
@@ -1935,42 +1809,33 @@ int32_t sn_texture_read(void* device,
 uint32_t sn_shader_create(void* device,
                           const uint8_t* source,
                           uint64_t length,
+                          uint32_t stage,
                           const char* entrypoint,
                           char* error,
                           uint32_t error_capacity) {
   (void)entrypoint;
   Device* d = AsDevice(device);
-  if (length < 20 || (length & 3) != 0) {
-    SetError(error, error_capacity, "The shader is not a SPIR-V module.");
-    return 0;
-  }
-  auto shader = std::make_shared<Shader>();
-  shader->hash = Hash(source, static_cast<size_t>(length), kHashSeed);
-  std::vector<uint32_t> words(static_cast<size_t>(length / 4));
-  std::memcpy(words.data(), source, static_cast<size_t>(length));
-  int stage = StageOf(words);
-  if (stage != 0 && stage != 4) {
+  if (stage != SN_STAGE_VERTEX && stage != SN_STAGE_FRAGMENT) {
     // TODO(native-d3d11-compute): compile compute shaders.
     SetError(error, error_capacity,
              "Only vertex and fragment shaders are supported.");
     return 0;
   }
-  shader->fragment = stage == 4;
+  auto shader = std::make_shared<Shader>();
+  shader->fragment = stage == SN_STAGE_FRAGMENT;
+  shader->hash = Hash(source, static_cast<size_t>(length), kHashSeed);
+  std::string hlsl(reinterpret_cast<const char*>(source),
+                   static_cast<size_t>(length));
   if (shader->fragment) {
     // Compiled when a pipeline pairs it with a vertex shader.
-    shader->spirv = std::move(words);
+    shader->hlsl = std::move(hlsl);
     char check[8];
     if (GetEnvironmentVariableA("SCENE_NATIVE_D3D11_CHECK", check, 8) > 0 &&
         check[0] == '1') {
       // Compiles the shader as it stands, which finds what the compiler
       // refuses without a vertex shader to pair it with.
-      Compiled compiled;
-      std::string failure = Translate(shader->spirv, &compiled, &shader->hlsl);
-      if (failure.empty()) {
-        shader->constant_registers = compiled.constant_registers;
-        shader->texture_registers = compiled.texture_registers;
-        failure = CompileHlsl(shader->hlsl, true, &compiled.bytecode);
-      }
+      std::vector<uint8_t> bytecode;
+      std::string failure = CompileHlsl(shader->hlsl, true, &bytecode);
       if (!failure.empty()) {
         SetError(error, error_capacity, failure);
         return 0;
@@ -1983,20 +1848,14 @@ uint32_t sn_shader_create(void* device,
   std::wstring cached = CachePath(d, shader->hash);
   if (!ReadCached(cached, &compiled)) {
     compiled = Compiled();
-    std::string hlsl;
-    std::string failure = Translate(words, &compiled, &hlsl);
-    if (failure.empty()) {
-      compiled.outputs = Members(hlsl, "SPIRV_Cross_Output");
-      failure = CompileHlsl(hlsl, false, &compiled.bytecode);
-    }
+    compiled.outputs = Members(hlsl, "SPIRV_Cross_Output");
+    std::string failure = CompileHlsl(hlsl, false, &compiled.bytecode);
     if (!failure.empty()) {
       SetError(error, error_capacity, failure);
       return 0;
     }
     WriteCached(cached, compiled);
   }
-  shader->constant_registers = std::move(compiled.constant_registers);
-  shader->texture_registers = std::move(compiled.texture_registers);
   shader->outputs = std::move(compiled.outputs);
   shader->bytecode = std::move(compiled.bytecode);
   if (FAILED(d->device->CreateVertexShader(shader->bytecode.data(),
@@ -2114,9 +1973,15 @@ uint32_t sn_render_pipeline_create(void* device,
     binding.index = *w++;
     binding.stage = *w++;
     binding.size = *w++;
-    if (binding.index < kMaxBindings && binding.stage < 2) {
-      pipeline->bindings.push_back(binding);
+    if (binding.stage >= 2)
+      continue;
+    if (binding.index >= D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT) {
+      SetError(error, error_capacity,
+               "A shader has more uniform blocks than Direct3D 11 has "
+               "constant buffer slots.");
+      return 0;
     }
+    pipeline->bindings.push_back(binding);
   }
   uint32_t texture_count = *w++;
   for (uint32_t i = 0; i < texture_count; i++) {
@@ -2125,9 +1990,15 @@ uint32_t sn_render_pipeline_create(void* device,
     binding.stage = *w++;
     w++;  // The texture type, which the compiled shader already fixes.
     binding.texture = true;
-    if (binding.index < kMaxBindings && binding.stage < 2) {
-      pipeline->bindings.push_back(binding);
+    if (binding.stage >= 2)
+      continue;
+    if (binding.index >= D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT) {
+      SetError(error, error_capacity,
+               "A shader samples more textures than Direct3D 11 has sampler "
+               "slots.");
+      return 0;
     }
+    pipeline->bindings.push_back(binding);
   }
   return d->pipelines.Add(std::move(pipeline));
 }

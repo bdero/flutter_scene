@@ -68,6 +68,25 @@ void main() {
     expect(await resolveScenecBinary(Directory.systemTemp.uri), local.path);
   });
 
+  test('a native build names the file it ships in its stamp', () async {
+    addTearDown(() => shipCompiledShadersFor(null));
+    debugSetEngineIdentity('engine=test');
+    selectScenec();
+    expect(shippedCompiledTargets, isNull);
+    shipCompiledShadersFor('windows');
+    expect(shippedCompiledTargets, {'hlsl'});
+    expect(await engineIdentity(), endsWith('files=hlsl'));
+    shipCompiledShadersFor('macos');
+    expect(shippedCompiledTargets, {'metal'});
+    shipCompiledShadersFor('linux');
+    expect(shippedCompiledTargets, {'vulkan'});
+    // Nothing ships that way unless scenec compiles.
+    debugClearScenecSelection();
+    if (Platform.environment[kScenecEnv] == null) {
+      expect(shippedCompiledTargets, isNull);
+    }
+  });
+
   test('a binary says what it can compile', () async {
     if (Platform.isWindows) return;
     final directory = Directory.systemTemp.createTempSync('scenec_format');

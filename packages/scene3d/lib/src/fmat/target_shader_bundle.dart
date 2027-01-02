@@ -202,6 +202,20 @@ Future<void> buildTargetShaderBundle({
     stripSource: shaderChunksForBuild(buildInput),
   );
   output.writeAsBytesSync(bytes);
+  // A native app reads scenec's own file, so that is what ships for one,
+  // cut down to what its platform draws with. The bundle stays beside it
+  // for the checks that follow, which read bundles.
+  final compiledShaders = switch (shippedCompiledTargets) {
+    final targets?
+        when File(compiledShadersPathFor(compiled.toFilePath())).existsSync() =>
+      CompiledShaders.parse(
+        File(compiledShadersPathFor(compiled.toFilePath())).readAsBytesSync(),
+      ).encode(targets: targets),
+    _ => null,
+  };
+  if (compiledShaders != null) {
+    File(compiledShadersPathFor(output.path)).writeAsBytesSync(compiledShaders);
+  }
   // Translated before trimming, since a web build keeps no Vulkan SPIR-V.
   final wgsl = File(wgslSidecarPathFor(output.path));
   var writeWgsl = wgslSidecarsForBuild(buildInput);
@@ -291,7 +305,12 @@ Future<void> buildTargetShaderBundle({
     );
   }
 
-  publish(id, copyUri, split?.core ?? bytes, split?.coreWgsl ?? wholeWgsl);
+  publish(
+    id,
+    copyUri,
+    compiledShaders ?? split?.core ?? bytes,
+    split?.coreWgsl ?? wholeWgsl,
+  );
   final chunkIds = <String>{};
   for (final MapEntry(key: chunk, value: part)
       in (split?.chunks ?? const {}).entries) {
@@ -367,6 +386,9 @@ Future<void> compileShaderBundleManifest({
   required List<Uri> includeDirectories,
   int? glesLanguageVersion,
 }) async {
+  // Whatever an earlier run left is not this run's.
+  final leftover = File(compiledShadersPathFor(outputFile.toFilePath()));
+  if (leftover.existsSync()) leftover.deleteSync();
   if (scenecSelection != null) {
     final scenec = await resolveScenecBinary(
       buildInput.outputDirectoryShared.resolve('scenec/'),
@@ -443,6 +465,20 @@ Future<void> compileShaderBundleManifest({
 }
 
 final Set<String> _scenecGapsReported = {};
+
+/// Where scenec's own file sits beside the bundle at [bundlePath] made from
+/// it, for a build that publishes that file ([shippedCompiledTargets]).
+String compiledShadersPathFor(String bundlePath) => '$bundlePath.scnc';
+
+/// What a native build publishes in place of the bundle at [bundlePath],
+/// scenec's own file cut down to the platform's targets, or null for a
+/// build that publishes the bundle.
+Uint8List? shippedCompiledShaders(String bundlePath) {
+  final file = File(compiledShadersPathFor(bundlePath));
+  return shippedCompiledTargets == null || !file.existsSync()
+      ? null
+      : file.readAsBytesSync();
+}
 
 // What [manifest] or the build's target needs that a scenec writing
 // [format] cannot compile, or null when it can compile all of it.
@@ -524,13 +560,21 @@ Future<void> compileShaderBundleWithScenec({
             '$key\t$type\t$file\n',
       ].join(),
     );
-  final compiled = File('$out.scnc');
+  final compiled = File(compiledShadersPathFor(out));
+  // HLSL rides along only for a platform that draws with it, and scenec
+  // writes none for a compute shader yet.
+  final hlsl =
+      (shippedCompiledTargets?.contains('hlsl') ?? false) &&
+      !manifest.values.any(
+        (entry) => entry is Map && entry['type'] == 'compute',
+      );
   final result = await Process.run(scenec, [
     '--out=${compiled.path}',
     '--entries=${entries.path}',
     // Every target a bundle holds, so that nothing later can tell which
     // compiler ran. The first scenec had no Metal.
-    if (format >= 2) '--targets=metal-ios,metal,gles,vulkan',
+    if (format >= 2)
+      '--targets=metal-ios,metal,gles,vulkan${hlsl ? ',hlsl' : ''}',
     // The bundle compiler writes GLSL ES 1.00 unless told otherwise.
     '--gles-version=${glesLanguageVersion ?? 100}',
     for (final directory in includeDirectories)

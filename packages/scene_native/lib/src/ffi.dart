@@ -7,7 +7,7 @@ import 'dart:ffi';
 import 'package:ffi/ffi.dart';
 
 /// The ABI version these bindings were written against.
-const int abiVersion = 4;
+const int abiVersion = 5;
 
 /// What [snApi] returns.
 const int apiMetal = 1;
@@ -122,6 +122,7 @@ external int snTextureRead(
     Pointer<Void>,
     Pointer<Uint8>,
     Uint64,
+    Uint32,
     Pointer<Utf8>,
     Pointer<Utf8>,
     Uint32,
@@ -131,6 +132,7 @@ external int snShaderCreate(
   Pointer<Void> device,
   Pointer<Uint8> source,
   int length,
+  int stage,
   Pointer<Utf8> entrypoint,
   Pointer<Utf8> error,
   int errorCapacity,

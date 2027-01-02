@@ -80,6 +80,25 @@ String? scenecIdentity() {
   return 'scenec=${stat.size}@${stat.modified.microsecondsSinceEpoch}';
 }
 
+Set<String>? _shippedTargets;
+
+/// Has this process publish scenec's own file, holding the targets an app
+/// on [os] with no Flutter draws with, where a Flutter or web build
+/// publishes a shader bundle. Null goes back to bundles.
+void shipCompiledShadersFor(String? os) => _shippedTargets = switch (os) {
+  null => null,
+  'macos' => const {'metal'},
+  'ios' => const {'metal-ios'},
+  // Direct3D 11, which a bundle has no place for.
+  'windows' => const {'hlsl'},
+  _ => const {'vulkan'},
+};
+
+/// The targets a build publishes in scenec's own file, or null for a build
+/// that publishes shader bundles.
+Set<String>? get shippedCompiledTargets =>
+    scenecSelection == null ? null : _shippedTargets;
+
 String? _hostKey() => switch (Abi.current()) {
   Abi.macosArm64 => 'darwin-arm64',
   Abi.macosX64 => 'darwin-x64',

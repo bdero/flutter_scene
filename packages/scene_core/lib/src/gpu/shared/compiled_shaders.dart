@@ -165,7 +165,8 @@ final class StorageBuffer {
 /// One shader compiled for one target.
 final class CompiledTarget {
   CompiledTarget._(Map<String, Object?> json, Uint8List region)
-    : entry = json['entry']! as String,
+    : _json = json,
+      entry = json['entry']! as String,
       code = Uint8List.sublistView(
         region,
         (json['code']! as List)[0] as int,
@@ -193,6 +194,9 @@ final class CompiledTarget {
         for (final value in json['outputs']! as List)
           StageValue._(value as Map<String, Object?>),
       ];
+
+  // What the compiler wrote about this target, kept to write it again.
+  final Map<String, Object?> _json;
 
   /// The name the shader's entry point goes by in a bundle.
   final String entry;
@@ -281,6 +285,80 @@ final class CompiledShaders {
   /// a commit on each line.
   final String revisions;
   final List<CompiledShader> shaders;
+
+  /// Whether [bytes] are a file scenec wrote, as opposed to a shader bundle.
+  static bool isCompiledShaders(Uint8List bytes) =>
+      bytes.length >= 12 &&
+      bytes[0] == 0x53 &&
+      bytes[1] == 0x43 &&
+      bytes[2] == 0x4E &&
+      bytes[3] == 0x43;
+
+  /// These shaders as a file of their own holding only [targets], for a
+  /// platform that reads one or two of them. A shader with none of
+  /// [targets] stays listed, with no code.
+  Uint8List encode({required Set<String> targets}) {
+    final code = BytesBuilder(copy: false);
+    final description = {
+      'format': formatVersion,
+      'revisions': revisions,
+      'shaders': [
+        for (final shader in shaders)
+          {
+            'name': shader.name,
+            'stage': shader.stage,
+            'targets': {
+              for (final MapEntry(:key, :value) in shader.targets.entries)
+                if (targets.contains(key))
+                  key: () {
+                    final offset = code.length;
+                    code.add(value.code);
+                    return {
+                      ...value._json,
+                      'code': [offset, value.code.length],
+                    };
+                  }(),
+            },
+          },
+      ],
+    };
+    final json = utf8.encode(jsonEncode(description));
+    final header = ByteData(12)
+      ..setUint32(0, 0x434E4353, Endian.little)
+      ..setUint32(4, formatVersion, Endian.little)
+      ..setUint32(8, json.length, Endian.little);
+    return (BytesBuilder(copy: false)
+          ..add(header.buffer.asUint8List())
+          ..add(json)
+          ..add(code.takeBytes()))
+        .toBytes();
+  }
+
+  /// One target of every shader in the terms of a shader bundle, by shader
+  /// name, for a reader written against bundles. A shader with no [target]
+  /// is left out. A resource's `extRes0` is where the target binds it.
+  Map<String, fb.BackendShader> bundleEntries(String target) {
+    // A bundle has no slot for some targets, so the entries ride in one
+    // that exists and are read straight back out.
+    final bundle = fb.ShaderBundle(
+      fb.ShaderBundleObjectBuilder(
+        formatVersion: fb.ShaderBundleFormatVersion.kVersion.value,
+        shaders: [
+          for (final shader in shaders)
+            if (shader.targets[target] case final compiled?)
+              fb.ShaderObjectBuilder(
+                name: shader.name,
+                vulkan: _backend(shader, compiled),
+              ),
+        ],
+      ).toBytes('IPSB'),
+    );
+    return {
+      for (final shader in bundle.shaders ?? const <fb.Shader>[])
+        if ((shader.name, shader.vulkan) case (final name?, final entry?))
+          name: entry,
+    };
+  }
 
   /// These shaders as a Flutter GPU shader bundle of format
   /// [bundleFormatVersion], holding every target compiled but `hlsl`, which

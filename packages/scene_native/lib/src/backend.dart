@@ -17,6 +17,8 @@ import 'package:scene_core/src/generated_assets/generated_asset_fetch.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/gpu.dart';
 // ignore: implementation_imports
+import 'package:scene_core/src/gpu/shared/compiled_shaders.dart';
+// ignore: implementation_imports
 import 'package:scene_core/src/gpu/shared/shader_library_sources.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
@@ -69,10 +71,6 @@ final class NativeDevice {
     apiD3D11 => 'd3d11',
     _ => 'metal',
   };
-
-  /// Whether shaders are the bundle's SPIR-V. They are Metal source
-  /// otherwise.
-  bool get _readsSpirv => _api != apiMetal;
 
   /// The buffer index of vertex stream [slot]. Metal's streams and uniform
   /// blocks share one index space, and the compiler numbers blocks from

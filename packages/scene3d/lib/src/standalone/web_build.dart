@@ -66,6 +66,9 @@ Future<void> buildWebAssets({
 }) async {
   if (fetchImpellerc) allowPinnedImpellercDownload();
   if (scenec != null) selectScenec(binary: scenec == 'pinned' ? null : scenec);
+  // An app with no Flutter reads scenec's own file, where one on Flutter or
+  // the web reads a shader bundle.
+  shipCompiledShadersFor(targetOS);
   final root = _directory(appRoot ?? Directory.current.uri);
   final destination = _directory(root.resolveUri(output));
   final work = root.resolve('.dart_tool/scene_build/');

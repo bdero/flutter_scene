@@ -1279,6 +1279,8 @@ int32_t sn_texture_read(void* device,
 uint32_t sn_shader_create(void* device,
                           const uint8_t* source,
                           uint64_t length,
+                          // The module names its own stage.
+                          uint32_t,
                           const char* entrypoint,
                           char* error,
                           uint32_t error_capacity) {
