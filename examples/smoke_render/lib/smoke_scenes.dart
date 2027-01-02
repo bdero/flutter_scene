@@ -4522,11 +4522,11 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
           ..roughnessFactor = 0.75
           ..vertexColorWeight = 0.0
           ..triplanarScale = triplanarScale;
-    void post(double x, PhysicallyBasedMaterial material) {
+    void post(double x, PhysicallyBasedMaterial material, {double y = 0.6}) {
       scene.add(
         Node(mesh: Mesh(CuboidGeometry(vm.Vector3(0.4, 1.2, 0.4)), material))
           ..localTransform =
-              vm.Matrix4.translation(vm.Vector3(x, 0.6, 0)) *
+              vm.Matrix4.translation(vm.Vector3(x, y, 0)) *
               vm.Matrix4.rotationY(0.5),
       );
     }
@@ -4553,6 +4553,8 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
         ..alphaMode = AlphaMode.mask
         ..doubleSided = true
         ..triplanarScale = 1.0,
+      // Sunk a little, or its double-sided base ties with the ground in depth.
+      y: 0.59,
     );
     // Half a unit wide at two repeats a unit, on the half-unit grid, so each
     // face holds one letter.
