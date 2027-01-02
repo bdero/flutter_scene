@@ -10,7 +10,12 @@ export 'src/animation.dart'
         AnimationEventMarker,
         AnimationLoopBehavior,
         AnimationMask,
-        AnimationPlayer;
+        AnimationPlayer,
+        AnimationRetargeter,
+        HumanoidBone,
+        RetargetReport,
+        RetargetRig,
+        RootTranslation;
 export 'src/animation/graph/blend_space.dart'
     show AnimationBlendNode, AnimationBlendSpace1D, AnimationBlendSpace2D;
 export 'src/animation/graph/graph.dart'

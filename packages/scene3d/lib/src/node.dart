@@ -1378,6 +1378,11 @@ base class Node implements SceneGraph {
 
   AnimationPlayer? _animationPlayer;
 
+  /// The player that blends this node's clips, or null before the first
+  /// [createAnimationClip].
+  @internal
+  AnimationPlayer? get internalAnimationPlayer => _animationPlayer;
+
   /// Searches this node's descendants for the first child whose [Node.name]
   /// matches [name].
   ///
