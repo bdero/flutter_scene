@@ -11,6 +11,9 @@ if(NOT DEFINED SCENEC_REVISIONS)
   set(SCENEC_REVISIONS "unknown\\n")
 endif()
 set(D ${SCENEC_DEPS})
+if(EMSCRIPTEN)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/wasm_module.cmake)
+endif()
 
 set(SHADERC_SKIP_TESTS ON CACHE BOOL "" FORCE)
 set(SHADERC_SKIP_EXAMPLES ON CACHE BOOL "" FORCE)
@@ -49,7 +52,17 @@ add_subdirectory(${D}/spirv-cross spirv-cross EXCLUDE_FROM_ALL)
 add_executable(scenec scenec.cc)
 target_compile_definitions(scenec PRIVATE SCENEC_REVISIONS="${SCENEC_REVISIONS}")
 target_include_directories(scenec PRIVATE ${D}/spirv-cross)
-target_link_libraries(scenec PRIVATE
-  shaderc spirv-cross-msl spirv-cross-hlsl spirv-cross-glsl spirv-cross-core)
-find_package(Threads REQUIRED)
-target_link_libraries(scenec PRIVATE Threads::Threads)
+if(EMSCRIPTEN)
+  # The module a page compiles materials with. It is run through its command
+  # line over an in-memory file system (packages/scene3d/web/shader_tool_worker.js).
+  target_compile_definitions(scenec PRIVATE SCENEC_WEB)
+  target_link_libraries(scenec PRIVATE
+    shaderc spirv-cross-glsl spirv-cross-core)
+  target_link_options(scenec PRIVATE ${SCENE_WASM_LINK_OPTIONS}
+    -sEXPORT_NAME=createScenec)
+else()
+  target_link_libraries(scenec PRIVATE
+    shaderc spirv-cross-msl spirv-cross-hlsl spirv-cross-glsl spirv-cross-core)
+  find_package(Threads REQUIRED)
+  target_link_libraries(scenec PRIVATE Threads::Threads)
+endif()

@@ -10,6 +10,9 @@ if(NOT DEFINED FLUTTER_SCENE_TINT_REVISION)
   set(FLUTTER_SCENE_TINT_REVISION "unknown")
 endif()
 
+if(EMSCRIPTEN)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/wasm_module.cmake)
+endif()
 add_executable(flutter_scene_tint flutter_scene_tint.cpp)
 target_compile_definitions(flutter_scene_tint PRIVATE
   FLUTTER_SCENE_TINT_REVISION="${FLUTTER_SCENE_TINT_REVISION}")
@@ -28,4 +31,9 @@ if(MSVC)
   target_compile_options(flutter_scene_tint PRIVATE "/GR-")
 else()
   target_compile_options(flutter_scene_tint PRIVATE "-fno-rtti")
+endif()
+if(EMSCRIPTEN)
+  # The module a page translates its materials for WebGPU with.
+  target_link_options(flutter_scene_tint PRIVATE ${SCENE_WASM_LINK_OPTIONS}
+    -sEXPORT_NAME=createTint)
 endif()

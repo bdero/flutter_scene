@@ -3,7 +3,11 @@
 # Builds flutter_scene_tint, the native SPIR-V to WGSL translator the build
 # hook downloads, for the host it runs on.
 #
-#   DAWN_SRC=/path/to/dawn ./build.sh [outDir]
+#   DAWN_SRC=/path/to/dawn ./build.sh [--web] [outDir]
+#
+# With --web it builds the WebAssembly module a page compiles materials with,
+# flutter_scene_tint.js and flutter_scene_tint.wasm, which needs an activated
+# Emscripten SDK.
 #
 # Requires cmake, ninja, and a C++20 compiler (MSVC on Windows, from a
 # developer shell). Dawn must be checked out at DAWN_REVISION below; its
@@ -19,7 +23,16 @@ set -euo pipefail
 DAWN_REVISION=cd2d5a667d1140af6e89f4c4c24f6545e1d5d2d7
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OUT="${1:-$HERE/out}"
+WEB=""
+if [ "${1:-}" = "--web" ]; then
+  WEB=1
+  shift
+  command -v emcmake >/dev/null || {
+    echo "build.sh: --web needs an activated Emscripten SDK" >&2
+    exit 2
+  }
+fi
+OUT="${1:-$HERE/out${WEB:+_web}}"
 DAWN_SRC="${DAWN_SRC:-}"
 [ -n "$DAWN_SRC" ] || { echo "build.sh: set DAWN_SRC to a Dawn checkout" >&2; exit 2; }
 
@@ -31,7 +44,8 @@ fi
 
 WRAPPER_DIR="$DAWN_SRC/flutter_scene_tint_wrapper"
 mkdir -p "$WRAPPER_DIR"
-cp "$HERE/flutter_scene_tint.cpp" "$HERE/CMakeLists.txt" "$WRAPPER_DIR/"
+cp "$HERE/flutter_scene_tint.cpp" "$HERE/CMakeLists.txt" \
+  "$HERE/../scenec/wasm_module.cmake" "$WRAPPER_DIR/"
 if ! grep -q "add_subdirectory(flutter_scene_tint_wrapper)" "$DAWN_SRC/CMakeLists.txt"; then
   printf '\n# Added by flutter_scene tools/tint_cli/build.sh\nadd_subdirectory(flutter_scene_tint_wrapper)\n' \
     >> "$DAWN_SRC/CMakeLists.txt"
@@ -44,10 +58,21 @@ if [ "$(uname -s)" = "Linux" ]; then
   HOST_ARGS+=("-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc")
 fi
 
+if [ -n "$WEB" ]; then
+  # emscripten_deps.cmake reads these before Dawn's own configure fetches them.
+  python3 "$DAWN_SRC/tools/fetch_dawn_dependencies.py" --directory "$DAWN_SRC"
+  HOST_ARGS=(
+    "-DCMAKE_PROJECT_Dawn_INCLUDE=$HERE/emscripten_deps.cmake"
+    # A page downloads it, so it is built for size.
+    "-DCMAKE_BUILD_TYPE=MinSizeRel"
+    "-DCMAKE_CXX_FLAGS_MINSIZEREL=-Oz -DNDEBUG"
+  )
+fi
+
 # shellcheck disable=SC2086
-cmake -S "$DAWN_SRC" -B "$OUT" -G Ninja \
-  ${HOST_ARGS[@]+"${HOST_ARGS[@]}"} \
+${WEB:+emcmake} cmake -S "$DAWN_SRC" -B "$OUT" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
+  ${HOST_ARGS[@]+"${HOST_ARGS[@]}"} \
   -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
   -DFLUTTER_SCENE_TINT_REVISION="$REV" \
   -DDAWN_FETCH_DEPENDENCIES=ON \
@@ -81,6 +106,11 @@ cmake -S "$DAWN_SRC" -B "$OUT" -G Ninja \
   ${CMAKE_EXTRA_ARGS:-}
 
 cmake --build "$OUT" --target flutter_scene_tint
+
+if [ -n "$WEB" ]; then
+  find "$OUT" -name 'flutter_scene_tint.js' -o -name 'flutter_scene_tint.wasm' | xargs ls -la
+  exit 0
+fi
 
 BIN="$OUT/flutter_scene_tint"
 [ -f "$BIN.exe" ] && BIN="$BIN.exe"

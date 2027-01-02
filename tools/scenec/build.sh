@@ -2,7 +2,10 @@
 #
 # Builds scenec, the engine's shader compiler, for the host it runs on.
 #
-#   ./build.sh [outDir]
+#   ./build.sh [--web] [outDir]
+#
+# With --web it builds the WebAssembly module a page compiles materials with,
+# scenec.js and scenec.wasm, which needs an activated Emscripten SDK.
 #
 # Requires git, cmake, ninja and a C++17 compiler (MSVC on Windows, from a
 # developer shell). The libraries it is built from are fetched at the
@@ -25,7 +28,16 @@ spirv-cross   https://github.com/KhronosGroup/SPIRV-Cross.git   b8fcf307f1f34708
 "
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OUT="${1:-$HERE/out}"
+WEB=""
+if [ "${1:-}" = "--web" ]; then
+  WEB=1
+  shift
+  command -v emcmake >/dev/null || {
+    echo "build.sh: --web needs an activated Emscripten SDK" >&2
+    exit 2
+  }
+fi
+OUT="${1:-$HERE/out${WEB:+_web}}"
 SCENEC_DEPS="${SCENEC_DEPS:-$OUT/deps}"
 mkdir -p "$SCENEC_DEPS"
 
@@ -69,7 +81,7 @@ if [ "$(uname -s)" = "Linux" ]; then
 fi
 
 # shellcheck disable=SC2086
-cmake -S "$HERE" -B "$OUT/build" -G Ninja \
+${WEB:+emcmake} cmake -S "$HERE" -B "$OUT/build" -G Ninja \
   ${HOST_ARGS[@]+"${HOST_ARGS[@]}"} \
   -DCMAKE_BUILD_TYPE=Release \
   -DSCENEC_DEPS="$SCENEC_DEPS" \
@@ -77,6 +89,11 @@ cmake -S "$HERE" -B "$OUT/build" -G Ninja \
   ${CMAKE_EXTRA_ARGS:-}
 
 cmake --build "$OUT/build" --target scenec
+
+if [ -n "$WEB" ]; then
+  ls -la "$OUT/build/scenec.js" "$OUT/build/scenec.wasm"
+  exit 0
+fi
 
 BIN="$OUT/build/scenec"
 [ -f "$BIN.exe" ] && BIN="$BIN.exe"

@@ -59,9 +59,12 @@
 
 #include "shaderc/shaderc.hpp"
 #include "spirv_glsl.hpp"
+#include "spirv_parser.hpp"
+// The build for a web page writes only what a page draws with.
+#ifndef SCENEC_WEB
 #include "spirv_hlsl.hpp"
 #include "spirv_msl.hpp"
-#include "spirv_parser.hpp"
+#endif
 
 #ifndef SCENEC_REVISIONS
 #define SCENEC_REVISIONS "unknown\n"
@@ -677,7 +680,9 @@ Compiled CompileTarget(const Options& options,
   const spv::ExecutionModel model = ModelOf(entry.stage);
 
   std::unique_ptr<spirv_cross::CompilerGLSL> cross;
+#ifndef SCENEC_WEB
   spirv_cross::CompilerMSL* metal = nullptr;
+#endif
   // Binding number to register, for HLSL.
   std::map<uint32_t, uint32_t> registers;
   switch (target) {
@@ -700,6 +705,7 @@ Compiled CompileTarget(const Options& options,
       cross->set_common_options(cross_options);
       break;
     }
+#ifndef SCENEC_WEB
     case Target::kMetal:
     case Target::kMetalIos: {
       auto compiler = std::make_unique<spirv_cross::CompilerMSL>(ir);
@@ -782,6 +788,12 @@ Compiled CompileTarget(const Options& options,
       cross = std::move(compiler);
       break;
     }
+#else
+    default:
+      out.error = std::string("This build has no ") + TargetName(target) +
+                  " target.\n";
+      return out;
+#endif
   }
   // Metal and Vulkan name the entry point after the shader, so several
   // shaders can share a library. The others need it to be main.
@@ -843,8 +855,10 @@ Compiled CompileTarget(const Options& options,
   const spirv_cross::ShaderResources resources = cross->get_shader_resources();
   // Where the target's API binds a resource.
   auto index_of = [&](spirv_cross::ID id) -> uint32_t {
+#ifndef SCENEC_WEB
     if (metal != nullptr)
       return metal->get_automatic_msl_resource_binding(id);
+#endif
     uint32_t binding = cross->get_decoration(id, spv::DecorationBinding);
     if (target == Target::kHlsl) {
       auto found = registers.find(binding);
@@ -1058,6 +1072,10 @@ int main(int argc, char** argv) {
   std::atomic<size_t> next{0};
   unsigned jobs =
       options.jobs != 0 ? options.jobs : std::thread::hardware_concurrency();
+#ifdef SCENEC_WEB
+  // The page runs it in one worker, with no shared memory to thread over.
+  jobs = 1;
+#endif
   if (jobs == 0)
     jobs = 1;
   auto work = [&] {
