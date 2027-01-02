@@ -678,8 +678,8 @@ jobs:
       # The SDK cache turns over daily, so runs stay on a recent master.
       - name: Pick the Flutter cache day
         run: echo "FLUTTER_CACHE_DAY=$(date -u +%Y%m%d)" >> "$GITHUB_ENV"
-      # Flutter is here for its Dart SDK and its impellerc, which compiles
-      # the test shaders.
+      # Flutter is here for its Dart SDK and to resolve the workspace. The
+      # test shaders are compiled with scenec.
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:

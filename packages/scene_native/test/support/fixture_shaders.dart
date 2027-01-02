@@ -1,62 +1,46 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-/// Compiles the GLSL under `test/fixtures` into one shader bundle with
-/// impellerc and returns its bytes. The bundle is rebuilt on every run, so
-/// it is never stale and never committed.
+// The tests compile with the engine's own compiler, as a native build does.
+// ignore: implementation_imports
+import 'package:scene3d/src/generated_assets/scenec_binary.dart';
+// ignore: implementation_imports
+import 'package:scene_core/src/gpu/shared/compiled_shaders.dart';
+
+/// Compiles the GLSL under `test/fixtures` with scenec and returns it as one
+/// shader bundle. It is rebuilt on every run, so it is never stale and never
+/// committed. The compiler is the pinned release, downloaded once, unless
+/// `FLUTTER_SCENE_SCENEC` names another.
 Future<ByteData> buildFixtureBundle() async {
-  final impellerc = _findImpellerc();
+  if (scenecSelection == null) selectScenec();
+  final cache = Directory('.dart_tool/scene_native_test')
+    ..createSync(recursive: true);
+  final scenec = await resolveScenecBinary(
+    cache.absolute.uri.resolve('scenec/'),
+  );
   final fixtures = Directory('test/fixtures').absolute;
   // A directory of its own, since test files run side by side.
-  final out = (Directory(
-    '.dart_tool/scene_native_test',
-  )..createSync(recursive: true)).createTempSync('bundle');
-  final bundle = File('${out.path}/fixtures.shaderbundle');
-  final manifest = {
-    'FlatVertex': {'type': 'vertex', 'file': '${fixtures.path}/flat.vert'},
-    'FlatFragment': {'type': 'fragment', 'file': '${fixtures.path}/flat.frag'},
-    'TexturedVertex': {
-      'type': 'vertex',
-      'file': '${fixtures.path}/textured.vert',
-    },
-    'TexturedFragment': {
-      'type': 'fragment',
-      'file': '${fixtures.path}/textured.frag',
-    },
-  };
-  final result = await Process.run(impellerc.path, [
-    '--sl=${bundle.path}',
-    '--shader-bundle=${jsonEncode(manifest)}',
+  final out = cache.createTempSync('bundle');
+  final entries = File('${out.path}/entries.tsv')
+    ..writeAsStringSync(
+      'FlatVertex\tvertex\t${fixtures.path}/flat.vert\n'
+      'FlatFragment\tfragment\t${fixtures.path}/flat.frag\n'
+      'TexturedVertex\tvertex\t${fixtures.path}/textured.vert\n'
+      'TexturedFragment\tfragment\t${fixtures.path}/textured.frag\n',
+    );
+  final compiled = File('${out.path}/fixtures.scnc');
+  final result = await Process.run(scenec, [
+    '--out=${compiled.path}',
+    '--entries=${entries.path}',
+    '--targets=metal-ios,metal,gles,vulkan',
     '--include=${fixtures.path}',
-    '--include=${impellerc.parent.path}/shader_lib',
   ]);
   if (result.exitCode != 0) {
-    throw StateError('impellerc failed.\n${result.stdout}\n${result.stderr}');
+    throw StateError('scenec failed.\n${result.stdout}\n${result.stderr}');
   }
-  final bytes = bundle.readAsBytesSync();
+  final bundle = CompiledShaders.parse(
+    compiled.readAsBytesSync(),
+  ).toShaderBundle(bundleFormatVersion: 3);
   out.deleteSync(recursive: true);
-  return ByteData.sublistView(bytes);
-}
-
-// TODO(native-ci-impellerc): fetch the pinned impellerc where no Flutter SDK
-// is installed, as `dart run scene3d:build --fetch-impellerc` does.
-File _findImpellerc() {
-  final named = Platform.environment['IMPELLERC'];
-  if (named != null && named.isNotEmpty) return File(named);
-  // The Dart SDK inside a Flutter SDK sits beside the engine artifacts.
-  final cache = File(Platform.resolvedExecutable).parent.parent.parent;
-  final engine = Directory('${cache.path}/artifacts/engine');
-  if (engine.existsSync()) {
-    for (final host in engine.listSync().whereType<Directory>()) {
-      for (final name in ['impellerc', 'impellerc.exe']) {
-        final candidate = File('${host.path}/$name');
-        if (candidate.existsSync()) return candidate;
-      }
-    }
-  }
-  throw StateError(
-    'No impellerc found. Run the tests with the Dart SDK of a Flutter SDK, '
-    'or set IMPELLERC.',
-  );
+  return ByteData.sublistView(bundle);
 }

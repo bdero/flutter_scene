@@ -52,10 +52,11 @@ Future<void> main(List<String> arguments) async {
     ..addOption(
       'compiler',
       allowed: ['impellerc', 'scenec'],
-      defaultsTo: 'impellerc',
       help:
           'What compiles the shaders. scenec is the engine\'s own compiler, '
-          'downloaded from a pinned release unless --scenec names one.',
+          'downloaded from a pinned release unless --scenec names one. A '
+          'native target uses it unless told otherwise, and the web uses '
+          'impellerc.',
     )
     ..addOption('scenec', help: 'A scenec binary to compile with.')
     ..addFlag('help', abbr: 'h', negatable: false);
@@ -85,10 +86,16 @@ Future<void> main(List<String> arguments) async {
     tint: options.option('tint'),
     debugViews: options.flag('debug-views'),
     fetchImpellerc: options.flag('fetch-impellerc'),
-    scenec:
-        options.option('compiler') == 'scenec' || options.wasParsed('scenec')
-        ? (options.option('scenec') ?? 'pinned')
-        : null,
+    // A native app runs with no Flutter, so its shaders are compiled with no
+    // Flutter either.
+    scenec: switch (options.option('compiler')) {
+      'impellerc' => null,
+      'scenec' => options.option('scenec') ?? 'pinned',
+      _ =>
+        options.wasParsed('scenec') || options.option('target') != 'web'
+            ? (options.option('scenec') ?? 'pinned')
+            : null,
+    },
   );
   stdout.writeln('Wrote the engine assets to $output.');
 }
