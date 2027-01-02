@@ -274,10 +274,20 @@ jobs:
           count=$(find smoke -type f -name '*.png' | wc -l | tr -d ' ')
           echo "frames: $count"
           echo "count=$count" >> "$GITHUB_OUTPUT"
-          # The drive's own log, published by the iOS workflow; its tail is
-          # the first thing to read when a render died.
+          # The drive's own log, published by the iOS workflow. Its tail is
+          # simulator system chatter, so the test result is found by name.
           drive_log=$(find staging -type f -name 'smoke-drive.log' | head -1)
           if [ -n "$drive_log" ]; then
+            echo "Test result in the drive log:"
+            grep -E 'Failure in method:|All tests passed|flutter drive exited' \
+              "$drive_log" || echo "none"
+            first=$(grep -n 'Failure Details:' "$drive_log" | head -1 | cut -d: -f1 || true)
+            last=$(grep -n 'end of failure' "$drive_log" | tail -1 | cut -d: -f1 || true)
+            if [ -n "$first" ] && [ -n "$last" ]; then
+              echo "::group::failure details"
+              sed -n "${first},${last}p" "$drive_log" | head -n 1000 || true
+              echo "::endgroup::"
+            fi
             echo "::group::flutter drive output (last 400 lines)"
             tail -n 400 "$drive_log"
             echo "::endgroup::"
