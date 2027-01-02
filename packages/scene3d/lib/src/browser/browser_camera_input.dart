@@ -5,6 +5,7 @@ import 'package:scene3d/src/browser/pointer_position.dart';
 import 'package:scene3d/src/camera_controllers/camera_controller.dart';
 import 'package:scene3d/src/components/camera_component.dart';
 import 'package:scene3d/src/input/key_usage.dart';
+import 'package:scene3d/src/view/wheel_zoom.dart';
 import 'package:vector_math/vector_math.dart' show Vector2;
 import 'package:web/web.dart' as web;
 
@@ -19,7 +20,11 @@ import 'package:web/web.dart' as web;
 /// {@category Picking and input}
 final class BrowserCameraInput {
   /// Starts sending [view]'s input to the scene's camera controller.
-  BrowserCameraInput(this.view) {
+  BrowserCameraInput(
+    this.view, {
+    this.wheelZoom = WheelZoom.always,
+    this.touchAction = 'none',
+  }) {
     view.addFrameHook(_sync);
     final canvas = view.canvas;
     _listen<web.PointerEvent>(canvas, 'pointerdown', _onPointerDown);
@@ -27,6 +32,15 @@ final class BrowserCameraInput {
     _listen<web.PointerEvent>(canvas, 'pointerup', _onPointerEnd);
     _listen<web.PointerEvent>(canvas, 'pointercancel', _onPointerEnd);
     _listen<web.WheelEvent>(canvas, 'wheel', _onWheel, passive: false);
+    if (touchAction != 'none') {
+      _listen<web.TouchEvent>(canvas, 'touchstart', _onTouchStart);
+      _listen<web.TouchEvent>(
+        canvas,
+        'touchmove',
+        _onTouchMove,
+        passive: false,
+      );
+    }
     _listen<web.KeyboardEvent>(canvas, 'keydown', (e) => _onKey(e, true));
     _listen<web.KeyboardEvent>(canvas, 'keyup', (e) => _onKey(e, false));
     _listen<web.Event>(canvas, 'blur', (_) => _controller?.releaseInput());
@@ -39,9 +53,19 @@ final class BrowserCameraInput {
   /// The view whose canvas is listened to.
   final BrowserSceneView view;
 
+  /// When the wheel zooms. A trackpad pinch arrives as a wheel event with
+  /// Control held, so [WheelZoom.withModifier] still zooms on one.
+  WheelZoom wheelZoom;
+
+  /// The canvas's CSS `touch-action` while a controller takes its input.
+  ///
+  /// `none` gives the controller every touch. `pan-y` leaves a vertical drag
+  /// to the page, which then scrolls under a view it holds.
+  final String touchAction;
+
   /// Called when [controller] changes. While there is one the canvas takes
-  /// touches and focus (`touch-action: none` and a `tabindex`), which a
-  /// framework that writes the canvas's attributes itself has to keep.
+  /// touches and focus ([touchAction] and a `tabindex`), which a framework
+  /// that writes the canvas's attributes itself has to keep.
   void Function()? onControllerChanged;
 
   /// Whether input reaches the controller. Turning it off releases any
@@ -104,6 +128,8 @@ final class BrowserCameraInput {
   void _setController(CameraController? controller) {
     if (identical(controller, _controller)) return;
     _controller?.releaseInput();
+    if (_pointers.isNotEmpty) _controller?.handleInteractionEnd();
+    _pointers.clear();
     final hadOne = _controller != null;
     _controller = controller;
     onControllerChanged?.call();
@@ -111,7 +137,7 @@ final class BrowserCameraInput {
     final canvas = view.canvas;
     if (controller != null) {
       // Without this the browser scrolls the page with the touches.
-      canvas.style.touchAction = 'none';
+      canvas.style.touchAction = touchAction;
       // Only a focusable element gets key events.
       if (!canvas.hasAttribute('tabindex')) canvas.tabIndex = 0;
     } else {
@@ -123,8 +149,12 @@ final class BrowserCameraInput {
       pointerPosition(view.canvas, event);
 
   void _onPointerDown(web.PointerEvent event) {
-    if (_controller == null) return;
-    if (_pointers.isEmpty) _pressedButton = event.button;
+    final controller = _controller;
+    if (controller == null) return;
+    if (_pointers.isEmpty) {
+      _pressedButton = event.button;
+      controller.handleInteractionStart();
+    }
     _pointers[event.pointerId] = _positionOf(event);
     view.canvas.setPointerCapture(event.pointerId);
     view.canvas.focus(web.FocusOptions(preventScroll: true));
@@ -157,12 +187,52 @@ final class BrowserCameraInput {
   }
 
   void _onPointerEnd(web.PointerEvent event) {
-    _pointers.remove(event.pointerId);
+    if (_pointers.remove(event.pointerId) == null) return;
+    if (_pointers.isEmpty) _controller?.handleInteractionEnd();
+  }
+
+  // Where a one-finger touch began, while the first movement has yet to say
+  // whether the page or the scene takes the gesture.
+  (double, double)? _undecidedTouch;
+  bool _holdsTouch = false;
+
+  void _onTouchStart(web.TouchEvent event) {
+    final touch = event.touches.item(0);
+    _holdsTouch = event.touches.length > 1;
+    _undecidedTouch = _holdsTouch || touch == null
+        ? null
+        : (touch.clientX.toDouble(), touch.clientY.toDouble());
+  }
+
+  // Safari goes back to scrolling in the middle of a gesture `touch-action`
+  // gave to the page's script, unless the events are claimed.
+  void _onTouchMove(web.TouchEvent event) {
+    if (_controller == null) return;
+    final start = _undecidedTouch;
+    final touch = event.touches.item(0);
+    if (start != null && touch != null) {
+      final dx = (touch.clientX - start.$1).abs();
+      final dy = (touch.clientY - start.$2).abs();
+      if (dx == 0 && dy == 0) return;
+      _undecidedTouch = null;
+      _holdsTouch = switch (touchAction) {
+        'pan-y' => dx >= dy,
+        'pan-x' => dy >= dx,
+        _ => false,
+      };
+    }
+    if (_holdsTouch && event.cancelable) event.preventDefault();
   }
 
   void _onWheel(web.WheelEvent event) {
     final controller = _controller;
     if (controller == null) return;
+    final zooms = switch (wheelZoom) {
+      WheelZoom.always => true,
+      WheelZoom.withModifier => event.ctrlKey || event.metaKey,
+      WheelZoom.never => false,
+    };
+    if (!zooms) return;
     // The page must not scroll while the wheel zooms the scene.
     event.preventDefault();
     final pixels = event.deltaMode == web.WheelEvent.DOM_DELTA_LINE

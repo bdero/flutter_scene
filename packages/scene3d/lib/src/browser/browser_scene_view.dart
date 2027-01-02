@@ -86,6 +86,7 @@ final class BrowserSceneView {
   final List<(web.EventTarget, String, JSFunction)> _listeners = [];
   final List<void Function()> _frameHooks = [];
   web.IntersectionObserver? _visibility;
+  web.ResizeObserver? _resizes;
   web.MediaQueryList? _motionQuery;
   JSFunction? _motionListener;
 
@@ -151,6 +152,7 @@ final class BrowserSceneView {
     }
     _listeners.clear();
     _visibility?.disconnect();
+    _resizes?.disconnect();
     final listener = _motionListener;
     if (listener != null) _motionQuery?.removeEventListener('change', listener);
     scene.repaintRequested.removeListener(requestFrame);
@@ -188,6 +190,10 @@ final class BrowserSceneView {
       }).toJS,
       // A little early, so the scene is drawn before it scrolls into view.
       web.IntersectionObserverInit(rootMargin: '100px'),
+    )..observe(canvas);
+    // A frame is drawn at the canvas's size, so a new size needs a new one.
+    _resizes = web.ResizeObserver(
+      ((JSArray<web.ResizeObserverEntry> _, JSAny _) => requestFrame()).toJS,
     )..observe(canvas);
     final query = _motionQuery = web.window.matchMedia(
       '(prefers-reduced-motion: reduce)',

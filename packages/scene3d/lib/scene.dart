@@ -491,6 +491,7 @@ export 'src/view/scene_view_modes.dart'
     show ReducedMotionPolicy, SceneRenderMode;
 export 'src/view/scene_view_options.dart' show ScenePointerEvent;
 export 'src/view/wheel_zoom.dart' show WheelZoom;
+export 'src/viewer/ar_model.dart' show ArModel, ArViewer;
 export 'src/viewer/model_view.dart' show ModelView;
 export 'src/viewer/network_model_source.dart'
     show ModelLoadProgress, NetworkModelException, NetworkModelSource;
