@@ -378,7 +378,8 @@ class ShadowEncoder {
         clipInUse &&
         !_coloredTransmissionOnly &&
         clipCutsDraw(geometry, item.shadowMaterial);
-    final cutout = surfaceShader != null || item.shadowMaterial.depthAlphaMasked;
+    final cutout =
+        surfaceShader != null || item.shadowMaterial.depthAlphaMasked;
     final masked = !_coloredTransmissionOnly && (cutout || clipped);
     // A clipped caster takes the masked shader's twin that tests the planes,
     // which a page may still be fetching.
