@@ -22,7 +22,16 @@
     "./package.json": "./package.json"
   },
   "sideEffects": ["./dist/fscene-viewer.js"],
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "!dist/assets/flutter_scene_generated/shaderbundle.canvas.*",
+    "!dist/assets/flutter_scene_generated/shaderbundle.compute.*",
+    "!dist/assets/flutter_scene_generated/shaderbundle.points.*",
+    "!dist/assets/flutter_scene_generated/material.terrain.*",
+    "!dist/assets/packages/scene3d/assets/royal_esplanade.png",
+    "README.md",
+    "LICENSE"
+  ],
   "publishConfig": {
     "access": "public",
     "tag": "next"

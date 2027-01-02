@@ -1,5 +1,13 @@
 ## Unreleased
 
+* `BrowserModelViewer` shows one model on a canvas element with no Flutter, framed, lit, orbited and drawn only on change, as `ModelViewer` does. The `<fscene-viewer>` custom element in `packages/fscene_viewer` is built on it.
+* `PageMaterialCompiler` compiles `.fmat` source in a web page, with the lint and the depth pass fallback of a build, and `PageMaterial.update` swaps an edit into what is drawing. `dart run scene3d:shader_tools` publishes the compilers it runs.
+* `BrowserCameraInput` takes a `wheelZoom` policy and a `touchAction`, so a view can leave a page its scroll, and a `BrowserSceneView` redraws when its canvas is resized.
+* `ArModel` and `openInBrowserAr` hand a model to the phone's augmented reality viewer, Quick Look or Scene Viewer.
+* `ModelView`, `WheelZoom` and `NetworkModelSource` moved here from `flutter_scene`, which still exports them.
+* `NetworkModelSource` loads a `.gltf` with the buffers and images beside it, and reports its download on the web.
+* A web page that imports glTF at run time fetches the KTX2 transcoders with the first KTX2 image, 68 KB of gzip less in the main script.
+* Fix a lit `.fmat` reloaded from bytes still drawing its old shaders where the environment has the cubemap layout.
 * A perspective view no longer draws what its large opaque meshes hide. Walls, floors and other big occluders are drawn into a small depth image on the CPU each frame and whole groups of meshes behind them are skipped, which takes about 40% off the script time of a frame inside a building of ten thousand moving objects on the web. A view with nothing to hide behind stops asking.
 * On the web the batching and occlusion code is a deferred library fetched when a scene first holds 64 meshes, and `--dart-define=flutter_scene.scene_scale=false` builds an app without it.
 * Meshes that hold still are batched on their own. About half a second after they settle, opaque `PhysicallyBasedMaterial` and `UnlitMaterial` meshes that share a material are merged into shared world-space buffers and drawn as one, and the batch comes apart the moment one of them moves, hides or changes. Ten thousand different static meshes cost about a twentieth of the script time a frame they did on the web, and ten thousand copies of one mesh about a tenth, for a copy of their vertices in memory.

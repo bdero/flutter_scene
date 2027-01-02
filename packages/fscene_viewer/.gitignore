@@ -4,3 +4,5 @@ pubspec_overrides.yaml
 # Written by the asset build and by tool/build.dart.
 flutter_scene_generated/
 dist/
+# Copied beside the budget page.
+test/model.glb

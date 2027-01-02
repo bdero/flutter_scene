@@ -103,6 +103,13 @@ material)`; `Mesh.clone()` (shallow, shares geometry+material); `Mesh.localBound
   `selectVariant`, `play`, `capture`, `status`), `ModelHotspot(position:, normal:, child:)` pins a widget to the
   model, `groundShadow: true`, `autoRotate: true`, `ModelViewerInteraction` for gesture limits. A clip plays only
   with `autoplay: true` or `controller.play`. Do not hand-build an orbit viewer out of `SceneView` for this.
+  `ar: ArModel(glb:, usdz:)` with `onOpenAr: (uri) => launchUrl(uri, mode: LaunchMode.externalApplication)` hands the
+  model to the phone's AR viewer through `controller.openAr()` (offer it while `controller.canOpenAr`); the web needs
+  no `onOpenAr`. On a page with no Flutter use `BrowserModelViewer` (`package:scene3d/browser.dart`), or the
+  `<fscene-viewer>` custom element where there is no Dart.
+- `PageMaterialCompiler` (`package:scene3d/browser.dart`, web only) compiles `.fmat` source at run time for editors and
+  tools: `compile(source)` gives a `PageMaterial` with `createMaterial()` and `update(source)`. An app that ships its
+  materials uses `loadFmatMaterial` and its build, never this.
   `OrbitCameraController` also has `moveTo`/`jumpTo`, goal accessors, azimuth limits, `frameToFit` and auto-rotate.
 
 ---

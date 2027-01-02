@@ -25,6 +25,14 @@
       "gzipBytes": 297800,
       "targetGzipBytes": 256000
     },
+    "element_webgl2": {
+      "gzipBytes": 474600,
+      "targetGzipBytes": 409600
+    },
+    "element_webgpu": {
+      "gzipBytes": 491900,
+      "targetGzipBytes": 409600
+    },
     "flutter_viewer_webgl2": {
       "gzipBytes": 115600,
       "targetGzipBytes": 102400

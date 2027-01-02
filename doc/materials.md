@@ -1362,6 +1362,29 @@ its declared type.
 For a `lit` material, set `FmatMaterial.environment` to override the
 scene-wide image-based-lighting environment for that material.
 
+## Compiling a material in a web page
+
+A page that edits materials can compile them itself. `PageMaterialCompiler` in `package:scene3d/browser.dart` takes `.fmat` source, on WebGL2 and WebGPU.
+
+```dart
+final compiler = PageMaterialCompiler();
+final compiled = await compiler.compile(source);
+node.mesh = Mesh(SphereGeometry(), compiled.createMaterial());
+
+// Every material made from it follows, and keeps its parameters.
+await compiled.update(editedSource);
+```
+
+A `FmatException` is an error in the source, with its line. A `FmatCompileException` is one in the GLSL, and its `diagnostics` give lines of the source too. Either leaves what was drawing in place.
+
+The compilers run in workers and are fetched on the first compile, about 1.1 MB compressed on WebGL2 and 2 MB on WebGPU. Publish them beside the page with
+
+```sh
+dart run scene3d:shader_tools --output web/shader_tools --modules <directory>
+```
+
+where the directory holds the WebAssembly builds from `tools/scenec/build.sh --web` and `tools/tint_cli/build.sh --web`. What they compile is kept in the browser. A page that ships its materials compiles them in its build, which costs its visitors nothing.
+
 ## Broadcasting a parameter to many materials, `MaterialGroup`
 
 A parameter lives per `FmatMaterial` instance, so driving it across

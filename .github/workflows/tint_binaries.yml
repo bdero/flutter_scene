@@ -70,9 +70,46 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  web:
+    name: Build the WebAssembly module
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
+      - name: Set up Emscripten
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install 6.0.2
+          "$RUNNER_TEMP/emsdk/emsdk" activate 6.0.2
+      - name: Check out Dawn
+        run: |
+          rev=$(grep -E '^DAWN_REVISION=' tools/tint_cli/build.sh | cut -d= -f2)
+          git init -q "$RUNNER_TEMP/dawn"
+          git -C "$RUNNER_TEMP/dawn" fetch -q --depth 1 https://dawn.googlesource.com/dawn "$rev"
+          git -C "$RUNNER_TEMP/dawn" checkout -q FETCH_HEAD
+      - name: Build
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          DAWN_SRC="$RUNNER_TEMP/dawn" tools/tint_cli/build.sh --web "$RUNNER_TEMP/tint_out"
+          mkdir -p dist
+          cp "$RUNNER_TEMP"/tint_out/flutter_scene_tint.{js,wasm} dist/
+      - name: Smoke test
+        run: |
+          cd dist
+          node --input-type=module -e "
+            const { default: create } = await import(process.cwd() + '/flutter_scene_tint.js');
+            const tool = await create();
+            process.exit(tool.callMain(['--version']));"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web
+          path: dist/*
+          if-no-files-found: error
+
   release:
     name: Publish release
-    needs: build
+    needs: [build, web]
     runs-on: ubuntu-latest
     if: ${{ !contains(github.ref_name, 'citest') && !contains(inputs.tag, 'citest') }}
     permissions:
@@ -95,6 +132,10 @@ jobs:
               'linux-arm64': 'flutter_scene_tint-linux-arm64',
               'windows-x64': 'flutter_scene_tint-windows-x64.exe',
           }
+          files.update({
+              'web-js': 'flutter_scene_tint.js',
+              'web-wasm': 'flutter_scene_tint.wasm',
+          })
           out = {'dawnRevision': sys.argv[1], 'binaries': {}}
           for host, name in files.items():
               data = open(os.path.join('dist', name), 'rb').read()

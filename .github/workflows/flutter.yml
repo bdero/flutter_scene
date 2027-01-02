@@ -546,6 +546,70 @@ jobs:
             stage_${{ matrix.backend }}.png
             minimal_${{ matrix.backend }}.png
 
+  # The fscene-viewer element and the JavaScript package around it. Builds the
+  # package, drives the element in headless Chrome on each backend, and holds
+  # what a page with one element downloads to the recorded budget.
+  # TODO(shader-tools-release): also build with --modules, which runs the
+  # element's material checks, and run tools/standalone_web/fmat_corpus.mjs,
+  # once a release carries the WebAssembly builds of the shader tools.
+  fscene_viewer:
+    name: Test the viewer element
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The SDK cache turns over daily, so runs stay on a recent master.
+      - name: Pick the Flutter cache day
+        run: echo "FLUTTER_CACHE_DAY=$(date -u +%Y%m%d)" >> "$GITHUB_ENV"
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+          cache-key: flutter-:os:-:channel:-:version:-:arch:-${{ env.FLUTTER_CACHE_DAY }}
+          pub-cache: true
+          pub-cache-key: flutter-pub-:os:-:arch:-${{ hashFiles('**/pubspec.yaml') }}
+      - name: Resolve dependencies
+        working-directory: packages/fscene_viewer
+        run: dart pub get
+      - name: Analyze
+        working-directory: packages/fscene_viewer
+        run: dart analyze --fatal-infos .
+      - name: Build the package
+        working-directory: packages/fscene_viewer
+        run: |
+          dart run tool/build.dart
+          npm pack --dry-run
+      - name: Drive the element on WebGL2
+        run: >-
+          node packages/fscene_viewer/test/element_test.mjs
+          --flag=--use-angle=swiftshader --flag=--enable-unsafe-swiftshader
+          --flag=--no-sandbox
+      - name: Drive the element on WebGPU
+        run: >-
+          node packages/fscene_viewer/test/element_test.mjs --backend webgpu
+          --flag=--enable-unsafe-webgpu --flag=--enable-features=Vulkan
+          --flag=--use-vulkan=swiftshader --flag=--no-sandbox
+          --flag=--disable-gpu-sandbox --flag=--use-gl=angle
+          --flag=--use-angle=swiftshader --flag=--enable-unsafe-swiftshader
+      - name: Fetch the base budget
+        if: github.event_name == 'pull_request'
+        run: git fetch --depth=1 origin "${{ github.base_ref }}"
+      - name: Check the download budgets
+        run: |
+          cp examples/assets_src/flutter_logo_baked.glb packages/fscene_viewer/test/model.glb
+          for backend in webgl2 webgpu; do
+            flags="--flag=--use-angle=swiftshader --flag=--enable-unsafe-swiftshader --flag=--no-sandbox"
+            if [ "$backend" = webgpu ]; then
+              flags="$flags --flag=--enable-unsafe-webgpu --flag=--enable-features=Vulkan --flag=--use-vulkan=swiftshader --flag=--disable-gpu-sandbox --flag=--use-gl=angle"
+            fi
+            # shellcheck disable=SC2086
+            node tools/standalone_web/budget.mjs --key "element_$backend" \
+              ${{ github.event_name == 'pull_request' && '--base FETCH_HEAD' || '' }} \
+              -- --root packages/fscene_viewer \
+              --path "/test/budget.html?backend=$backend" \
+              --gzip --runs 3 --min-colors 30 --exclude 'model\.glb' $flags
+          done
+
   # The engine's share of what a Flutter web page downloads before its first
   # frame (its shaders, tables and manifests), held against the same budget
   # file. Flutter's own runtime is not the engine's to shrink.

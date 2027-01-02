@@ -513,6 +513,9 @@ package:flutter_scene/scene.dart
   AnimationStateChange class
   AnimationStateMachineComponent class
   AntiAliasingMode enum
+  ArLauncher type alias
+  ArModel class
+  ArViewer enum
   AssetBundleForScene extension
   AssetBundleSource class
   AssetModelSource class

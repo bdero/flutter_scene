@@ -60,9 +60,40 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  web:
+    name: Build the WebAssembly module
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
+      - name: Set up Emscripten
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install 6.0.2
+          "$RUNNER_TEMP/emsdk/emsdk" activate 6.0.2
+      - name: Build
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          tools/scenec/build.sh --web "$RUNNER_TEMP/scenec_out"
+          mkdir -p dist
+          cp "$RUNNER_TEMP"/scenec_out/build/scenec.{js,wasm} dist/
+      - name: Smoke test
+        run: |
+          cd dist
+          node --input-type=module -e "
+            const { default: create } = await import(process.cwd() + '/scenec.js');
+            const tool = await create();
+            process.exit(tool.callMain(['--version']));"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web
+          path: dist/*
+          if-no-files-found: error
+
   release:
     name: Publish release
-    needs: build
+    needs: [build, web]
     runs-on: ubuntu-latest
     if: ${{ !contains(github.ref_name, 'citest') && !contains(inputs.tag, 'citest') }}
     permissions:
@@ -91,6 +122,7 @@ jobs:
           for line in block.strip().splitlines():
               name, _, commit = line.split()
               revisions[name] = commit
+          files.update({'web-js': 'scenec.js', 'web-wasm': 'scenec.wasm'})
           out = {'revisions': revisions, 'binaries': {}}
           for host, name in files.items():
               data = open(os.path.join('dist', name), 'rb').read()

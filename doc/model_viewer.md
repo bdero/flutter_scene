@@ -33,7 +33,7 @@ ModelViewer.network(
 )
 ```
 
-The placeholder shows until the first frame with the model has drawn. `progress` is null when the size is not known, which is always the case on the web today.
+The placeholder shows until the first frame with the model has drawn. `progress` is null while the size is not known.
 
 ## The controller
 
@@ -76,8 +76,35 @@ ModelViewer.asset(
 
 `autoRotate: true` turns the model after `autoRotateDelay` without input, and stops the moment the user touches it.
 
+## Augmented reality
+
+```dart
+ModelViewer.network(
+  'https://example.com/chair.glb',
+  controller: controller,
+  ar: ArModel(
+    glb: Uri.parse('https://example.com/chair.glb'),
+    usdz: Uri.parse('https://example.com/chair.usdz'),
+    title: 'Walnut chair',
+  ),
+  onOpenAr: (address) =>
+      launchUrl(address, mode: LaunchMode.externalApplication),
+)
+```
+
+`controller.canOpenAr` says whether the device has a viewer that can take one of the files, and `controller.openAr()` opens it. Android opens the `.glb` in Scene Viewer, which needs it at a public https address, and iOS opens the `.usdz` in Quick Look. The phone downloads the file itself, so it shows the file and not what the viewer has on screen.
+
+`onOpenAr` launches the address, with `launchUrl` from `url_launcher` say. The web needs none. `writeUsdz` in `package:scene_formats` makes a `.usdz` from a scene.
+
+## On a page with no Flutter
+
+`BrowserModelViewer` in `package:scene3d/browser.dart` is the same viewer over a canvas element. For a page with no Dart at all, `packages/fscene_viewer` wraps it in a custom element with a JavaScript API.
+
+```html
+<fscene-viewer src="chair.glb" camera="35deg 15deg" ground-shadow auto-rotate></fscene-viewer>
+```
+
 ## Limits
 
-- Download progress is not reported on the web.
+- Download progress on the web is unknown for a compressed response.
 - A hotspot is hidden by facing, not by what is in front of it.
-- Handing the model to an AR viewer is not built in.

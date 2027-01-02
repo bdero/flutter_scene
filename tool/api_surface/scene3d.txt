@@ -41,12 +41,21 @@ package:scene3d/audio.dart
   ReverbEffect class
 package:scene3d/browser.dart
   BrowserCameraInput class
+  BrowserModelViewer class
   BrowserSceneHost class
   BrowserScenePicker class
   BrowserSceneView class
   CanvasPresenter class
+  FmatCompileException class
+  FmatException class
+  PageMaterial class
+  PageMaterialCompiler class
+  ShaderToolsException class
   UrlAssetSource class
+  ViewPlacement class
+  browserArViewer function
   installBrowserHost function
+  openInBrowserAr function
 package:scene3d/build_hooks.dart
   MaterialAssetMode enum
   SceneAssetMode enum
@@ -343,6 +352,8 @@ package:scene3d/scene.dart
   AnimationStateChange class
   AnimationStateMachineComponent class
   AntiAliasingMode enum
+  ArModel class
+  ArViewer enum
   AssetModelSource class
   AssetNotFoundException class
   AssetSource class
@@ -527,10 +538,14 @@ package:scene3d/scene.dart
   MeshVariant enum
   MeshoptMode enum
   MipmapFilter enum
+  ModelLoadProgress class
+  ModelView class
   MorphTargetData class
   MorphedSkinnedGeometry class
   MorphedUnskinnedGeometry class
   MotionBlurSettings class
+  NetworkModelException class
+  NetworkModelSource class
   Node class
   NodeCamera class
   NodeFilter class
@@ -781,6 +796,7 @@ package:scene3d/scene.dart
   VignetteSettings class
   WarmUpProgress class
   WedgeGeometry class
+  WheelZoom enum
   WindingIssue class
   WindingIssueKind enum
   baseShaderLibrary getter

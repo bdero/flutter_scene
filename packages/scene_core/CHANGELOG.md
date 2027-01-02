@@ -1,5 +1,6 @@
 ## Unreleased
 
+* The WebGPU backend loads and reloads a shader library from the bytes of a WGSL sidecar, with `loadShaderLibraryFromBytesAsync`.
 * The WebGL2 and WebGPU backends check GPU calls with one set of rules, so a bad texture, buffer, render target, binding or draw fails alike on both with a message naming the call.
 
 ## 0.25.3

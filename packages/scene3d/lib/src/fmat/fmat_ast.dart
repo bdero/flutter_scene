@@ -601,6 +601,7 @@ class FmatDocument {
 
 /// Thrown when a `.fmat` source is malformed or fails validation. Carries a
 /// 1-based source location when one is known.
+/// {@category Materials}
 class FmatException implements Exception {
   FmatException(this.message, {this.fileName, this.line, this.column});
 

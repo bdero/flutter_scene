@@ -5,6 +5,7 @@ import 'package:vector_math/vector_math.dart' show Vector2, Vector3;
 
 /// Where a point in the world sits in a view for one frame, for content laid
 /// over the view (a label, a hotspot).
+/// {@category Widgets}
 @immutable
 final class ViewPlacement {
   const ViewPlacement(Vector2 this.position, this.opacity);
