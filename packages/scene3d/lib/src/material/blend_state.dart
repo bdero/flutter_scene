@@ -161,7 +161,6 @@ class MaterialBlendState {
     destinationAlphaFactor: MaterialBlendFactor.one,
   );
 
-  /// Component-wise minimum (`min(src, dst)`, destination alpha preserved).
   /// Adds color and alpha alike, for the sums an order-independent layer
   /// accumulates.
   @internal
@@ -190,6 +189,7 @@ class MaterialBlendState {
     destinationAlphaFactor: MaterialBlendFactor.one,
   );
 
+  /// Component-wise minimum (`min(src, dst)`, destination alpha preserved).
   static const MaterialBlendState min = MaterialBlendState(
     colorOperation: MaterialBlendOperation.min,
     sourceColorFactor: MaterialBlendFactor.one,
