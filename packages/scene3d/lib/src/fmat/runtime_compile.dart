@@ -16,38 +16,12 @@ import 'package:flutter_gpu_shaders/build.dart'
         parseImpellerCDepfileDependencies,
         shaderBundleImpellercArguments;
 
-import 'package:scene3d/src/fmat/depth_surface_fallback.dart';
-import 'package:scene3d/src/fmat/shader_bundle_lint.dart';
 import 'package:scene3d/src/fmat/fmat.dart';
-import 'package:scene3d/src/fmat/fmat_emitter.dart'
-    show
-        depthSurfaceEntryName,
-        emitFragmentGlsl,
-        kDebugViewsDefine,
-        kRadianceCubeDefine,
-        materialDepthSurfaceKinds,
-        materialSamplesEnvironment,
-        radianceCubeEntryName,
-        textEntryName;
-import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
+import 'package:scene3d/src/fmat/fmat_bundle_build.dart';
 import 'package:scene3d/src/importer/build_cache.dart';
-import 'package:scene3d/src/shader_reflection/shader_diagnostics.dart';
 
-/// A failed `.fmat` runtime compile. A parse error surfaces as the underlying
-/// [FmatException]; this carries impellerc's GLSL errors.
-final class FmatCompileException implements Exception {
-  FmatCompileException(this.message);
-
-  final String message;
-
-  /// The compiler's messages parsed out of [message], with lines where it
-  /// reported them. Empty when the log matched no known format.
-  List<ShaderCompileDiagnostic> get diagnostics =>
-      parseShaderCompileErrors(message);
-
-  @override
-  String toString() => message;
-}
+export 'package:scene3d/src/fmat/fmat_bundle_build.dart'
+    show FmatCompileException;
 
 /// One compiled `.fmat`, ready to load with `FmatBytesLibrary`.
 final class FmatCompileResult {
@@ -117,8 +91,6 @@ final class FmatRuntimeCompiler {
   /// shaders, so a live-edited material shows the views the rest do.
   final bool debugViews;
 
-  late final List<String> _shadedDefines = [if (debugViews) kDebugViewsDefine];
-
   bool? _supportsDepfile;
 
   /// Compiles `.fmat` [source]. [fileName] labels parse errors. Throws
@@ -150,11 +122,6 @@ final class FmatRuntimeCompiler {
         '${stat.modified.microsecondsSinceEpoch}';
   }();
 
-  static String _textEntry(String entryName, bool cube) {
-    final text = textEntryName(entryName);
-    return cube ? radianceCubeEntryName(text) : text;
-  }
-
   Future<FmatCompileResult> _compileToCache(
     FmatCompilation compiled,
     Directory entryDir,
@@ -164,142 +131,43 @@ final class FmatRuntimeCompiler {
       ..createSync(recursive: true);
     final entryName = compiled.material.name;
 
-    // An environment-sampling material needs the cubemap-radiance twin the
-    // offline build emits, because each entry declares only its own sampler
-    // type and createMaterial resolves the twin whenever the sidecar says the
-    // material samples the environment.
-    final cubeEntry = radianceCubeEntryName(entryName);
-    final needsCube = materialSamplesEnvironment(compiled.material);
-
-    final manifest = <String, Object?>{
-      entryName: {
-        'type': 'fragment',
-        'file': _writeShader(
-          genDir,
-          '$entryName.frag',
-          debugViews
-              ? emitFragmentGlsl(compiled.material, defines: _shadedDefines)
-              : compiled.glsl,
-        ),
-      },
-      if (needsCube)
-        cubeEntry: {
-          'type': 'fragment',
-          'file': _writeShader(
-            genDir,
-            '$cubeEntry.frag',
-            emitFragmentGlsl(
-              compiled.material,
-              defines: [..._shadedDefines, kRadianceCubeDefine],
-            ),
-          ),
-        },
-      // The text variant and its cube twin, as the offline build emits them.
-      if (compiled.material.text)
-        for (final cube in [false, if (needsCube) true])
-          _textEntry(entryName, cube): {
-            'type': 'fragment',
-            'file': _writeShader(
-              genDir,
-              '${_textEntry(entryName, cube)}.frag',
-              emitFragmentGlsl(
-                compiled.material,
-                defines: [..._shadedDefines, if (cube) kRadianceCubeDefine],
-                text: true,
-              ),
-            ),
-          },
-      for (final kind in materialDepthSurfaceKinds(compiled.material))
-        depthSurfaceEntryName(compiled.material, kind): {
-          'type': 'fragment',
-          'file': _writeShader(
-            genDir,
-            '${depthSurfaceEntryName(compiled.material, kind)}.frag',
-            emitFragmentGlsl(compiled.material, depthSurface: kind),
-          ),
-        },
-      for (final MapEntry(key: vertexEntry, value: vertexGlsl)
-          in compiled.vertexGlsl.entries)
-        vertexEntry: {
-          'type': 'vertex',
-          'file': _writeShader(genDir, '$vertexEntry.vert', vertexGlsl),
-        },
-    };
-
     final bundleFile = File('${entryDir.path}/out.shaderbundle');
     final depfile = File('${bundleFile.path}.d');
-    if (depfile.existsSync()) depfile.deleteSync();
     final supportsDepfile = await _probeDepfileSupport();
-
-    // A material whose own depth passes are all that fails is rebuilt
-    // without them; depth-override materials mark `depth_override_fallback`
-    // in the sidecar so runtime skips prepass/shadows instead of drawing
-    // disagreeing proxy depth.
-    final depthSurfaceOwners = {
-      for (final kind in materialDepthSurfaceKinds(compiled.material))
-        depthSurfaceEntryName(compiled.material, kind): entryName,
-    };
-    var withoutDepthPasses = false;
-    // The velocity vertex variant is dropped the same way, leaving the
-    // engine's motion vectors.
-    var velocityEntry = velocityVertexEntryName(compiled.sidecar);
-    var withoutVelocity = false;
-    while (true) {
-      final args = shaderBundleImpellercArguments(
-        outputBundleFilePath: bundleFile.uri,
-        manifestJson: jsonEncode(manifest),
-        manifestDirectory: genDir.uri,
-        shaderLibDirectory: shaderLibDirectory,
-        includeDirectories: includeDirectories,
-        depfilePath: supportsDepfile ? depfile.uri : null,
-        // Match the engine bundle's GLES dialect (GLSL ES 3.00); the
-        // framework radiance sampling uses textureLod, unavailable in 1.00.
-        glesLanguageVersion: 300,
-      );
-      final result = await Process.run(impellerc.toFilePath(), args);
-      var log = '${result.stderr}\n${result.stdout}'.trim();
-      if (result.exitCode == 0) {
-        final problems =
-            lintShaderBundle(fb.ShaderBundle(bundleFile.readAsBytesSync()), {
-              for (final MapEntry(:key, :value) in manifest.entries)
-                if (value case {'file': final String file})
-                  key: File(file).readAsStringSync(),
-            });
-        problems.removeWhere((entry, _) {
-          if (entry == velocityEntry) return false;
-          return withoutDepthPasses || !depthSurfaceOwners.containsKey(entry);
-        });
-        if (problems.isEmpty) break;
-        log = describeLintProblems(problems);
-      }
-      final blamed = entriesFailingOnlyIn(log, {
-        if (!withoutDepthPasses) ...depthSurfaceOwners.keys,
-        if (velocityEntry != null) velocityEntry,
-      }, manifest.keys.toSet());
-      if (blamed == null) {
-        throw FmatCompileException('impellerc failed for "$entryName":\n$log');
-      }
-      if (velocityEntry != null && blamed.contains(velocityEntry)) {
-        manifest.remove(velocityEntry);
-        velocityEntry = null;
-        withoutVelocity = true;
-        stderr.writeln(
-          'flutter_scene: material "$entryName" draws without its velocity '
-          'vertex variant, so its motion vectors follow its node and not its '
-          'vertex stage. The variant failed to build:\n$log',
+    final built = await buildFmatBundle(
+      compiled,
+      fmatRuntimeEntries(compiled, debugViews: debugViews),
+      warn: stderr.writeln,
+      compile: (entries) async {
+        if (depfile.existsSync()) depfile.deleteSync();
+        final args = shaderBundleImpellercArguments(
+          outputBundleFilePath: bundleFile.uri,
+          manifestJson: jsonEncode({
+            for (final MapEntry(key: entry, :value) in entries.entries)
+              entry: {
+                'type': value.isVertex ? 'vertex' : 'fragment',
+                'file': _writeShader(
+                  genDir,
+                  '$entry.${value.isVertex ? 'vert' : 'frag'}',
+                  value.glsl,
+                ),
+              },
+          }),
+          manifestDirectory: genDir.uri,
+          shaderLibDirectory: shaderLibDirectory,
+          includeDirectories: includeDirectories,
+          depfilePath: supportsDepfile ? depfile.uri : null,
+          // Match the engine bundle's GLES dialect (GLSL ES 3.00); the
+          // framework radiance sampling uses textureLod, unavailable in 1.00.
+          glesLanguageVersion: 300,
         );
-      }
-      if (!blamed.any(depthSurfaceOwners.containsKey)) continue;
-      depthSurfaceOwners.keys.forEach(manifest.remove);
-      withoutDepthPasses = true;
-      final fallbackBehavior = compiled.material.writesDepthOverride
-          ? 'so it skips depth prepass and shadow casting'
-          : 'so it casts shadows and writes depth as solid geometry';
-      stderr.writeln(
-        'flutter_scene: material "$entryName" draws without its own depth '
-        'passes, $fallbackBehavior. Its depth fragments failed to build:\n$log',
-      );
-    }
+        final result = await Process.run(impellerc.toFilePath(), args);
+        return (
+          bundle: result.exitCode == 0 ? bundleFile.readAsBytesSync() : null,
+          log: '${result.stderr}\n${result.stdout}'.trim(),
+        );
+      },
+    );
 
     // The watchable inputs are the depfile's transitive includes minus the
     // generated shaders themselves (they live under the cache).
@@ -315,14 +183,7 @@ final class FmatRuntimeCompiler {
       depfile.deleteSync();
     }
 
-    final bundleBytes = bundleFile.readAsBytesSync();
-    // The combined sidecar shape: the fragment entry's metadata under its
-    // entry name (vertex variants are referenced through its `vertex` map).
-    var entrySidecar = compiled.sidecar;
-    if (withoutDepthPasses) entrySidecar = withoutDepthSurfaces(entrySidecar);
-    if (withoutVelocity) entrySidecar = withoutVelocityVertex(entrySidecar);
-    final sidecar = <String, Object?>{entryName: entrySidecar};
-
+    final sidecar = built.sidecar;
     File(
       '${entryDir.path}/sidecar.json',
     ).writeAsStringSync(jsonEncode(sidecar));
@@ -338,7 +199,7 @@ final class FmatRuntimeCompiler {
 
     return FmatCompileResult(
       entryName: entryName,
-      shaderBundle: ByteData.sublistView(bundleBytes),
+      shaderBundle: ByteData.sublistView(built.bytes),
       sidecar: sidecar,
       includeDependencies: dependencies,
     );

@@ -43,9 +43,10 @@ final RegExp _glslangLine = RegExp(
 );
 
 // impellerc and clang-style: `path/file.glsl:12:5: error: message` or
-// `file.glsl:12: error: message`.
+// `file.glsl:12: error: message`. scenec names the shader bundle entry in
+// place of its file.
 final RegExp _clangLine = RegExp(
-  r'^([^\s:]+\.\w+):(\d+)(?::\d+)?:\s*(error|warning):\s*(.*)$',
+  r'^([^\s:]+):(\d+)(?::\d+)?:\s*(error|warning):\s*(.*)$',
   multiLine: true,
 );
 

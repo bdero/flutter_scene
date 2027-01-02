@@ -533,6 +533,37 @@ Future<void> _reinitializeShaderLibraryAsync(
   }
 }
 
+ShaderLibrary _loadShaderLibraryFromBytes(
+  _WebGpuContext context,
+  Uint8List sidecar,
+) => _WebGpuShaderLibrary.fromSidecarBytes(
+  context.device.device,
+  sidecar,
+  source: 'bytes',
+);
+
+/// Takes [sidecar] in place of what [library] was read from, recompiling the
+/// shaders in use. Returns why it cannot be read, or null.
+Future<String?> _reinitializeShaderLibraryFromBytes(
+  _WebGpuContext context,
+  _WebGpuShaderLibrary library,
+  Uint8List sidecar,
+) async {
+  final WgslSidecarIndex next;
+  try {
+    next = WgslSidecarIndex.fromUtf8(sidecar, source: 'bytes');
+  } on FormatException catch (error) {
+    return error.message;
+  }
+  library._index.replaceWith(next);
+  for (final MapEntry(:key, :value) in library._shaders.entries) {
+    final entry = next.decodeEntry(key);
+    if (entry == null) continue;
+    await value._populate(context.device.device, key, entry);
+  }
+  return null;
+}
+
 /// Reads a library straight from sidecar text, for tests that serve no
 /// assets.
 @visibleForTesting

@@ -34,6 +34,8 @@ import 'package:scene3d/src/fmat/fmat.dart';
 import 'package:scene3d/src/fmat/fmat_emitter.dart'
     show depthSurfaceEntryName, materialHasDepthSurface;
 // ignore: implementation_imports
+import 'package:scene3d/src/fmat/material_bound_resources.dart';
+// ignore: implementation_imports
 import 'package:scene3d/src/fmat/shader_bundle_lint.dart';
 // ignore: implementation_imports
 import 'package:scene3d/src/fmat/target_shader_bundle.dart'

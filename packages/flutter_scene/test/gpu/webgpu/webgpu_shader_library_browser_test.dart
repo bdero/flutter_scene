@@ -183,6 +183,38 @@ void main() {
     },
   );
 
+  test('a sidecar given as bytes loads and reloads in place', () async {
+    ByteData bytes(String sidecar) =>
+        ByteData.sublistView(Uint8List.fromList(utf8.encode(sidecar)));
+    final library = (await gpu.loadShaderLibraryFromBytesAsync(
+      bytes(_sidecar()),
+    ))!;
+    final vertex = library['TestVertex']!;
+    expect(webGpuDescribeShader(vertex).generation, 1);
+    expect(
+      await gpu.reinitializeShaderLibraryFromBytesAsync(
+        library,
+        bytes(_sidecar(vertex: _vertexWgsl.replaceFirst('1.0)', '2.0)'))),
+      ),
+      isNull,
+    );
+    expect(library['TestVertex'], same(vertex));
+    expect(webGpuDescribeShader(vertex).generation, 2);
+  });
+
+  test('a shader bundle given as bytes says what it takes instead', () {
+    expect(
+      gpu.loadShaderLibraryFromBytesAsync(ByteData.sublistView(_bundle)),
+      throwsA(
+        isA<UnsupportedError>().having(
+          (e) => e.message,
+          'message',
+          contains('sidecar'),
+        ),
+      ),
+    );
+  });
+
   test('every shader of a real sidecar compiles', () async {
     if (_sidecarUrl.isEmpty) {
       markTestSkipped('Set FLUTTER_SCENE_SIDECAR_URL to a served sidecar.');

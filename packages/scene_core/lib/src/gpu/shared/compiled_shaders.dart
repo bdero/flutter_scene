@@ -277,6 +277,12 @@ final class CompiledShaders {
     ]);
   }
 
+  /// The shaders of every one of [parts], in order, which one compiler wrote.
+  factory CompiledShaders.merge(List<CompiledShaders> parts) =>
+      CompiledShaders._(parts.first.revisions, [
+        for (final part in parts) ...part.shaders,
+      ]);
+
   /// The revisions of the libraries the compiler was built from, a name and
   /// a commit on each line.
   final String revisions;

@@ -268,6 +268,13 @@ lib/foo.frag:7:3: error: use of undeclared identifier 'bar'
     expect(diagnostics[3].message, "use of undeclared identifier 'bar'");
     expect(parseShaderCompileErrors('nothing to see'), isEmpty);
 
+    // scenec names the bundle entry, which has no extension.
+    final entry = parseShaderCompileErrors(
+      "Toon: warning: version forced to be 460\nToon:4: error: 'x' : bad",
+    ).single;
+    expect(entry.file, 'Toon');
+    expect(entry.line, 4);
+
     final source = List.generate(10, (i) => 'line ${i + 1}').join('\n');
     final window = shaderSourceWindow(source, 5, context: 1);
     expect(window, '  4 | line 4\n> 5 | line 5\n  6 | line 6\n');

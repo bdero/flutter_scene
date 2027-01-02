@@ -22,7 +22,6 @@ import 'fmat_emitter.dart'
     show
         CanvasMaterialKind,
         CanvasMaterialOutput,
-        canvasMaterialBoundResources,
         canvasMaterialEntryName,
         canvasMaterialOutputs,
         depthSurfaceEntryName,
@@ -31,6 +30,7 @@ import 'fmat_emitter.dart'
 import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 import 'depth_surface_fallback.dart';
 import 'framework_shaders.dart';
+import 'material_bound_resources.dart';
 import 'shader_bundle_lint.dart';
 import '../material/shader_features.dart' show ShaderFeature3D;
 import '../shader_variants/engine_sources.dart'
@@ -1025,38 +1025,6 @@ void _lintMaterialBundle(
     'flutter_scene: material shaders that may misbehave on some backends:\n'
     '${describeLintProblems(problems)}',
   );
-}
-
-/// The uniform blocks and samplers the runtime binds by name for each of
-/// [material]'s fragment [entries], for the bundle lint, which checks each
-/// is still declared under that name once compiled.
-///
-/// A surface material's own depth passes are left out, since they declare
-/// only what they read.
-// TODO(material-bound-resources): list the engine's lighting blocks and
-// samplers a surface entry is bound too.
-Map<String, List<String>> materialBoundResources(
-  FmatDocument material,
-  Iterable<String> entries,
-) {
-  if (material.domain == FmatDomain.canvas) {
-    return {
-      for (final kind in CanvasMaterialKind.values)
-        for (final output in canvasMaterialOutputs(material, kind))
-          canvasMaterialEntryName(material, output, kind):
-              canvasMaterialBoundResources(material, kind),
-    };
-  }
-  final depthPasses = {
-    for (final kind in DepthSurfaceKind.values)
-      depthSurfaceEntryName(material, kind),
-  };
-  final bound = fmatBoundResources(material);
-  return {
-    if (bound.isNotEmpty)
-      for (final entry in entries)
-        if (!depthPasses.contains(entry)) entry: bound,
-  };
 }
 
 /// Emits the fragment entries contributed by [compiled].

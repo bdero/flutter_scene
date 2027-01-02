@@ -190,15 +190,12 @@ final class _WebGpuBackend extends GpuBackend {
   Future<ShaderLibrary?> loadShaderLibraryAsync(String assetName) async =>
       _loadShaderLibraryAsync(await _ready(), assetName);
 
+  /// Takes the bytes of a WGSL sidecar, which is all this backend reads of a
+  /// bundle.
   @override
-  Future<ShaderLibrary?> loadShaderLibraryFromBytesAsync(ByteData bytes) =>
-      throw UnsupportedError(
-        'The WebGPU backend loads shaders from the WGSL sidecar next to a '
-        'bundle asset, so a bundle given as bytes has none. Load it by asset '
-        'key with loadShaderLibraryAsync.',
-      );
-  // TODO(webgpu-bytes-libraries): accept the sidecar alongside the bytes, for
-  // .fmat bundles loaded from a custom AssetSource.
+  Future<ShaderLibrary?> loadShaderLibraryFromBytesAsync(
+    ByteData bytes,
+  ) async => _loadShaderLibraryFromBytes(await _ready(), _sidecarIn(bytes));
 
   @override
   Future<void> reinitializeShaderLibraryAsync(String assetKey) async =>
@@ -208,10 +205,23 @@ final class _WebGpuBackend extends GpuBackend {
   Future<String?> reinitializeShaderLibraryFromBytesAsync(
     ShaderLibrary library,
     ByteData bytes,
-  ) => throw UnsupportedError(
-    'The WebGPU backend cannot reload a shader library from bundle bytes; '
-    'see loadShaderLibraryFromBytesAsync.',
+  ) async => _reinitializeShaderLibraryFromBytes(
+    await _ready(),
+    library as _WebGpuShaderLibrary,
+    _sidecarIn(bytes),
   );
+
+  // A bundle starts with a file identifier, and a sidecar is a JSON object.
+  static Uint8List _sidecarIn(ByteData bytes) {
+    if (bytes.lengthInBytes > 0 && bytes.getUint8(0) == 0x7B) {
+      return bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes);
+    }
+    throw UnsupportedError(
+      'The WebGPU backend compiles shaders from WGSL, which a shader bundle '
+      'does not hold. Give it the bytes of the sidecar built with the bundle, '
+      'or load the bundle by asset key with loadShaderLibraryAsync.',
+    );
+  }
 
   @override
   ShaderLibrary compileShaderLibraryInline(
