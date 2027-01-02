@@ -76,6 +76,21 @@ class QuaternionEvaluator extends PropertyTrackEvaluator
       curve._sample(time, out);
 }
 
+/// Anything that can be sampled, as a track's values.
+class SampledEvaluator extends PropertyTrackEvaluator {
+  /// Reads [sampler], which ends at [endTime].
+  SampledEvaluator(this.sampler, this.endTime);
+
+  /// What is read.
+  final PoseSampler sampler;
+
+  @override
+  final double endTime;
+
+  @override
+  PoseSampler get _sampler => sampler;
+}
+
 /// A stepped curve of opaque values.
 class DiscreteEvaluator extends PropertyTrackEvaluator {
   /// Creates a discrete evaluator.
@@ -105,7 +120,19 @@ class PropertyTrack {
     required this.property,
     required this.kind,
     required this.evaluator,
-  });
+  }) : handle = null;
+
+  /// Creates a track that drives [handle] itself, whatever node its clip is
+  /// bound to. [property] tells it from the other tracks there.
+  PropertyTrack.driving(
+    AnimationPropertyHandle this.handle, {
+    required this.property,
+    required this.kind,
+    required this.evaluator,
+  }) : targetPath = '';
+
+  /// What the track drives, or null to find [property] on its target.
+  final AnimationPropertyHandle? handle;
 
   /// The `/`-separated name path from the bind root (`''` is the bind root
   /// itself; a single segment also matches any descendant with that name).

@@ -6,6 +6,7 @@ import 'package:scene/scene.dart'
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene3d/src/animation.dart';
 import 'package:scene3d/src/animation/sequence.dart';
+import 'package:scene3d/src/animation/sequence_clock.dart';
 import 'package:scene3d/src/camera.dart';
 import 'package:scene3d/src/components/animation_state_machine_component.dart'
     show MachineConditionRuntime;
@@ -97,7 +98,10 @@ class SequenceDirectorComponent extends Component implements AnimationSource {
     this.autoplay = '',
     this.speed = 1.0,
     this.endBehavior = SequenceEndBehavior.hold,
-  }) : _sequences = List.of(sequences);
+    SequenceClock? clock,
+    this.clockSmoothing = 0,
+  }) : _sequences = List.of(sequences),
+       _clock = clock;
 
   final List<Sequence> _sequences;
 
@@ -112,6 +116,28 @@ class SequenceDirectorComponent extends Component implements AnimationSource {
 
   /// What happens when the playhead reaches the end.
   SequenceEndBehavior endBehavior;
+
+  SequenceClock? _clock;
+
+  /// What moves the playhead, or null for time.
+  ///
+  /// With a clock the playhead goes wherever the clock is, forward and back,
+  /// from the moment a sequence is played. [speed], [pause] and the
+  /// sequence's holds and branches do not apply. Event markers still fire,
+  /// each time the playhead passes one going forward.
+  SequenceClock? get clock => _clock;
+  set clock(SequenceClock? value) {
+    if (identical(_clock, value)) return;
+    if (isMounted) _clock?.removeListener(_notifyMutated);
+    _clock = value;
+    if (isMounted) value?.addListener(_notifyMutated);
+    _notifyMutated();
+  }
+
+  /// The seconds the playhead takes to cover most of the way to where its
+  /// [clock] has gone, or 0 to follow at once. A tenth of a second takes the
+  /// steps out of a mouse wheel.
+  double clockSmoothing;
 
   /// The layer this director blends on against other animation sources. At
   /// 100 it sits above players and state machines, which default to 0.
@@ -206,7 +232,20 @@ class SequenceDirectorComponent extends Component implements AnimationSource {
 
   @override
   bool get requiresContinuousTick =>
-      playing || _fade != _fadeTarget || _handBack || _clearPlayer;
+      (_clock == null ? playing : _followsClock) ||
+      _fade != _fadeTarget ||
+      _handBack ||
+      _clearPlayer;
+
+  // Where the clock has the playhead.
+  double _clockTime(Sequence sequence) =>
+      clampDouble(_clock!.progress, 0, 1) * sequence.duration;
+
+  // Whether the playhead has yet to reach its clock.
+  bool get _followsClock {
+    final bound = _bound;
+    return bound != null && _time != _clockTime(bound.sequence);
+  }
 
   /// Plays the sequence named [name] from its start.
   ///
@@ -393,12 +432,14 @@ class SequenceDirectorComponent extends Component implements AnimationSource {
   @override
   void onMount() {
     node.internalRenderScene?.ensureAnimationResolver().register(this);
+    _clock?.addListener(_notifyMutated);
     if (autoplay.isNotEmpty && _bound == null) play(autoplay);
   }
 
   @override
   void onUnmount() {
     _restoreCamera();
+    _clock?.removeListener(_notifyMutated);
     player.resolver?.unregister(this);
   }
 
@@ -452,13 +493,43 @@ class SequenceDirectorComponent extends Component implements AnimationSource {
         return _step(0);
       }
     }
-    if (_playing && _heldAt == null) _advance(bound.sequence, deltaSeconds);
+    if (_clock != null) {
+      _follow(bound.sequence, deltaSeconds);
+    } else if (_playing && _heldAt == null) {
+      _advance(bound.sequence, deltaSeconds);
+    }
     final stillBound = _bound;
     if (stillBound == null) return _step(0);
     final cameras = <CameraComponent>[];
     _evaluate(stillBound, _time, 1, cameras);
     _applyCamera(cameras.isEmpty ? null : cameras.last);
     return true;
+  }
+
+  // Takes the playhead to its clock, firing the events it passes on the way
+  // forward.
+  void _follow(Sequence sequence, double deltaSeconds) {
+    final target = _clockTime(sequence);
+    final before = _time;
+    var next = target;
+    if (clockSmoothing > 0) {
+      next += (before - target) * math.exp(-deltaSeconds / clockSmoothing);
+      // Close enough to stop, and let a view that waits for a change rest.
+      if ((next - target).abs() <= sequence.duration * 1e-4) next = target;
+    }
+    _time = next;
+    if (next < before) {
+      _cursor = _firstPointAt(sequence, next);
+      // A marker the playhead backs onto fires when it is passed again.
+      return;
+    }
+    while (_cursor < sequence.points.length &&
+        sequence.points[_cursor].time <= next) {
+      final point = sequence.points[_cursor++];
+      if (point.kind == SequenceMarkerKind.event) {
+        _emit(sequence, SequenceEventKind.marker, point);
+      }
+    }
   }
 
   /// The most branches one step follows before giving up for the frame,
@@ -609,7 +680,9 @@ class SequenceDirectorComponent extends Component implements AnimationSource {
     final bound = _Bound(sequence);
     final nodes = <String, Node>{};
     for (final actor in sequence.actors) {
-      final node = overrides[actor.name] ?? actor.node;
+      final node = actor.isDirector
+          ? this.node
+          : overrides[actor.name] ?? actor.node;
       if (node == null) {
         problems.add('role "${actor.name}" is not bound to a node');
       } else {
@@ -618,19 +691,7 @@ class SequenceDirectorComponent extends Component implements AnimationSource {
     }
 
     AnimationClip clipFor(Animation animation, Node root, String name) {
-      // The player keys clips by name, and one clip may be placed twice.
-      final clip = player.createAnimationClip(
-        Animation(
-          name: name,
-          channels: animation.channels,
-          propertyTracks: animation.propertyTracks,
-          duration: animation.endTime,
-        ),
-        root,
-      );
-      clip
-        ..weight = 0
-        ..playing = false;
+      final clip = player.addClip(animation, root)..weight = 0;
       for (final track in clip.unresolvedTracks) {
         problems.add('$name: $track');
       }

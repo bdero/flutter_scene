@@ -173,6 +173,7 @@ class AnimationPlayer {
     final kind = track.kind;
     final key = '${track.property}:${kind.index}';
     final handle =
+        track.handle ??
         _builtinPropertyHandle(node, track.property, kind) ??
         propertyBinder?.call(node, track.property, kind);
     if (handle == null) return null;

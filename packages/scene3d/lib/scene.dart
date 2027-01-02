@@ -54,7 +54,11 @@ export 'src/components/animation_state_machine_component.dart'
 export 'src/components/ik_components.dart'
     show LookAtComponent, TwoBoneIkComponent;
 export 'src/components/pose_modifier_component.dart' show PoseModifierComponent;
+export 'src/animation/scene_timeline.dart'
+    show SceneTimeline, TimelineEase, TimelineEases;
 export 'src/animation/sequence.dart' show Sequence, SequenceTimeDriven;
+export 'src/animation/sequence_clock.dart'
+    show ManualSequenceClock, SequenceClock;
 export 'src/components/sequence_director_component.dart'
     show
         SequenceDirectorComponent,

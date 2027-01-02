@@ -103,7 +103,19 @@ class Sequence {
 @internal
 class SequenceActor {
   /// Declares an actor.
-  SequenceActor(this.name, {this.node});
+  SequenceActor(this.name, {this.node}) : isDirector = false;
+
+  /// The director that plays the sequence, for what belongs to no node.
+  SequenceActor.director()
+    : name = directorName,
+      node = null,
+      isDirector = true;
+
+  /// The name of the [SequenceActor.director] role.
+  static const String directorName = 'the director';
+
+  /// Whether the role is always the director's own node.
+  final bool isDirector;
 
   /// The role's name.
   final String name;

@@ -648,6 +648,8 @@ AnimationTrackData? _propertyTrackData(
       ),
     ],
   ),
+  // Written in code, with nothing in it a file could hold.
+  engine.SampledEvaluator() => null,
 };
 
 String _laneNameFor(engine.TrackValueKind kind, int index) {
