@@ -237,6 +237,24 @@ try {
       await page.wait(300);
       assert.deepEqual(await middle(), before);
     });
+    await check('follows an edit that makes the material lit', async () => {
+      const lit = (rgb) => `material { name: "Flat", shading_model: lit }
+        fragment { void Surface(inout MaterialInputs material) {
+          material.base_color = vec4(0.0, 0.0, 0.0, 1.0);
+          material.emissive = vec3(${rgb});
+        } }`;
+      const draw = async (source) => {
+        await page.evaluate(`${viewer}.setMaterial(${JSON.stringify(source)})`);
+        await page.wait(300);
+        return middle();
+      };
+      await draw(flat('1.0, 0.0, 0.0'));
+      const green = await draw(lit('0.0, 1.0, 0.0'));
+      assert.ok(green[1] > 150 && green[0] < 110, `${green}`);
+      const blue = await draw(lit('0.0, 0.0, 1.0'));
+      assert.ok(blue[2] > 150 && blue[1] < 110, `${blue}`);
+      await page.evaluate(`${viewer}.setMaterial(null)`);
+    });
     await check('says what is wrong with a material', async () => {
       const problem = (source) => page.evaluate(
         `${viewer}.setMaterial(${JSON.stringify(source)}).then(() => null,

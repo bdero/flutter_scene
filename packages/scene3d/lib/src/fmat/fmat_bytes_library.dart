@@ -156,14 +156,21 @@ final class FmatBytesLibrary {
         continue;
       }
       final cast = metadata.cast<String, Object?>();
-      final vertexShaders = _vertexShaders(cast);
+      // The edit may have made the material read the environment, or stop.
+      final cube = sidecarSamplesEnvironment(cast)
+          ? _shaderFor(radianceCubeEntryName(record.entryName))
+          : null;
       instance.updateFromMetadata(shader, cast);
       if (instance is FmatMaterial) {
-        instance.updateVertexShaders(vertexShaders);
-        instance.setDepthSurfaceShadersFromMetadata(cast, (e) => _library[e]);
+        instance
+          ..updateVertexShaders(_vertexShaders(cast))
+          ..setRadianceCubeFragmentShader(cube)
+          ..setDepthSurfaceShadersFromMetadata(cast, (e) => _library[e])
+          ..setTextShadersFromMetadata(cast, (e) => _library[e]);
+      } else if (instance is PreprocessedSky) {
+        instance.radianceCubeFragmentShader = cube;
       }
-      affected.add(shader);
-      if (vertexShaders != null) affected.addAll(vertexShaders.values);
+      affected.addAll(instance.reloadedShaders);
     }
     if (affected.isNotEmpty) evictPipelinesForShaders(affected);
     return null;

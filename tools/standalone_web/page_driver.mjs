@@ -10,7 +10,7 @@ import { extname, join, normalize, resolve } from 'node:path';
 const types = {
   '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript',
   '.json': 'application/json', '.wasm': 'application/wasm', '.png': 'image/png',
-  '.glb': 'model/gltf-binary',
+  '.glb': 'model/gltf-binary', '.css': 'text/css', '.svg': 'image/svg+xml',
 };
 
 /** Serves [root] on a port of its own and records the paths asked for. */
