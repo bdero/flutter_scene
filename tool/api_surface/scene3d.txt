@@ -41,6 +41,7 @@ package:scene3d/audio.dart
   ReverbEffect class
 package:scene3d/browser.dart
   BrowserCameraInput class
+  BrowserNodePointer class
   BrowserSceneHost class
   BrowserScenePicker class
   BrowserSceneView class
@@ -110,6 +111,12 @@ package:scene3d/declarative.dart
   SceneNodeController class
   SceneNodeHostBinding class
   SceneNodeProps class
+  StageBackdrop enum
+  StageBinding class
+  StageProps class
+  ViewPlacement class
+  isAnchorOccluded function
+  placeAnchor function
 package:scene3d/decode_worker.dart
   main function
 package:scene3d/export.dart
@@ -411,6 +418,7 @@ package:scene3d/scene.dart
   EdgeDetectEffect class
   EmitterShape class
   EnvironmentMap class
+  EnvironmentPreset class
   EnvironmentSettings class
   EnvironmentSkySource class
   EnvironmentVolume class
@@ -458,6 +466,7 @@ package:scene3d/scene.dart
   GpuTextureSource class
   GradientColor class
   GradientSkySource class
+  GroundedSkySource class
   HalftoneEffect class
   HdrFormatException class
   HdrOutputSettings class
@@ -481,6 +490,8 @@ package:scene3d/scene.dart
   Ktx2FormatException class
   LatheGeometry class
   LensFlareSettings class
+  LightFormer class
+  LightFormerShape enum
   LightProfile class
   Lighting class
   LineSegmentData class
@@ -527,10 +538,14 @@ package:scene3d/scene.dart
   MeshVariant enum
   MeshoptMode enum
   MipmapFilter enum
+  ModelLoadProgress class
+  ModelView class
   MorphTargetData class
   MorphedSkinnedGeometry class
   MorphedUnskinnedGeometry class
   MotionBlurSettings class
+  NetworkModelException class
+  NetworkModelSource class
   Node class
   NodeCamera class
   NodeFilter class
@@ -644,6 +659,8 @@ package:scene3d/scene.dart
   ScenePath class
   ScenePathFrame class
   ScenePickHit class
+  ScenePointerCallback type alias
+  ScenePointerCallbacks class
   ScenePointerEvent class
   SceneRaycastHit class
   SceneRegistry class
@@ -719,6 +736,7 @@ package:scene3d/scene.dart
   SpriteBlendMode enum
   SpriteMaterial class
   SsrDebugView enum
+  StageBackdrop enum
   StorageBuffer class
   StorageTexture2D class
   SubSceneDepthMode enum
@@ -781,6 +799,7 @@ package:scene3d/scene.dart
   VignetteSettings class
   WarmUpProgress class
   WedgeGeometry class
+  WheelZoom enum
   WindingIssue class
   WindingIssueKind enum
   baseShaderLibrary getter

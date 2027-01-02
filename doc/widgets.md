@@ -18,6 +18,9 @@ scene.add(
 );
 ```
 
+(For a label or button that stays the same size on screen and floats over the
+scene, use a [`SceneAnchor`](interaction_and_staging.md) instead.)
+
 That is the whole setup. The component creates an aspect-correct,
 alpha-blended quad, `SceneView` hosts the widget invisibly (it never appears
 in the 2D UI and takes no layout space), streams its output into the texture,

@@ -76,6 +76,7 @@ import 'example_toon.dart';
 import 'example_toon_fmat.dart';
 import 'example_hdr_output.dart';
 import 'example_motion_blur.dart';
+import 'example_stage.dart';
 import 'example_stylized_effects.dart';
 import 'example_stylized_materials.dart';
 import 'example_transparency.dart';
@@ -304,6 +305,7 @@ class _MyAppState extends State<MyApp> {
       'Multiplayer': (context) => const ExampleMultiplayer(),
       'Configurator': (context) => const ExampleConfigurator(),
       'Model Viewer': (context) => const ExampleModelViewer(),
+      'Stage and Labels': (context) => const ExampleStage(),
       'Lights': (context) => const ExampleLights(),
       'Area Lights': (context) => const ExampleAreaLights(),
       'Light Profiles (IES)': (context) => const ExampleLightProfiles(),

@@ -105,6 +105,20 @@ material)`; `Mesh.clone()` (shallow, shares geometry+material); `Mesh.localBound
   with `autoplay: true` or `controller.play`. Do not hand-build an orbit viewer out of `SceneView` for this.
   `OrbitCameraController` also has `moveTo`/`jumpTo`, goal accessors, azimuth limits, `frameToFit` and auto-rotate.
 
+### Taps, labels and staging
+
+- Pointer callbacks on `SceneNode`/`SceneMesh`/`SceneModel`: `onTap`, `onPointerDown/Move/Up(ScenePointerEvent)`,
+  `onPointerCancel()`, `onHover(bool)`, `cursor`. In code, `node.pointerCallbacks = ScenePointerCallbacks(onTap: ...)`.
+  They bubble (`event.stopPropagation()`), a pressed node keeps the pointer, a camera drag is not a tap, and
+  `event.claim()` in `onPointerDown` takes a drag from `CameraControls`. `event.hit` has `worldPoint`, `node`, `uv`.
+  Do not wrap `SceneView` in a `GestureDetector` and raycast by hand for this.
+- `SceneAnchor({offset, normal, occlude = false, fadeStart, fadeEnd, alignment, required child})` among a view's scene
+  children pins a screen-size widget to a point in its parent node. To follow an imported node, use
+  `SceneSubtree(parent: node, children: [SceneAnchor(...)])`. Do not project points yourself in a `Stack`.
+- `Stage({environment, lightFormers, backdrop, shadow = true, controller, azimuth, polar, children})` frames, lights
+  and grounds its children. Hand its `controller` (an `OrbitCameraController`) to `CameraControls` as well.
+  `StageBackdrop` = `none` | `blurred` | `ground`.
+
 ---
 
 ## Components
@@ -136,7 +150,7 @@ Components tick root-first in tree order. For code that must run before every co
 | `EnvironmentVolumeComponent` | `({required settings, shape = box, extents, radius = 5.0, blendDistance = 1.0, priority = 0.0, weight = 1.0})` |
 | `ReflectionProbeComponent` | `({extents = Vector3.all(5), blendDistance = 1.0, priority = 10.0, weight = 1.0, faceResolution = 128, captureOnActivate = true})`; parallax-corrected local reflections in the box; `requestCapture()` re-captures |
 | `MaterialsVariantsComponent` | No public ctor. `MaterialsVariantsComponent.of(root)`/`.allOf(root)`, then `select(name)`, `variants`, `selected` |
-| `SemanticsComponent` | `({label, value, hint, button, onTap, ... boundsOverride, properties})` |
+| `SemanticsComponent` | `({label, value, hint, button, onTap, ... boundsOverride, properties})`; a pointer tap calls `onTap` too, unless the node has a tap callback, so never raycast a tap yourself to call it |
 | `WidgetComponent` | `({required Widget child, required Size size, pixelRatio = 1.0, worldHeight = 1.0, update = everyFrame, input = automatic, ...})`; `.bindOnly(...)` |
 | `SplatComponent` | `SplatComponent(GaussianSplats)` or `await SplatComponent.fromPasses(GaussianSplats.passesFromAsset(path))` (coarse pass first); `opacity`, `splatScale`, `tint`, `shDegree`, `cropBox`, `cropMode`, `maxSplats`, `lodPixelSize` (draw fewer, most important first) |
 | `PointsComponent` | `PointsComponent(PointCloud, {PointsMaterial? material})`; `size`, `sizeUnit` (`PointSizeUnit.pixels`, logical, or `.world`), `minPixelSize`, `maxPixelSize`, `color`, `pointBudget` (2 million), `adaptiveDensity`, `uploadAll()`, `stats` |
@@ -498,8 +512,16 @@ skyBlur = 0.0, intensity, exposure, rotationY, maxWidth = 4096, bundle})` is one
 useEnvironment = false})`, `GradientSkySource({zenithColor, horizonColor, groundColor, sunDirection,
 sunColor, sunSharpness = 400.0})`, `PhysicalSkySource({sunDirection, sunAngularRadius = 0.0175,
 rayleighCoefficient = 2.0, mieCoefficient = 0.005, turbidity = 10.0, energy = 1.0, ...})`.
-`SkyEnvironment(ShaderSkySource, {refresh = manual, interval, faceResolution = 128, equirectWidth =
-512})`; `SkyEnvironmentRefresh` = `manual` | `interval` | `everyFrame`.
+`SkyEnvironment(SkySource, {refresh = manual, interval, faceResolution = 128, equirectWidth = 512,
+lightFormers})`; `SkyEnvironmentRefresh` = `manual` | `interval` | `everyFrame`. The source is a `ShaderSkySource`, or
+`EnvironmentSkySource(environment: map)` to bake light formers over an existing environment.
+`LightFormer({required position, shape, width, height, roll, color, intensity = 4, softness})` is a softbox card facing
+the origin, baked in and never seen; `LightFormerShape` = `rectangle` | `ellipse` | `ring`. Call `invalidate()` after
+changing one.
+`GroundedSkySource({height = 1.6, radius = 30, center, blurriness, environment})` shows the environment with a ground
+under the scene; add a `ShadowCatcherMaterial` plane at the same level.
+`await EnvironmentPreset.gallery.load()` downloads a small named environment (`softboxes`, `gallery`, `overcast`,
+`sunset`, `night`) for `scene.environment`. Needs network; throws `NetworkModelException` offline.
 
 ### Exposure and tone mapping
 

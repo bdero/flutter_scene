@@ -587,6 +587,7 @@ package:flutter_scene/scene.dart
   EdgeDetectEffect class
   EmitterShape class
   EnvironmentMap class
+  EnvironmentPreset class
   EnvironmentSettings class
   EnvironmentSkySource class
   EnvironmentVolume class
@@ -639,6 +640,7 @@ package:flutter_scene/scene.dart
   GpuTextureSource class
   GradientColor class
   GradientSkySource class
+  GroundedSkySource class
   HalftoneEffect class
   HdrFormatException class
   HdrOutputSettings class
@@ -663,6 +665,8 @@ package:flutter_scene/scene.dart
   Ktx2FormatException class
   LatheGeometry class
   LensFlareSettings class
+  LightFormer class
+  LightFormerShape enum
   LightProfile class
   Lighting class
   LineSegmentData class
@@ -822,6 +826,7 @@ package:flutter_scene/scene.dart
   SamplingQualityToFilterQuality extension
   ScanlinesEffect class
   Scene class
+  SceneAnchor class
   SceneAnimationSpec class
   SceneCameraBuilder type alias
   SceneCanvasRendering extension
@@ -852,6 +857,8 @@ package:flutter_scene/scene.dart
   ScenePathFrame class
   ScenePickHit class
   ScenePointer class
+  ScenePointerCallback type alias
+  ScenePointerCallbacks class
   ScenePointerEvent class
   ScenePresentation enum
   SceneRaycastHit class
@@ -938,6 +945,8 @@ package:flutter_scene/scene.dart
   SpriteBlendMode enum
   SpriteMaterial class
   SsrDebugView enum
+  Stage class
+  StageBackdrop enum
   StorageBuffer class
   StorageTexture2D class
   SubSceneDepthMode enum

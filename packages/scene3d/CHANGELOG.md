@@ -1,5 +1,12 @@
 ## Unreleased
 
+* `Node.pointerCallbacks` gives a node tap, hover, press and drag callbacks and a cursor. Events bubble up the tree until `ScenePointerEvent.stopPropagation`, a pressed node keeps the pointer, and `ScenePointerEvent.claim` keeps a drag from the camera.
+* `BrowserNodePointer` sends a canvas's pointer to those callbacks on a plain page.
+* `StageBinding` in `declarative.dart` frames, lights and grounds a subject for any UI framework, and `placeAnchor` and `isAnchorOccluded` place content pinned to a node.
+* `EnvironmentPreset` names five small lighting environments (`softboxes`, `gallery`, `overcast`, `sunset`, `night`), downloaded when first loaded.
+* `GroundedSkySource` projects the environment onto a ground disc, so objects stand in their backdrop.
+* `LightFormer` cards in `SkyEnvironment.lightFormers` or `EnvironmentMap.fromSky` bake studio highlights into the environment.
+* BREAKING: `SkyEnvironment.source` is typed `SkySource`, so it also takes an `EnvironmentSkySource` that names an `environment` of its own.
 * A perspective view no longer draws what its large opaque meshes hide. Walls, floors and other big occluders are drawn into a small depth image on the CPU each frame and whole groups of meshes behind them are skipped, which takes about 40% off the script time of a frame inside a building of ten thousand moving objects on the web. A view with nothing to hide behind stops asking.
 * On the web the batching and occlusion code is a deferred library fetched when a scene first holds 64 meshes, and `--dart-define=flutter_scene.scene_scale=false` builds an app without it.
 * Meshes that hold still are batched on their own. About half a second after they settle, opaque `PhysicallyBasedMaterial` and `UnlitMaterial` meshes that share a material are merged into shared world-space buffers and drawn as one, and the batch comes apart the moment one of them moves, hides or changes. Ten thousand different static meshes cost about a twentieth of the script time a frame they did on the web, and ten thousand copies of one mesh about a tenth, for a copy of their vertices in memory.
