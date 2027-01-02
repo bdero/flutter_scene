@@ -39,6 +39,57 @@ void main() {
       }
     });
 
+    test('a glyph listed twice keeps its first coverage index', () {
+      // The dense index table, then the binary search.
+      for (final last in [203, 9000]) {
+        final coverage = Coverage.parse(_words([1, 6, 2, 3, 3, 4, last, last]));
+        expect(coverage.length, 6);
+        expect(
+          [
+            for (final g in [1, 2, 3, 4, last, last + 1]) coverage.indexOf(g),
+          ],
+          [-1, 0, 1, 3, 4, -1],
+        );
+        final glyphs = <int>[];
+        coverage.forEachRange((first, last, index) {
+          for (var g = first; g <= last; g++) {
+            glyphs.add(g);
+          }
+        });
+        expect(glyphs, [2, 3, 4, last]);
+      }
+    });
+
+    test('a glyph two ranges share keeps its first coverage index', () {
+      // Glyphs 5 to 6, 6 to 8, and 8 again.
+      final coverage = Coverage.parse(
+        _words([2, 3, 5, 6, 0, 6, 8, 2, 8, 8, 5]),
+      );
+      expect(coverage.length, 6);
+      expect(
+        [for (var g = 4; g < 10; g++) coverage.indexOf(g)],
+        [-1, 0, 1, 3, 4, -1],
+      );
+
+      // The dense index table, then the binary search, past a 16-bit index.
+      for (final last in [9, 9000]) {
+        final high = Coverage.parse(_words([2, 2, 1, 5, 0, 5, last, 65535]));
+        expect([high.indexOf(5), high.indexOf(6)], [4, 65536]);
+      }
+    });
+
+    test('coverage rejects glyphs and ranges out of order', () {
+      for (final words in [
+        [1, 3, 2, 7, 3],
+        [2, 2, 5, 7, 0, 6, 9, 3],
+      ]) {
+        expect(
+          () => Coverage.parse(_words(words)),
+          throwsA(isA<FontFormatException>()),
+        );
+      }
+    });
+
     test('class formats preserve explicit and implicit class zero', () {
       final first = ClassDef.parse(_words([1, 2, 3, 1, 0, 4]));
       final second = ClassDef.parse(_words([2, 2, 2, 2, 1, 4, 4, 4]));

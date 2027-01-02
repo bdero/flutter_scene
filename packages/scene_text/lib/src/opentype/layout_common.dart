@@ -92,7 +92,7 @@ final class Coverage {
   Coverage._(this.format, this.ranges, this.length)
     : _starts = Uint16List(ranges.length),
       _ends = Uint16List(ranges.length),
-      _indices = Uint16List(ranges.length),
+      _indices = Uint32List(ranges.length),
       _firstGlyph = ranges.isEmpty ? 0 : ranges.first.first,
       _denseIndices = _coverageIndices(ranges) {
     for (var i = 0; i < ranges.length; i++) {
@@ -105,11 +105,14 @@ final class Coverage {
 
   final Uint16List _starts;
   final Uint16List _ends;
-  final Uint16List _indices;
+  final Uint32List _indices;
   final int _firstGlyph;
   final Uint32List? _denseIndices;
 
   /// Reads coverage format 1 or 2.
+  ///
+  /// Some fonts list a glyph twice in a row, or in two neighboring ranges. Such
+  /// a glyph keeps its first index.
   factory Coverage.parse(FontBytes bytes) {
     final format = bytes.u16(0);
     final count = bytes.u16(2);
@@ -118,7 +121,7 @@ final class Coverage {
     if (format == 1) {
       final glyphs = layoutUint16s(bytes, 4, count);
       for (var i = 1; i < glyphs.length; i++) {
-        if (glyphs[i] <= glyphs[i - 1]) {
+        if (glyphs[i] < glyphs[i - 1]) {
           throw const FontFormatException('unordered coverage glyphs');
         }
       }
@@ -128,20 +131,32 @@ final class Coverage {
           i++;
         }
         ranges.add(CoverageRange(glyphs[first], glyphs[i], first));
+        while (i + 1 < glyphs.length && glyphs[i + 1] == glyphs[i]) {
+          i++;
+        }
       }
       length = glyphs.length;
     } else if (format == 2) {
       for (var i = 0; i < layoutCount(bytes, 4, count, 6); i++) {
         final at = 4 + i * 6;
-        final first = bytes.u16(at), last = bytes.u16(at + 2);
-        final index = bytes.u16(at + 4);
+        var first = bytes.u16(at);
+        final last = bytes.u16(at + 2);
+        var index = bytes.u16(at + 4);
         if (last < first) continue;
-        if (ranges.isNotEmpty && first <= ranges.last.last) {
-          throw const FontFormatException('unordered coverage ranges');
-        }
-        ranges.add(CoverageRange(first, last, index));
         final end = index + last - first + 1;
         if (end > length) length = end;
+        if (ranges.isNotEmpty) {
+          final previous = ranges.last.last;
+          if (first < previous) {
+            throw const FontFormatException('unordered coverage ranges');
+          }
+          if (first == previous) {
+            first++;
+            index++;
+            if (last < first) continue;
+          }
+        }
+        ranges.add(CoverageRange(first, last, index));
       }
     } else {
       throw const FontFormatException('unsupported coverage format');
