@@ -121,6 +121,8 @@ Future<void> main(List<String> arguments) async {
   ];
 
   final waits = <double>[];
+  final intervals = <double>[];
+  double? shown;
   final draws = <double>[];
   final clock = Stopwatch()..start();
   var angle = 0.0;
@@ -157,6 +159,8 @@ Future<void> main(List<String> arguments) async {
     }
     frames = window.framesShown;
     if (frames > 30) {
+      if (shown != null) intervals.add(woke - shown);
+      shown = woke;
       waits.add(woke - asked);
       draws.add(clock.elapsedMicroseconds / 1000 - woke);
     }
@@ -174,6 +178,14 @@ Future<void> main(List<String> arguments) async {
   stdout.writeln(
     'showed ${window.framesShown} frames in ${window.presentCount} presents '
     'over ${(clock.elapsedMilliseconds / 1000).toStringAsFixed(2)} s',
+  );
+  // A frame that took two or more of the display's refreshes to arrive.
+  intervals.sort();
+  final usual = intervals.isEmpty ? 0.0 : intervals[intervals.length ~/ 2];
+  final late = intervals.where((interval) => interval > usual * 1.5).length;
+  stdout.writeln(
+    'between frames, ms, ${summary(intervals)}, '
+    '$late of ${intervals.length} late',
   );
   stdout.writeln('wait for the display, ms, ${summary(waits)}');
   stdout.writeln('draw and present, ms, ${summary(draws)}');
