@@ -84,6 +84,32 @@ final class WindowScrolled extends WindowEvent {
 const int _eventWords = 5;
 const int _eventCapacity = _eventWords * 256;
 
+Future<void>? _ownerWatch;
+
+// Has another isolate end the process when an error kills this one.
+//
+// On macOS a window lives on the thread the Dart runtime waits on for the
+// program to end, and an open window keeps that thread busy. An isolate an
+// uncaught error has killed can no longer close its windows, so without
+// this the process would stay, showing a window nothing draws in. Dart
+// leaves reporting to whoever listens for the error, so the watcher prints
+// it and exits as the runtime would have.
+Future<void> _watchOwner() => _ownerWatch ??= () async {
+  if (!Platform.isMacOS) return;
+  final ready = ReceivePort();
+  await Isolate.spawn(_exitOnError, ready.sendPort);
+  Isolate.current.addErrorListener(await ready.first as SendPort);
+}();
+
+void _exitOnError(SendPort ready) {
+  final errors = RawReceivePort((Object? message) {
+    final [error, stack] = message as List<Object?>;
+    stderr.writeln('Unhandled exception:\n$error\n${stack ?? ''}');
+    exit(255);
+  });
+  ready.send(errors.sendPort);
+}
+
 /// A window on the desktop the engine draws to, with no Flutter.
 ///
 /// Events arrive while [nextFrame] is awaited, which a `NativeSceneView`
@@ -106,6 +132,7 @@ final class SceneWindow {
       throw StateError('Call installNativeHost before opening a window.');
     }
     await host._backend.initialize();
+    await _watchOwner();
     final device = host._backend.device;
     final name = title.toNativeUtf8();
     try {

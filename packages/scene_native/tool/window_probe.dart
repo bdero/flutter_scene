@@ -5,15 +5,32 @@ import 'package:scene3d/scene.dart';
 import 'package:scene_native/scene_native.dart';
 import 'package:vector_math/vector_math.dart';
 
+import 'window_probe_macos.dart';
+
 /// Opens a window on a small scene and reports what the window does, one
 /// line for each event and a summary of frame pacing when it closes.
 ///
-/// `tool/window_probe.ps1` drives it on Windows. Build the engine's assets
-/// first, from this package's directory:
+/// `tool/window_probe.ps1` drives it on Windows. On macOS `--drive=<dir>`
+/// has it drive itself from inside the process, with captures of the window
+/// written to that directory, and `SCENE_NATIVE_WINDOW_BACKGROUND=1` keeps
+/// it from taking focus. With `--seconds=<n>` it closes itself after that
+/// long.
 ///
-///     dart run scene3d:build --target windows --output build/scene_assets
+/// Build the engine's assets first, from this package's directory:
+///
+///     dart run scene3d:build --target macos --output build/scene_assets
 ///     dart run tool/window_probe.dart
-Future<void> main() async {
+Future<void> main(List<String> arguments) async {
+  double? seconds;
+  String? drive;
+  for (final argument in arguments) {
+    if (argument.startsWith('--seconds=')) {
+      seconds = double.parse(argument.substring(10));
+    }
+    if (argument.startsWith('--drive=')) {
+      drive = argument.substring(8);
+    }
+  }
   installNativeHost(assets: 'build/scene_assets');
   await Scene.preload(effects: false, shaderVariants: false);
 
@@ -79,6 +96,30 @@ Future<void> main() async {
   // The loop a NativeSceneView runs, written out so the wait for the display
   // and the draw are timed apart. The first frames wait on shaders, so they
   // are left out.
+  // What a driven run does, and when, in seconds after the window opened.
+  final driver = drive == null ? null : MacWindowDriver();
+  void capture(String name) {
+    final size = driver!.capture('$drive/$name.png');
+    stdout.writeln(
+      size == null
+          ? 'capture $name refused'
+          : 'capture $name ${size.width} x ${size.height}',
+    );
+  }
+
+  final steps = <(double, void Function())>[
+    if (driver != null) ...[
+      (1.0, () => capture('before')),
+      (1.1, () => driver.movePointer(100, 100)),
+      (1.2, () => driver.click(200, 150)),
+      (1.3, () => driver.type('a', 0)),
+      (1.4, () => driver.scroll(2)),
+      (2.0, () => driver.setFrame(60, 60, 900, 640)),
+      (3.0, () => capture('after')),
+      (3.5, driver.requestClose),
+    ],
+  ];
+
   final waits = <double>[];
   final draws = <double>[];
   final clock = Stopwatch()..start();
@@ -88,6 +129,13 @@ Future<void> main() async {
     final asked = clock.elapsedMicroseconds / 1000;
     if (!await window.nextFrame()) break;
     final woke = clock.elapsedMicroseconds / 1000;
+    if (seconds != null && woke > seconds * 1000) {
+      window.close();
+      break;
+    }
+    while (steps.isNotEmpty && woke > steps.first.$1 * 1000) {
+      steps.removeAt(0).$2();
+    }
     angle += (woke - last) / 1000 * 0.6;
     last = woke;
     camera.position = Vector3(
@@ -129,5 +177,6 @@ Future<void> main() async {
   );
   stdout.writeln('wait for the display, ms, ${summary(waits)}');
   stdout.writeln('draw and present, ms, ${summary(draws)}');
+  await stdout.flush();
   exit(0);
 }

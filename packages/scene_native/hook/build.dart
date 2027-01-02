@@ -16,7 +16,12 @@ void main(List<String> args) async {
         assetName: 'src/ffi.dart',
         language: Language.objectiveC,
         sources: ['native/metal/sn_metal.m'],
-        frameworks: ['Foundation', 'Metal'],
+        frameworks: [
+          'Foundation',
+          'Metal',
+          // The window.
+          if (os == OS.macOS) ...['AppKit', 'QuartzCore'],
+        ],
         flags: ['-fobjc-arc'],
       ).run(input: input, output: output);
     } else if (os == OS.linux) {

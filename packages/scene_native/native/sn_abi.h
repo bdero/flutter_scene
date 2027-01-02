@@ -145,7 +145,7 @@ enum {
 #define SN_EVENT_WORDS 5
 
 // Opens a window the device presents to, sized in logical pixels. Returns 0
-// with a message in error where the shim has no window yet.
+// with a message in error where it cannot.
 SN_EXPORT uint32_t sn_window_create(void* device, const char* title,
                                     uint32_t width, uint32_t height,
                                     char* error, uint32_t error_capacity);

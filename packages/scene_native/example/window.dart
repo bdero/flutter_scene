@@ -7,9 +7,10 @@ import 'package:vector_math/vector_math.dart';
 
 /// Opens a window and circles a lit sphere in it, with no Flutter.
 ///
-/// Build the engine's assets first, from this package's directory:
+/// Build the engine's assets first, from this package's directory, naming
+/// the platform it runs on (`macos` or `windows`):
 ///
-///     dart run scene3d:build --target windows --output build/scene_assets
+///     dart run scene3d:build --target macos --output build/scene_assets
 ///     dart run example/window.dart
 ///
 /// Pass a frame count to close the window after that many frames and print

@@ -4,6 +4,8 @@ library;
 
 import 'dart:async';
 import 'dart:ffi';
+import 'dart:io' show Platform, exit, stderr;
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
