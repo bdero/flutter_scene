@@ -29,7 +29,7 @@ import 'package:scene3d/src/render/shadow_pass.dart'
 // ignore: implementation_imports
 import 'package:scene3d/src/texture/basisu/basis_ktx2_loader.dart'
     show StandardKtx2Upload;
-import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart' hide testWidgets;
 import 'package:integration_test/integration_test.dart';
 import 'package:smoke_render/emulated_xr_smoke.dart';
 import 'package:scene_text/scene_text.dart';
@@ -38,6 +38,7 @@ import 'package:vector_math/vector_math.dart' as vm;
 
 import 'capture_store.dart';
 import 'lose_context.dart';
+import 'smoke_expectations.dart';
 
 const _expectedAndroidImpellerBackend = String.fromEnvironment(
   'SMOKE_EXPECTED_ANDROID_IMPELLER_BACKEND',
