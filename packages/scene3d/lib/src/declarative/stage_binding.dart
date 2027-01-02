@@ -8,13 +8,13 @@ import 'package:vector_math/vector_math.dart' show Aabb3, Vector3;
 import 'package:scene3d/src/camera_controllers/orbit_camera_controller.dart';
 import 'package:scene3d/src/camera.dart';
 import 'package:scene3d/src/components/camera_component.dart';
-import 'package:scene3d/src/components/component.dart';
 import 'package:scene3d/src/light_former.dart';
 import 'package:scene3d/src/material/environment.dart';
 import 'package:scene3d/src/material/environment_preset.dart';
 import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/node.dart';
 import 'package:scene3d/src/scene.dart';
+import 'package:scene3d/src/scene_tick_listener.dart';
 import 'package:scene3d/src/sky_environment.dart';
 import 'package:scene3d/src/skybox.dart';
 import 'package:scene3d/src/viewer/ground_shadow.dart';
@@ -82,9 +82,7 @@ class StageBinding {
   /// Makes a stage. [viewSize] reports the view's size in logical pixels, for
   /// its aspect ratio. [onError] hears of a preset that failed to load.
   StageBinding({required this.viewSize, this.onError}) {
-    _rig
-      ..addComponent(_camera)
-      ..addComponent(_StageTicker(_tick));
+    _rig.addComponent(_camera);
   }
 
   final Size2D Function() viewSize;
@@ -98,6 +96,7 @@ class StageBinding {
     fovRadiansY: math.pi / 6,
   );
   late final CameraComponent _camera = CameraComponent(projection: _projection);
+  late final _StageTicker _ticker = _StageTicker(_tick);
 
   StageProps _props = const StageProps();
   OrbitCameraController? _orbit;
@@ -157,7 +156,9 @@ class StageBinding {
     _scene = scene;
     _parent = parent;
     parent.add(content);
-    scene.add(_rig);
+    scene
+      ..add(_rig)
+      ..addTickListener(_ticker);
     _surroundingsDirty = true;
     _syncShadow();
     _applyIfReady();
@@ -171,7 +172,9 @@ class StageBinding {
     _hideShadow();
     _restoreSurroundings(scene);
     _parent?.remove(content);
-    scene.remove(_rig);
+    scene
+      ..remove(_rig)
+      ..removeTickListener(_ticker);
     _scene = null;
     _parent = null;
   }
@@ -257,7 +260,10 @@ class StageBinding {
       ..maxDistance = framing.maxDistance;
     final distance = framing.distance * zoom;
     if (jump) {
-      orbit.jumpTo(distance: distance, target: framing.center);
+      // Placed now, since a controller added this frame has yet to load.
+      orbit
+        ..jumpTo(distance: distance, target: framing.center)
+        ..update(0);
     } else {
       orbit.moveTo(distance: distance, target: framing.center);
     }
@@ -408,13 +414,15 @@ class StageBinding {
   }
 }
 
-class _StageTicker extends Component {
-  _StageTicker(this.onTick);
+// Runs ahead of every component, and from the first frame, where a component
+// of its own would sit out the frame it loads in with the camera unplaced.
+class _StageTicker extends SceneTickListener {
+  const _StageTicker(this.onTick);
 
   final void Function() onTick;
 
   @override
-  void update(double deltaSeconds) => onTick();
+  void beforeTick(double deltaSeconds) => onTick();
 }
 
 // A light former's settings at one moment, so a rebuild that declares the same

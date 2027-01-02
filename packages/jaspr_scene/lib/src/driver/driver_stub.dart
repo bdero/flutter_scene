@@ -39,7 +39,12 @@ void installHost(String assetBase) =>
 
 SceneViewDriver createDriver(Object canvas, Scene scene) => SceneViewDriver();
 
-void placeElement(Object element, double? left, double? top) {}
+void placeElement(
+  Object element,
+  double? left,
+  double? top, {
+  double opacity = 1,
+}) {}
 
 Future<Uint8List> fetchBytes(String url) =>
     throw UnsupportedError('Fetching a model needs a browser.');

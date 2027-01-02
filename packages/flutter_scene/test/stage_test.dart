@@ -107,6 +107,20 @@ void main() {
     expect(frames(scene, Vector3(5, 0, 0), Vector3(6, 2, 2), 80), isTrue);
   });
 
+  testWidgets('the first frame is framed already', (tester) async {
+    final scene = Scene();
+    await tester.runAsync(Scene.preload);
+    await tester.pumpWidget(
+      host(scene, [
+        Stage(
+          children: [SceneMesh(geometry: small, material: material)],
+        ),
+      ]),
+    );
+    expect(frames(scene, Vector3.zero(), Vector3.all(1), _width), isTrue);
+    expect(shadowPlane(scene), isNotNull);
+  });
+
   testWidgets('puts a shadow under the subject that no pointer hits', (
     tester,
   ) async {

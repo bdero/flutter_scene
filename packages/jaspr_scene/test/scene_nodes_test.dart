@@ -249,4 +249,34 @@ void main() {
       expect(names(root.children.single), ['two']);
     });
   });
+
+  testComponents('pointer callbacks reach the node and leave with it', (
+    tester,
+  ) async {
+    final log = <String>[];
+    await pump(tester, [
+      SceneNode(
+        name: 'button',
+        onTap: (_) => log.add('tap'),
+        onHover: (hovering) => log.add('$hovering'),
+        cursor: 'pointer',
+      ),
+    ]);
+    final node = root.children.single;
+    final callbacks = node.pointerCallbacks!;
+    expect(callbacks.cursor, 'pointer');
+    callbacks.onHover!(true);
+    callbacks.onTap!(
+      ScenePointerEvent(
+        position: null,
+        ray: Ray.originDirection(Vector3.zero(), Vector3(0, 0, -1)),
+        hit: null,
+      ),
+    );
+    expect(log, ['true', 'tap']);
+
+    await pump(tester, const [SceneNode(name: 'button')]);
+    expect(root.children.single, same(node));
+    expect(node.pointerCallbacks, isNull);
+  });
 }

@@ -454,6 +454,8 @@ class _SceneViewState extends State<SceneView> {
             reducedMotion: _reducedMotion,
             internalChildLoads: _childLoads,
             worldToView: _worldToView,
+            internalCamera: () => _driver?.activeCamera,
+            internalViewSize: () => _driver?.viewSize ?? Size2D.zero,
             child: SceneSubtree(
               parent: scene.root,
               children: [

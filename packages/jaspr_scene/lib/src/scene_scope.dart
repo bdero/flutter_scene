@@ -1,6 +1,6 @@
 import 'package:jaspr/jaspr.dart';
 import 'package:meta/meta.dart' show internal;
-import 'package:scene3d/scene.dart' show ResourceGroup, Scene;
+import 'package:scene3d/scene.dart' show Camera, ResourceGroup, Scene, Size2D;
 import 'package:vector_math/vector_math.dart' show Vector2, Vector3;
 
 /// Hands a `SceneView`'s scene to the components below it.
@@ -14,6 +14,8 @@ class SceneScope extends InheritedComponent {
     required this.reducedMotion,
     required this.internalChildLoads,
     required this.worldToView,
+    required this.internalCamera,
+    required this.internalViewSize,
     required super.child,
     super.key,
   });
@@ -39,6 +41,14 @@ class SceneScope extends InheritedComponent {
   /// Where a world-space point lands on the view, in CSS pixels from its
   /// top left, or null while it is behind the camera.
   final Vector2? Function(Vector3 worldPoint) worldToView;
+
+  /// The camera the last frame drew from, or null before the first.
+  @internal
+  final Camera? Function() internalCamera;
+
+  /// The view's size in CSS pixels.
+  @internal
+  final Size2D Function() internalViewSize;
 
   /// The scope of the nearest view above [context].
   static SceneScope of(BuildContext context) {

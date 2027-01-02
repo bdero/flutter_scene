@@ -20,3 +20,4 @@ export 'src/scene_model.dart' show BuiltModelSource, SceneModel, UrlModelSource;
 export 'src/scene_nodes.dart'
     show SceneMesh, SceneNode, SceneNodeHost, SceneSubtree;
 export 'src/scene_scope.dart' show SceneScope;
+export 'src/stage.dart' show Stage;

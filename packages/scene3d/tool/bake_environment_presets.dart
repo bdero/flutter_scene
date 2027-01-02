@@ -80,6 +80,10 @@ Vector3 _over(Vector3 base, List<_Card> cards, Vector3 d) {
   return color;
 }
 
+/// Ground that fades into the haze of [horizon] with distance.
+Vector3 _ground(Vector3 near, Vector3 horizon, Vector3 d) =>
+    _mix(horizon * 0.75, near, math.sqrt(_smooth(0.0, 0.45, -d.y)));
+
 /// Softboxes around a dark sweep, for product shots with crisp highlights.
 _Radiance _softboxes() {
   final cards = [
@@ -134,7 +138,11 @@ _Radiance _overcast() {
   return (d) {
     final sky =
         Vector3(0.96, 1.0, 1.06) * (1.6 * (1 + 2 * math.max(d.y, 0)) / 3);
-    final ground = Vector3(0.30, 0.295, 0.28);
+    final ground = _ground(
+      Vector3(0.34, 0.335, 0.32),
+      Vector3(0.52, 0.54, 0.565),
+      d,
+    );
     return _mix(ground, sky, _smooth(-0.06, 0.03, d.y));
   };
 }
@@ -157,7 +165,7 @@ _Radiance _sunset() {
     );
     color += Vector3(2.2, 1.1, 0.4) * math.pow(toward, 48).toDouble();
     color += Vector3(46, 24, 9) * _smooth(0.9965, 0.9982, d.dot(sun));
-    final ground = Vector3(0.16, 0.115, 0.095);
+    final ground = _ground(Vector3(0.15, 0.11, 0.095), horizon * 0.55, d);
     return _mix(ground, color, _smooth(-0.05, 0.015, d.y)) * 1.7;
   };
 }
@@ -195,7 +203,12 @@ _Radiance _night() {
         math.pow(math.max(toward, 0.0), 12).toDouble();
     color += Vector3(11, 12.5, 15) * _smooth(0.9905, 0.9945, toward);
     color = _over(color, windows, d);
-    return _mix(Vector3(0.018, 0.020, 0.028), color, _smooth(-0.04, 0.01, d.y));
+    final ground = _ground(
+      Vector3(0.045, 0.050, 0.068),
+      Vector3(0.085, 0.10, 0.15),
+      d,
+    );
+    return _mix(ground, color, _smooth(-0.04, 0.01, d.y)) * 1.5;
   };
 }
 
@@ -293,7 +306,8 @@ _Level _prefilter(List<_Level> mips, double roughness, int size) {
     lz[i] = 2 * cos * cos - 1;
     final d = cos * cos * (a2 - 1) + 1;
     final pdf = a2 / (math.pi * d * d) * 0.25 + 1e-4;
-    final lod = 0.5 * math.log(1 / (samples * pdf) / texelArea) / math.ln2 + 1.5;
+    final lod =
+        0.5 * math.log(1 / (samples * pdf) / texelArea) / math.ln2 + 1.5;
     pick[i] = lod.round().clamp(0, mips.length - 1);
   }
   final out = _Level(size);

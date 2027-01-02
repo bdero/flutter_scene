@@ -1,5 +1,6 @@
 import 'package:jaspr/dom.dart' show Position, Styles, div;
 import 'package:jaspr/jaspr.dart';
+import 'package:scene3d/declarative.dart' show isAnchorOccluded, placeAnchor;
 import 'package:universal_web/web.dart' as web;
 import 'package:vector_math/vector_math.dart' show Vector3;
 
@@ -16,8 +17,9 @@ import 'scene_scope.dart';
 /// above, so an anchor among a `SceneNode`'s children follows that node.
 /// [child] is centered on the point.
 ///
-/// The HTML is always in front of the scene, even when something covers
-/// the point, and is hidden while the point is behind the camera.
+/// The HTML is hidden while the point is behind the camera or outside the
+/// view. It is in front of the scene even when something covers the point,
+/// unless [occlude] is set.
 ///
 /// ```dart
 /// SceneNode(
@@ -28,10 +30,33 @@ import 'scene_scope.dart';
 /// )
 /// ```
 class SceneAnchor extends StatefulComponent {
-  const SceneAnchor({super.key, this.offset, required this.child});
+  const SceneAnchor({
+    super.key,
+    this.offset,
+    this.normal,
+    this.occlude = false,
+    this.fadeStart,
+    this.fadeEnd,
+    required this.child,
+  });
 
   /// The point, in the parent node's space. Its origin when null.
   final Vector3? offset;
+
+  /// The direction the surface under the point faces, in the same space.
+  ///
+  /// When set, the HTML fades out as the surface turns away from the camera,
+  /// and is gone once it faces away.
+  final Vector3? normal;
+
+  /// Whether the HTML is hidden while something in the scene is in front of
+  /// the point. Off by default, since it casts a ray each frame.
+  final bool occlude;
+
+  /// How far from the camera the HTML begins to fade, and where it is gone,
+  /// in world units. Null for [fadeEnd] never fades it with distance.
+  final double? fadeStart;
+  final double? fadeEnd;
 
   /// The HTML to place.
   final Component child;
@@ -51,11 +76,33 @@ class _SceneAnchorState extends State<SceneAnchor> {
     final element = _elementKey.currentNode;
     if (scope == null || element == null || !mounted) return;
     final parent = resolveSceneParent(context);
-    final world = parent.globalTransform.transformed3(
-      component.offset ?? Vector3.zero(),
+    final camera = scope.internalCamera();
+    if (camera == null) return;
+    final offset = component.offset;
+    final placed = placeAnchor(
+      camera: camera,
+      viewSize: scope.internalViewSize(),
+      node: parent,
+      offset: offset,
+      normal: component.normal,
+      fadeStart: component.fadeStart,
+      fadeEnd: component.fadeEnd,
     );
-    final point = scope.worldToView(world);
-    driver.placeElement(element, point?.x, point?.y);
+    final hidden =
+        !placed.isVisible ||
+        (component.occlude &&
+            isAnchorOccluded(
+              scene: scope.scene,
+              camera: camera,
+              node: parent,
+              offset: offset,
+            ));
+    driver.placeElement(
+      element,
+      placed.position?.x,
+      placed.position?.y,
+      opacity: hidden ? 0 : placed.opacity,
+    );
   }
 
   @override

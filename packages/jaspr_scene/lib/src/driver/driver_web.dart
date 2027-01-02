@@ -90,13 +90,19 @@ final class SceneViewDriver {
 }
 
 /// Writes [left] and [top] to [element] as a CSS translation, or hides it.
-void placeElement(Object element, double? left, double? top) {
+void placeElement(
+  Object element,
+  double? left,
+  double? top, {
+  double opacity = 1,
+}) {
   final style = (element as web.HTMLElement).style;
-  if (left == null || top == null) {
+  if (left == null || top == null || opacity <= 0) {
     style.visibility = 'hidden';
     return;
   }
   style.visibility = '';
+  style.opacity = opacity >= 1 ? '' : '$opacity';
   style.transform = 'translate(-50%, -50%) translate(${left}px, ${top}px)';
 }
 
