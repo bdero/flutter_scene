@@ -1,6 +1,6 @@
 ## Unreleased
 
-* `dart run scene3d:build --compiler=scenec` compiles the shaders with scenec, the engine's own compiler, downloaded from a pinned release. The output is the same and a web build takes a quarter of the time. Compute shaders still go through `impellerc`.
+* `dart run scene3d:build --compiler=scenec` compiles the shaders with scenec, the engine's own compiler, downloaded from a pinned release. The output is the same, a web build takes a quarter of the time, and it needs no `impellerc`.
 * `AnimationPlayerComponent` plays a node's clips, with `play(name, fadeDuration:)` to crossfade, an `events` stream of timeline markers and `bindingDiagnostics` for tracks that found no target.
 * `AnimationStateMachineComponent` drives clips from bool, number and trigger parameters through states and transitions held as scene data.
 * An animation can drive a component property, a material property or a node's visibility, as well as transforms and morph weights.

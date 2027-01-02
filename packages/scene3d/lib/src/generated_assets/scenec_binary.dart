@@ -16,30 +16,30 @@ import 'package:crypto/crypto.dart';
 const String kScenecEnv = 'FLUTTER_SCENE_SCENEC';
 
 /// The release the download comes from.
-const String kScenecReleaseTag = 'scenec-0.1.0';
+const String kScenecReleaseTag = 'scenec-0.2.0';
 
 /// Per-host release asset and its sha256, from the release's
 /// `scenec_binaries.json`.
 const Map<String, ({String file, String sha256})> kScenecBinaries = {
   'darwin-arm64': (
     file: 'scenec-macos-universal',
-    sha256: '0150a01a08e73c3d3cb94ae5389af1bcad3f2363cd77c18c7562a9957de98e92',
+    sha256: '195c53406e33c548b2a31e344dedbab4c566770e2b48ebfa22ac757c495078f5',
   ),
   'darwin-x64': (
     file: 'scenec-macos-universal',
-    sha256: '0150a01a08e73c3d3cb94ae5389af1bcad3f2363cd77c18c7562a9957de98e92',
+    sha256: '195c53406e33c548b2a31e344dedbab4c566770e2b48ebfa22ac757c495078f5',
   ),
   'linux-arm64': (
     file: 'scenec-linux-arm64',
-    sha256: 'c21ff40a422313cc60f20765fa8e019dd1537e1179752f4ffa1f0cb98e147cf9',
+    sha256: '99f05ee2a38b4924eaf51512c87bfa4dcf8051edc6d7a844b2321140816ea1dd',
   ),
   'linux-x64': (
     file: 'scenec-linux-x64',
-    sha256: '408306318c7bc8d12ecceb343f21037b632b2fe4195e8248193d9f270923ea6d',
+    sha256: '8b6f0165f24533dde0ab6cd2e5cfe3272b95758af04662de8c2c0de93bc082d2',
   ),
   'windows-x64': (
     file: 'scenec-windows-x64.exe',
-    sha256: '6cc4348408afb8b8c8054668a90d255eabc60f60f41b049f3e9c9250d0aed69a',
+    sha256: 'f8251bb14fca66ba4932eca4a152c77ae65ca6b9d5fdcbc640166f414d436af7',
   ),
 };
 
