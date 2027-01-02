@@ -1,8 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
-
-import 'package:flutter_scene_input/src/core/controls.dart';
-import 'package:flutter_scene_input/src/core/input_system.dart';
+import 'package:scene_input/scene_input.dart';
 
 /// Publishes physical keyboard state from [HardwareKeyboard].
 ///

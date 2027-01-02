@@ -1,11 +1,9 @@
-import 'package:flutter/services.dart' show PhysicalKeyboardKey;
-
-import 'package:flutter_scene_input/src/core/action_set.dart';
-import 'package:flutter_scene_input/src/core/actions.dart';
-import 'package:flutter_scene_input/src/core/bindings.dart';
-import 'package:flutter_scene_input/src/core/controls.dart';
-import 'package:flutter_scene_input/src/core/processors.dart';
-import 'package:flutter_scene_input/src/sources/keyboard_source.dart';
+import 'package:scene_input/src/core/action_set.dart';
+import 'package:scene_input/src/core/actions.dart';
+import 'package:scene_input/src/core/bindings.dart';
+import 'package:scene_input/src/core/controls.dart';
+import 'package:scene_input/src/core/keys.g.dart';
+import 'package:scene_input/src/core/processors.dart';
 
 /// Ready-made action sets matching the bundled controllers, so a game works
 /// before anyone opens a rebinding screen. Each action has `keyboard` (or
@@ -52,10 +50,10 @@ abstract final class DefaultActions {
   static const pan = DeltaAction('pan');
 
   static final _wasd = DpadBinding(
-    up: PhysicalKeyboardKey.keyW.control,
-    down: PhysicalKeyboardKey.keyS.control,
-    left: PhysicalKeyboardKey.keyA.control,
-    right: PhysicalKeyboardKey.keyD.control,
+    up: Keys.keyW,
+    down: Keys.keyS,
+    left: Keys.keyA,
+    right: Keys.keyD,
   );
 
   static const _leftStick = StickBinding(
@@ -77,15 +75,15 @@ abstract final class DefaultActions {
       'gamepad': _rightStickLook,
     },
     jump: {
-      'keyboard': ButtonBinding(PhysicalKeyboardKey.space.control),
+      'keyboard': ButtonBinding(Keys.space),
       'gamepad': const ButtonBinding(GamepadControl.south),
     },
     sprint: {
-      'keyboard': ButtonBinding(PhysicalKeyboardKey.shiftLeft.control),
+      'keyboard': ButtonBinding(Keys.shiftLeft),
       'gamepad': const ButtonBinding(GamepadControl.leftStickPress),
     },
     interact: {
-      'keyboard': ButtonBinding(PhysicalKeyboardKey.keyE.control),
+      'keyboard': ButtonBinding(Keys.keyE),
       'gamepad': const ButtonBinding(GamepadControl.west),
     },
     fire: {
@@ -105,7 +103,7 @@ abstract final class DefaultActions {
       ),
     },
     pause: {
-      'keyboard': ButtonBinding(PhysicalKeyboardKey.escape.control),
+      'keyboard': ButtonBinding(Keys.escape),
       'gamepad': const ButtonBinding(GamepadControl.start),
     },
   });
@@ -115,17 +113,14 @@ abstract final class DefaultActions {
   static final ActionSet flyCamera = ActionSet('flyCamera', {
     move: {'keyboard': _wasd, 'gamepad': _leftStick},
     elevate: {
-      'keyboard': AxisPairBinding(
-        negative: PhysicalKeyboardKey.keyQ.control,
-        positive: PhysicalKeyboardKey.keyE.control,
-      ),
+      'keyboard': AxisPairBinding(negative: Keys.keyQ, positive: Keys.keyE),
       'gamepad': const AxisPairBinding(
         negative: GamepadControl.leftShoulder,
         positive: GamepadControl.rightShoulder,
       ),
     },
     sprint: {
-      'keyboard': ButtonBinding(PhysicalKeyboardKey.shiftLeft.control),
+      'keyboard': ButtonBinding(Keys.shiftLeft),
       'gamepad': const ButtonBinding(GamepadControl.leftStickPress),
     },
     look: {

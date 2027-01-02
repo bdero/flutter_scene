@@ -1,7 +1,6 @@
 import 'package:flutter/widgets.dart';
+import 'package:scene_input/scene_input.dart';
 
-import 'package:flutter_scene_input/src/core/controls.dart';
-import 'package:flutter_scene_input/src/core/input_system.dart';
 import 'package:flutter_scene_input/src/sources/gamepad_source.dart';
 import 'package:flutter_scene_input/src/sources/keyboard_source.dart';
 import 'package:flutter_scene_input/src/sources/mouse_source.dart';

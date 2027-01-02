@@ -1,7 +1,7 @@
-import 'package:flutter_scene_input/src/core/actions.dart';
-import 'package:flutter_scene_input/src/core/bindings.dart';
-import 'package:flutter_scene_input/src/core/controls.dart';
-import 'package:flutter_scene_input/src/core/processors.dart';
+import 'package:scene_input/src/core/actions.dart';
+import 'package:scene_input/src/core/bindings.dart';
+import 'package:scene_input/src/core/controls.dart';
+import 'package:scene_input/src/core/processors.dart';
 
 /// A named group of actions and their default bindings, pushed onto a
 /// player's context stack as a unit (gameplay, vehicle, pause menu).

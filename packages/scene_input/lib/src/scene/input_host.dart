@@ -1,19 +1,35 @@
-import 'package:flutter_scene/scene.dart';
+import 'package:scene3d/scene.dart';
 
-import 'package:flutter_scene_input/src/core/input_system.dart';
-import 'package:flutter_scene_input/src/core/player_input.dart';
-import 'package:flutter_scene_input/src/sources/flutter_input.dart';
+import 'package:scene_input/src/core/input_system.dart';
+import 'package:scene_input/src/core/player_input.dart';
 
 /// Advances an [InputSystem]'s read windows on a scene's clock, ahead of every
 /// component: the frame window at the start of each tick and the fixed window
 /// before each fixed step.
 ///
-/// Install it with [SceneInput.attachInput], which also lets components find
-/// their player through [NodeInput.playerInput].
+/// Install it with [InputHost.attach], which also lets components find their
+/// player through [NodeInput.playerInput]. A host package wraps that in a
+/// `Scene.attachInput` that connects its keyboard and mouse as well.
 /// {@category Scene integration}
 final class InputHost extends SceneTickListener {
   /// A host advancing [system].
   InputHost(this.system);
+
+  /// Advances [system] (default [InputSystem.instance]) with [scene]'s ticks
+  /// and makes its default player the one [NodeInput.playerInput] finds.
+  /// Connects no devices, which is the host's part.
+  ///
+  /// Returns the installed host. Pass it to [Scene.removeTickListener] to
+  /// detach.
+  static InputHost attach(Scene scene, [InputSystem? system]) {
+    final resolved = system ?? InputSystem.instance;
+    final host = InputHost(resolved);
+    scene.addTickListener(host);
+    final previous = scene.root.getComponent<InputRoot>();
+    if (previous != null) scene.root.removeComponent(previous);
+    scene.root.addComponent(InputRoot(resolved));
+    return host;
+  }
 
   /// The system advanced.
   final InputSystem system;
@@ -25,29 +41,8 @@ final class InputHost extends SceneTickListener {
   void beforeFixedStep(double fixedDt) => system.advanceFixedStep(fixedDt);
 }
 
-/// Connects a [Scene] to input.
-/// {@category Scene integration}
-extension SceneInput on Scene {
-  /// Advances [system] (default [InputSystem.instance]) with this scene's
-  /// ticks, wires the Flutter keyboard and mouse sources, and makes the
-  /// system's default player the one [NodeInput.playerInput] finds.
-  ///
-  /// Returns the installed host; pass it to [Scene.removeTickListener] to
-  /// detach.
-  InputHost attachInput([InputSystem? system]) {
-    final resolved = system ?? InputSystem.instance;
-    FlutterInputSources.ensure(resolved);
-    final host = InputHost(resolved);
-    addTickListener(host);
-    final previous = root.getComponent<InputRoot>();
-    if (previous != null) root.removeComponent(previous);
-    root.addComponent(InputRoot(resolved));
-    return host;
-  }
-}
-
 /// Marks a scene root with the [InputSystem] its components read. Added by
-/// [SceneInput.attachInput].
+/// [InputHost.attach].
 /// {@category Scene integration}
 final class InputRoot extends Component {
   /// A root reading [system].

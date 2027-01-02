@@ -25,6 +25,7 @@ const _packages = [
   'scene3d',
   'scene_formats',
   'flutter_scene',
+  'scene_input',
   'flutter_scene_input',
   'flutter_scene_svg',
   'flutter_scene_net',

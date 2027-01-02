@@ -1,5 +1,5 @@
-import 'package:flutter_scene_input/src/core/controls.dart';
-import 'package:flutter_scene_input/src/core/processors.dart';
+import 'package:scene_input/src/core/controls.dart';
+import 'package:scene_input/src/core/processors.dart';
 
 /// How controls produce an action's value. Bindings form a small tree
 /// (composites hold controls, gates hold bindings) and hold no state, so one

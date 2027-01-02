@@ -1,7 +1,6 @@
 import 'package:flutter/gestures.dart';
+import 'package:scene_input/scene_input.dart';
 
-import 'package:flutter_scene_input/src/core/controls.dart';
-import 'package:flutter_scene_input/src/core/input_system.dart';
 import 'package:flutter_scene_input/src/pointer_lock/pointer_lock.dart';
 
 /// Publishes mouse buttons, movement, and scrolling fed by `InputListener`

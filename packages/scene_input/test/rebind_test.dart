@@ -1,6 +1,6 @@
 import 'package:fake_async/fake_async.dart';
-import 'package:flutter_scene_input/flutter_scene_input.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:scene_input/scene_input.dart';
+import 'package:test/test.dart';
 
 import 'test_support.dart';
 

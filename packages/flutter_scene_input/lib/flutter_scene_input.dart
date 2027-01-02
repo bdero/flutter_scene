@@ -6,88 +6,87 @@
 /// give frame and fixed-step code consistent values and edges.
 library;
 
-export 'src/core/action_set.dart' show ActionSet;
-export 'src/core/actions.dart'
+export 'package:scene_input/scene_input.dart'
     show
+        ActionSet,
         AxisAction,
-        AxisRange,
-        ButtonAction,
-        DeltaAction,
-        DerivedButtonAction,
-        HoldAction,
-        InputAction,
-        MultiTapAction,
-        TapAction,
-        VectorAction;
-export 'src/core/bindings.dart'
-    show
         AxisBinding,
         AxisPairBinding,
+        AxisRange,
         Binding,
+        BindingConflict,
+        BindingDisplay,
+        BindingDisplays,
+        BindingLocation,
+        ButtonAction,
         ButtonBinding,
+        ButtonState,
+        CharacterInputDriver,
         ChordBinding,
-        DeltaBinding,
-        DpadBinding,
-        DpadMode,
-        GatedBinding,
-        StickBinding;
-export 'src/core/controls.dart'
-    show
+        ConflictResolution,
+        ContextEntry,
+        ContextStack,
         Control,
         ControlKind,
+        ControlLabel,
+        Deadzone,
+        DeadzoneShape,
+        DefaultActions,
+        DeltaAction,
+        DeltaBinding,
+        DerivedButtonAction,
         DeviceKind,
+        DpadBinding,
+        DpadMode,
         GamepadControl,
         GamepadLayoutStyle,
-        KeyControl,
-        MouseControl;
-export 'src/core/display.dart'
-    show BindingDisplay, BindingDisplays, ControlLabel;
-export 'src/core/input_system.dart'
-    show
+        GatedBinding,
+        HoldAction,
+        InputAction,
         InputClock,
         InputDevice,
+        InputDriver,
+        InputHost,
+        InputRoot,
         InputSink,
         InputSource,
         InputSystem,
-        StopwatchInputClock;
-export 'src/core/overrides.dart'
-    show BindingLocation, OverrideRecord, PlayerOverrides;
-export 'src/core/player_input.dart'
-    show ButtonState, ContextEntry, ContextStack, InputWindow, PlayerInput;
-export 'src/core/rebind.dart'
-    show
-        BindingConflict,
-        ConflictResolution,
+        InputWindow,
+        Invert,
+        KeyControl,
+        Keys,
+        MouseControl,
+        MultiTapAction,
+        NodeInput,
+        OverrideRecord,
+        PerSecond,
+        PlayerBinding,
+        PlayerInput,
+        PlayerOverrides,
+        Processor,
         RebindOperation,
         RebindResult,
         RebindStatus,
-        Rebinding;
-export 'src/core/processors.dart'
-    show
-        Deadzone,
-        DeadzoneShape,
-        Invert,
-        PerSecond,
-        Processor,
+        Rebinding,
         ResponseCurve,
         Scale,
-        SwapAxes;
+        StickBinding,
+        StopwatchInputClock,
+        SwapAxes,
+        TapAction,
+        ThirdPersonControllerInput,
+        VectorAction;
 export 'src/pointer_lock/pointer_lock.dart' show PointerLock;
 export 'src/pointer_lock/pointer_lock_backend.dart' show PointerLockLoss;
-export 'src/scene/default_actions.dart' show DefaultActions;
 export 'src/scene/drivers.dart'
     show
-        CharacterInputDriver,
         FlyCameraControllerInput,
         FlyCameraInputDriver,
         FollowCameraControllerInput,
         FollowCameraInputDriver,
-        InputDriver,
         OrbitCameraControllerInput,
-        OrbitCameraInputDriver,
-        ThirdPersonControllerInput;
-export 'src/scene/input_host.dart'
-    show InputHost, InputRoot, NodeInput, PlayerBinding, SceneInput;
+        OrbitCameraInputDriver;
+export 'src/scene/scene_input.dart' show SceneInput;
 export 'src/sources/flutter_input.dart' show FlutterInputSources;
 export 'src/sources/gamepad_source.dart'
     show GamepadBackend, GamepadSource, GamepadsPackageBackend, JoinHelper;

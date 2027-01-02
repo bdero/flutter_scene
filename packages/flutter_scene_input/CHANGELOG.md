@@ -1,3 +1,7 @@
+## Unreleased
+
+* The pure Dart core moved to `scene_input`, which this package exports in full, so nothing changes for an app. `Keys` names every keyboard key as a `KeyControl`.
+
 ## 0.1.1
 
 * Requires flutter_scene 0.25.0.

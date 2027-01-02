@@ -58,6 +58,7 @@ package:flutter_scene_input/flutter_scene_input.dart
   JoinHelper class
   KeyControl class
   KeyboardSource class
+  Keys class
   MouseControl enum
   MouseSource class
   MultiTapAction class

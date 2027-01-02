@@ -3,13 +3,13 @@ import 'dart:math' as math;
 import 'package:meta/meta.dart';
 import 'package:vector_math/vector_math.dart';
 
-import 'package:flutter_scene_input/src/core/action_set.dart';
-import 'package:flutter_scene_input/src/core/actions.dart';
-import 'package:flutter_scene_input/src/core/bindings.dart';
-import 'package:flutter_scene_input/src/core/controls.dart';
-import 'package:flutter_scene_input/src/core/input_system.dart';
-import 'package:flutter_scene_input/src/core/overrides.dart';
-import 'package:flutter_scene_input/src/core/processors.dart';
+import 'package:scene_input/src/core/action_set.dart';
+import 'package:scene_input/src/core/actions.dart';
+import 'package:scene_input/src/core/bindings.dart';
+import 'package:scene_input/src/core/controls.dart';
+import 'package:scene_input/src/core/input_system.dart';
+import 'package:scene_input/src/core/overrides.dart';
+import 'package:scene_input/src/core/processors.dart';
 
 /// A digital or analog control at or past this level counts as held for
 /// modifiers, gates, and device activity.

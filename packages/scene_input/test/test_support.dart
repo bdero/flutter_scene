@@ -1,4 +1,4 @@
-import 'package:flutter_scene_input/flutter_scene_input.dart';
+import 'package:scene_input/scene_input.dart';
 
 /// A clock tests advance by hand.
 final class FakeClock implements InputClock {

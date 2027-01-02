@@ -61,7 +61,7 @@ jobs:
           dart run tool/wasm_ready.dart
           packages/scene packages/scene_core packages/scene_text
           packages/scene3d packages/scene_formats packages/flutter_scene
-          packages/flutter_scene_input
+          packages/scene_input packages/flutter_scene_input
           packages/flutter_scene_svg packages/flutter_scene_net
           packages/flutter_scene_rapier packages/flutter_scene_box3d
           packages/flutter_scene_soloud packages/flutter_scene_xr
@@ -144,6 +144,7 @@ jobs:
           - { package: packages/flutter_scene_starters, os: ubuntu-latest }
           - { package: packages/scene_text, os: ubuntu-latest }
           - { package: packages/scene_formats, os: ubuntu-latest }
+          - { package: packages/scene_input, os: ubuntu-latest }
     steps:
       - uses: actions/checkout@v7
       # The SDK cache turns over daily, so runs stay on a recent master.
@@ -165,10 +166,10 @@ jobs:
       # loads. The hook runner and the generated tree both check their inputs
       # by content, and a stale restore only rebuilds.
       - name: Cache flutter_scene's hook outputs
-        # packages/scene, packages/scene_text and packages/scene_formats do
-        # not depend on flutter_scene, and would save an unbuilt entry before
-        # the others.
-        if: matrix.package != 'packages/scene' && matrix.package != 'packages/scene_text' && matrix.package != 'packages/scene_formats'
+        # packages/scene, packages/scene_text, packages/scene_formats and
+        # packages/scene_input do not depend on flutter_scene, and would save
+        # an unbuilt entry before the others.
+        if: matrix.package != 'packages/scene' && matrix.package != 'packages/scene_text' && matrix.package != 'packages/scene_formats' && matrix.package != 'packages/scene_input'
         uses: actions/cache@v6
         with:
           path: |

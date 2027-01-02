@@ -1,7 +1,7 @@
 import 'package:meta/meta.dart';
 
-import 'package:flutter_scene_input/src/core/controls.dart';
-import 'package:flutter_scene_input/src/core/player_input.dart';
+import 'package:scene_input/src/core/controls.dart';
+import 'package:scene_input/src/core/player_input.dart';
 
 /// A monotonic time source for hold durations and tap windows.
 /// {@category Players and devices}

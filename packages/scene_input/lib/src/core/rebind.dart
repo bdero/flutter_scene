@@ -1,12 +1,12 @@
 import 'dart:async';
 
-import 'package:flutter_scene_input/src/core/action_set.dart';
-import 'package:flutter_scene_input/src/core/actions.dart';
-import 'package:flutter_scene_input/src/core/bindings.dart';
-import 'package:flutter_scene_input/src/core/controls.dart';
-import 'package:flutter_scene_input/src/core/input_system.dart';
-import 'package:flutter_scene_input/src/core/overrides.dart';
-import 'package:flutter_scene_input/src/core/player_input.dart';
+import 'package:scene_input/src/core/action_set.dart';
+import 'package:scene_input/src/core/actions.dart';
+import 'package:scene_input/src/core/bindings.dart';
+import 'package:scene_input/src/core/controls.dart';
+import 'package:scene_input/src/core/input_system.dart';
+import 'package:scene_input/src/core/overrides.dart';
+import 'package:scene_input/src/core/player_input.dart';
 
 /// Two binding locations reading the same control.
 /// {@category Rebinding}

@@ -1,10 +1,8 @@
 import 'dart:async';
 
 import 'package:gamepads/gamepads.dart' as pads;
+import 'package:scene_input/scene_input.dart';
 
-import 'package:flutter_scene_input/src/core/controls.dart';
-import 'package:flutter_scene_input/src/core/input_system.dart';
-import 'package:flutter_scene_input/src/core/player_input.dart';
 import 'package:flutter_scene_input/src/sources/gamepad_mappings.dart';
 import 'package:flutter_scene_input/src/sources/hid_backend.dart';
 import 'package:flutter_scene_input/src/sources/hid_backend_base.dart';

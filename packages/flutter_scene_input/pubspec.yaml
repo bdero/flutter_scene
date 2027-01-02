@@ -36,6 +36,8 @@ dependencies:
   meta: ^1.16.0
   # Compiles the desktop pointer lock library (build hook).
   native_toolchain_c: ^0.19.4
+  # The pure Dart core, which this package adds Flutter's devices to.
+  scene_input: ^0.2.0
   vector_math: ^2.1.4
   # Pointer Lock API bindings for the web backend.
   web: ^1.1.0

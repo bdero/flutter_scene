@@ -1,4 +1,4 @@
-import 'package:flutter_scene_input/src/core/key_codes.g.dart';
+import 'package:scene_input/src/core/key_codes.g.dart';
 
 /// The kind of device a control belongs to.
 /// {@category Controls}

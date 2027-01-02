@@ -1,8 +1,6 @@
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
-
-import 'package:flutter_scene_input/src/core/actions.dart';
-import 'package:flutter_scene_input/src/core/player_input.dart';
+import 'package:scene_input/scene_input.dart';
 
 /// Shows a player's live input: the context stack, every live action's value,
 /// paired devices, and the active device kind. Repaints every frame.

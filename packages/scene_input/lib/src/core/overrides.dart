@@ -2,10 +2,10 @@ import 'dart:convert';
 
 import 'package:meta/meta.dart';
 
-import 'package:flutter_scene_input/src/core/action_set.dart';
-import 'package:flutter_scene_input/src/core/actions.dart';
-import 'package:flutter_scene_input/src/core/bindings.dart';
-import 'package:flutter_scene_input/src/core/controls.dart';
+import 'package:scene_input/src/core/action_set.dart';
+import 'package:scene_input/src/core/actions.dart';
+import 'package:scene_input/src/core/bindings.dart';
+import 'package:scene_input/src/core/controls.dart';
 
 /// Where a binding lives: a slot of an action in a set, optionally one part of
 /// a composite.

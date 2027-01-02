@@ -28,26 +28,11 @@ void main() {
     }
   });
 
-  test('a key without a name persists as its raw usage', () {
-    const unnamed = KeyControl(0x00ff0001);
-    expect(unnamed.path, 'keyboard/usb:0x00ff0001');
-    expect(Control.tryParse(unnamed.path), unnamed);
-  });
-
-  test('mouse and gamepad paths round-trip', () {
-    for (final Control control in [
-      ...MouseControl.values,
-      ...GamepadControl.values,
-    ]) {
-      expect(Control.tryParse(control.path), control, reason: control.path);
-    }
-    expect(GamepadControl.leftStickX.path, 'gamepad/leftStick/x');
-  });
-
-  test('malformed paths parse to null', () {
-    expect(Control.tryParse('keyboard'), isNull);
-    expect(Control.tryParse('keyboard/NotAKey'), isNull);
-    expect(Control.tryParse('gamepad/nope'), isNull);
-    expect(Control.tryParse('wheel/left'), isNull);
+  test('a named key is Flutter\'s physical key of the same name', () {
+    expect(Keys.keyW, PhysicalKeyboardKey.keyW.control);
+    expect(Keys.space, PhysicalKeyboardKey.space.control);
+    expect(Keys.shiftLeft, PhysicalKeyboardKey.shiftLeft.control);
+    expect(Keys.escape, PhysicalKeyboardKey.escape.control);
+    expect(Keys.superKey, PhysicalKeyboardKey.superKey.control);
   });
 }

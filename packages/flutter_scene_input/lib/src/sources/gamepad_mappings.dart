@@ -1,6 +1,5 @@
 import 'package:gamepads/gamepads.dart' as pads;
-
-import 'package:flutter_scene_input/src/core/controls.dart';
+import 'package:scene_input/scene_input.dart';
 
 /// Maps an event the `gamepads` package normalized onto a control. Its
 /// stick Y is already up positive and its face buttons are positional.
