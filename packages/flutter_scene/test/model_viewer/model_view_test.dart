@@ -3,7 +3,7 @@
 import 'dart:math' as math;
 
 // ignore: implementation_imports
-import 'package:flutter_scene/src/widgets/model_viewer/model_view.dart';
+import 'package:scene3d/src/viewer/model_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart' show Vector3;
 

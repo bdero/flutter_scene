@@ -6,31 +6,27 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
-import 'package:scene3d/src/animation.dart' show AnimationClip;
-import 'package:scene3d/src/camera.dart';
-import 'package:scene3d/src/components/camera_component.dart';
-import 'package:scene3d/src/components/materials_variants_component.dart';
 import 'package:scene3d/src/material/environment.dart';
 import 'package:scene3d/src/material/physical_material_variant.dart'
     show retryFailedPhysicalMaterialResources;
-import 'package:scene3d/src/math_extensions.dart' show smoothingWeight;
 import 'package:scene3d/src/node.dart';
 import 'package:scene3d/src/render_view.dart';
 import 'package:scene3d/src/scene.dart';
 import 'package:scene3d/src/tone_mapping.dart';
-import 'package:vector_math/vector_math.dart' show Aabb3;
-
 import 'package:scene3d/src/camera_controllers/orbit_camera_controller.dart';
 import 'package:scene3d/src/declarative/scene_model_binding.dart';
 import 'package:scene3d/src/view/scene_view_modes.dart';
+import 'package:scene3d/src/view/view_placement.dart';
+import 'package:scene3d/src/view/wheel_zoom.dart';
+import 'package:scene_core/src/base/listenable.dart' show SceneValueListenable;
+import 'package:scene3d/src/viewer/model_view.dart';
+import 'package:scene3d/src/viewer/model_viewer_binding.dart';
+import 'package:scene3d/src/viewer/network_model_source.dart';
+import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
 import 'package:flutter_scene/src/widgets/camera_controls.dart';
 import 'package:flutter_scene/src/widgets/declarative.dart';
-import 'package:flutter_scene/src/widgets/model_viewer/ground_shadow.dart';
-import 'package:flutter_scene/src/widgets/model_viewer/model_framing.dart';
 import 'package:flutter_scene/src/widgets/model_viewer/model_hotspot.dart';
-import 'package:flutter_scene/src/widgets/model_viewer/model_view.dart';
 import 'package:flutter_scene/src/widgets/model_viewer/model_viewer_visibility.dart';
-import 'package:flutter_scene/src/widgets/model_viewer/network_model_source.dart';
 import 'package:flutter_scene/src/widgets/scene_view.dart';
 
 /// Builds what a [ModelViewer] shows until its model has drawn.
@@ -276,10 +272,12 @@ class ModelViewer extends StatefulWidget {
 
   /// The vertical field of view of the viewer's lens, 30 degrees, used by
   /// every [ModelView] that names none.
-  static const double defaultFovRadiansY = math.pi / 6;
+  static const double defaultFovRadiansY =
+      ModelViewerBinding.defaultFovRadiansY;
 
   /// The default [autoRotateSpeed], a full turn in 12 seconds.
-  static const double defaultAutoRotateSpeed = 2 * math.pi / 12;
+  static const double defaultAutoRotateSpeed =
+      ModelViewerBinding.defaultAutoRotateSpeed;
 
   /// Stands in for the waits on the engine's shaders, so a widget test can
   /// drive the viewer with no GPU.
@@ -402,10 +400,10 @@ class ModelViewerController extends ChangeNotifier {
   String? get variant => _state?._variant;
 
   /// The animation that is playing, or null when none is.
-  String? get animation => _state?._playingName;
+  String? get animation => _state?._viewer.playing;
 
   /// The camera as it is now.
-  ModelView get view => _state?._currentView ?? const ModelView();
+  ModelView get view => _state?._viewer.view ?? const ModelView();
 
   /// Shows the material variant [name], or the model's own materials for
   /// null. An unknown name keeps them.
@@ -480,14 +478,8 @@ class _ModelViewerState extends State<ModelViewer> {
       widget.controller ?? (_ownController ??= ModelViewerController());
 
   Scene? _scene;
-  final Node _cameraNode = Node(name: 'ModelViewer camera');
-  final PerspectiveProjection _projection = PerspectiveProjection(
-    fovRadiansY: ModelViewer.defaultFovRadiansY,
-  );
-  late final CameraComponent _cameraComponent = CameraComponent(
-    projection: _projection,
-  );
-  final OrbitCameraController _orbit = OrbitCameraController();
+  final ModelViewerBinding _viewer = ModelViewerBinding();
+  OrbitCameraController get _orbit => _viewer.orbit;
   final SceneViewController _frames = SceneViewController();
   final FocusNode _focusNode = FocusNode(debugLabel: 'ModelViewer');
   final GlobalKey _viewKey = GlobalKey();
@@ -502,19 +494,15 @@ class _ModelViewerState extends State<ModelViewer> {
   bool _initialized = false;
   bool _engineReady = false;
   bool _settingUp = false;
-  // The model as soon as it is mounted, before it is framed.
-  Node? _model;
-  Aabb3? _bounds;
-  ModelFraming? _framing;
-  GroundShadow? _groundShadow;
-  final Map<String, Node> _hotspotNodes = {};
+  // Whether the model is mounted, which comes before it is framed.
+  bool get _hasModel => _viewer.model != null;
 
   // Whether the scene view is mounted, and whether its first frame is out.
   bool _surfaceMounted = false;
   bool _presented = false;
   Widget? _sceneView;
 
-  ValueListenable<double?>? _sourceProgress;
+  SceneValueListenable<double?>? _sourceProgress;
   double? _progress;
 
   Size _size = Size.zero;
@@ -530,39 +518,16 @@ class _ModelViewerState extends State<ModelViewer> {
 
   String? _variant;
   ({String? name, bool loop})? _clipRequest;
-  AnimationClip? _clip;
-  String? _playingName;
-
-  double _fovGoal = ModelViewer.defaultFovRadiansY;
-  double _fovSettle = 0.0;
   Timer? _autoRotateTimer;
 
-  Node? get _readyModel => _status == ModelViewerStatus.ready ? _model : null;
+  Node? get _readyModel =>
+      _status == ModelViewerStatus.ready ? _viewer.model : null;
 
-  List<String> get _variantNames {
-    final model = _readyModel;
-    if (model == null) return const [];
-    return {
-      for (final component in MaterialsVariantsComponent.allOf(model))
-        ...component.variants,
-    }.toList();
-  }
+  List<String> get _variantNames =>
+      _readyModel == null ? const [] : _viewer.variants;
 
-  List<String> get _animationNames {
-    final model = _readyModel;
-    if (model == null) return const [];
-    return [for (final animation in model.parsedAnimations) animation.name];
-  }
-
-  ModelView get _currentView => ModelView(
-    azimuth: _orbit.azimuth,
-    polar: _orbit.polar,
-    distance: _orbit.distance,
-    target: _orbit.target,
-    fovRadiansY: _projection.fovRadiansY,
-  );
-
-  NodeCamera get _camera => _cameraComponent.toCamera();
+  List<String> get _animationNames =>
+      _readyModel == null ? const [] : _viewer.animations;
 
   // ----- lifecycle -----
 
@@ -574,9 +539,6 @@ class _ModelViewerState extends State<ModelViewer> {
     _clipRequest = widget.autoplay
         ? (name: widget.animation, loop: true)
         : null;
-    _cameraNode
-      ..addComponent(_cameraComponent)
-      ..addComponent(_orbit);
     _applyInteraction();
     _orbit
       ..autoRotateSpeed = widget.autoRotateSpeed
@@ -632,7 +594,6 @@ class _ModelViewerState extends State<ModelViewer> {
     final scene = _scene;
     if (scene != null) _applySceneSettings(scene);
     if (widget.groundShadow != oldWidget.groundShadow) _syncGroundShadow();
-    if (!identical(widget.hotspots, oldWidget.hotspots)) _hotspotNodes.clear();
     if (_drawnSettingsChanged(oldWidget)) _requestFrame();
   }
 
@@ -683,7 +644,7 @@ class _ModelViewerState extends State<ModelViewer> {
     }
     _scene = scene;
     _applySceneSettings(scene);
-    scene.add(_cameraNode);
+    _viewer.scene = scene;
     _awaitEngine();
   }
 
@@ -719,14 +680,9 @@ class _ModelViewerState extends State<ModelViewer> {
   // Starts a load from scratch, for a new source or a retry.
   void _beginLoad() {
     _attempt++;
-    _stopClip();
-    _detachGroundShadow();
     _quietly(() => _orbit.autoRotate = false);
     _autoRotateTimer?.cancel();
-    _model = null;
-    _bounds = null;
-    _framing = null;
-    _hotspotNodes.clear();
+    _viewer.model = null;
     _settingUp = false;
     _status = ModelViewerStatus.loading;
     _error = null;
@@ -737,20 +693,19 @@ class _ModelViewerState extends State<ModelViewer> {
   }
 
   void _onModelMounted(Node model) {
-    final reloaded = _status == ModelViewerStatus.ready;
-    _model = model;
-    if (!reloaded) return _maybeSetUp();
+    if (_status != ModelViewerStatus.ready) {
+      _viewer.model = model;
+      return _maybeSetUp();
+    }
     // A hot reload swapped the model in place. Its nodes and clips are new.
-    _clip = null;
-    _playingName = null;
-    _hotspotNodes.clear();
+    _viewer.swapModel(model);
     _applyClip();
     _reframe();
     _controller._notify();
   }
 
   void _maybeSetUp() {
-    if (!_engineReady || _model == null || _size.isEmpty) return;
+    if (!_engineReady || !_hasModel || _size.isEmpty) return;
     if (_settingUp || _status != ModelViewerStatus.loading) return;
     _setUp();
   }
@@ -760,11 +715,13 @@ class _ModelViewerState extends State<ModelViewer> {
     final attempt = _attempt;
     final scene = _scene!;
     try {
-      _quietly(() => _frame(resetView: true));
+      _quietly(() => _viewer.frame(widget.initialView ?? const ModelView()));
       _syncGroundShadow();
       _applyClip();
       if (ModelViewer.debugEngineWait == null) {
-        await scene.deferredResourcesSettled([RenderView(camera: _camera)]);
+        await scene.deferredResourcesSettled([
+          RenderView(camera: _viewer.camera),
+        ]);
       }
     } catch (error, stack) {
       if (mounted && attempt == _attempt) _fail(error, stack);
@@ -779,7 +736,7 @@ class _ModelViewerState extends State<ModelViewer> {
     _quietly(_syncAutoRotate);
     _armAutoRotate();
     _controller._notify();
-    widget.onLoaded?.call(_model!);
+    widget.onLoaded?.call(_viewer.model!);
     // The frame that mounts the scene view also draws the model.
     SchedulerBinding.instance.addPostFrameCallback((_) {
       if (!mounted || attempt != _attempt) return;
@@ -843,113 +800,30 @@ class _ModelViewerState extends State<ModelViewer> {
 
   // ----- framing -----
 
-  void _applyFraming(ModelFraming framing) {
-    _framing = framing;
-    _orbit
-      ..minDistance = framing.minDistance
-      ..maxDistance = framing.maxDistance;
-    _projection
-      ..near = framing.near
-      ..far = framing.far;
-    final bounds = _bounds;
-    if (bounds == null) return;
-    // The farthest zoom moved, and the shadow must still reach it.
-    _groundShadow?.light.shadowMaxDistance = GroundShadowLayout(
-      bounds,
-      framing,
-    ).shadowMaxDistance;
-  }
-
-  ModelFraming _fit(double fovRadiansY) => ModelFraming.fit(
-    _bounds!,
-    fovRadiansY: fovRadiansY,
-    aspectRatio: _size.aspectRatio,
-  );
-
-  // Fits the model's bounds as they are now. [resetView] also puts the
-  // camera at the initial view.
-  void _frame({required bool resetView}) {
-    _bounds = ModelFraming.boundsOf(_model!) ?? ModelFraming.fallbackBounds;
-    if (!resetView) {
-      final framing = _fit(_fovGoal);
-      _applyFraming(framing);
-      _orbit.moveTo(distance: framing.distance, target: framing.center);
-      return;
-    }
-    final view = _resolve(widget.initialView ?? const ModelView());
-    _projection.fovRadiansY = _fovGoal;
-    _orbit.jumpTo(
-      azimuth: view.azimuth,
-      polar: view.polar,
-      distance: view.distance,
-      target: view.target,
-    );
-  }
-
-  // [view] with its nulls filled from the framing, which is refit when the
-  // view changes the lens.
-  ModelView _resolve(ModelView view) {
-    final fov = view.fovRadiansY ?? ModelViewer.defaultFovRadiansY;
-    final framing = _framing != null && fov == _fovGoal ? _framing! : _fit(fov);
-    _fovGoal = fov;
-    _applyFraming(framing);
-    return ModelView(
-      azimuth: view.azimuth,
-      polar: view.polar,
-      distance: view.distance ?? framing.distance,
-      target: view.target ?? framing.center,
-      fovRadiansY: fov,
-    );
-  }
-
   void _reframe() {
     if (_readyModel == null) return;
-    _frame(resetView: false);
+    _viewer.reframe();
     _syncGroundShadow();
   }
 
   void _animateTo(ModelView view, Duration? duration) {
     if (_readyModel == null) return;
     if (_reducedMotion) return _jumpTo(view);
-    final resolved = _resolve(view);
-    _fovSettle = duration == null
-        ? _orbit.smoothing
-        : duration.inMicroseconds / 1e6;
-    _orbit.moveTo(
-      azimuth: resolved.azimuth,
-      polar: resolved.polar,
-      distance: resolved.distance,
-      target: resolved.target,
-      duration: duration,
-    );
+    _viewer.animateTo(view, duration: duration);
   }
 
   void _jumpTo(ModelView view) {
     if (_readyModel == null) return;
-    final resolved = _resolve(view);
-    _projection.fovRadiansY = _fovGoal;
-    _orbit.jumpTo(
-      azimuth: resolved.azimuth,
-      polar: resolved.polar,
-      distance: resolved.distance,
-      target: resolved.target,
-    );
+    _viewer.jumpTo(view);
   }
 
   void _onSizeChanged(Size size) {
     _resizeScheduled = false;
     if (!mounted || size == _size) return;
     _size = size;
-    final previous = _framing;
-    if (previous == null || size.isEmpty) return _maybeSetUp();
-    // The new aspect ratio moves the framed distance. The orbit keeps its
-    // angles, its target, and its zoom as a share of that distance.
-    final framing = _fit(_fovGoal);
-    final zoom = _orbit.distanceGoal / previous.distance;
-    _quietly(() {
-      _applyFraming(framing);
-      _orbit.jumpTo(distance: framing.distance * zoom);
-    });
+    var moved = false;
+    _quietly(() => moved = _viewer.resize(size.toSize2D()));
+    if (!moved) return _maybeSetUp();
     _requestFrame();
   }
 
@@ -962,9 +836,6 @@ class _ModelViewerState extends State<ModelViewer> {
     _controller._notify();
   }
 
-  // TODO(viewer): Clear the playing name when a clip played once
-  // ends. AnimationClip has no completion signal, so the name stays until
-  // another clip plays or stopAnimation is called.
   void _play(String name, bool loop) {
     _clipRequest = (name: name, loop: loop);
     _applyClip();
@@ -973,53 +844,19 @@ class _ModelViewerState extends State<ModelViewer> {
 
   void _stopAnimation() {
     _clipRequest = null;
-    _stopClip();
+    _viewer.stop();
     _controller._notify();
   }
 
   void _applyClip() {
-    final model = _model;
-    if (model == null) return;
-    _stopClip();
     final request = _clipRequest;
-    if (request == null) return;
-    final name = request.name;
-    final animation = name == null
-        ? model.parsedAnimations.firstOrNull
-        : model.findAnimationByName(name);
-    if (animation == null) return;
-    _clip = model.createAnimationClip(animation)
-      ..loop = request.loop
-      ..play();
-    _playingName = animation.name;
-    _requestFrame();
+    if (request == null) return _viewer.stop();
+    if (_viewer.play(request.name, loop: request.loop)) _requestFrame();
   }
 
-  void _stopClip() {
-    final clip = _clip;
-    if (clip == null) return;
-    clip.stop();
-    _model?.removeAnimationClip(clip);
-    _clip = null;
-    _playingName = null;
-  }
-
-  void _detachGroundShadow() {
-    final scene = _scene;
-    if (scene != null) _groundShadow?.detach(scene);
-    _groundShadow = null;
-  }
-
-  void _syncGroundShadow() {
-    _detachGroundShadow();
-    final scene = _scene;
-    final bounds = _bounds;
-    final framing = _framing;
-    if (!widget.groundShadow || scene == null) return;
-    if (bounds == null || framing == null) return;
-    _groundShadow = GroundShadow(GroundShadowLayout(bounds, framing))
-      ..attach(scene);
-  }
+  void _syncGroundShadow() => widget.groundShadow
+      ? _viewer.showGroundShadow()
+      : _viewer.hideGroundShadow();
 
   // ----- camera and frames -----
 
@@ -1141,48 +978,27 @@ class _ModelViewerState extends State<ModelViewer> {
   }
 
   void _easeFieldOfView(double deltaSeconds) {
-    final current = _projection.fovRadiansY;
-    if (current == _fovGoal) return;
-    final weight = _fovSettle <= 0.0
-        ? 1.0
-        : smoothingWeight(deltaSeconds, rate: 4.605170185988091 / _fovSettle);
-    var next = current + (_fovGoal - current) * weight;
-    if ((_fovGoal - next).abs() < 1e-4) next = _fovGoal;
-    _projection.fovRadiansY = next;
+    if (!_viewer.tick(deltaSeconds)) return;
     // Enough frames that the view outlasts this tick's own countdown.
-    if (next != _fovGoal) _frames.requestFrame(settleFrames: _settleFrames);
+    if (!_viewer.isLensSettled) {
+      _frames.requestFrame(settleFrames: _settleFrames);
+    }
     _controller._notify();
   }
 
   void _placeHotspots() {
-    final model = _readyModel;
-    if (model == null || widget.hotspots.isEmpty || _size.isEmpty) {
-      _placements.value = const [];
+    if (_readyModel == null || widget.hotspots.isEmpty || _size.isEmpty) {
+      _placements.value = const <ViewPlacement>[];
       return;
     }
-    final camera = _camera;
     _placements.value = [
-      for (final hotspot in widget.hotspots) _place(hotspot, model, camera),
+      for (final hotspot in widget.hotspots)
+        _viewer.place(
+          hotspot.position,
+          normal: hotspot.normal,
+          nodeName: hotspot.nodeName,
+        ),
     ];
-  }
-
-  ModelHotspotPlacement _place(
-    ModelHotspot hotspot,
-    Node model,
-    Camera camera,
-  ) {
-    final name = hotspot.nodeName;
-    final node = name == null
-        ? model
-        : _hotspotNodes[name] ??= model.getChildByName(name) ?? model;
-    final transform = node.globalTransform;
-    final normal = hotspot.normal;
-    return ModelHotspotPlacement.project(
-      camera: camera,
-      viewSize: _size,
-      worldPosition: transform.transformed3(hotspot.position),
-      worldNormal: normal == null ? null : transform.rotated3(normal),
-    );
   }
 
   void _onHotspotActivated(ModelHotspot hotspot) {
@@ -1202,7 +1018,9 @@ class _ModelViewerState extends State<ModelViewer> {
     final scene = _scene!;
     if (ModelViewer.debugEngineWait == null) {
       // Materials still waiting on their shaders would hold the last frame.
-      await scene.deferredResourcesSettled([RenderView(camera: _camera)]);
+      await scene.deferredResourcesSettled([
+        RenderView(camera: _viewer.camera),
+      ]);
     }
     if (!mounted) throw StateError('ModelViewer was removed during capture.');
     _requestFrame();
@@ -1224,7 +1042,7 @@ class _ModelViewerState extends State<ModelViewer> {
 
   Widget _buildSceneView(Scene scene) => _sceneView ??= SceneView(
     scene,
-    camera: _camera,
+    camera: _viewer.camera,
     renderMode: SceneRenderMode.onDemand,
     settleFrames: _settleFrames,
     controller: _frames,

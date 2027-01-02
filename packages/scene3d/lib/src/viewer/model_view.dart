@@ -1,7 +1,6 @@
 import 'dart:math' as math;
-import 'dart:ui' show lerpDouble;
 
-import 'package:flutter/foundation.dart';
+import 'package:scene_core/src/base/foundation.dart';
 import 'package:vector_math/vector_math.dart' show Vector3;
 
 /// A saved camera for a `ModelViewer`, an orbit around a point.
@@ -65,20 +64,19 @@ class ModelView {
     final bTarget = b.target ?? a.target;
     return ModelView(
       azimuth: a.azimuth + turn * t,
-      polar: lerpDouble(a.polar, b.polar, t)!,
-      distance: lerpDouble(
-        a.distance ?? b.distance,
-        b.distance ?? a.distance,
-        t,
-      ),
+      polar: _lerp(a.polar, b.polar, t)!,
+      distance: _lerp(a.distance ?? b.distance, b.distance ?? a.distance, t),
       target: aTarget == null ? null : aTarget + (bTarget! - aTarget) * t,
-      fovRadiansY: lerpDouble(
+      fovRadiansY: _lerp(
         a.fovRadiansY ?? b.fovRadiansY,
         b.fovRadiansY ?? a.fovRadiansY,
         t,
       ),
     );
   }
+
+  static double? _lerp(double? a, double? b, double t) =>
+      a == null || b == null ? null : a + (b - a) * t;
 
   @override
   bool operator ==(Object other) =>

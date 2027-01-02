@@ -6,7 +6,7 @@ import 'dart:math' as math;
 
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/widgets/model_viewer/model_framing.dart';
+import 'package:scene3d/src/viewer/model_framing.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

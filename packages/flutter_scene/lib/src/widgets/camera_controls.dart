@@ -4,21 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
 import 'package:scene3d/src/camera_controllers/camera_controller.dart';
-
-/// When the mouse wheel zooms a view under [CameraControls].
-/// {@category Widgets}
-enum WheelZoom {
-  /// Every wheel notch zooms, and nothing behind the view scrolls.
-  always,
-
-  /// The wheel zooms only while Control or Command is held. Without the key
-  /// the wheel is left to an enclosing scrollable, so the page keeps
-  /// scrolling under the pointer.
-  withModifier,
-
-  /// The wheel never zooms.
-  never,
-}
+import 'package:scene3d/src/view/wheel_zoom.dart';
 
 /// Feeds pointer, scroll, and keyboard input to a [CameraController].
 ///

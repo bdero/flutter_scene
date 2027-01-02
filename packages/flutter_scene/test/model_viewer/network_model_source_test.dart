@@ -8,7 +8,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 // ignore: implementation_imports
-import 'package:flutter_scene/src/widgets/model_viewer/network_model_source.dart';
+import 'package:scene3d/src/viewer/network_model_source.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

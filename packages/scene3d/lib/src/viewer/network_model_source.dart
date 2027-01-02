@@ -1,9 +1,11 @@
-import 'package:flutter/foundation.dart';
+import 'dart:typed_data';
 
+import 'package:scene_core/src/base/listenable.dart';
 import 'package:scene3d/src/declarative/scene_model_binding.dart';
-import 'package:flutter_scene/src/widgets/model_viewer/network_fetch_stub.dart'
-    if (dart.library.io) 'package:flutter_scene/src/widgets/model_viewer/network_fetch_io.dart'
-    if (dart.library.js_interop) 'package:flutter_scene/src/widgets/model_viewer/network_fetch_web.dart';
+import 'package:scene3d/src/node.dart';
+import 'package:scene3d/src/viewer/network_fetch_stub.dart'
+    if (dart.library.io) 'package:scene3d/src/viewer/network_fetch_io.dart'
+    if (dart.library.js_interop) 'package:scene3d/src/viewer/network_fetch_web.dart';
 
 /// A [SceneModelSource] that can say how far its load has got.
 ///
@@ -12,7 +14,7 @@ import 'package:flutter_scene/src/widgets/model_viewer/network_fetch_stub.dart'
 abstract interface class ModelLoadProgress {
   /// The fraction loaded so far, from 0 to 1, of the load in flight, or
   /// null when none is. Its value is null while the total is unknown.
-  ValueListenable<double?>? get loadProgress;
+  SceneValueListenable<double?>? get loadProgress;
 }
 
 /// A model that could not be downloaded.
@@ -37,7 +39,7 @@ class NetworkModelException implements Exception {
   }
 }
 
-/// Downloads a `.glb` model over HTTP.
+/// Downloads a `.glb` model, or a `.gltf` with the files beside it, over HTTP.
 ///
 /// Models are shared by [url]. Viewers showing the same address download and
 /// import it once, and requests made while a download is in flight join it.
@@ -48,7 +50,7 @@ class NetworkModelSource extends SceneModelSource implements ModelLoadProgress {
   /// Downloads the model at [url], sending [headers] with the request.
   const NetworkModelSource(this.url, {this.headers});
 
-  /// The address of the `.glb` file.
+  /// The address of the `.glb` or `.gltf` file.
   final String url;
 
   /// Extra request headers, for an authorized download say. Not part of the
@@ -61,7 +63,7 @@ class NetworkModelSource extends SceneModelSource implements ModelLoadProgress {
   String get cacheKey => 'network:$url';
 
   @override
-  ValueListenable<double?>? get loadProgress => _downloads[url]?.progress;
+  SceneValueListenable<double?>? get loadProgress => _downloads[url]?.progress;
 
   // TODO(viewer): Keep downloaded models across an unmount. The shared
   // template is dropped with its last viewer, so a viewer scrolled out of a
@@ -81,6 +83,28 @@ class NetworkModelSource extends SceneModelSource implements ModelLoadProgress {
     download.bytes = _fetch(download);
     return download.bytes;
   }
+
+  @override
+  Future<Node> createNode() async {
+    final bytes = await load();
+    // Buffers and images a file keeps beside it resolve against its address.
+    Future<Uint8List> beside(String uri) => fetchModelBytes(
+      Uri.base.resolve(url).resolve(uri).toString(),
+      headers,
+      (_, _) {},
+    );
+    return _isBinary(bytes)
+        ? Node.fromGlbBytes(bytes, resolveUri: beside)
+        : Node.fromGltfBytes(bytes, resolveUri: beside);
+  }
+
+  // A `.glb` starts with `glTF`, and a `.gltf` is JSON.
+  static bool _isBinary(Uint8List bytes) =>
+      bytes.length >= 4 &&
+      bytes[0] == 0x67 &&
+      bytes[1] == 0x6c &&
+      bytes[2] == 0x54 &&
+      bytes[3] == 0x46;
 
   Future<Uint8List> _fetch(_Download download) async {
     try {
@@ -105,6 +129,8 @@ class NetworkModelSource extends SceneModelSource implements ModelLoadProgress {
 }
 
 class _Download {
-  final ValueNotifier<double?> progress = ValueNotifier<double?>(null);
+  final SceneValueNotifier<double?> progress = SceneValueNotifier<double?>(
+    null,
+  );
   late final Future<Uint8List> bytes;
 }

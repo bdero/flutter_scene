@@ -491,6 +491,10 @@ export 'src/input/pointer_callbacks.dart'
     show ScenePointerCallback, ScenePointerCallbacks, ScenePointerEvent;
 export 'src/view/scene_view_modes.dart'
     show ReducedMotionPolicy, SceneRenderMode;
+export 'src/view/wheel_zoom.dart' show WheelZoom;
+export 'src/viewer/model_view.dart' show ModelView;
+export 'src/viewer/network_model_source.dart'
+    show ModelLoadProgress, NetworkModelException, NetworkModelSource;
 export 'src/raycast.dart' show SceneRaycastHit, raycastNode, raycastNodeAll;
 export 'src/render/scene_pick.dart' show ScenePickHit;
 export 'src/resource_group.dart' show ResourceGroup;
