@@ -269,6 +269,10 @@ class DevClient {
 
   Future<Map<String, Object?>> stats() => invoke('stats', {'scene': scene});
 
+  /// What plays in the scene, or on [node] and below it.
+  Future<Map<String, Object?>> animation({String? node}) =>
+      invoke('animation', {'scene': scene, 'node': node});
+
   /// Reads how the scene scales its quality, and sets what is given. [tier]
   /// is low, medium, high or auto. A [maxPixelRatio] of 0 removes the cap.
   /// [load] is milliseconds of synthetic CPU work added to every frame.

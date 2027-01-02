@@ -531,11 +531,11 @@ final List<_Tool> _tools = [
   ),
   _Tool(
     'diagnose',
-    'What the renderer is doing. stats is the last frame per view and '
-        'pass with the frame rate, quality reads or sets the quality tier '
-        'and adaptive scaling, memory is what stays on the GPU, audit finds '
-        'flickering surfaces and inside out meshes, and debug_view lists the '
-        'surface debug views or shows one.',
+    'What the scene is doing. stats is the last frame per view and pass, '
+        'quality reads or sets the tier and adaptive scaling, memory is what '
+        'stays on the GPU, audit finds flickering and inside out surfaces, '
+        'debug_view lists or shows a surface view, and animation is what '
+        'plays and why each state machine is in its state.',
     {
       'action': _string('What to read.', [
         'stats',
@@ -543,6 +543,7 @@ final List<_Tool> _tools = [
         'memory',
         'audit',
         'debug_view',
+        'animation',
       ]),
       'kinds': {
         'type': 'array',
@@ -554,6 +555,9 @@ final List<_Tool> _tools = [
             'For audit. Defaults to the first two. depth_conflicts renders.',
       },
       'view': _integer('For audit. $_view'),
+      'node': _string(
+        'For animation. Only what plays on this node and below it.',
+      ),
       'id': _string(
         'For debug_view. The view to show, or none for the lit result.',
       ),
@@ -585,6 +589,7 @@ final List<_Tool> _tools = [
         'memory',
         'audit',
         'debug_view',
+        'animation',
       ])) {
         case 'stats':
           return _result(await client.stats());
@@ -600,6 +605,8 @@ final List<_Tool> _tools = [
               load: args.number('load'),
             ),
           );
+        case 'animation':
+          return _result(await client.animation(node: args.string('node')));
         case 'memory':
           return _result(await client.memory());
         case 'audit':

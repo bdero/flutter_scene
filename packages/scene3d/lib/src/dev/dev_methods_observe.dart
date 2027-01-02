@@ -1,3 +1,4 @@
+import 'package:scene3d/src/animation.dart' show AnimationSource, PoseModifier;
 import 'package:scene3d/src/memory_report.dart';
 import 'package:scene3d/src/node.dart';
 import 'package:scene3d/src/render/debug_view.dart';
@@ -25,6 +26,22 @@ List<SceneDevMethod> observeMethods(SceneDevService service) => [
         'frame period and CPU frame time over the retained history.',
     arguments: const [sceneArgument],
     handler: (args) async => _stats(service.sceneOf(args)),
+  ),
+  SceneDevMethod(
+    'animation',
+    summary:
+        'What plays. Every animation source with its clips and weights, and '
+        'for a graph its parameters, its tree, the state each machine is in, '
+        'what brought it there, and which conditions hold for each way out.',
+    arguments: const [
+      sceneArgument,
+      SceneDevArgument(
+        'node',
+        SceneDevArgumentType.string,
+        summary: 'Only the sources on this node and below it.',
+      ),
+    ],
+    handler: (args) async => _animation(service, args),
   ),
   SceneDevMethod(
     'memory',
@@ -94,6 +111,39 @@ Map<String, Object?> _stats(Scene scene) {
       'p95PeriodMicros': _percentile(periods, 0.95),
     },
   };
+}
+
+Map<String, Object?> _animation(SceneDevService service, SceneDevArgs args) {
+  final only = args.has('node') ? service.nodeOf(args) : null;
+  final scene = only?.scene ?? service.sceneOf(args);
+  final resolver = scene.renderScene.animationResolver;
+  return {
+    'sources': [
+      for (final source in resolver?.sources ?? const <AnimationSource>[])
+        if (only == null || _isUnder(source.animationNode, only.node))
+          {
+            'node': service.nodeRef(scene, source.animationNode),
+            if (source.animationLayer != 0) 'layer': source.animationLayer,
+            if (source.animationWeight != 1) 'weight': source.animationWeight,
+            ...source.describeAnimation(),
+          },
+    ],
+    'modifiers': [
+      for (final modifier in resolver?.modifiers ?? const <PoseModifier>[])
+        if (only == null || _isUnder(modifier.modifierNode, only.node))
+          {
+            'node': service.nodeRef(scene, modifier.modifierNode),
+            ...modifier.describeModifier(),
+          },
+    ],
+  };
+}
+
+bool _isUnder(Node node, Node ancestor) {
+  for (Node? at = node; at != null; at = at.parent) {
+    if (identical(at, ancestor)) return true;
+  }
+  return false;
 }
 
 // The smallest of [sorted] that [fraction] of them do not exceed.

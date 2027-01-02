@@ -11,11 +11,36 @@ export 'src/animation.dart'
         AnimationLoopBehavior,
         AnimationMask,
         AnimationPlayer;
+export 'src/animation/graph/blend_space.dart'
+    show AnimationBlendNode, AnimationBlendSpace1D, AnimationBlendSpace2D;
+export 'src/animation/graph/graph.dart'
+    show
+        AnimationAddNode,
+        AnimationClipNode,
+        AnimationGraph,
+        AnimationGraphNode,
+        AnimationLayer,
+        AnimationLayersNode,
+        AnimationOneShotNode,
+        AnimationSpeedNode;
+export 'src/animation/graph/parameters.dart'
+    show
+        AnimationBoolean,
+        AnimationCondition,
+        AnimationNumber,
+        AnimationParameter,
+        AnimationTrigger;
+export 'src/animation/graph/state_machine.dart'
+    show
+        AnimationGraphState,
+        AnimationGraphTransition,
+        AnimationStateMachineNode;
+export 'src/components/animation_graph_component.dart'
+    show AnimationGraphComponent, AnimationStateChange;
 export 'src/components/animation_player_component.dart'
     show AnimationPlayerComponent, AnimationPlayerEvent;
 export 'src/components/animation_state_machine_component.dart'
     show
-        AnimationStateChange,
         AnimationStateMachineComponent,
         MachineConditionRuntime,
         MachineStateRuntime,

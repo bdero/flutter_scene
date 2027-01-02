@@ -523,6 +523,12 @@ void main() {
               'view': 0,
             },
           ),
+          (
+            'diagnose',
+            {'action': 'animation', 'node': '#3'},
+            'animation',
+            {'node': '#3'},
+          ),
           ('diagnose', {'action': 'debug_view'}, 'debug_view', {}),
           (
             'diagnose',

@@ -503,6 +503,18 @@ List<Command<int>> _commands(DevCli cli) => [
   ),
   _Simple(
     cli,
+    'animation',
+    _observe,
+    'What plays, with weights, parameters and the state every state machine '
+        'is in, and which conditions hold for each way out.',
+    (c) async {
+      c.expectAtMost(1);
+      return c.finish(await c.client.animation(node: c.rest.firstOrNull));
+    },
+    arguments: '[node]',
+  ),
+  _Simple(
+    cli,
     'quality',
     _observe,
     'The quality tier, adaptive scaling and frame rate, and sets what is '

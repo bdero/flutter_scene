@@ -28,6 +28,7 @@ void main() {
       'inspect',
       'set',
       'stats',
+      'animation',
       'memory',
       'audit',
       'debug_view',
