@@ -1,9 +1,8 @@
 import 'dart:math' as math;
-import 'dart:ui' show Offset;
 
 import 'package:vector_math/vector_math.dart';
 
-import 'package:flutter_scene/src/camera_controllers/camera_controller.dart';
+import 'package:scene3d/src/camera_controllers/camera_controller.dart';
 import 'package:scene3d/src/node.dart';
 
 /// A third-person camera that eases toward following [followTarget], orbiting
@@ -102,9 +101,9 @@ class FollowCameraController extends CameraController {
   }
 
   @override
-  void handleDragUpdate(Offset delta) {
+  void handleDragUpdate(Vector2 delta) {
     final k = rotateSpeed / viewportSize.height;
-    orbitBy(-delta.dx * k, -delta.dy * k);
+    orbitBy(-delta.x * k, -delta.y * k);
   }
 
   @override

@@ -1,8 +1,11 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
+import 'package:scene3d/src/camera_controllers/camera_controller.dart';
+import 'package:scene_core/src/base/geometry.dart' show Size2D;
+import 'package:vector_math/vector_math.dart' show Vector2;
 
-import 'package:flutter_scene/src/camera_controllers/camera_controller.dart';
+import 'package:flutter_scene/src/flutter/camera_controller_keys.dart';
 
 /// When the mouse wheel zooms a view under [CameraControls].
 /// {@category Widgets}
@@ -93,15 +96,20 @@ class _CameraControlsState extends State<CameraControls> {
 
   void _onScaleStart(ScaleStartDetails details) => _lastScale = 1.0;
 
+  static Vector2 _vector(Offset offset) => Vector2(offset.dx, offset.dy);
+
   void _onScaleUpdate(ScaleUpdateDetails details) {
     if (!widget.enabled) return;
     if (details.pointerCount <= 1) {
-      _controller.handleDragUpdate(details.focalPointDelta);
+      _controller.handleDragUpdate(_vector(details.focalPointDelta));
       return;
     }
     final scaleFactor = _lastScale == 0.0 ? 1.0 : details.scale / _lastScale;
     _lastScale = details.scale;
-    _controller.handleScaleUpdate(scaleFactor, details.focalPointDelta);
+    _controller.handleScaleUpdate(
+      scaleFactor,
+      _vector(details.focalPointDelta),
+    );
   }
 
   void _onPointerAdded(PointerEvent event) {
@@ -135,7 +143,7 @@ class _CameraControlsState extends State<CameraControls> {
         event,
         (event) => _controller.handleScaleUpdate(
           (event as PointerScaleEvent).scale,
-          Offset.zero,
+          Vector2.zero(),
         ),
       );
       return;
@@ -215,7 +223,10 @@ class _CameraControlsState extends State<CameraControls> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             if (constraints.biggest.isFinite) {
-              _controller.viewportSize = constraints.biggest;
+              _controller.viewportSize = Size2D(
+                constraints.biggest.width,
+                constraints.biggest.height,
+              );
             }
             return RawGestureDetector(
               behavior: HitTestBehavior.translucent,

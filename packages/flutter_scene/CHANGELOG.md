@@ -1,5 +1,7 @@
 ## Unreleased
 
+* BREAKING: the camera controllers moved into `scene3d` and take no Flutter types. `look`, `panBy` and the `handle...` hooks take a `Vector2` where they took an `Offset`, `viewportSize` is a `Size2D`, and `OrbitCameraController.changes` is a `SceneListenable` (`changes.listenable` for a widget).
+* BREAKING: a `CameraController` subclass overrides `handleKey`, which takes the key's USB HID usage, where it overrode `handleKeyEvent`. `handleKeyEvent` is still there to call. Keys are read by where they sit, so WASD stays in place on every keyboard layout, and `FlyCameraController.moveKeys` holds usages.
 * `AnimationPlayerComponent` plays a node's clips, with `play(name, fadeDuration:)` to crossfade, an `events` stream of timeline markers and `bindingDiagnostics` for tracks that found no target.
 * `AnimationStateMachineComponent` drives clips from bool, number and trigger parameters through states and transitions held as scene data.
 * An animation can drive a component property, a material property or a node's visibility, as well as transforms and morph weights.

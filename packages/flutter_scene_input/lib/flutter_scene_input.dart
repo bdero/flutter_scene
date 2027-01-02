@@ -38,6 +38,10 @@ export 'package:scene_input/scene_input.dart'
         DeviceKind,
         DpadBinding,
         DpadMode,
+        FlyCameraControllerInput,
+        FlyCameraInputDriver,
+        FollowCameraControllerInput,
+        FollowCameraInputDriver,
         GamepadControl,
         GamepadLayoutStyle,
         GatedBinding,
@@ -58,6 +62,8 @@ export 'package:scene_input/scene_input.dart'
         MouseControl,
         MultiTapAction,
         NodeInput,
+        OrbitCameraControllerInput,
+        OrbitCameraInputDriver,
         OverrideRecord,
         PerSecond,
         PlayerBinding,
@@ -78,14 +84,6 @@ export 'package:scene_input/scene_input.dart'
         VectorAction;
 export 'src/pointer_lock/pointer_lock.dart' show PointerLock;
 export 'src/pointer_lock/pointer_lock_backend.dart' show PointerLockLoss;
-export 'src/scene/drivers.dart'
-    show
-        FlyCameraControllerInput,
-        FlyCameraInputDriver,
-        FollowCameraControllerInput,
-        FollowCameraInputDriver,
-        OrbitCameraControllerInput,
-        OrbitCameraInputDriver;
 export 'src/scene/scene_input.dart' show SceneInput;
 export 'src/sources/flutter_input.dart' show FlutterInputSources;
 export 'src/sources/gamepad_source.dart'

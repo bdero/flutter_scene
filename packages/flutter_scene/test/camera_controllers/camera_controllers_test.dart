@@ -18,9 +18,10 @@ double _azimuthOf(Vector3 eye) => math.atan2(eye.x, eye.z);
 double _polarOf(Vector3 eye) =>
     math.asin((eye.y / eye.length).clamp(-1.0, 1.0));
 
-KeyDownEvent _down(LogicalKeyboardKey key) => KeyDownEvent(
-  physicalKey: PhysicalKeyboardKey.keyW,
-  logicalKey: key,
+// A controller reads where the key sits, so the key it types is left alone.
+KeyDownEvent _down(PhysicalKeyboardKey key) => KeyDownEvent(
+  physicalKey: key,
+  logicalKey: LogicalKeyboardKey.space,
   timeStamp: Duration.zero,
 );
 
@@ -105,8 +106,8 @@ void main() {
         smoothing: 0.0,
       );
       node.addComponent(c);
-      c.viewportSize = const Size(1000, 500);
-      c.handleDragUpdate(const Offset(250, 0)); // half a view height across
+      c.viewportSize = const Size2D(1000, 500);
+      c.handleDragUpdate(Vector2(250, 0)); // half a view height across
       c.update(1 / 60);
       // azimuth goal = -250 * (pi / 500) = -pi/2.
       expect(_azimuthOf(_pos(node)), closeTo(-math.pi / 2, 1e-4));
@@ -123,7 +124,7 @@ void main() {
         movementSmoothing: 0.0,
       );
       node.addComponent(c);
-      expect(c.handleKeyEvent(_down(LogicalKeyboardKey.keyW)), isTrue);
+      expect(c.handleKeyEvent(_down(PhysicalKeyboardKey.keyW)), isTrue);
       c.update(0.05);
       // forward at yaw 0, pitch 0 is (0,0,-1); moved speed*dt = 0.2 units.
       expect(_pos(node).z, closeTo(-0.2, 1e-5));
@@ -151,7 +152,7 @@ void main() {
 
     test('move intent and keys agree on direction', () {
       final keyed = Node();
-      fly(keyed).handleKeyEvent(_down(LogicalKeyboardKey.keyD));
+      fly(keyed).handleKeyEvent(_down(PhysicalKeyboardKey.keyD));
       keyed.getComponent<FlyCameraController>()!.update(0.05);
 
       final driven = Node();
@@ -165,7 +166,7 @@ void main() {
     test('intent sums with keys but never exceeds full speed', () {
       final node = Node();
       final c = fly(node)..setMoveInput(Vector2(0.0, 1.0));
-      c.handleKeyEvent(_down(LogicalKeyboardKey.keyW));
+      c.handleKeyEvent(_down(PhysicalKeyboardKey.keyW));
       c.update(0.05);
       expect(_pos(node).z, closeTo(-0.2, 1e-5));
     });
@@ -201,7 +202,7 @@ void main() {
       final node = Node();
       final c = FlyCameraController(position: Vector3.zero(), smoothing: 0.0);
       node.addComponent(c);
-      c.look(const Offset(0, -100000)); // slam look up
+      c.look(Vector2(0, -100000)); // slam look up
       c.update(1 / 60);
       // forward.y = sin(pitch); pitch is clamped to pitchLimit.
       expect(_forward(node).y, closeTo(math.sin(c.pitchLimit), 1e-4));
@@ -218,7 +219,7 @@ void main() {
         moveVertical: false,
       );
       node.addComponent(c);
-      c.handleKeyEvent(_down(LogicalKeyboardKey.keyW));
+      c.handleKeyEvent(_down(PhysicalKeyboardKey.keyW));
       c.update(0.05);
       expect(_pos(node).y, closeTo(0.0, 1e-6)); // no vertical drift
     });
@@ -236,7 +237,7 @@ void main() {
           movementSmoothing: 0.0,
         );
         node.addComponent(c);
-        c.handleKeyEvent(_down(LogicalKeyboardKey.keyD));
+        c.handleKeyEvent(_down(PhysicalKeyboardKey.keyD));
         c.update(0.05);
         expect((c.right - node.right).length, lessThan(1e-5));
         expect((_pos(node).normalized() - c.right).length, lessThan(1e-5));

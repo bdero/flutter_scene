@@ -29,6 +29,10 @@ package:scene_input/scene_input.dart
   DeviceKind enum
   DpadBinding class
   DpadMode enum
+  FlyCameraControllerInput extension
+  FlyCameraInputDriver class
+  FollowCameraControllerInput extension
+  FollowCameraInputDriver class
   GamepadControl enum
   GamepadLayoutStyle enum
   GatedBinding class
@@ -49,6 +53,8 @@ package:scene_input/scene_input.dart
   MouseControl enum
   MultiTapAction class
   NodeInput extension
+  OrbitCameraControllerInput extension
+  OrbitCameraInputDriver class
   OverrideRecord class
   PerSecond class
   PlayerBinding class

@@ -21,6 +21,9 @@ dependencies:
   archive: ^4.0.0
   # Argument parsing for the web asset build command. Build-time only.
   args: ^2.5.0
+  # The time an orbit camera waits before it turns by itself, which a test
+  # can set.
+  clock: ^1.1.1
   code_assets: '>=1.2.1 <3.0.0'
   collection: ^1.19.0
   crypto: ^3.0.0

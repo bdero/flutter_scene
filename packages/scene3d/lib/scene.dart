@@ -207,6 +207,13 @@ export 'src/camera.dart'
         PerspectiveCamera,
         PerspectiveProjection,
         ProjectionFit;
+export 'src/camera_controllers/camera_controller.dart' show CameraController;
+export 'src/camera_controllers/fly_camera_controller.dart'
+    show FlyCameraController;
+export 'src/camera_controllers/follow_camera_controller.dart'
+    show FollowCameraController;
+export 'src/camera_controllers/orbit_camera_controller.dart'
+    show OrbitCameraController;
 export 'src/components/camera_component.dart' show CameraComponent, NodeCamera;
 export 'src/components/component.dart' show Component;
 export 'src/components/directional_light_component.dart'

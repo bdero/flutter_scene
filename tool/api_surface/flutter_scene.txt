@@ -529,6 +529,7 @@ package:flutter_scene/scene.dart
   Camera class
   CameraComponent class
   CameraController class
+  CameraControllerKeyEvents extension
   CameraControls class
   CameraProjection class
   CanvasViewPresenter class

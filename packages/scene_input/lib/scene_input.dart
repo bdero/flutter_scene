@@ -78,6 +78,15 @@ export 'src/core/rebind.dart'
         Rebinding;
 export 'src/scene/default_actions.dart' show DefaultActions;
 export 'src/scene/drivers.dart'
-    show CharacterInputDriver, InputDriver, ThirdPersonControllerInput;
+    show
+        CharacterInputDriver,
+        FlyCameraControllerInput,
+        FlyCameraInputDriver,
+        FollowCameraControllerInput,
+        FollowCameraInputDriver,
+        InputDriver,
+        OrbitCameraControllerInput,
+        OrbitCameraInputDriver,
+        ThirdPersonControllerInput;
 export 'src/scene/input_host.dart'
     show InputHost, InputRoot, NodeInput, PlayerBinding;

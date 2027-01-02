@@ -342,6 +342,7 @@ package:scene3d/scene.dart
   BoxVolumeBounds class
   Camera class
   CameraComponent class
+  CameraController class
   CameraProjection class
   CapsuleGeometry class
   CapturedDraw class
@@ -411,6 +412,7 @@ package:scene3d/scene.dart
   FilmGrainSettings class
   FlipbookModule class
   FloatDistribution class
+  FlyCameraController class
   FmatDefinition class
   FmatFeature extension type
   FmatMaterial class
@@ -419,6 +421,7 @@ package:scene3d/scene.dart
   FmatSource extension type
   Fog class
   FogMode enum
+  FollowCameraController class
   FrameCompletion class
   GaussianSplats class
   Geometry class
@@ -516,6 +519,7 @@ package:scene3d/scene.dart
   NodeFilter class
   NormalDebugMaterial class
   OffAxisProjection class
+  OrbitCameraController class
   OrthographicCamera class
   OrthographicContain class
   OrthographicCover class

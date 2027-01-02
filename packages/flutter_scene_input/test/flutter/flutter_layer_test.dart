@@ -321,7 +321,7 @@ void main() {
       );
       Node().addComponent(dragged);
       dragged
-        ..look(const Offset(100, 0))
+        ..look(Vector2(100, 0))
         ..update(0.05);
       expect((controller.forward - dragged.forward).length, lessThan(1e-6));
       expect(controller.forward.x, isNot(closeTo(0, 1e-3)));

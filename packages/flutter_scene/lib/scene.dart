@@ -30,13 +30,7 @@ export 'src/flutter/canvas_presenter.dart'
 export 'src/flutter/flutter_host.dart' show FlutterScene;
 export 'src/flutter/image_helpers.dart'
     show gpuTextureFromImage, imageFromAsset, imageFromBytes;
-export 'src/camera_controllers/camera_controller.dart' show CameraController;
-export 'src/camera_controllers/fly_camera_controller.dart'
-    show FlyCameraController;
-export 'src/camera_controllers/follow_camera_controller.dart'
-    show FollowCameraController;
-export 'src/camera_controllers/orbit_camera_controller.dart'
-    show OrbitCameraController;
+export 'src/flutter/camera_controller_keys.dart' show CameraControllerKeyEvents;
 export 'src/components/semantics_component.dart' show SemanticsComponent;
 export 'src/components/widget_component.dart' show WidgetComponent, WidgetInput;
 export 'src/texture/external_texture.dart'
