@@ -102,7 +102,32 @@ void main() {
     buildScenes(buildInput: input, buildOutput: outputBuilder);
     await buildMaterials(buildInput: input, buildOutput: outputBuilder);
 
-    _expectDirectoriesExist(outputBuilder.build().dependencies);
+    final dependencies = outputBuilder.build().dependencies;
+    _expectDirectoriesExist(dependencies);
+    expect(dependencies, contains(temp.uri.resolve('assets/')));
+    expect(dependencies, isNot(contains(temp.uri)));
+  });
+
+  test('a package that init did not set up gets no assets/', () {
+    buildScenes(
+      buildInput: _buildInput(temp.uri),
+      buildOutput: BuildOutputBuilder(),
+    );
+
+    expect(
+      Directory.fromUri(temp.uri.resolve('assets/')).existsSync(),
+      isFalse,
+    );
+  });
+
+  test('an assets/ that cannot be created does not fail the build', () async {
+    await installFlutterSceneBuildHook(projectRoot: temp);
+    File.fromUri(temp.uri.resolve('assets')).createSync();
+
+    expect(
+      discoveryDependencyDirectories(temp.uri, 'assets/'),
+      contains(temp.uri),
+    );
   });
 
   test('a discovered source still declares its own directory', () {

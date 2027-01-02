@@ -130,12 +130,26 @@ Uri discoveryDependencyDirectory(Uri packageRoot, String discoveryRoot) {
 /// The discovery directory and every directory below it, as hook
 /// dependencies. A directory dependency hashes only its direct children, so
 /// a source added or removed in a subdirectory reruns the hook only when that
-/// subdirectory is declared too.
+/// subdirectory is declared too. Creates a missing root in a set up app.
 List<Uri> discoveryDependencyDirectories(
   Uri packageRoot,
   String discoveryRoot,
 ) {
-  final root = discoveryDependencyDirectory(packageRoot, discoveryRoot);
+  var root = discoveryDependencyDirectory(packageRoot, discoveryRoot);
+  // Gradle fails an app's second build when its root is a dependency.
+  if (root == packageRoot &&
+      Directory.fromUri(
+        packageRoot.resolve('$generatedAssetsDirectory/'),
+      ).existsSync()) {
+    try {
+      Directory.fromUri(
+        packageRoot.resolve(discoveryRoot),
+      ).createSync(recursive: true);
+    } on FileSystemException {
+      // A read-only app keeps the fallback.
+    }
+    root = discoveryDependencyDirectory(packageRoot, discoveryRoot);
+  }
   final dir = Directory.fromUri(root);
   if (!dir.existsSync()) return [root];
   return [
