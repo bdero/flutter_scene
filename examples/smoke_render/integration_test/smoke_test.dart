@@ -3461,6 +3461,10 @@ void main() {
       target: vm.Vector3.zero(),
     );
 
+    // Captured in device pixels, the circle's edge being one of them wide. A
+    // capture at a ratio of 1 samples one device pixel in nine at a ratio of
+    // 3, and shows a third of the edge.
+    final ratio = tester.view.devicePixelRatio;
     final mismatches = <String>[];
     final report = <String>[];
     for (final exposure in [1.0, 2.0]) {
@@ -3469,6 +3473,7 @@ void main() {
         tester,
         world,
         camera: camera,
+        pixelRatio: ratio,
       );
       final viewProjection = camera.getViewTransform(
         Size2D(width.toDouble(), height.toDouble()),
@@ -3533,8 +3538,9 @@ void main() {
         ));
         // Round on screen: as wide as it is tall.
         final (bx, by) = pixel(-1.6, -0.9, 0);
+        final reach = (40 * ratio).round();
         var wide = 0, tall = 0;
-        for (var d = -40; d <= 40; d++) {
+        for (var d = -reach; d <= reach; d++) {
           if (close(color(bx + d, by), bytes(display))) wide++;
           if (close(color(bx, by + d), bytes(display))) tall++;
         }
@@ -3569,7 +3575,7 @@ void main() {
         if (hidden != null || under.length != 1 || beside == null) {
           mismatches.add('picks through the box');
         }
-        if (wide < 30 || (wide - tall).abs() > 2) {
+        if (wide < 30 * ratio || (wide - tall).abs() > 2 * ratio) {
           mismatches.add('billboard $wide by $tall');
         }
         // Antialiased about a pixel wide around the circle in the open.
@@ -3598,9 +3604,10 @@ void main() {
         }
         // Text upright in its box.
         final (tx, ty) = pixel(1.4, 0.9, 0);
+        final half = (50 * ratio).round();
         var upper = 0, lower = 0;
-        for (var py = ty - 50; py < ty + 50; py++) {
-          for (var px = tx - 50; px < tx + 50; px++) {
+        for (var py = ty - half; py < ty + half; py++) {
+          for (var px = tx - half; px < tx + half; px++) {
             final got = color(px, py);
             if (got.$1 < 200 || got.$2 < 200) continue;
             if (py < ty) {
@@ -5548,9 +5555,6 @@ void main() {
     expect(gaps, 0);
   });
 
-  // A snapped camera over a target four times coarser than the screen moves
-  // in four-pixel steps unless it scrolls by the sub-pixel remainder. Runs
-  // alone with SMOKE_ONLY=subpixel_scroll.
   // A region uploaded into an atlas texture from a GPU buffer lands where
   // it was aimed, as atlases updated at runtime need. Runs alone with
   // SMOKE_ONLY=region_upload.
@@ -5639,6 +5643,9 @@ void main() {
     expect(mismatches, isEmpty, reason: mismatches.join('; '));
   });
 
+  // A snapped camera over a target four times coarser than the screen moves
+  // in four-pixel steps unless it scrolls by the sub-pixel remainder. Runs
+  // alone with SMOKE_ONLY=subpixel_scroll.
   testWidgets('a subpixel-scrolling camera moves smoothly on screen', (
     tester,
   ) async {
@@ -5672,6 +5679,10 @@ void main() {
     // 0.3 of a target pixel a frame.
     final ratio = tester.view.devicePixelRatio;
     const step = 0.3 / 4;
+    // Narrow enough for any phone, and a whole number of target pixels. A
+    // target's size rounds up, so across a view that is not, its pixels are
+    // under four logical pixels wide and their edges land unevenly.
+    const viewSize = 320;
     Future<List<(ByteData, int, int)>> frames({required bool smooth}) async {
       final scene = Scene()
         ..environment = EnvironmentMap.empty()
@@ -5695,7 +5706,7 @@ void main() {
       final out = <(ByteData, int, int)>[];
       for (var k = 0; k < 7; k++) {
         cameraNode.position2D = vm.Vector2(0.02 + k * step, -0.03 + k * step);
-        out.add(await _captureView(tester, scene));
+        out.add(await _captureView(tester, scene, size: viewSize));
       }
       return out;
     }
@@ -5750,12 +5761,9 @@ void main() {
     final smooth = shifts(await frames(smooth: true));
     final stepped = shifts(await frames(smooth: false));
     final mismatches = <String>[];
-    // Under a fractional device pixel ratio the motion is whole device
-    // pixels but not whole capture pixels, which leaves edge pixels between
-    // the two frames' colors.
-    final budget = ratio == ratio.roundToDouble()
-        ? 40
-        : kSmokeSize * kSmokeSize ~/ 100;
+    // The capture draws the target again at a ratio of 1, so the motion is
+    // whole capture pixels whatever the device's ratio.
+    const budget = 40;
     for (var k = 1; k < 7; k++) {
       // Content moves left and down by the camera's motion: 1.2 logical
       // pixels a frame smoothly, whole target pixels (4) when stepped.
@@ -5969,13 +5977,19 @@ gpu_shim.Texture _solidTexture(int r, int g, int b) =>
       format: gpu_shim.PixelFormat.r8g8b8a8UNormInt,
     )..overwrite(ByteData.sublistView(Uint8List.fromList([r, g, b, 255])));
 
-/// Renders [scene] in a [kSmokeSize] view (narrower on a phone) through
-/// [camera], or the scene's own camera when null, and reads it back at the
-/// view's logical size.
+/// Renders [scene] in a view [size] logical pixels square (narrower on a
+/// screen that is) through [camera], or the scene's own camera when null,
+/// and reads it back at [pixelRatio] pixels a logical pixel.
+///
+/// The view renders at the device's ratio whatever [pixelRatio] is. A capture
+/// at 1 resamples that frame, which on a dense display hides detail a device
+/// pixel wide, so a check of such detail passes the device's ratio.
 Future<(ByteData, int, int)> _captureView(
   WidgetTester tester,
   Scene scene, {
   Camera? camera,
+  int size = kSmokeSize,
+  double pixelRatio = 1.0,
 }) async {
   final boundaryKey = GlobalKey();
   await tester.pumpWidget(
@@ -5987,8 +6001,8 @@ Future<(ByteData, int, int)> _captureView(
           child: RepaintBoundary(
             key: boundaryKey,
             child: SizedBox(
-              width: kSmokeSize.toDouble(),
-              height: kSmokeSize.toDouble(),
+              width: size.toDouble(),
+              height: size.toDouble(),
               child: SceneView(scene, camera: camera),
             ),
           ),
@@ -6011,7 +6025,7 @@ Future<(ByteData, int, int)> _captureView(
   );
   final boundary =
       boundaryKey.currentContext!.findRenderObject() as RenderRepaintBoundary;
-  final image = await boundary.toImage(pixelRatio: 1.0);
+  final image = await boundary.toImage(pixelRatio: pixelRatio);
   try {
     final rgba = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
     return (rgba, image.width, image.height);
