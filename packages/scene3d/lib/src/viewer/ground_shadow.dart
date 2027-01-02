@@ -4,9 +4,8 @@ import 'package:scene3d/src/material/shadow_catcher_material.dart';
 import 'package:scene3d/src/mesh.dart';
 import 'package:scene3d/src/node.dart';
 import 'package:scene3d/src/scene.dart';
+import 'package:scene3d/src/viewer/model_framing.dart';
 import 'package:vector_math/vector_math.dart' show Aabb3, Matrix4, Vector3;
-
-import 'package:flutter_scene/src/widgets/model_viewer/model_framing.dart';
 
 /// The size and placement of a viewer's ground shadow, every length a
 /// multiple of the model's radius so a tiny model and a huge one shade alike.

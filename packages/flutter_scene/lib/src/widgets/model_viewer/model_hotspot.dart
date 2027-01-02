@@ -1,10 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:scene3d/src/camera.dart';
+import 'package:scene3d/src/view/view_placement.dart';
+import 'package:scene3d/src/viewer/model_view.dart';
 import 'package:vector_math/vector_math.dart' show Vector3;
-
-import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
-import 'package:flutter_scene/src/widgets/model_viewer/model_view.dart';
 
 /// A widget pinned to a point on the model of a `ModelViewer`.
 ///
@@ -39,7 +37,7 @@ class ModelHotspot {
   /// [position].
   ///
   /// When set, the hotspot fades out as its surface turns away from the
-  /// camera, and is gone once it faces away (see [facingOpacity]). The test
+  /// camera, and is gone once it faces away. The test
   /// is the angle alone, so a hotspot facing the camera shows even with
   /// other geometry in front of it. Null always shows the hotspot.
   final Vector3? normal;
@@ -56,85 +54,14 @@ class ModelHotspot {
 
   /// The widget shown at the point.
   final Widget child;
-
-  /// Half the width of the band of [facingOpacity] around edge-on.
-  static const double facingBand = 0.1;
-
-  /// The opacity of a hotspot whose [normal] has the dot product [facing]
-  /// with the unit direction from the hotspot to the eye.
-  ///
-  /// One when the surface faces the camera by more than [facingBand], zero
-  /// when it faces away by more than that, and a smooth step between.
-  static double facingOpacity(double facing) {
-    final t = ((facing + facingBand) / (2 * facingBand)).clamp(0.0, 1.0);
-    return t * t * (3.0 - 2.0 * t);
-  }
-}
-
-/// Where a hotspot sits in the view for one frame.
-@immutable
-class ModelHotspotPlacement {
-  const ModelHotspotPlacement(this.position, this.opacity);
-
-  /// A hotspot that is not shown.
-  static const ModelHotspotPlacement hidden = ModelHotspotPlacement(null, 0.0);
-
-  /// The pinned point in the view, in logical pixels, or null when hidden.
-  final Offset? position;
-
-  /// The facing fade.
-  final double opacity;
-
-  /// Whether the hotspot is drawn and takes input.
-  bool get isVisible => position != null && opacity > 0.0;
-
-  /// Projects [worldPosition] through [camera] into a view of [viewSize].
-  ///
-  /// Hidden behind the camera, outside the view, and when [worldNormal]
-  /// faces away from the eye.
-  factory ModelHotspotPlacement.project({
-    required Camera camera,
-    required Size viewSize,
-    required Vector3 worldPosition,
-    Vector3? worldNormal,
-  }) {
-    if (viewSize.isEmpty) return hidden;
-    final screen = camera.worldToScreen(worldPosition, viewSize.toSize2D());
-    if (screen == null) return hidden;
-    if (screen.x < 0.0 ||
-        screen.y < 0.0 ||
-        screen.x > viewSize.width ||
-        screen.y > viewSize.height) {
-      return hidden;
-    }
-    var opacity = 1.0;
-    if (worldNormal != null) {
-      final toEye = camera.position - worldPosition;
-      final length = toEye.length * worldNormal.length;
-      if (length > 0.0) {
-        opacity = ModelHotspot.facingOpacity(worldNormal.dot(toEye) / length);
-      }
-    }
-    if (opacity <= 0.0) return hidden;
-    return ModelHotspotPlacement(Offset(screen.x, screen.y), opacity);
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      other is ModelHotspotPlacement &&
-      other.position == position &&
-      other.opacity == opacity;
-
-  @override
-  int get hashCode => Object.hash(position, opacity);
 }
 
 /// The placements of a viewer's hotspots, replaced each frame they move.
 class ModelHotspotPlacements extends ChangeNotifier {
-  List<ModelHotspotPlacement> _value = const [];
+  List<ViewPlacement> _value = const [];
 
-  List<ModelHotspotPlacement> get value => _value;
-  set value(List<ModelHotspotPlacement> value) {
+  List<ViewPlacement> get value => _value;
+  set value(List<ViewPlacement> value) {
     if (listEquals(value, _value)) return;
     _value = value;
     notifyListeners();
@@ -293,8 +220,8 @@ class _HotspotFlowDelegate extends FlowDelegate {
       context.paintChild(
         i,
         transform: Matrix4.translationValues(
-          position.dx - anchor.dx,
-          position.dy - anchor.dy,
+          position.x - anchor.dx,
+          position.y - anchor.dy,
           0.0,
         ),
         opacity: placement.opacity,

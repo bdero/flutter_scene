@@ -6,9 +6,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/widgets/camera_controls.dart' show WheelZoom;
+import 'package:scene3d/src/view/wheel_zoom.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/widgets/model_viewer/model_view.dart';
+import 'package:scene3d/src/viewer/model_view.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/widgets/model_viewer/model_viewer.dart';
 import 'package:flutter_test/flutter_test.dart';

@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/widgets/model_viewer/network_model_source.dart'
+import 'package:scene3d/src/viewer/network_model_source.dart'
     show NetworkModelException;
 
 /// Downloads [url], reporting bytes received against the expected total

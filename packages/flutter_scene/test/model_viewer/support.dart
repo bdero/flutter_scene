@@ -124,10 +124,13 @@ class FakeModelSource extends SceneModelSource implements ModelLoadProgress {
   int failures;
   final bool withProgress;
   int imports = 0;
-  final ValueNotifier<double?> progress = ValueNotifier<double?>(null);
+  final SceneValueNotifier<double?> progress = SceneValueNotifier<double?>(
+    null,
+  );
 
   @override
-  ValueListenable<double?>? get loadProgress => withProgress ? progress : null;
+  SceneValueListenable<double?>? get loadProgress =>
+      withProgress ? progress : null;
 
   @override
   String get cacheKey => 'fake:$key';
