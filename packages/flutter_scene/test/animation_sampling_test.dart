@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart'
     hide Animation, AnimationClip, AnimationPlayer;
@@ -73,14 +74,8 @@ void main() {
         for (var i = 0; i < 40; i++) random.nextDouble() * time,
       ];
       for (final probe in probes) {
-        final pose = AnimationTransforms(
-          bindPose: DecomposedTransform(
-            translation: Vector3.zero(),
-            rotation: Quaternion.identity(),
-            scale: Vector3.all(1),
-          ),
-        );
-        resolver.apply(pose, probe, 1);
+        final value = Float64List(3);
+        resolver.sample(probe, Float64List(3), value);
 
         var next = times.indexWhere((t) => t >= probe);
         final double expected;
@@ -95,7 +90,7 @@ void main() {
           expected = from + (values[next].x - from) * lerp;
         }
         expect(
-          pose.animatedPose.translation.x,
+          value[0],
           closeTo(expected, 1e-5),
           reason: '$count keyframes at $probe',
         );
@@ -182,7 +177,8 @@ class _Watch extends PropertyResolver {
   double getEndTime() => 1;
 
   @override
-  void apply(AnimationTransforms target, double timeInSeconds, double weight) {
+  bool sample(double time, Float64List rest, Float64List out) {
     seen = node.position.x;
+    return false;
   }
 }

@@ -7,6 +7,7 @@ import 'package:scene3d/src/animation.dart';
 import 'package:scene3d/src/components/animation_player_component.dart'
     show AnimationPlayerEvent;
 import 'package:scene3d/src/components/component.dart';
+import 'package:scene3d/src/node.dart';
 
 /// A state entered by an [AnimationStateMachineComponent], reported on
 /// [AnimationStateMachineComponent.stateChanges].
@@ -479,9 +480,19 @@ class AnimationStateMachineComponent extends Component
   bool advanceAnimation(double deltaSeconds) {
     if (!enabled || !isMounted || !isLoaded) return false;
     _step(deltaSeconds);
-    player.evaluate(deltaSeconds);
+    player.advance(deltaSeconds);
     return true;
   }
+
+  @override
+  Node get animationNode => node;
+
+  @override
+  Map<String, Object?> describeAnimation() => {
+    'kind': 'machine',
+    'state': _current,
+    'clips': player.describeClips(),
+  };
 
   // Takes this update's transitions and runs the fades.
   void _step(double deltaSeconds) {

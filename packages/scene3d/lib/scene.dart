@@ -5,6 +5,7 @@ export 'package:scene_core/scene.dart';
 export 'src/animation.dart'
     show
         Animation,
+        AnimationAdditive,
         AnimationClip,
         AnimationEventMarker,
         AnimationLoopBehavior,

@@ -5,6 +5,7 @@ import 'package:scene/scene.dart' show LocalId;
 
 import 'package:scene3d/src/animation.dart';
 import 'package:scene3d/src/components/component.dart';
+import 'package:scene3d/src/node.dart';
 
 /// A timeline event fired by an [AnimationPlayerComponent] or an
 /// `AnimationStateMachineComponent`, pairing the crossed marker with the
@@ -72,6 +73,10 @@ class AnimationPlayerComponent extends Component implements AnimationSource {
   @override
   AnimationPlayer get animationPlayer => player;
 
+  @internal
+  @override
+  Node get animationNode => node;
+
   @override
   int get animationLayer => layer;
 
@@ -104,8 +109,6 @@ class AnimationPlayerComponent extends Component implements AnimationSource {
   /// diagnostics.
   final Map<String, List<String>> bindingDiagnostics = {};
 
-  final Map<AnimationClip, double> _fadeTargets = {};
-  double _fadeRate = 0;
   bool _wasDriving = false;
 
   final StreamController<AnimationPlayerEvent> _events =
@@ -168,8 +171,7 @@ class AnimationPlayerComponent extends Component implements AnimationSource {
   // A view that draws only when something changes keeps drawing while a
   // clip plays or fades.
   @override
-  bool get requiresContinuousTick =>
-      enabled && (_fadeTargets.isNotEmpty || playing);
+  bool get requiresContinuousTick => enabled && player.hasPlayingClips;
 
   /// Plays the clip named [name]. With a [fadeDuration], crossfades from
   /// whatever is playing (their weights ramp to zero and pause); without
@@ -180,32 +182,7 @@ class AnimationPlayerComponent extends Component implements AnimationSource {
       debugPrint('AnimationPlayerComponent: no clip named "$name"');
       return;
     }
-    if (fadeDuration <= 0) {
-      _fadeTargets.clear();
-      for (final animation in _animations) {
-        final clip = player.getClipByName(animation.name);
-        if (clip == null || identical(clip, target)) continue;
-        clip.pause();
-        clip.weight = 0;
-      }
-      target.weight = 1;
-      if (!target.playing) target.replay();
-      return;
-    }
-    _fadeRate = 1 / fadeDuration;
-    for (final animation in _animations) {
-      final clip = player.getClipByName(animation.name);
-      if (clip == null) continue;
-      if (identical(clip, target)) {
-        if (!clip.playing) {
-          clip.seek(0);
-          clip.play();
-        }
-        _fadeTargets[clip] = 1;
-      } else if (clip.playing || clip.weight > 0) {
-        _fadeTargets[clip] = 0;
-      }
-    }
+    target.crossFadeTo(target, duration: fadeDuration);
   }
 
   /// Pauses every clip in place.
@@ -217,7 +194,6 @@ class AnimationPlayerComponent extends Component implements AnimationSource {
 
   /// Stops every clip and rewinds to the start.
   void stop() {
-    _fadeTargets.clear();
     for (final animation in _animations) {
       player.getClipByName(animation.name)?.stop();
     }
@@ -249,7 +225,6 @@ class AnimationPlayerComponent extends Component implements AnimationSource {
 
   void _bindClips() {
     bindingDiagnostics.clear();
-    _fadeTargets.clear();
     // Start from a clean player, so clips dropped from the set stop playing
     // and nodes no longer animated stop being driven from a stale rest pose.
     player
@@ -281,44 +256,28 @@ class AnimationPlayerComponent extends Component implements AnimationSource {
 
   @override
   void update(double deltaSeconds) {
-    if (player.isResolved) return;
-    if (_step(deltaSeconds)) player.update(deltaSeconds * speed);
+    if (player.isResolved || !_step(deltaSeconds)) return;
+    player.update(0);
   }
 
   @override
   bool advanceAnimation(double deltaSeconds) {
     if (!enabled || !isMounted || !isLoaded) return false;
-    if (!_step(deltaSeconds)) return false;
-    player.evaluate(deltaSeconds * speed);
-    return true;
+    return _step(deltaSeconds);
   }
 
-  // Runs the fades and reports whether the player has anything to pose.
+  @override
+  Map<String, Object?> describeAnimation() => {
+    'kind': 'player',
+    'clips': player.describeClips(),
+  };
+
+  // Advances the clips and reports whether the player has anything to pose.
   bool _step(double deltaSeconds) {
-    if (_fadeTargets.isNotEmpty) {
-      final step = deltaSeconds * _fadeRate;
-      final done = <AnimationClip>[];
-      for (final entry in _fadeTargets.entries) {
-        final clip = entry.key;
-        final target = entry.value;
-        final next = target > clip.weight
-            ? (clip.weight + step).clamp(0.0, target)
-            : (clip.weight - step).clamp(target, 1.0);
-        clip.weight = next;
-        if (next == target) {
-          if (target == 0) clip.pause();
-          done.add(clip);
-        }
-      }
-      done.forEach(_fadeTargets.remove);
-    }
+    player.advance(deltaSeconds, speed: speed);
     // With no weight on any clip there is nothing to pose. The update after
     // the last weight leaves still runs, to put the nodes back at rest.
-    var driving = _fadeTargets.isNotEmpty;
-    for (final animation in _animations) {
-      if (driving) break;
-      driving = (player.getClipByName(animation.name)?.weight ?? 0) > 0;
-    }
+    final driving = player.hasWeight;
     final pose = driving || _wasDriving;
     _wasDriving = driving;
     return pose;

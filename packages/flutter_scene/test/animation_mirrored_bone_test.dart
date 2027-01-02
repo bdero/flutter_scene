@@ -11,7 +11,12 @@ import 'package:flutter_scene/scene.dart';
 // reach them directly.
 // ignore: implementation_imports
 import 'package:scene3d/src/animation.dart'
-    show AnimationChannel, BindKey, DecomposedTransform, PropertyResolver;
+    show
+        AnimationChannel,
+        AnimationProperty,
+        BindKey,
+        DecomposedTransform,
+        PropertyResolver;
 import 'package:test/test.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -39,7 +44,7 @@ Animation _constantScaleAnimation(String name, Vector3 scale) {
     [scale, scale],
   );
   final channel = AnimationChannel(
-    bindTarget: BindKey(nodeName: 'bone'),
+    bindTarget: BindKey(nodeName: 'bone', property: AnimationProperty.scale),
     resolver: resolver,
   );
   return Animation(name: name, channels: [channel]);

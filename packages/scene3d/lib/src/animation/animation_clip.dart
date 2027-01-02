@@ -14,7 +14,7 @@ Node? resolveAnimationTarget(Node bindRoot, String nodeName) {
   return bindRoot.getChildByName(nodeName) ?? (selfMatch ? bindRoot : null);
 }
 
-/// Selects which node channels an [AnimationClip] drives.
+/// Selects which node channels an [AnimationClip] drives, and how strongly.
 ///
 /// Names match the channel's `BindKey.nodeName`, the same name used to find
 /// the target node in the bound subtree. [exclude] wins when a name appears
@@ -23,39 +23,73 @@ Node? resolveAnimationTarget(Node bindRoot, String nodeName) {
 class AnimationMask {
   /// Creates a mask from optional node-name sets.
   ///
-  /// A null [include] allows every name and a null [exclude] skips none. The
-  /// sets are copied, so later edits to the caller's sets do not change the
-  /// mask.
-  AnimationMask({Set<String>? include, Set<String>? exclude})
-    : include = include == null ? null : Set.unmodifiable(include),
-      exclude = exclude == null ? null : Set.unmodifiable(exclude);
+  /// A null [include] allows every name and a null [exclude] skips none.
+  /// [weights] scales the clip's weight on the nodes it names, from 0 to 1,
+  /// for a soft edge between the parts of a body two clips drive. The
+  /// collections are copied, so later edits to the caller's do not change
+  /// the mask.
+  AnimationMask({
+    Set<String>? include,
+    Set<String>? exclude,
+    Map<String, double>? weights,
+  }) : include = include == null ? null : Set.unmodifiable(include),
+       exclude = exclude == null ? null : Set.unmodifiable(exclude),
+       weights = weights == null ? null : Map.unmodifiable(weights);
 
   /// A mask that allows only [root] and the nodes under it, such as the
   /// spine and everything above it for an upper-body clip.
   ///
-  /// The names are read once, so nodes added under [root] later are not
-  /// covered.
-  AnimationMask.subtree(Node root)
-    : include = Set.unmodifiable(_subtreeNames(root)),
-      exclude = null;
+  /// With a [feather] the weight rises over that many generations of nodes
+  /// before it is full, so a chain of spine bones bends into the clip and
+  /// not all of it at the first. The names are read once, so nodes added
+  /// under [root] later are not covered.
+  factory AnimationMask.subtree(Node root, {int feather = 0}) {
+    final depths = _subtreeDepths(root);
+    return AnimationMask(
+      include: depths.keys.toSet(),
+      weights: _feathered(depths, feather, rising: true),
+    );
+  }
 
   /// A mask that allows every node except [root] and the nodes under it.
   ///
-  /// The names are read once, so nodes added under [root] later are not
-  /// covered.
-  AnimationMask.exceptSubtree(Node root)
-    : include = null,
-      exclude = Set.unmodifiable(_subtreeNames(root));
+  /// The complement of [AnimationMask.subtree] with the same [feather]. The
+  /// names are read once, so nodes added under [root] later are not covered.
+  factory AnimationMask.exceptSubtree(Node root, {int feather = 0}) {
+    final depths = _subtreeDepths(root);
+    return AnimationMask(
+      exclude: {
+        for (final entry in depths.entries)
+          if (entry.value >= feather) entry.key,
+      },
+      weights: _feathered(depths, feather, rising: false),
+    );
+  }
 
-  static Set<String> _subtreeNames(Node root) {
-    final names = <String>{};
-    final pending = <Node>[root];
-    while (pending.isNotEmpty) {
-      final node = pending.removeLast();
-      names.add(node.name);
-      pending.addAll(node.children);
+  // Every name at or under [root], with how far down it first appears.
+  static Map<String, int> _subtreeDepths(Node root) {
+    final depths = <String, int>{};
+    var generation = [root];
+    for (var depth = 0; generation.isNotEmpty; depth++) {
+      for (final node in generation) {
+        depths.putIfAbsent(node.name, () => depth);
+      }
+      generation = [for (final node in generation) ...node.children];
     }
-    return names;
+    return depths;
+  }
+
+  static Map<String, double>? _feathered(
+    Map<String, int> depths,
+    int feather, {
+    required bool rising,
+  }) {
+    if (feather <= 0) return null;
+    return {
+      for (final MapEntry(key: name, value: depth) in depths.entries)
+        if (depth < feather)
+          name: (rising ? depth + 1 : feather - depth) / (feather + 1),
+    };
   }
 
   /// Node names the clip may animate, or null to allow every name.
@@ -64,24 +98,83 @@ class AnimationMask {
   /// Node names the clip skips even when [include] allows them.
   final Set<String>? exclude;
 
+  /// The share of the clip's weight each named node gets. A node it does
+  /// not name gets all of it.
+  final Map<String, double>? weights;
+
   /// Whether a channel targeting [nodeName] passes this mask.
-  bool allows(String nodeName) =>
-      (include == null || include!.contains(nodeName)) &&
-      !(exclude?.contains(nodeName) ?? false);
+  bool allows(String nodeName) => weightOf(nodeName) > 0;
+
+  /// A mask that allows what both this one and [other] do, by the product
+  /// of their weights.
+  AnimationMask operator &(AnimationMask other) => _BothMasks(this, other);
+
+  /// The share of the clip's weight a channel targeting [nodeName] gets,
+  /// zero for one the mask does not allow.
+  double weightOf(String nodeName) {
+    if (!(include?.contains(nodeName) ?? true)) return 0;
+    if (exclude?.contains(nodeName) ?? false) return 0;
+    return clampDouble(weights?[nodeName] ?? 1, 0, 1);
+  }
 }
 
-class _ChannelBinding {
-  AnimationChannel channel;
-  Node node;
+/// Makes an [AnimationClip] additive (see [AnimationClip.additive]), and
+/// says what its motion is measured from.
+/// {@category Animation}
+class AnimationAdditive {
+  /// Measures from a frame, the first one of the clip's own animation
+  /// unless [animation] or [time] says otherwise.
+  ///
+  /// A property [animation] does not key is measured from the clip's own
+  /// value at [time].
+  const AnimationAdditive({this.animation, this.time = 0}) : fromRest = false;
 
-  _ChannelBinding(this.channel, this.node);
+  /// Measures from the rest pose of the nodes the clip drives.
+  const AnimationAdditive.fromRest()
+    : animation = null,
+      time = 0,
+      fromRest = true;
+
+  /// The animation the reference frame is in, or null for the clip's own.
+  final Animation? animation;
+
+  /// When the reference frame is, in seconds.
+  final double time;
+
+  /// Whether the rest pose is the reference.
+  final bool fromRest;
 }
 
-class _PropertyTrackBinding {
-  final PropertyTrack track;
-  final _PropertyBlendState state;
+// One curve of a clip, and the property it blends into.
+class _Binding {
+  _Binding(this.node, this.sampler, this.mask, {this.bind, this.track});
 
-  _PropertyTrackBinding(this.track, this.state);
+  final Node node;
+
+  // Null for a stepped track, which has no value to sample.
+  final PoseSampler? sampler;
+
+  // The share of the clip's weight its mask leaves this node.
+  final double mask;
+
+  // What the curve was authored against, a channel or a property track.
+  final BindKey? bind;
+  final PropertyTrack? track;
+
+  // Set by the player. Null while the node has nothing to drive.
+  PoseChannel? channel;
+
+  // What an additive clip is measured from, or null for the rest value.
+  Float64List? reference;
+
+  bool _matches(_Binding other) {
+    final bind = this.bind;
+    final track = this.track;
+    return bind != null
+        ? other.bind?.compareTo(bind) == 0
+        : track!.targetPath == other.track?.targetPath &&
+              track.property == other.track?.property;
+  }
 }
 
 /// How an [AnimationClip] behaves at its boundaries.
@@ -113,8 +206,7 @@ class AnimationClip {
   final Node _bindTarget;
   // The root the clip is bound to now, which a rebind moves.
   late Node _boundRoot;
-  final List<_ChannelBinding> _bindings = [];
-  final List<_PropertyTrackBinding> _propertyBindings = [];
+  final List<_Binding> _bindings = [];
   final List<void Function(AnimationEventMarker)> _eventListeners = [];
   bool _pingPongReverse = false;
 
@@ -143,10 +235,160 @@ class AnimationClip {
   /// Blend weight in `[0, 1]`, used by [AnimationPlayer] to mix this
   /// clip with other clips that drive the same node properties.
   ///
-  /// Assignments are clamped to the valid range.
+  /// Assignments are clamped to the valid range, and end a fade.
   double get weight => _weight;
   set weight(double value) {
+    _fade = null;
     _weight = clampDouble(value, 0, 1);
+  }
+
+  _Fade? _fade;
+
+  /// Whether [weight] is on its way to another value.
+  bool get fading => _fade != null;
+
+  /// Takes [weight] to [target] over [duration] seconds of its player's
+  /// time. A clip that fades out to zero pauses there.
+  void fadeTo(double target, {double duration = 0.25}) {
+    target = clampDouble(target, 0, 1);
+    if (duration <= 0) {
+      weight = target;
+      if (target == 0) pause();
+      return;
+    }
+    _fade = _Fade(_weight, target, duration);
+    _bindTarget.internalRenderScene?.notifySceneMutated();
+  }
+
+  /// Starts [next] and hands the blend over to it in [duration] seconds.
+  ///
+  /// Every other clip on [next]'s layer that still has weight fades out
+  /// over the same time, so a cross-fade that starts before the last one
+  /// has ended never leans toward the rest pose. Additive clips are left
+  /// alone. [next] plays from its start unless it is already playing, and
+  /// with [sync] it starts at the phase this clip is in, which keeps the
+  /// feet of a walk and a run in step.
+  void crossFadeTo(
+    AnimationClip next, {
+    double duration = 0.25,
+    bool sync = false,
+  }) {
+    assert(
+      identical(next._player, _player),
+      'Clips cross-fade within one player, so create both on the same node',
+    );
+    next._player?._crossFadeTo(next, duration);
+    final length = _animation.endTime;
+    if (sync && length > 0) {
+      next.seek(_playbackTime / length * next._animation.endTime);
+    }
+  }
+
+  // To where playback starts, the end for a clip playing backward.
+  void _rewind() => seek(playbackTimeScale < 0 ? _animation.endTime : 0);
+
+  void _stepFade(double deltaSeconds) {
+    final fade = _fade;
+    if (fade == null) return;
+    fade.elapsed += deltaSeconds;
+    if (fade.elapsed < fade.duration) {
+      _weight =
+          fade.from + (fade.to - fade.from) * (fade.elapsed / fade.duration);
+      return;
+    }
+    weight = fade.to;
+    if (fade.to == 0) pause();
+  }
+
+  /// The layer this clip blends on within its player.
+  ///
+  /// Clips on one layer share a property by weight. A higher layer takes
+  /// the property over from the layers below by as much weight as it has,
+  /// so an upper-body clip on layer 1, under an [AnimationMask], replaces
+  /// those parts of the walk on layer 0.
+  int layer = 0;
+
+  AnimationAdditive? _additive;
+
+  /// Plays this clip on top of the pose the others blend to, or null, the
+  /// default, to blend with them.
+  ///
+  /// An additive clip contributes how far it has moved from a reference
+  /// pose. It takes no weight from the other clips, and [weight] scales how
+  /// much of the motion is added. Good for a breath, a lean or a recoil
+  /// that works over any other clip. A stepped property cannot be added to
+  /// and is skipped.
+  AnimationAdditive? get additive => _additive;
+  set additive(AnimationAdditive? value) {
+    _additive = value;
+    _resolveReferences();
+  }
+
+  void _resolveReferences() {
+    final additive = _additive;
+    if (additive == null) return;
+    final animation = additive.animation;
+    final others = animation == null
+        ? _bindings
+        : [
+            for (final channel in animation.channels)
+              _Binding(
+                _boundRoot,
+                channel.resolver,
+                1,
+                bind: channel.bindTarget,
+              ),
+            for (final track in animation.propertyTracks)
+              _Binding(_boundRoot, track.evaluator._sampler, 1, track: track),
+          ];
+    for (final binding in _bindings) {
+      binding.reference = null;
+      final channel = binding.channel;
+      if (additive.fromRest || channel == null) continue;
+      var from = binding;
+      for (final other in others) {
+        if (binding._matches(other)) {
+          from = other;
+          break;
+        }
+      }
+      final reference = Float64List.fromList(channel.rest);
+      from.sampler?.sample(additive.time, channel.rest, reference);
+      binding.reference = reference;
+    }
+  }
+
+  // Whether this clip's layer comes before [other]'s.
+  bool _isBelow(AnimationClip other) {
+    final mine = _player!._mixLayer;
+    final theirs = other._player!._mixLayer;
+    return mine < theirs || (mine == theirs && layer < other.layer);
+  }
+
+  // Hands what this clip asks for to the channels it drives.
+  void _contribute() {
+    final clipWeight = _weight * _player!._mixWeight;
+    final additive = _additive != null;
+    for (final binding in _bindings) {
+      final channel = binding.channel;
+      if (channel == null) continue;
+      final weight = clipWeight * binding.mask;
+      final sampler = binding.sampler;
+      if (sampler == null) {
+        if (additive) continue;
+        final steps = binding.track!.evaluator as DiscreteEvaluator;
+        channel._addStep(steps.curve.evaluate(_playbackTime), weight);
+        continue;
+      }
+      if (!sampler.sample(_playbackTime, channel.rest, channel._scratch)) {
+        continue;
+      }
+      if (additive) {
+        channel._addOffset(binding.reference ?? channel.rest, weight);
+      } else {
+        channel._add(weight);
+      }
+    }
   }
 
   bool _playing = false;
@@ -236,7 +478,7 @@ class AnimationClip {
     if (identical(_mask, value)) return;
     _mask = value;
     _bindToTarget(_bindTarget);
-    _player?._clipBindingsChanged(this);
+    _player?._bindingsChanged(this);
     _bindTarget.internalRenderScene?.notifySceneMutated();
   }
 
@@ -274,6 +516,7 @@ class AnimationClip {
 
   /// Pauses playback and seeks back to the beginning.
   void stop() {
+    _fade = null;
     playing = false;
     seek(0);
   }
@@ -422,7 +665,7 @@ class AnimationClip {
       _playbackTime = clampDouble(_playbackTime, 0, _animation.endTime);
     }
     _bindToTarget(newTarget);
-    _player?._clipBindingsChanged(this);
+    _player?._bindingsChanged(this);
   }
 
   /// Track targets (names or paths, with the property appended) that failed
@@ -436,20 +679,18 @@ class AnimationClip {
     _boundRoot = target;
     var resolvedChannels = 0;
     for (final channel in _animation.channels) {
-      final channelTarget = resolveAnimationTarget(
-        target,
-        _mapped(channel.bindTarget.nodeName),
-      );
-      if (channelTarget == null) {
-        final bind = channel.bindTarget;
+      final bind = channel.bindTarget;
+      final node = resolveAnimationTarget(target, _mapped(bind.nodeName));
+      if (node == null) {
         unresolvedTracks.add(
           '${bind.nodeName} (${bind.path ?? bind.property.name})',
         );
         continue;
       }
       resolvedChannels++;
-      if (!(_mask?.allows(channel.bindTarget.nodeName) ?? true)) continue;
-      _bindings.add(_ChannelBinding(channel, channelTarget));
+      final mask = _mask?.weightOf(bind.nodeName) ?? 1;
+      if (mask <= 0) continue;
+      _bindings.add(_Binding(node, channel.resolver, mask, bind: bind));
     }
     assert(_checkAnyChannelBound(target, resolvedChannels));
   }
@@ -470,68 +711,35 @@ class AnimationClip {
     return root.getChildByNamePath(segments);
   }
 
-  // Resolves the animation's property tracks against [target], asking
-  // [binder] (after the engine's built-ins) for a handle per property and
-  // [stateFor] for the player-owned blend state each binding contributes to.
-  void _bindProperties(
-    Node target,
-    AnimationPropertyBinder? binder,
-    _PropertyBlendState Function(
-      Node,
-      String,
-      TrackValueKind,
-      AnimationPropertyHandle,
-    )
-    stateFor,
-  ) {
-    _propertyBindings.clear();
+  // Gives every binding the channel of [player] it blends into, resolving
+  // the property tracks, which need the player's binder, on the way.
+  void _bindChannels(AnimationPlayer player) {
+    _bindings.removeWhere((binding) => binding.track != null);
+    for (final binding in _bindings) {
+      binding.channel = player._channelFor(binding.node, binding.bind!);
+    }
     for (final track in _animation.propertyTracks) {
-      final node = _resolveTrackTarget(target, track.targetPath);
+      final node = _resolveTrackTarget(_boundRoot, track.targetPath);
       if (node == null) {
         unresolvedTracks.add('${track.targetPath} (${track.property})');
         continue;
       }
-      if (!(_mask?.allows(node.name) ?? true)) continue;
-      final handle =
-          _builtinPropertyHandle(node, track.property, track.kind) ??
-          binder?.call(node, track.property, track.kind);
-      if (handle == null) {
+      final mask = _mask?.weightOf(node.name) ?? 1;
+      if (mask <= 0) continue;
+      final channel = player._trackChannelFor(node, track);
+      if (channel == null) {
         unresolvedTracks.add(
           '${track.targetPath.isEmpty ? node.name : track.targetPath} '
           '(${track.property}: not animatable here)',
         );
         continue;
       }
-      _propertyBindings.add(
-        _PropertyTrackBinding(
-          track,
-          stateFor(node, track.property, track.kind, handle),
-        ),
+      _bindings.add(
+        _Binding(node, track.evaluator._sampler, mask, track: track)
+          ..channel = channel,
       );
     }
-  }
-
-  /// Accumulates this clip's property-track contributions into the player's
-  /// blend states. Called once per frame by [AnimationPlayer.update] after
-  /// [advance].
-  void applyToPropertyStates(double weightMultiplier) {
-    for (final binding in _propertyBindings) {
-      final state = binding.state;
-      final total = state.totalWeight;
-      binding.state.contribute(
-        binding.track.evaluator,
-        _playbackTime,
-        _weight * weightMultiplier * (total > 1 ? 1 / total : 1),
-      );
-    }
-  }
-
-  // Adds this clip's weight to every property it drives, for the player's
-  // per-property normalization.
-  void _addPropertyWeights() {
-    for (final binding in _propertyBindings) {
-      binding.state.totalWeight += _weight;
-    }
+    _resolveReferences();
   }
 
   // Debug-only. Fires when the bind resolves zero channels against a
@@ -559,39 +767,25 @@ class AnimationClip {
       '$sample$more.',
     );
   }
+}
 
-  /// Evaluates each bound channel at [playbackTime] and accumulates the
-  /// result into [transformDecomps].
-  ///
-  /// [AnimationPlayer.update] prepares per-target weight totals before calling
-  /// this method. Each channel uses its target's normalization factor, then
-  /// applies [weightMultiplier] as an additional scale.
-  void applyToBindings(
-    Map<Node, AnimationTransforms> transformDecomps,
-    double weightMultiplier,
-  ) {
-    for (var binding in _bindings) {
-      final transforms = transformDecomps[binding.node];
-      if (transforms == null) {
-        continue;
-      }
-      final target = binding.channel.bindTarget;
-      binding.channel.resolver.apply(
-        transforms,
-        _playbackTime,
-        _weight * transforms._normalizerFor(target) * weightMultiplier,
-      );
-    }
-  }
+// A weight on its way from one value to another.
+class _Fade {
+  _Fade(this.from, this.to, this.duration);
 
-  // Adds this clip's weight to every target it drives, for the player's
-  // per-target normalization.
-  void _addClipWeightsTo(Map<Node, AnimationTransforms> transformDecomps) {
-    for (final binding in _bindings) {
-      transformDecomps[binding.node]?._addClipWeight(
-        binding.channel.bindTarget,
-        _weight,
-      );
-    }
-  }
+  final double from;
+  final double to;
+  final double duration;
+  double elapsed = 0;
+}
+
+class _BothMasks extends AnimationMask {
+  _BothMasks(this._a, this._b);
+
+  final AnimationMask _a;
+  final AnimationMask _b;
+
+  @override
+  double weightOf(String nodeName) =>
+      _a.weightOf(nodeName) * _b.weightOf(nodeName);
 }

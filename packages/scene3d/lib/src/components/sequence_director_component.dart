@@ -128,6 +128,10 @@ class SequenceDirectorComponent extends Component implements AnimationSource {
   @override
   AnimationPlayer get animationPlayer => player;
 
+  @internal
+  @override
+  Node get animationNode => node;
+
   @override
   int get animationLayer => layer;
 
@@ -407,10 +411,21 @@ class SequenceDirectorComponent extends Component implements AnimationSource {
   @override
   bool advanceAnimation(double deltaSeconds) {
     if (!enabled || !isMounted || !isLoaded) return false;
-    if (!_step(deltaSeconds)) return false;
-    player.evaluate(0);
-    return true;
+    return _step(deltaSeconds);
   }
+
+  @override
+  Map<String, Object?> describeAnimation() => {
+    'kind': 'sequence',
+    if (current case final sequence?) ...{
+      'sequence': sequence.name,
+      'time': _time,
+      'duration': sequence.duration,
+      'playing': playing,
+      if (_heldAt != null) 'heldAt': _heldAt,
+      'clips': player.describeClips(),
+    },
+  };
 
   // Moves the playhead, sets every clip to where the sequence has it, and
   // reports whether the player has a pose to give.

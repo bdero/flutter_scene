@@ -10,8 +10,7 @@ import 'dart:typed_data';
 import 'package:flutter_scene/scene.dart';
 // The channel/resolver data model is internal; tests reach it directly.
 // ignore: implementation_imports
-import 'package:scene3d/src/animation.dart'
-    show AnimationTransforms, DecomposedTransform, PropertyResolver;
+import 'package:scene3d/src/animation.dart' show PropertyResolver;
 // ignore: implementation_imports
 import 'package:scene3d/src/fscene/realize/realize.dart';
 // ignore: implementation_imports
@@ -36,25 +35,19 @@ import 'package:scene/scene.dart'
         writeFsceneb;
 import 'package:vector_math/vector_math.dart';
 
-// A node's animation state at rest, with its rotation fully covered as an
-// AnimationPlayer leaves it for a single clip.
-AnimationTransforms _rest() {
-  final transforms = AnimationTransforms(
-    bindPose: DecomposedTransform(
-      translation: Vector3.zero(),
-      rotation: Quaternion.identity(),
-      scale: Vector3.all(1),
-    ),
-  );
-  transforms.rotationBlendWeight = 0;
-  return transforms;
+// What [resolver] reads at [time] over a rest value of [rest].
+Float64List _sampleAt(
+  PropertyResolver resolver,
+  double time, [
+  List<double> rest = const [0, 0, 0, 0],
+]) {
+  final out = Float64List(rest.length);
+  expect(resolver.sample(time, Float64List.fromList(rest), out), isTrue);
+  return out;
 }
 
-Vector3 _translationAt(PropertyResolver resolver, double time) {
-  final transforms = _rest();
-  resolver.apply(transforms, time, 1);
-  return transforms.animatedPose.translation;
-}
+Vector3 _translationAt(PropertyResolver resolver, double time) =>
+    Vector3.array(_sampleAt(resolver, time));
 
 const _flat = <double>[0, 0, 0, 0];
 const _identity = <double>[0, 0, 0, 1];
@@ -264,11 +257,9 @@ void main() {
         inTangents: [flat, flat],
         outTangents: [flat, flat],
       );
-      final transforms = _rest();
-      resolver.apply(transforms, 0.5, 1);
-
       // Flat tangents meet the two keyframes halfway, an eighth turn.
-      final rotation = transforms.animatedPose.rotation;
+      final value = _sampleAt(resolver, 0.5);
+      final rotation = Quaternion(value[0], value[1], value[2], value[3]);
       final eighthTurn = Quaternion.axisAngle(Vector3(0, 1, 0), pi / 4);
       expect(rotation.length, closeTo(1, 1e-6));
       expect(rotation.y, closeTo(eighthTurn.y, 1e-6));
@@ -276,13 +267,8 @@ void main() {
     });
 
     test('morph weights hold a step and follow a cubic spline', () {
-      Float32List weightsAt(PropertyResolver resolver, double time) {
-        final transforms = _rest()
-          ..bindMorphWeights = Float32List(2)
-          ..animatedMorphWeights = Float32List(2);
-        resolver.apply(transforms, time, 1);
-        return transforms.animatedMorphWeights!;
-      }
+      Float64List weightsAt(PropertyResolver resolver, double time) =>
+          _sampleAt(resolver, time, const [0, 0]);
 
       final values = Float32List.fromList([0, 1, 1, 0]);
       final step = PropertyResolver.makeMorphWeightsTimeline(

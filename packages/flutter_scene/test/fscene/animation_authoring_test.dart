@@ -695,11 +695,7 @@ void _sampledPropertyTrackTests() {
         (_) => null,
       )!.propertyTracks.single;
       final out = Float64List(1);
-      (track.evaluator as engine.LanesEvaluator).evaluate(
-        t,
-        out,
-        Float64List(1),
-      );
+      (track.evaluator as engine.LanesEvaluator).sample(t, Float64List(1), out);
       return out[0];
     }
 

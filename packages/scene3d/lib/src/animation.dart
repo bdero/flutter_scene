@@ -7,14 +7,13 @@
 /// [Node.createAnimationClip], which returns an [AnimationClip] bound to
 /// the target subtree.
 ///
-/// An internal [AnimationPlayer] on each animated node blends multiple
-/// concurrent clips by their [AnimationClip.weight]. Clips that drive the
-/// same property of the same node have their weights normalized when the
-/// sum exceeds `1`; clips on different properties play independently.
-/// [AnimationClip.mask] limits a clip to a subset of named nodes so a
-/// procedural pose and a clip can drive different bones.
-/// Each frame [AnimationPlayer.update] recomputes node transforms from a
-/// stored bind pose.
+/// An internal [AnimationPlayer] on each animated node blends concurrent
+/// clips by their [AnimationClip.weight], each property of each node on its
+/// own. [AnimationClip.crossFadeTo] hands the blend from one clip to
+/// another, [AnimationClip.layer] stacks clips, [AnimationClip.additive]
+/// plays one on top of the rest, and [AnimationClip.mask] limits one to
+/// some of the nodes. Every blend goes through the same [PoseChannel]s,
+/// which start each frame from a stored rest pose.
 library;
 
 import 'dart:math';
@@ -39,5 +38,7 @@ part 'animation/animation_curves.dart';
 part 'animation/animation_player.dart';
 part 'animation/animation_resolver.dart';
 part 'animation/animation_transform.dart';
+part 'animation/pose.dart';
+part 'animation/pose_modifier.dart';
 part 'animation/property_resolver.dart';
 part 'animation/property_track.dart';

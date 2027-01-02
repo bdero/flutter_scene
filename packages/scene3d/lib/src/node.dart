@@ -2138,6 +2138,9 @@ class _NodeAnimationSource implements AnimationSource {
   final Node node;
 
   @override
+  Node get animationNode => node;
+
+  @override
   final AnimationPlayer animationPlayer;
 
   @override
@@ -2149,7 +2152,13 @@ class _NodeAnimationSource implements AnimationSource {
   @override
   bool advanceAnimation(double deltaSeconds) {
     if (!node.internalEffectiveVisible) return false;
-    animationPlayer.evaluate(deltaSeconds);
+    animationPlayer.advance(deltaSeconds);
     return true;
   }
+
+  @override
+  Map<String, Object?> describeAnimation() => {
+    'kind': 'clips',
+    'clips': animationPlayer.describeClips(),
+  };
 }

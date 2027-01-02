@@ -11,14 +11,14 @@ final class AnimatedPath {
   /// Floats per value.
   final int componentCount;
 
-  final void Function(Float32List out) _read;
-  final void Function(Float32List values) _write;
+  final void Function(Float64List out) _read;
+  final void Function(Float64List values) _write;
 
   /// Copies the property's current value into [out].
-  void read(Float32List out) => _read(out);
+  void read(Float64List out) => _read(out);
 
   /// Sets the property to [values].
-  void write(Float32List values) => _write(values);
+  void write(Float64List values) => _write(values);
 }
 
 /// Binds [path] to the property it names on [node], or returns null when the

@@ -17,6 +17,9 @@ class _Source implements engine.AnimationSource {
   _Source(this.animationPlayer, {this.animationLayer = 0});
 
   @override
+  final Node animationNode = Node();
+
+  @override
   final engine.AnimationPlayer animationPlayer;
 
   @override
@@ -30,9 +33,12 @@ class _Source implements engine.AnimationSource {
   @override
   bool advanceAnimation(double deltaSeconds) {
     if (!active) return false;
-    animationPlayer.evaluate(deltaSeconds);
+    animationPlayer.advance(deltaSeconds);
     return true;
   }
+
+  @override
+  Map<String, Object?> describeAnimation() => const {};
 }
 
 Animation _holdX(String name, double x) => Animation(

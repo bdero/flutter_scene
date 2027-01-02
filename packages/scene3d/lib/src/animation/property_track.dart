@@ -37,37 +37,28 @@ int trackValueComponents(TrackValueKind kind) => switch (kind) {
 sealed class PropertyTrackEvaluator {
   /// The last key time across the evaluator's curves.
   double get endTime;
+
+  // Reads the track's numbers, or null when its values are stepped.
+  PoseSampler? get _sampler;
 }
 
 /// Per-component scalar curves (lanes). A null lane holds the target's rest
 /// value for that component.
-class LanesEvaluator extends PropertyTrackEvaluator {
+class LanesEvaluator extends PropertyTrackEvaluator with _Lanes {
   /// Creates a lanes evaluator with one optional curve per component.
   LanesEvaluator(this.lanes);
 
   /// One entry per component; null lanes rest.
+  @override
   final List<ScalarCurve?> lanes;
 
   @override
-  double get endTime {
-    var end = 0.0;
-    for (final lane in lanes) {
-      if (lane != null && lane.endTime > end) end = lane.endTime;
-    }
-    return end;
-  }
-
-  /// Evaluates into [out] (component count entries); [rest] fills null lanes.
-  void evaluate(double t, Float64List out, Float64List rest) {
-    for (var i = 0; i < lanes.length; i++) {
-      final lane = lanes[i];
-      out[i] = lane == null ? rest[i] : lane.evaluate(t, rest[i]);
-    }
-  }
+  PoseSampler get _sampler => this;
 }
 
 /// A whole-quaternion rotation curve.
-class QuaternionEvaluator extends PropertyTrackEvaluator {
+class QuaternionEvaluator extends PropertyTrackEvaluator
+    implements PoseSampler {
   /// Creates a quaternion evaluator.
   QuaternionEvaluator(this.curve);
 
@@ -76,6 +67,13 @@ class QuaternionEvaluator extends PropertyTrackEvaluator {
 
   @override
   double get endTime => curve.endTime;
+
+  @override
+  PoseSampler get _sampler => this;
+
+  @override
+  bool sample(double time, Float64List rest, Float64List out) =>
+      curve._sample(time, out);
 }
 
 /// A stepped curve of opaque values.
@@ -88,6 +86,9 @@ class DiscreteEvaluator extends PropertyTrackEvaluator {
 
   @override
   double get endTime => curve.endTime;
+
+  @override
+  PoseSampler? get _sampler => null;
 }
 
 /// One arbitrary-property track of an [Animation]: a target node (by name
@@ -167,150 +168,4 @@ AnimationPropertyHandle? _builtinPropertyHandle(
     );
   }
   return null;
-}
-
-/// Blend state for one bound property across every contributing clip in a
-/// player's update. Numeric kinds accumulate weighted deltas from the rest
-/// value (matching the transform blend rules); quaternions chain slerps;
-/// discrete kinds keep the highest-weight contribution.
-class _PropertyBlendState {
-  _PropertyBlendState(this.handle, this.kind)
-    : components = trackValueComponents(kind),
-      rest = Float64List(4),
-      accum = Float64List(4),
-      _scratch = Float64List(4) {
-    if (components > 0) handle._readRest!(rest);
-  }
-
-  final AnimationPropertyHandle handle;
-  final TrackValueKind kind;
-  final int components;
-
-  // Sources that drive the same property share one rest list.
-  Float64List rest;
-  final Float64List accum;
-  final Float64List _scratch;
-  final Quaternion _quat = Quaternion.identity();
-  final Quaternion _quatScratch = Quaternion.identity();
-
-  bool touched = false;
-  Object? discreteValue;
-  double discreteWeight = 0;
-
-  // The summed weight of the clips driving this property this frame.
-  double totalWeight = 0;
-
-  void reset() {
-    touched = false;
-    totalWeight = 0;
-    discreteValue = null;
-    discreteWeight = 0;
-    for (var i = 0; i < 4; i++) {
-      accum[i] = 0;
-    }
-    if (kind == TrackValueKind.quaternion) {
-      _quat.setValues(rest[0], rest[1], rest[2], rest[3]);
-    }
-  }
-
-  void contribute(PropertyTrackEvaluator evaluator, double t, double weight) {
-    if (weight <= 0) return;
-    switch (evaluator) {
-      case LanesEvaluator():
-        evaluator.evaluate(t, _scratch, rest);
-        if (kind == TrackValueKind.quaternion) {
-          _quatScratch.setValues(
-            _scratch[0],
-            _scratch[1],
-            _scratch[2],
-            _scratch[3],
-          );
-          _quat.setFrom(_quat.slerp(_quatScratch, weight));
-        } else {
-          for (var i = 0; i < components; i++) {
-            accum[i] += (_scratch[i] - rest[i]) * weight;
-          }
-        }
-        touched = true;
-      case QuaternionEvaluator():
-        if (evaluator.curve.evaluate(t, _quatScratch)) {
-          _quat.setFrom(_quat.slerp(_quatScratch, weight));
-          touched = true;
-        }
-      case DiscreteEvaluator():
-        final value = evaluator.curve.evaluate(t);
-        if (value != null && weight > discreteWeight) {
-          discreteValue = value;
-          discreteWeight = weight;
-          touched = true;
-        }
-    }
-  }
-
-  // Scratch a resolver blends this property into across sources.
-  final Float64List _composed = Float64List(4);
-
-  // The value this player's clips blended to this frame.
-  Float64List _animated() {
-    for (var i = 0; i < components; i++) {
-      _scratch[i] = rest[i] + accum[i];
-    }
-    return _scratch;
-  }
-
-  Quaternion _restQuaternion() =>
-      Quaternion(rest[0], rest[1], rest[2], rest[3]);
-
-  void _writeQuaternion(Quaternion value) {
-    _scratch[0] = value.x;
-    _scratch[1] = value.y;
-    _scratch[2] = value.z;
-    _scratch[3] = value.w;
-    handle._writeNumeric!(_scratch);
-  }
-
-  // Writes the captured rest value back to the property (ending a preview).
-  /// Re-reads the property's current value as the rest value.
-  void recaptureRest() {
-    if (components > 0) handle._readRest!(rest);
-  }
-
-  void writeRest() {
-    switch (kind) {
-      case TrackValueKind.discrete:
-        break; // Discrete rests are not captured; the document re-applies.
-      default:
-        for (var i = 0; i < 4; i++) {
-          _scratch[i] = rest[i];
-        }
-        handle._writeNumeric!(_scratch);
-    }
-  }
-
-  void writeBack() {
-    if (!touched) {
-      // No clip weighs in, so the whole value is the rest value, the same
-      // floor a transform gets from its bind pose.
-      // TODO(animation-discrete-rest): capture a discrete property's rest
-      // value too; until then it keeps the last value written.
-      writeRest();
-      return;
-    }
-    switch (kind) {
-      case TrackValueKind.discrete:
-        final value = discreteValue;
-        if (value != null) handle._writeDiscrete!(value);
-      case TrackValueKind.quaternion:
-        _scratch[0] = _quat.x;
-        _scratch[1] = _quat.y;
-        _scratch[2] = _quat.z;
-        _scratch[3] = _quat.w;
-        handle._writeNumeric!(_scratch);
-      default:
-        for (var i = 0; i < components; i++) {
-          _scratch[i] = rest[i] + accum[i];
-        }
-        handle._writeNumeric!(_scratch);
-    }
-  }
 }

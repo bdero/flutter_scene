@@ -222,6 +222,14 @@ class RotationCurve {
   /// The last key time, or 0 for an empty curve.
   double get endTime => times.isEmpty ? 0.0 : times.last;
 
+  static final Quaternion _scratch = Quaternion.identity();
+
+  bool _sample(double t, Float64List out) {
+    if (!evaluate(t, _scratch)) return false;
+    out.setRange(0, 4, _scratch.storage);
+    return true;
+  }
+
   /// Evaluates the rotation at time [t] into [out]. Returns false for an
   /// empty curve (leaving [out] untouched).
   bool evaluate(double t, Quaternion out) {
