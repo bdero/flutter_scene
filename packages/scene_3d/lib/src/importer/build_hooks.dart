@@ -108,50 +108,20 @@ List<String> discoverSceneSources(
   return sources;
 }
 
-/// The directory a hook declares to notice sources appearing under
-/// [discoveryRoot]. The build system lists every declared directory, so a
-/// discovery root that does not exist yet (a fresh `flutter create` app has no
-/// `assets/`) would fail the build. The nearest existing ancestor stands in,
-/// and creating the root changes that ancestor's children, so the hook still
-/// reruns.
-Uri discoveryDependencyDirectory(Uri packageRoot, String discoveryRoot) {
-  var dir = discoveryRoot.endsWith('/') ? discoveryRoot : '$discoveryRoot/';
-  while (dir.isNotEmpty) {
-    final candidate = packageRoot.resolve(dir);
-    if (Directory.fromUri(candidate).existsSync()) {
-      return candidate;
-    }
-    final parentEnd = dir.lastIndexOf('/', dir.length - 2);
-    dir = parentEnd < 0 ? '' : dir.substring(0, parentEnd + 1);
-  }
-  return packageRoot;
-}
-
 /// The discovery directory and every directory below it, as hook
 /// dependencies. A directory dependency hashes only its direct children, so
 /// a source added or removed in a subdirectory reruns the hook only when that
-/// subdirectory is declared too. Creates a missing root in a set up app.
+/// subdirectory is declared too. Creates [discoveryRoot] when it is missing,
+/// as `assets/` is in a fresh `flutter create` app.
 List<Uri> discoveryDependencyDirectories(
   Uri packageRoot,
   String discoveryRoot,
 ) {
-  var root = discoveryDependencyDirectory(packageRoot, discoveryRoot);
-  // Gradle fails an app's second build when its root is a dependency.
-  if (root == packageRoot &&
-      Directory.fromUri(
-        packageRoot.resolve('$generatedAssetsDirectory/'),
-      ).existsSync()) {
-    try {
-      Directory.fromUri(
-        packageRoot.resolve(discoveryRoot),
-      ).createSync(recursive: true);
-    } on FileSystemException {
-      // A read-only app keeps the fallback.
-    }
-    root = discoveryDependencyDirectory(packageRoot, discoveryRoot);
-  }
-  final dir = Directory.fromUri(root);
-  if (!dir.existsSync()) return [root];
+  final root = packageRoot.resolve(
+    discoveryRoot.endsWith('/') ? discoveryRoot : '$discoveryRoot/',
+  );
+  // Declaring the package root instead fails an app's second Gradle build.
+  final dir = Directory.fromUri(root)..createSync(recursive: true);
   return [
     root,
     for (final entity in dir.listSync(recursive: true, followLinks: false))

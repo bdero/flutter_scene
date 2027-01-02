@@ -44,31 +44,14 @@ void main() {
     _expectDirectoriesExist(outputBuilder.build().dependencies);
   });
 
-  test(
-    'the discovery dependency falls back to the nearest existing parent',
-    () {
-      // Nothing under the package root yet.
-      expect(discoveryDependencyDirectory(temp.uri, 'assets/'), temp.uri);
-      expect(
-        discoveryDependencyDirectory(temp.uri, 'assets/scenes'),
-        temp.uri,
-        reason: 'a nested root walks all the way up',
-      );
-
-      Directory.fromUri(temp.uri.resolve('assets/')).createSync();
-      expect(
-        discoveryDependencyDirectory(temp.uri, 'assets/scenes/'),
-        temp.uri.resolve('assets/'),
-      );
-
-      Directory.fromUri(temp.uri.resolve('assets/scenes/')).createSync();
-      expect(
-        discoveryDependencyDirectory(temp.uri, 'assets/scenes'),
-        temp.uri.resolve('assets/scenes/'),
-        reason: 'a missing trailing slash resolves the same directory',
-      );
-    },
-  );
+  test('a missing discovery root is created and declared', () {
+    final scenes = temp.uri.resolve('assets/scenes/');
+    expect(discoveryDependencyDirectories(temp.uri, 'assets/scenes'), [scenes]);
+    expect(Directory.fromUri(scenes).existsSync(), isTrue);
+    expect(discoveryDependencyDirectories(temp.uri, 'assets/scenes/'), [
+      scenes,
+    ], reason: 'a trailing slash resolves the same directory');
+  });
 
   test('discovery dependencies cover every subdirectory', () {
     Directory.fromUri(
@@ -108,25 +91,21 @@ void main() {
     expect(dependencies, isNot(contains(temp.uri)));
   });
 
-  test('a package that init did not set up gets no assets/', () {
-    buildScenes(
-      buildInput: _buildInput(temp.uri),
-      buildOutput: BuildOutputBuilder(),
-    );
+  test('a hook written without init does not declare the app root', () async {
+    final input = _buildInput(temp.uri);
+    final outputBuilder = BuildOutputBuilder();
+    buildScenes(buildInput: input, buildOutput: outputBuilder);
+    await buildMaterials(buildInput: input, buildOutput: outputBuilder);
 
-    expect(
-      Directory.fromUri(temp.uri.resolve('assets/')).existsSync(),
-      isFalse,
-    );
+    expect(outputBuilder.build().dependencies, isNot(contains(temp.uri)));
   });
 
-  test('an assets/ that cannot be created does not fail the build', () async {
-    await installFlutterSceneBuildHook(projectRoot: temp);
+  test('an assets/ that cannot be created fails the build', () {
     File.fromUri(temp.uri.resolve('assets')).createSync();
 
     expect(
-      discoveryDependencyDirectories(temp.uri, 'assets/'),
-      contains(temp.uri),
+      () => discoveryDependencyDirectories(temp.uri, 'assets/'),
+      throwsA(isA<FileSystemException>()),
     );
   });
 
