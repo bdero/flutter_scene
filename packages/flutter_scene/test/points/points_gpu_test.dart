@@ -7,7 +7,7 @@ import 'dart:ui' as ui;
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/render/frame_transients.dart'
+import 'package:scene_3d/src/render/frame_transients.dart'
     show rendererSubmissions;
 import 'package:vector_math/vector_math.dart';
 

@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/shader_variants/plan_report.dart';
+import 'package:scene_3d/src/shader_variants/plan_report.dart';
 
 void main() {
   const plan = <String, Object?>{
@@ -8,7 +8,7 @@ void main() {
     'target': 'opengl_es',
     'definitions': [
       {
-        'source': 'packages/scene3d/assets/materials/pbr.fmat',
+        'source': 'packages/scene_3d/assets/materials/pbr.fmat',
         'features': ['normal_map', 'clearcoat'],
       },
       {'source': 'shaders/hologram.fmat', 'features': <String>[]},

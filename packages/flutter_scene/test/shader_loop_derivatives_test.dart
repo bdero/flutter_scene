@@ -7,8 +7,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
-import 'package:scene3d/src/fmat/shader_bundle_lint.dart';
-import 'package:scene3d/src/shader_reflection/shader_reflection.dart';
+import 'package:scene_3d/src/fmat/shader_bundle_lint.dart';
+import 'package:scene_3d/src/shader_reflection/shader_reflection.dart';
 
 void main() {
   test('finds a derivative inside a loop that exits early', () {

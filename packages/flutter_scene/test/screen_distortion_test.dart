@@ -1,6 +1,6 @@
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/screen_distortion.dart' show ScreenDistortionPass;
+import 'package:scene_3d/src/screen_distortion.dart' show ScreenDistortionPass;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

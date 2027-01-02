@@ -7,5 +7,5 @@ dependency_overrides:
     path: ../scene_core
   scene_text:
     path: ../scene_text
-  scene3d:
-    path: ../scene3d
+  scene_3d:
+    path: ../scene_3d

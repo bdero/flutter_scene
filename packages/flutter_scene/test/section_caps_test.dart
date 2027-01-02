@@ -5,7 +5,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/render/section_caps.dart';
+import 'package:scene_3d/src/render/section_caps.dart';
 import 'package:vector_math/vector_math.dart';
 
 Float32List _rows(List<Plane> planes, [SectionBox? box]) {

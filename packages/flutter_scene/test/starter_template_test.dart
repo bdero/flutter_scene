@@ -4,7 +4,7 @@ library;
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/fmat/starter_template.dart';
+import 'package:scene_3d/src/fmat/starter_template.dart';
 import 'package:yaml/yaml.dart';
 
 void main() {

@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:scene3d/gpu.dart' show PrimitiveType;
+import 'package:scene_3d/gpu.dart' show PrimitiveType;
 import 'package:scene_formats/ply.dart';
 import 'package:test/test.dart';
 

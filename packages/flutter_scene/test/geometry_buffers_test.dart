@@ -14,7 +14,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_scene/scene.dart';
 
 // ignore: implementation_imports
-import 'package:scene3d/src/importer/constants.dart';
+import 'package:scene_3d/src/importer/constants.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // ignore: implementation_imports

@@ -2,9 +2,9 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/canvas/canvas_types.dart';
-import 'package:scene3d/src/canvas/path_contours.dart';
-import 'package:scene3d/src/canvas/stroke_paths.dart';
+import 'package:scene_3d/src/canvas/canvas_types.dart';
+import 'package:scene_3d/src/canvas/path_contours.dart';
+import 'package:scene_3d/src/canvas/stroke_paths.dart';
 
 PathContour _polyline(List<double> points, {bool closed = false}) =>
     PathContour(

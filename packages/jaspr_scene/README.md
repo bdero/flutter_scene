@@ -248,4 +248,4 @@ The assets are served from `scene/` on your site. Set `SceneEngine.assetBase` be
 
 The asset builder, the server and browser split, and `SceneAnchor` come from [Kilian Schulte](https://github.com/schultek)'s work on Jaspr. See [THIRD_PARTY_NOTICES.md](https://github.com/bdero/flutter_scene/blob/master/packages/jaspr_scene/THIRD_PARTY_NOTICES.md).
 
-The engine's API is documented with [`scene3d`](https://pub.dev/documentation/scene3d/latest/) and at [fscene.dev](https://fscene.dev). The scene components share their logic with the Flutter widgets of [`flutter_scene`](https://pub.dev/packages/flutter_scene), through `package:scene3d/declarative.dart`.
+The engine's API is documented with [`scene_3d`](https://pub.dev/documentation/scene_3d/latest/) and at [fscene.dev](https://fscene.dev). The scene components share their logic with the Flutter widgets of [`flutter_scene`](https://pub.dev/packages/flutter_scene), through `package:scene_3d/declarative.dart`.

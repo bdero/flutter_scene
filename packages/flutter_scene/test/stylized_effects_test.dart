@@ -7,7 +7,7 @@ import 'dart:math' as math;
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/shader_chunks.dart';
+import 'package:scene_3d/src/shader_chunks.dart';
 
 void main() {
   test('every effect draws with an entry of the stylized chunk', () {

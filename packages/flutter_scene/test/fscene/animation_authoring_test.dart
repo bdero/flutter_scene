@@ -9,9 +9,9 @@ import 'dart:typed_data';
 import 'package:flutter_scene/fscene.dart';
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/animation.dart' as engine;
+import 'package:scene_3d/src/animation.dart' as engine;
 // ignore: implementation_imports
-import 'package:scene3d/src/fscene/realize/skin_animation.dart';
+import 'package:scene_3d/src/fscene/realize/skin_animation.dart';
 import 'package:test/test.dart';
 import 'package:vector_math/vector_math.dart';
 

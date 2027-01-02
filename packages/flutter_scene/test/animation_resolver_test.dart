@@ -7,9 +7,9 @@ import 'dart:math' as math;
 
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/animation.dart' as engine;
+import 'package:scene_3d/src/animation.dart' as engine;
 // ignore: implementation_imports
-import 'package:scene3d/src/render/render_scene.dart';
+import 'package:scene_3d/src/render/render_scene.dart';
 import 'package:test/test.dart';
 import 'package:vector_math/vector_math.dart';
 

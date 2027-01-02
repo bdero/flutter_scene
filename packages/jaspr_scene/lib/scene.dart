@@ -4,12 +4,12 @@
 /// cannot draw on a server. A site that renders on the server reaches the
 /// components built with it through `@Import.onWeb`.
 ///
-/// The engine (`package:scene3d/scene.dart`) is exported from here, with
+/// The engine (`package:scene_3d/scene.dart`) is exported from here, with
 /// its `Component` class renamed [SceneComponent], since Jaspr has a
 /// `Component` of its own.
 library;
 
-export 'package:scene3d/scene.dart' hide Component;
+export 'package:scene_3d/scene.dart' hide Component;
 export 'package:vector_math/vector_math.dart'
     show Aabb3, Matrix3, Matrix4, Quaternion, Ray, Vector2, Vector3, Vector4;
 

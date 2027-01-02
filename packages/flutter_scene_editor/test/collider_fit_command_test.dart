@@ -9,9 +9,9 @@ import 'package:scene/scene.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 // ignore: implementation_imports
-import 'package:scene3d/src/fscene/realize/physics_codecs.dart';
-import 'package:scene3d/physics.dart' show RigidBody;
-import 'package:scene3d/scene.dart';
+import 'package:scene_3d/src/fscene/realize/physics_codecs.dart';
+import 'package:scene_3d/physics.dart' show RigidBody;
+import 'package:scene_3d/scene.dart';
 import 'package:vector_math/vector_math.dart';
 
 class _CpuGeometry extends Geometry {

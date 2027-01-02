@@ -10,10 +10,10 @@ library;
 
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/fscene/realize/component_codec.dart'
+import 'package:scene_3d/src/fscene/realize/component_codec.dart'
     show RealizeContext;
 // ignore: implementation_imports
-import 'package:scene3d/src/fscene/realize/terrain_codec.dart'
+import 'package:scene_3d/src/fscene/realize/terrain_codec.dart'
     show TerrainCodec;
 import 'package:flutter_scene_editor_core/flutter_scene_editor_core.dart';
 import 'package:scene/scene.dart' as doc show LocalId, PayloadSpec;

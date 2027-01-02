@@ -9,46 +9,46 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_scene/gpu.dart' as gpu;
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/canvas/canvas_gradient.dart';
+import 'package:scene_3d/src/canvas/canvas_gradient.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/canvas/canvas_layer.dart';
+import 'package:scene_3d/src/canvas/canvas_layer.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/canvas/canvas_path.dart';
+import 'package:scene_3d/src/canvas/canvas_path.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/canvas/canvas_types.dart';
+import 'package:scene_3d/src/canvas/canvas_types.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/canvas/draw_list_2d_component.dart';
+import 'package:scene_3d/src/canvas/draw_list_2d_component.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/canvas/material_2d.dart';
+import 'package:scene_3d/src/canvas/material_2d.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/canvas/node_2d.dart';
+import 'package:scene_3d/src/canvas/node_2d.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/canvas/quad_records.dart' show CanvasFilter;
+import 'package:scene_3d/src/canvas/quad_records.dart' show CanvasFilter;
 // ignore: implementation_imports
-import 'package:scene3d/src/canvas/sprite_2d.dart';
+import 'package:scene_3d/src/canvas/sprite_2d.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/fmat/material_registry.dart'
+import 'package:scene_3d/src/fmat/material_registry.dart'
     show loadFmatMaterial2D;
 // ignore: implementation_imports
-import 'package:scene3d/src/components/text_component.dart';
+import 'package:scene_3d/src/components/text_component.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/text/text_glyphs.dart' show TextOutline, TextShadow;
+import 'package:scene_3d/src/text/text_glyphs.dart' show TextOutline, TextShadow;
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/gpu.dart' as gpu_shim;
 // ignore: implementation_imports, invalid_use_of_visible_for_testing_member
-import 'package:scene3d/src/render/gi_scene.dart' show giBuildOnIsolate;
+import 'package:scene_3d/src/render/gi_scene.dart' show giBuildOnIsolate;
 // ignore: implementation_imports
-import 'package:scene3d/src/render/radiance_layout.dart';
+import 'package:scene_3d/src/render/radiance_layout.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/texture/basisu/basis_ktx2_loader.dart';
+import 'package:scene_3d/src/texture/basisu/basis_ktx2_loader.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/texture/compressed_texture.dart';
+import 'package:scene_3d/src/texture/compressed_texture.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/shared/half_float.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/texture/ktx2/ktx2.dart';
+import 'package:scene_3d/src/texture/ktx2/ktx2.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/texture/ktx2_image.dart';
+import 'package:scene_3d/src/texture/ktx2_image.dart';
 import 'package:scene_text/scene_text.dart';
 import 'package:smoke_render/emulated_xr_smoke.dart';
 import 'package:smoke_render/synthetic_morph_glb.dart';

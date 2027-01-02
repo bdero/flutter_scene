@@ -4,13 +4,13 @@ import 'dart:math' as math;
 
 import 'package:scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/fscene/realize/component_schema.dart';
+import 'package:scene_3d/src/fscene/realize/component_schema.dart';
 import 'package:material_ui/material_ui.dart' hide Matrix4, Step;
 import 'package:flutter_scene/scene.dart' show Component;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:forui/forui.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/animation.dart' show DecomposedTransform;
+import 'package:scene_3d/src/animation.dart' show DecomposedTransform;
 import 'package:vector_math/vector_math.dart' show Matrix4, Quaternion, Vector3;
 
 import '../animation/bone_map_editor.dart';

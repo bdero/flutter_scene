@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/points/point_cloud.dart';
+import 'package:scene_3d/src/points/point_cloud.dart';
 
 ({Float32List positions, Uint8List colors}) _randomPoints(int count, int seed) {
   final random = math.Random(seed);

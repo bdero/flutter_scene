@@ -6,11 +6,11 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 // The build's internals have no public entry point.
 // ignore: implementation_imports
-import 'package:scene3d/src/fmat/target_shader_bundle.dart';
+import 'package:scene_3d/src/fmat/target_shader_bundle.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/generated_assets/engine_identity.dart';
+import 'package:scene_3d/src/generated_assets/engine_identity.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/generated_assets/scenec_binary.dart';
+import 'package:scene_3d/src/generated_assets/scenec_binary.dart';
 
 void main() {
   tearDown(() {

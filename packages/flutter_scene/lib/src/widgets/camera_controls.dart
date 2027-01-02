@@ -3,7 +3,7 @@ import 'package:flutter/services.dart' show HardwareKeyboard, KeyUpEvent;
 import 'package:flutter/widgets.dart';
 
 import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
-import 'package:scene3d/src/camera_controllers/camera_controller.dart';
+import 'package:scene_3d/src/camera_controllers/camera_controller.dart';
 
 /// When the mouse wheel zooms a view under [CameraControls].
 /// {@category Widgets}

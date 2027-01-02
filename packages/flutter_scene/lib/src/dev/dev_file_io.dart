@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:scene3d/src/dev/dev_error.dart';
+import 'package:scene_3d/src/dev/dev_error.dart';
 
 /// Whether this platform can write files.
 const bool canWriteDevFiles = true;

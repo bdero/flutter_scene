@@ -8,17 +8,17 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/splats/splat_codec.dart';
+import 'package:scene_3d/src/splats/splat_codec.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/splats/splat_container_formats.dart';
+import 'package:scene_3d/src/splats/splat_container_formats.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/splats/splat_data.dart';
+import 'package:scene_3d/src/splats/splat_data.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/splats/splat_gltf.dart';
+import 'package:scene_3d/src/splats/splat_gltf.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/splats/splat_sog.dart';
+import 'package:scene_3d/src/splats/splat_sog.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/splats/splat_spz.dart';
+import 'package:scene_3d/src/splats/splat_spz.dart';
 
 import 'fixtures/splat_fixtures.g.dart';
 

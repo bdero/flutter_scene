@@ -7,7 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/render/resolve_info.dart';
+import 'package:scene_3d/src/render/resolve_info.dart';
 
 void main() {
   test('extended range is off by default', () {

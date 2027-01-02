@@ -6,9 +6,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/render/render_quality.dart';
+import 'package:scene_3d/src/render/render_quality.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/render/render_stats.dart';
+import 'package:scene_3d/src/render/render_stats.dart';
 
 import '../dev/dev_test_support.dart';
 

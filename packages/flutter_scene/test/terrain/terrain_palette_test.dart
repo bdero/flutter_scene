@@ -1,11 +1,11 @@
 // The palette's packing arithmetic and the values it hands the shader. Drawing
 // the atlas needs a GPU and is covered by the terrain smoke scene.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/terrain/terrain_atlas.dart';
-import 'package:scene3d/src/terrain/terrain_brush.dart';
-import 'package:scene3d/src/terrain/terrain_component.dart';
-import 'package:scene3d/src/terrain/terrain_data.dart';
-import 'package:scene3d/src/terrain/terrain_palette.dart';
+import 'package:scene_3d/src/terrain/terrain_atlas.dart';
+import 'package:scene_3d/src/terrain/terrain_brush.dart';
+import 'package:scene_3d/src/terrain/terrain_component.dart';
+import 'package:scene_3d/src/terrain/terrain_data.dart';
+import 'package:scene_3d/src/terrain/terrain_palette.dart';
 import 'package:vector_math/vector_math.dart';
 
 void main() {

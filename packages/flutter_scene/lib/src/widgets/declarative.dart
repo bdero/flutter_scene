@@ -24,18 +24,18 @@ import 'package:flutter/widgets.dart'
         WidgetBuilder;
 import 'package:vector_math/vector_math.dart' show Matrix4, Quaternion, Vector3;
 
-import 'package:scene3d/declarative.dart';
-import 'package:scene3d/src/components/component.dart';
-import 'package:scene3d/src/geometry/geometry.dart';
-import 'package:scene3d/src/load_control.dart';
-import 'package:scene3d/src/material/material.dart';
-import 'package:scene3d/src/mesh_edges.dart';
-import 'package:scene3d/src/node.dart';
+import 'package:scene_3d/declarative.dart';
+import 'package:scene_3d/src/components/component.dart';
+import 'package:scene_3d/src/geometry/geometry.dart';
+import 'package:scene_3d/src/load_control.dart';
+import 'package:scene_3d/src/material/material.dart';
+import 'package:scene_3d/src/mesh_edges.dart';
+import 'package:scene_3d/src/node.dart';
 import 'package:flutter_scene/src/widgets/scene_view.dart';
 
 /// The declarative scene layer, widgets that own and reconcile [Node]s in a
 /// retained [Scene]. Widgets are immutable descriptions; each widget's state
-/// holds a binding from `package:scene3d/declarative.dart`, which owns the
+/// holds a binding from `package:scene_3d/declarative.dart`, which owns the
 /// engine object and applies property diffs on rebuild, so an unchanged
 /// rebuild writes nothing and structural changes are proportional to what
 /// changed. The bindings hold all the retained logic, and the widgets here

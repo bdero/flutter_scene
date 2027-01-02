@@ -2,10 +2,10 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/canvas/canvas_path.dart';
-import 'package:scene3d/src/canvas/canvas_types.dart';
-import 'package:scene3d/src/canvas/draw_list_2d.dart';
-import 'package:scene3d/src/canvas/quad_records.dart';
+import 'package:scene_3d/src/canvas/canvas_path.dart';
+import 'package:scene_3d/src/canvas/canvas_types.dart';
+import 'package:scene_3d/src/canvas/draw_list_2d.dart';
+import 'package:scene_3d/src/canvas/quad_records.dart';
 import 'package:scene_core/src/base/geometry.dart' show Rgba;
 
 void main() {

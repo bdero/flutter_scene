@@ -7,11 +7,11 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
-import 'package:scene3d/src/dev_client/control_channel.dart';
-import 'package:scene3d/src/dev_client/dev_client.dart';
-import 'package:scene3d/src/dev_client/errors.dart';
-import 'package:scene3d/src/dev_client/instances.dart';
-import 'package:scene3d/src/dev_client/mcp_server.dart';
+import 'package:scene_3d/src/dev_client/control_channel.dart';
+import 'package:scene_3d/src/dev_client/dev_client.dart';
+import 'package:scene_3d/src/dev_client/errors.dart';
+import 'package:scene_3d/src/dev_client/instances.dart';
+import 'package:scene_3d/src/dev_client/mcp_server.dart';
 
 import 'fakes.dart';
 
@@ -113,7 +113,7 @@ void main() {
   });
 
   test('the version matches the package it ships in', () {
-    final pubspec = File('../scene3d/pubspec.yaml').readAsStringSync();
+    final pubspec = File('../scene_3d/pubspec.yaml').readAsStringSync();
     final version = RegExp(
       r'^version:\s*(\S+)',
       multiLine: true,

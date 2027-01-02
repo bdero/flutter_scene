@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:scene3d/scene.dart' show MeshData;
+import 'package:scene_3d/scene.dart' show MeshData;
 import 'package:scene_formats/obj.dart';
 import 'package:scene_formats/ply.dart';
 import 'package:scene_formats/stl.dart';

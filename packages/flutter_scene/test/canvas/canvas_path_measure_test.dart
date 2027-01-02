@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter_scene/canvas.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/canvas/path_contours.dart';
+import 'package:scene_3d/src/canvas/path_contours.dart';
 import 'package:vector_math/vector_math.dart' show Vector2;
 
 const _color = Rgba.fromArgb32(0xFF3080F0);

@@ -7,7 +7,7 @@ import 'package:flutter_gpu_shaders/environment.dart' show findImpellerC;
 import 'package:flutter_scene/gpu.dart' as gpu;
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/fmat/fmat.dart';
+import 'package:scene_3d/src/fmat/fmat.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/shared/gpu_sample_types.dart';
 // ignore: implementation_imports

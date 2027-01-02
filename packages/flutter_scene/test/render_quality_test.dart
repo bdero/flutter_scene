@@ -4,8 +4,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:scene3d/src/global_illumination.dart';
-import 'package:scene3d/src/render/render_quality.dart';
+import 'package:scene_3d/src/global_illumination.dart';
+import 'package:scene_3d/src/render/render_quality.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

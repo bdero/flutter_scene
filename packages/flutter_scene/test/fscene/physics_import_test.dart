@@ -8,10 +8,10 @@ import 'package:flutter_scene/physics.dart';
 import 'package:flutter_scene/scene.dart' show Node;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene/scene.dart';
-import 'package:scene3d/src/fscene/realize/physics_codecs.dart';
-import 'package:scene3d/src/fscene/realize/realize.dart';
-import 'package:scene3d/src/importer/in_memory_import.dart';
-import 'package:scene3d/src/runtime_importer/runtime_importer.dart';
+import 'package:scene_3d/src/fscene/realize/physics_codecs.dart';
+import 'package:scene_3d/src/fscene/realize/realize.dart';
+import 'package:scene_3d/src/importer/in_memory_import.dart';
+import 'package:scene_3d/src/runtime_importer/runtime_importer.dart';
 import 'package:vector_math/vector_math.dart';
 
 typedef _Json = Map<String, Object?>;

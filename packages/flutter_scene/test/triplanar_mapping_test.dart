@@ -12,20 +12,20 @@ import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 // ignore: implementation_imports
-import 'package:scene3d/src/fmat/build_materials.dart'
+import 'package:scene_3d/src/fmat/build_materials.dart'
     show emitFragmentShaderVariants;
 // ignore: implementation_imports
-import 'package:scene3d/src/fmat/fmat.dart';
+import 'package:scene_3d/src/fmat/fmat.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/generated_assets/material_features.dart';
+import 'package:scene_3d/src/generated_assets/material_features.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/generated_assets/standard_entries.dart';
+import 'package:scene_3d/src/generated_assets/standard_entries.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/material/parallax_shaders.dart';
+import 'package:scene_3d/src/material/parallax_shaders.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/material/shader_features.dart';
+import 'package:scene_3d/src/material/shader_features.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/material/triplanar_shaders.dart';
+import 'package:scene_3d/src/material/triplanar_shaders.dart';
 
 import 'package:vector_math/vector_math.dart';
 

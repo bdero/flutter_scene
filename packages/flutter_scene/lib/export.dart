@@ -19,6 +19,6 @@
 library;
 
 import 'package:scene/scene.dart' show SceneDocument;
-import 'package:scene3d/export.dart';
+import 'package:scene_3d/export.dart';
 
-export 'package:scene3d/export.dart';
+export 'package:scene_3d/export.dart';

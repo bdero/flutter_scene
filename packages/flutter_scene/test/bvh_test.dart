@@ -5,8 +5,8 @@ import 'dart:math' as math;
 
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/scene.dart';
-import 'package:scene3d/src/render/bvh.dart';
-import 'package:scene3d/src/render/render_scene.dart';
+import 'package:scene_3d/src/render/bvh.dart';
+import 'package:scene_3d/src/render/render_scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

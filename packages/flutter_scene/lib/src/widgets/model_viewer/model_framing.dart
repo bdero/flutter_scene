@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
-import 'package:scene3d/src/camera_controllers/orbit_camera_controller.dart';
-import 'package:scene3d/src/node.dart';
+import 'package:scene_3d/src/camera_controllers/orbit_camera_controller.dart';
+import 'package:scene_3d/src/node.dart';
 import 'package:vector_math/vector_math.dart' show Aabb3, Vector3;
 
 /// How a `ModelViewer` frames a model, derived once from its bounds.

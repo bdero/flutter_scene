@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:scene3d/gpu.dart' show PrimitiveType;
-import 'package:scene3d/scene.dart' show MeshData;
+import 'package:scene_3d/gpu.dart' show PrimitiveType;
+import 'package:scene_3d/scene.dart' show MeshData;
 import 'package:vector_math/vector_math.dart' show Matrix4;
 
 import '../up_axis.dart';

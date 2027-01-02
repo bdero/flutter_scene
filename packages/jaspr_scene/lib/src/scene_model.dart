@@ -1,8 +1,8 @@
 import 'dart:typed_data';
 
 import 'package:jaspr/jaspr.dart';
-import 'package:scene3d/declarative.dart';
-import 'package:scene3d/scene.dart' show LoadProgressCallback, Node, loadScene;
+import 'package:scene_3d/declarative.dart';
+import 'package:scene_3d/scene.dart' show LoadProgressCallback, Node, loadScene;
 
 import 'driver/driver_stub.dart'
     if (dart.library.js_interop) 'driver/driver_web.dart'

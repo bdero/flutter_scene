@@ -1,4 +1,4 @@
-import 'package:scene3d/scene.dart' as scene;
+import 'package:scene_3d/scene.dart' as scene;
 
 /// Behavior attached to a node of the scene graph, such as a light, a
 /// camera or a camera controller.

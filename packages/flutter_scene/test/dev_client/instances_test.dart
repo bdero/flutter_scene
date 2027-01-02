@@ -6,9 +6,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/dev_client/control_channel.dart';
-import 'package:scene3d/src/dev_client/errors.dart';
-import 'package:scene3d/src/dev_client/instances.dart';
+import 'package:scene_3d/src/dev_client/control_channel.dart';
+import 'package:scene_3d/src/dev_client/errors.dart';
+import 'package:scene_3d/src/dev_client/instances.dart';
 
 void main() {
   late Directory root;

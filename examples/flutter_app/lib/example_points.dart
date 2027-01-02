@@ -10,7 +10,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/render/frame_transients.dart'
+import 'package:scene_3d/src/render/frame_transients.dart'
     show rendererSubmissions;
 import 'package:vector_math/vector_math.dart' as vm;
 

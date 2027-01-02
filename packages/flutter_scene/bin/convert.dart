@@ -1,7 +1,7 @@
 import 'dart:io';
 
 // ignore: implementation_imports
-import 'package:scene3d/src/importer/convert_command.dart';
+import 'package:scene_3d/src/importer/convert_command.dart';
 
 /// Converts FBX and USD sources to `.glb` files to commit beside them.
 ///

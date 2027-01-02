@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-import 'package:scene3d/src/declarative/scene_model_binding.dart';
+import 'package:scene_3d/src/declarative/scene_model_binding.dart';
 import 'package:flutter_scene/src/widgets/model_viewer/network_fetch_stub.dart'
     if (dart.library.io) 'package:flutter_scene/src/widgets/model_viewer/network_fetch_io.dart'
     if (dart.library.js_interop) 'package:flutter_scene/src/widgets/model_viewer/network_fetch_web.dart';

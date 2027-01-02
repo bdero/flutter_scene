@@ -3,9 +3,9 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:scene/scene.dart' as scene_doc;
-import 'package:scene3d/src/importer/gltf.dart';
-import 'package:scene3d/src/importer/src/fscene_emitter/fscene_emitter.dart';
-import 'package:scene3d/src/runtime_importer/material_builder.dart';
+import 'package:scene_3d/src/importer/gltf.dart';
+import 'package:scene_3d/src/importer/src/fscene_emitter/fscene_emitter.dart';
+import 'package:scene_3d/src/runtime_importer/material_builder.dart';
 import 'package:vector_math/vector_math.dart';
 
 /// Appends byte ranges to one buffer and hands back glTF buffer views.

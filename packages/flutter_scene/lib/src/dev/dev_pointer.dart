@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:scene3d/src/dev/dev_error.dart';
+import 'package:scene_3d/src/dev/dev_error.dart';
 
 /// Synthesizes pointer input and hands it to the framework where the
 /// engine's own pointer packets arrive, so hit testing, gesture arenas and

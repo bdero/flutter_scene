@@ -2,8 +2,8 @@
 // widget tree and no GPU.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/declarative.dart';
-import 'package:scene3d/scene.dart';
+import 'package:scene_3d/declarative.dart';
+import 'package:scene_3d/scene.dart';
 import 'package:vector_math/vector_math.dart';
 
 class _Behavior extends Component {

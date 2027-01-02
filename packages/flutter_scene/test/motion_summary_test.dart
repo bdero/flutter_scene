@@ -5,9 +5,9 @@ import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/animation/motion_summary.dart';
+import 'package:scene_3d/src/animation/motion_summary.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/fscene/clip_motion.dart';
+import 'package:scene_3d/src/fscene/clip_motion.dart';
 import 'package:vector_math/vector_math.dart';
 
 List<String> _codes(MotionSummary summary) => [

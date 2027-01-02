@@ -12,11 +12,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks/hooks.dart';
 import 'package:scene/scene.dart';
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
-import 'package:scene3d/src/generated_assets/generated_file_names.dart';
-import 'package:scene3d/src/importer/build_hooks.dart';
-import 'package:scene3d/src/importer/convert_command.dart';
-import 'package:scene3d/src/importer/in_memory_import.dart';
-import 'package:scene3d/src/importer/source_convert.dart';
+import 'package:scene_3d/src/generated_assets/generated_file_names.dart';
+import 'package:scene_3d/src/importer/build_hooks.dart';
+import 'package:scene_3d/src/importer/convert_command.dart';
+import 'package:scene_3d/src/importer/in_memory_import.dart';
+import 'package:scene_3d/src/importer/source_convert.dart';
 
 final Uri _corpus = Directory.current.uri.resolve('../../examples/assets_src/');
 

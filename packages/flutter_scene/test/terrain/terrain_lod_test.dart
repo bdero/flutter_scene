@@ -3,8 +3,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/terrain/terrain_data.dart';
-import 'package:scene3d/src/terrain/terrain_lod.dart';
+import 'package:scene_3d/src/terrain/terrain_data.dart';
+import 'package:scene_3d/src/terrain/terrain_lod.dart';
 import 'package:vector_math/vector_math.dart';
 
 /// Rough ground over four regions, coarsest at five levels each.

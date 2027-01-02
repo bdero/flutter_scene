@@ -6,8 +6,8 @@ library;
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/fmat/target_shader_bundle.dart';
-import 'package:scene3d/src/shader_chunks.dart';
+import 'package:scene_3d/src/fmat/target_shader_bundle.dart';
+import 'package:scene_3d/src/shader_chunks.dart';
 import 'package:scene_core/src/gpu/shared/sidecar_hash.dart';
 import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 

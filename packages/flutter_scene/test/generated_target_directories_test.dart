@@ -8,7 +8,7 @@ library;
 import 'dart:io';
 
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
-import 'package:scene3d/src/generated_assets/generated_tree.dart';
+import 'package:scene_3d/src/generated_assets/generated_tree.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yaml/yaml.dart';
 

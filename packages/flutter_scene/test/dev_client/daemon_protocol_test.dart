@@ -5,7 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/dev_client/daemon_protocol.dart';
+import 'package:scene_3d/src/dev_client/daemon_protocol.dart';
 
 void main() {
   // The shapes `flutter run --machine` prints, one JSON array per line.

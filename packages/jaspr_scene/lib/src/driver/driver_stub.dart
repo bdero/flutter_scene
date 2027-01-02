@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:scene3d/scene.dart';
+import 'package:scene_3d/scene.dart';
 
 /// Stands in for the browser's view driver where nothing draws, which is
 /// component tests on the VM. The server never loads this, since its

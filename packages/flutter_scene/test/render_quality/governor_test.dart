@@ -4,7 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/render/render_quality.dart';
+import 'package:scene_3d/src/render/render_quality.dart';
 
 const int window = AdaptiveQualityController.windowFrames;
 const double budget = 1 / 60;

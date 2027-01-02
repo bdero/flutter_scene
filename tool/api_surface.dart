@@ -22,7 +22,7 @@ const _packages = [
   'scene',
   'scene_text',
   'scene_core',
-  'scene3d',
+  'scene_3d',
   'scene_formats',
   'flutter_scene',
   'flutter_scene_input',

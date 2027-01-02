@@ -13,10 +13,10 @@ import 'dart:typed_data';
 import 'package:flutter_scene/scene.dart' hide Material;
 import 'package:flutter_scene/scene.dart' as scene show Material;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/geometry/triangle_bvh.dart';
-import 'package:scene3d/src/importer/constants.dart';
-import 'package:scene3d/src/importer/gltf.dart';
-import 'package:scene3d/src/raycast.dart'
+import 'package:scene_3d/src/geometry/triangle_bvh.dart';
+import 'package:scene_3d/src/importer/constants.dart';
+import 'package:scene_3d/src/importer/gltf.dart';
+import 'package:scene_3d/src/raycast.dart'
     show
         PackedTriangleHit,
         debugRaycastUsesTriangleBvh,

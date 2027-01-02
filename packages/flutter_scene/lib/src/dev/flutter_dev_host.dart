@@ -6,12 +6,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
-import 'package:scene3d/src/camera.dart';
-import 'package:scene3d/src/dev/dev_build.dart';
-import 'package:scene3d/src/dev/dev_error.dart';
-import 'package:scene3d/src/dev/dev_host.dart';
-import 'package:scene3d/src/dev/dev_service.dart';
-import 'package:scene3d/src/scene.dart';
+import 'package:scene_3d/src/camera.dart';
+import 'package:scene_3d/src/dev/dev_build.dart';
+import 'package:scene_3d/src/dev/dev_error.dart';
+import 'package:scene_3d/src/dev/dev_host.dart';
+import 'package:scene_3d/src/dev/dev_service.dart';
+import 'package:scene_3d/src/scene.dart';
 
 import 'dev_file_stub.dart' if (dart.library.io) 'dev_file_io.dart';
 import 'dev_keyboard.dart';

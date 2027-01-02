@@ -9,7 +9,7 @@
 /// import the components that use it with `@Import.onWeb`.
 library;
 
-export 'package:scene3d/view.dart' show ReducedMotionPolicy, SceneRenderMode;
+export 'package:scene_3d/view.dart' show ReducedMotionPolicy, SceneRenderMode;
 
 export 'src/scene_view.dart'
     if (dart.library.io) 'src/scene_view_server.dart'

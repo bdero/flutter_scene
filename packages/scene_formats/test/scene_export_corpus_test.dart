@@ -5,7 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:scene3d/export.dart';
+import 'package:scene_3d/export.dart';
 import 'package:scene_formats/stl.dart';
 import 'package:scene_formats/usdz.dart';
 import 'package:test/test.dart';

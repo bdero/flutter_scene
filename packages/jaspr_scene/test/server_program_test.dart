@@ -38,7 +38,7 @@ void main() {
     final program = latin1.decode(File(kernel).readAsBytesSync());
     expect(program, contains('package:jaspr_scene/src/scene_view_server.dart'));
     // The view's two enums are the only part of the engine it names.
-    final engine = RegExp(r'package:scene3d/[\w/]+\.dart')
+    final engine = RegExp(r'package:scene_3d/[\w/]+\.dart')
         .allMatches(program)
         .map((m) => m[0]!)
         .where((uri) => !uri.contains('/view'))

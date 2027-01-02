@@ -4,7 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
-import 'package:scene3d/src/dev/dev_error.dart';
+import 'package:scene_3d/src/dev/dev_error.dart';
 
 /// Synthesizes hardware key presses the way an embedder delivers them.
 ///

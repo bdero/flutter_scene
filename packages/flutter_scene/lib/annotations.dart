@@ -6,7 +6,7 @@
 /// codec, schema manifest, and project registrar.
 library;
 
-export 'package:scene3d/annotations.dart';
+export 'package:scene_3d/annotations.dart';
 export 'package:scene/schema.dart'
     show
         GizmoArrow,

@@ -1,12 +1,12 @@
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
-import 'package:scene3d/browser.dart';
-import 'package:scene3d/scene.dart';
+import 'package:scene_3d/browser.dart';
+import 'package:scene_3d/scene.dart';
 // The switches that turn batching and occlusion culling off for a
 // before-and-after run, and the counts the page reports.
 // ignore: implementation_imports
-import 'package:scene3d/src/render/scene_scale.dart' show SceneScale;
+import 'package:scene_3d/src/render/scene_scale.dart' show SceneScale;
 import 'package:stress_scenes/stress_scenes.dart';
 import 'package:web/web.dart' as web;
 

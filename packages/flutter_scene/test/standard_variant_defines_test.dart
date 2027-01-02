@@ -5,7 +5,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/generated_assets/standard_entries.dart';
+import 'package:scene_3d/src/generated_assets/standard_entries.dart';
 
 const _lean = [
   'NO_IRRADIANCE_FIELD',

@@ -1,7 +1,7 @@
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/dev/dev_build.dart';
+import 'package:scene_3d/src/dev/dev_build.dart';
 
 import 'dev_test_support.dart';
 
