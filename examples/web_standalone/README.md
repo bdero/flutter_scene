@@ -17,7 +17,7 @@ Then open `http://localhost:8000/`.
 
 `-Ddart.vm.product=true` is what makes it a release build of the engine. Flutter's tool passes it for you, a plain `dart compile js` does not, and without it the page keeps the engine's debug checks and its hot reload watcher, which fetches every asset a second time.
 
-The build command compiles the engine's shaders, the scenes it is given, and every `.fmat` under `assets/`, then copies them into `web/` beside the page. It needs an `impellerc`, which it takes from a Flutter SDK when `dart` belongs to one. With a plain Dart SDK, add `--fetch-impellerc` to download a pinned one.
+The build command compiles the engine's shaders, the scenes it is given, and every `.fmat` under `assets/`, then copies them into `web/` beside the page. It needs an `impellerc`, which it takes from a Flutter SDK when `dart` belongs to one. With a plain Dart SDK, add `--fetch-impellerc` to download a pinned one. Or add `--compiler=scenec`, which compiles with the engine's own compiler in a quarter of the time and needs no `impellerc`.
 
 ## WebGPU
 
