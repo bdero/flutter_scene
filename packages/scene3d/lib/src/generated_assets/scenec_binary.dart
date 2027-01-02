@@ -9,6 +9,7 @@ library;
 
 import 'dart:ffi' show Abi;
 import 'dart:io';
+import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 
@@ -113,25 +114,47 @@ Future<String> resolveScenecBinary(Uri cacheDirectory) async {
     cacheDirectory.resolve('$kScenecReleaseTag/'),
   )..createSync(recursive: true);
   final file = File('${directory.path}${entry.file}');
-  if (file.existsSync() && _sha256(file.readAsBytesSync()) == entry.sha256) {
-    return file.path;
-  }
+  // One download a file, however many bundles ask for it at once.
+  return _downloads[file.path] ??= _download(file, entry);
+}
+
+final Map<String, Future<String>> _downloads = {};
+final Random _random = Random.secure();
+
+Future<String> _download(
+  File file,
+  ({String file, String sha256}) entry,
+) async {
+  bool present() =>
+      file.existsSync() && _sha256(file.readAsBytesSync()) == entry.sha256;
+  if (present()) return file.path;
   final url = Uri.parse(
     'https://github.com/bdero/flutter_scene/releases/download/'
     '$kScenecReleaseTag/${entry.file}',
   );
-  final bytes = await _download(url);
+  final bytes = await _get(url);
   final actual = _sha256(bytes);
   if (actual != entry.sha256) {
     throw ScenecBinaryException(
       'downloaded ${entry.file} has sha256 $actual, expected ${entry.sha256}',
     );
   }
-  final partial = File('${file.path}.partial')..writeAsBytesSync(bytes);
+  // Two builds, or two test files, may download at once, so each writes a
+  // file of its own and the rename decides. Test files share a process and
+  // can finish in the same tick of the clock, so neither names the file.
+  final partial = File('${file.path}.$pid.${_random.nextInt(1 << 32)}.partial')
+    ..writeAsBytesSync(bytes);
   if (!Platform.isWindows) {
     await Process.run('chmod', ['+x', partial.path]);
   }
-  partial.renameSync(file.path);
+  try {
+    partial.renameSync(file.path);
+  } on FileSystemException {
+    // Another download got there first, and on Windows a binary that is
+    // running cannot be replaced. Its copy is as good as this one.
+    if (partial.existsSync()) partial.deleteSync();
+    if (!present()) rethrow;
+  }
   return file.path;
 }
 
@@ -157,7 +180,7 @@ String _sha256(List<int> bytes) => sha256.convert(bytes).toString();
 
 // TODO(pinned-binaries): share this and the cache logic above with the Tint
 // binary's resolver, which does the same for its release.
-Future<List<int>> _download(Uri url) async {
+Future<List<int>> _get(Uri url) async {
   final client = HttpClient();
   try {
     final request = await client.getUrl(url);
