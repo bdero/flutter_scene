@@ -428,6 +428,12 @@ for the next sample, so copy or accumulate them inside `onSample`. After the
 call the scene remains in the last `prepare` state while the main view's
 render items, skinning staging, and motion history are restored.
 
+Samples start transparent by default. Set `includeViewBackground: true` to
+inherit the active view's clear color and its per-view skybox in every
+exposure. An explicit `clearColor` overrides the view's clear color.
+`includeSkybox` draws the active view's skybox (or `Scene.skybox` when the view
+does not override one) independently.
+
 ## Limitations
 
 - **One pass per custom effect.** Each `PostEffect` or `CustomRenderPass`

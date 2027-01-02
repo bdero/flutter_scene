@@ -541,8 +541,11 @@ Custom pass: `CustomRenderPass` (`name`, `stage`, `inputs`, `execute(context)`) 
 re-poses nodes/skinning/material parameters before each sample without ticking, uses the sample
 time as material time, and hands `sample.color` (HDR) and `sample.depth` (linear view-space) to
 `onSample` for multi-exposure accumulation; those targets are reused between samples, so consume
-them inside `onSample`. Boundaries: `CustomRenderPass` does not write with `applyShader` in
-`beforeScene` (no chain); `drawLitSceneSubframes` leaves the scene in the last `prepare` state.
+them inside `onSample`. Samples start transparent. Pass `includeViewBackground: true` to inherit
+the active view's clear color and per-view skybox; an explicit `clearColor` overrides the view's
+clear color, and `includeSkybox` draws the view's skybox (or `Scene.skybox`) independently.
+Boundaries: `CustomRenderPass` does not write with `applyShader` in `beforeScene` (no chain);
+`drawLitSceneSubframes` leaves the scene in the last `prepare` state.
 
 ---
 

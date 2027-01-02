@@ -6140,7 +6140,8 @@ base class Scene implements SceneGraph {
             required Size2D dimensions,
             required int layerMask,
             Set<Node>? excludeNodes,
-            required Vector4 clearColor,
+            required Vector4? clearColor,
+            required bool includeViewBackground,
             required bool includeSkybox,
             required bool enableMsaa,
           }) {
@@ -6200,6 +6201,12 @@ base class Scene implements SceneGraph {
               sampleCamera.projection,
               dimensions,
             );
+            // A view-specific skybox is that view's backdrop; otherwise the
+            // scene skybox is optional and the view clear color can be
+            // inherited independently.
+            final sampleSkybox = includeSkybox || includeViewBackground
+                ? (view.skybox ?? (includeSkybox ? skybox : null))
+                : null;
             try {
               for (var i = 0; i < times.length; i++) {
                 final time = times[i];
@@ -6233,7 +6240,7 @@ base class Scene implements SceneGraph {
                   environmentBlend: _crossfadeBlend,
                   environmentIntensity: environmentIntensity,
                   environmentTransform: environmentTransform,
-                  skybox: includeSkybox ? skybox : null,
+                  skybox: sampleSkybox,
                   enableMsaa: msaa,
                   directionalLight: light,
                   directionalLightDirection: lightDirection,
@@ -6251,7 +6258,11 @@ base class Scene implements SceneGraph {
                   cullingPlanes: view.cullingPlanes,
                   primaryView: viewIndex >= 0,
                   outputTarget: colorTarget,
-                  clearColor: clearColor,
+                  // Composite the same backdrop before each sample's post effects.
+                  clearColor:
+                      clearColor ??
+                      (includeViewBackground ? view.clearColor : null) ??
+                      Vector4.zero(),
                   bindSceneDepth: true,
                   isSubScene: true,
                 ).execute(subContext);
