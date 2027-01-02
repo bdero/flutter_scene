@@ -6,7 +6,8 @@ import 'package:scene_3d/src/camera.dart';
 import 'package:scene_3d/src/canvas/canvas_encoder.dart';
 import 'package:scene_3d/src/canvas/canvas_layer.dart' show CanvasSpace;
 import 'package:scene_3d/src/canvas/canvas_order.dart';
-import 'package:scene_3d/src/canvas/canvas_shaders.dart' show canvasShadersReady;
+import 'package:scene_3d/src/canvas/canvas_shaders.dart'
+    show canvasShadersReady;
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_3d/src/node.dart';
 import 'package:scene_3d/src/render/frame_transients.dart';

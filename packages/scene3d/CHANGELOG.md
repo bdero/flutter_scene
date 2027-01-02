@@ -1,0 +1,120 @@
+## 0.25.4
+
+* Renamed to `scene_3d`. This package exports it, so existing imports and commands keep working.
+
+## 0.25.3
+
+* Fix `package:scene3d/web_build.dart` putting `dart:io` on the web import graph, which cost the package its WASM-ready tag on pub.dev.
+* On the web the shader variants built for an app ship one file a variant, and with `Scene.preload(shaderVariants: false)` each is fetched when a draw first needs it, where the whole set was fetched at startup.
+* The environment BRDF table ships packed, 6 KB gzip in place of 16.
+* On the web the tables rect, tube and sphere area lights are shaded with (48 KB gzip) are fetched when a scene first holds one, and `Scene.preload(areaLights: true)` fetches them up front.
+* On the web the KTX2 texture transcoders and the Radiance HDR and OpenEXR decoders are deferred libraries, fetched when a page first loads such a file, which takes about 85 KB gzip out of the script of a page that loads none.
+* `--dart-define=flutter_scene.component_codecs=core` builds an app whose scene documents hold only meshes, levels of detail, material variants, the directional, point and spot lights and cameras, and leaves the code of every other component, and of the environment resources only volumes read, out of a web script, about 70 KB gzip.
+* A release build no longer carries the scene, texture and material hot reload paths.
+* A run of draws of one mesh and material reuses the shaders and pipeline the first one found, which takes 10 to 17% off the script time of a frame with ten thousand static draws on the web.
+* `--dart-define=flutter_scene.web_backend=auto` builds a web app with both backends, which picks WebGPU when the browser hands out an adapter and WebGL2 otherwise. Each backend is a deferred library, so a page fetches only the one it runs. `gpuBackendName` says which. `flutter_scene.webgpu=true` stays the smallest build.
+* On the web the engine's shaders ship in parts, one for each lit shader variant and screen-space effect. `Scene.preload(effects: false, shaderVariants: false)` fetches each part when a scene first draws with it, which takes a model viewer's shader download from 1.4 MB to about 110 KB gzip. Both default to fetching everything up front, as before.
+* `Scene.shownFrameCount` counts the frames a scene has drawn and shown, and stays at zero while it waits on something it draws with, so a loading screen knows when the first frame is up.
+* Web builds ship their shader source without indentation, blank lines or comment lines, about a tenth less to download.
+* `BrowserSceneView.frameCount` counts frames shown, not ones a scene held while it waited on a resource.
+* Fix `Node.clone` keeping only the highest level of a `LodComponent`, and only the first of several `MeshComponent`s.
+* glTF import reads `EXT_mesh_gpu_instancing` into an `InstancedMesh` per primitive, at runtime and in cooked scenes through a new `instancedMesh` scene component.
+* glTF import reads `EXT_texture_avif`, decoding AVIF with the platform codec at runtime and using the texture's fallback image where there is none, as the offline importer always does.
+* glTF import reads the legacy `KHR_materials_pbrSpecularGlossiness` workflow as a dielectric with a specular layer, deriving a roughness texture from the glossiness alpha.
+* `PrimitiveType` is exported from `gpu.dart`, so a `MeshData` of lines or points can be built from public API.
+* `package:flutter_scene/export.dart` writes scenes as binary glTF. `exportGlb` takes a `SceneDocument` and `exportNodeToGlb` a live `Node` graph, with meshes, skins, morph targets, animations, materials, textures and every extension the importer reads. Importing the result gives the same scene back.
+* `flattenSceneMeshes` lists a document's primitives with their world transforms, mesh data and plain materials, for writers of other formats.
+* `serializeScene` takes `includeRoot` to write a subtree with its own root, and writes geometry and morph targets a runtime glTF import uploaded.
+* `dart run flutter_scene:convert model.fbx` converts an FBX or USD file to a `.glb` beside it with Blender 5.0 or newer, stamped with the source's hash, to commit with the source. `--check` fails when one is missing or stale.
+* `buildScenes` builds FBX and USD sources from that `.glb`. It converts a missing or stale one itself where it finds Blender, and otherwise fails naming the file and both fixes. `loadScene('assets/model.fbx')` loads the result.
+* `importGlbToSceneDocument` and `importGltfToSceneDocument` are exported from `export.dart`, for converting a file with no renderer.
+* `LoadCancelToken` stops a load that is no longer wanted. `loadScene`, `Node.fromGlbBytes`, `Node.fromGlbAsset` and `Node.fromGltfBytes` take `cancelToken` and complete with a `LoadCancelledException`, skipping the textures not yet decoded.
+* The same loaders take `onProgress`, which hears each `LoadStage` and each texture as it finishes, with `LoadProgress.fraction` for a progress bar.
+* `runWithLoadControl` gives a token and a progress callback to every loader started inside it, and `reportLoadProgress` reports to it.
+* `enableDecodeWorkers` starts a pool of web workers that parse and pack glTF meshes, decode Draco and meshopt data, transcode KTX2 textures and decode splat files, so loading a model does not stall a web page. `dart run flutter_scene:decode_worker` compiles the worker script to serve beside the page. Without the pool, and natively, nothing changes.
+* Fix `serializeScene` throwing for a material whose texture is a `Texture2D`, which is what the glTF importer and `loadTexture` assign.
+* Fix the offline glTF import normalizing the rotation of nodes under a skin, which drifted by a bit on every import.
+
+## 0.25.2
+
+* Fix a disposed `Scene` keeping its last frame's lighting, environment maps and render target alive until another scene draws.
+* `TerrainComponent` draws sculptable ground over a sparse grid of `TerrainData` regions, with level of detail, physics colliders, and holes that cut rendering, shadows and collision alike. See [terrain.md](https://github.com/bdero/flutter_scene/blob/master/doc/terrain.md).
+* `TerrainPalette` shades it with up to 32 `TerrainLayer`s of albedo, normal, and occlusion and roughness textures, blended by height, projected from the side on cliffs, and placed by slope until painted.
+* `sculptTerrain`, `paintTerrainLayer` and `paintTerrainHole` edit terrain live with a `TerrainBrush`, and `TerrainFoliageRecipe` grows instanced meshes on a layer around the camera.
+* `Scene.preload(terrain: true)` loads the terrain shaders up front, and `material_features: {terrain: false}` under the hook user-defines leaves them out of the build.
+* Fix point, spot, and area lights drawing as screen tiles of wrong lighting on mobile GPUs.
+* `Node.localTransform` and the `Node` constructor copy the matrix they are given, so one scratch matrix can set many nodes.
+* `RenderView.clearColor` and `RenderView.includeSkybox` give one view its own clear color and leave the scene skybox out of it.
+* Animated skeletons update with fewer temporary objects, and find their keyframes with a binary search.
+* The per-frame scene walk skips subtrees that have not changed since their last visit, so static content costs it next to nothing.
+* `Mesh.primitives(primitives:)` copies the list it is given, so edit `Mesh.primitives` afterwards and not that list.
+* Fix cooked textures flattening the alpha of any block with a single color, which banded soft sprites and masks.
+* Light channel masks no longer turn off froxel clustering for the frame.
+* Fix a shadow catcher drawing the directional light's shadow when its node is outside that light's channels.
+* `LightProfile` shapes a `PointLight` or `SpotLight` by direction through `profile`, inside the outer cone on a spot, and `LightProfile.fromIes` reads IES files. Traced global illumination and shadow catchers follow it, and `light_profiles: false` under `lighting_features` compiles it out.
+* Frustum culling stops testing a group of items once the whole group is inside the view.
+* `RenderPassContext.applyShader` reads 32-bit float textures such as scene depth with nearest filtering unless a sampler is named.
+* Opaque draws sort with a stable radix sort, which is faster in scenes with thousands of draws and keeps tied draws in submission order.
+* `Scene.warmUp` on WebGL2 no longer waits on the SSR, ambient occlusion, bloom, depth of field, TAA, and auto exposure shaders, and a sliced warm-up counts them against its budget.
+* Screen-space reflections accept hits within `relativeThickness` (default 0.02) of view depth, capped by `thickness`, so thin objects no longer smear and grazing mirrors no longer stripe. Changes the default reflection look.
+* Fix `RenderPassContext.applyShader` throwing in a chain pass whose shader reads no `input_color`.
+* Shadow casters that share a mesh draw together whatever their materials, unless a material shows in its shadow.
+* Fix a node that casts double-sided shadows merging with one that does not.
+* Blended and unlit draws encode faster, with repeated depth state, winding, material binds and shader variant lookups skipped.
+* A custom pass that declares `RenderInput.velocity` gets `velocityTexture` on every frame, with skinned meshes in it.
+* A `.fmat` `vertex { }` hook animated through a material parameter writes motion vectors, so TAA follows it on a node that stands still.
+* `RenderTexture(captureDepth: true)` publishes its view's linear depth as `depthTexture` and `depthSource`, for a material or custom pass to compare against.
+* Fix a `RenderTexture` with `generateMipmaps` throwing on native backends.
+* `RenderTexture.mipLevelCount` reports the levels a target really has, and a target that could not build its mip chain is sampled as one level.
+* `DataTextureFormat` adds half-float and normalized 16-bit formats, and `DataTextureFormat.isSupported` says whether the device samples one. They work on the web backends today and report unsupported on native until the engine exposes them.
+* Fix WebGL2 throwing on a 16-bit or float data texture whose bytes start at an unaligned offset.
+* Mirror reflections of an HDR environment are filtered to the radiance cube's resolution, which smooths the aliasing at its poles.
+* Fix a texture keeping the anisotropic filtering of an earlier draw on WebGL2.
+* Fix a replacement WebGL2 context keeping the texture size, anisotropy, and texture unit limits of the context it replaced.
+* `TrailComponent` reuses its path and vertex buffers instead of allocating them on every frame and pass.
+* `AnimationClip.mask` (`AnimationMask`) limits a clip to chosen nodes, such as `AnimationMask.subtree(spine)` for an upper-body layer.
+* `textureLimits` (`GpuTextureLimits`) reports the device's largest 2D texture side, plus its array layer and 3D texture limits on web, which are null on native until Flutter GPU reports them.
+* The web backends throw a `RangeError` for a texture larger than a device limit, where they used to fail without a Dart error.
+* Shadows draw on devices whose texture size limit is below 8192, such as a Raspberry Pi 5, where a large shadow atlas failed to allocate.
+* `scaledResolutionDimension`, `createTransientTarget`, and `getHistoryTarget` accept an optional `minSize` (default `1`) so tiny glow chains can keep at least 2 px levels.
+* `RenderView.reversedDepth` and `RenderView.fitNearPlane` override the scene depth settings for one view, so a custom offscreen view can use the standard depth range and its camera's own near plane while the main view stays fitted and reversed.
+* The offline glTF importer reads `OMI_physics_shape` and `OMI_physics_body` into `collider` and `rigidBody` components, and logs the fields it cannot store.
+* A glTF node name ending in `-col` or `-convcol` (any letter case) gives its mesh a triangle-mesh or convex-hull collider on the next offline import, and `-colonly` or `-convcolonly` also stops the mesh drawing.
+* Fix colliders getting the wrong rotation on nodes that are both rotated and scaled.
+* Fix convex-hull and triangle-mesh colliders turning into a default box inside prefab instances.
+* Fix overlapping `loadSubtree` calls for one placeholder adding its content twice, and an `unloadSubtree` during a load leaving it loaded.
+* Fix the motion vectors of meshes with morph targets, of characters whose mesh node is not at the origin, and of double-sided meshes seen from behind.
+* `RenderPassContext.drawObjects`, the selection outline and the depth conflict checks draw only the instances in view, cut to the mesh's `drawSelector`, as the color pass does.
+* `RenderPassContext.primaryView` says whether a custom pass draws for a screen view.
+* `RenderPassContext.cameraInfo` and `cameraPrevInfo` carry the near plane the frame clips at, where they held the camera's own.
+* `MeshGeometry.sharingVertices` draws another mesh's vertices with indices of its own, without a copy of the vertices.
+* `MeshGeometry.setIndexData` replaces a mesh's indices without uploading its vertices again.
+* `buildMaterials(includeDirectories: ...)` lets `.fmat` materials share the app's own GLSL through `#include`.
+* Fix `CanvasRenderer` crashing on Vulkan when a segment gains or loses a stencil between frames, on Flutter older than 3.53.
+
+## 0.25.0
+
+* `CustomGeometry.onBind` supplies vertex uniforms for each draw and camera, including meshes that share a material.
+* Fix an `InstancedMesh` drawing every copy of a billboard, line, or other geometry that takes its transform from a uniform in the same place.
+* `decodeMeshoptBuffer` decodes compressed vertex and index streams into packed bytes.
+* `Texture2DArray.empty` accepts `mipLevelCount`, `writeLayer` accepts `mipLevel`, and `DataTextureFormat.rgba8Srgb` preserves linear alpha.
+* `PlanarReflectorComponent.overscan` captures a wider view for distorted reflections near screen edges.
+* `ShaderMaterial.writeTranslucentDepth` lets refractive surfaces occlude themselves and later translucent draws.
+* Instanced meshes now receive planar reflections from their parent reflector.
+* `ShaderMaterial.planarReflection` samples mirrored color and optional linear depth from a `PlanarReflectorComponent`.
+* Split out of `flutter_scene`.
+* Bloom on renders wider than 3840 pixels makes up to 4x fewer texture fetches in its second prefilter pass.
+* `InstancedMesh.instanceTransformAt` and `instanceColorAt` read one instance's transform and color as copies, optionally into a caller's `Matrix4`/`Vector4`.
+* The 2D renderer (`package:scene3d/canvas.dart`) and text, with no Flutter or `dart:ui` dependency.
+* `BrowserSceneView` (`package:scene3d/browser.dart`) draws a scene on a canvas element with no Flutter.
+* `dart run scene3d:build` and `buildWebAssets` (`package:scene3d/web_build.dart`) build the engine's shaders and an app's scenes and materials for a web page, outside a build hook.
+* `dart run scene3d:build --fetch-impellerc` (`buildWebAssets(fetchImpellerc: true)`) downloads a pinned, sha256-checked `impellerc` on a machine with no Flutter SDK.
+* Winding diagnostics (`WindingIssue`, `Scene.findInvertedMeshes`, `MeshData.findWindingIssues`) and `GeometryBuilder.addQuad` with `outwardHint`.
+* The material lint reports screen-space derivatives in functions that return or discard early.
+* `LiveTexture`, a push-updated texture source, and `MaterialParameters.setTextureSource`; browser image sources upload directly on the web.
+* `PlanarReflectorComponent.enableMsaa` and `RenderPassContext.drawLitScene(enableMsaa:)` capture with 4x MSAA, falling back to one sample where the backend lacks offscreen MSAA.
+* `MipmapFilter` (`box`, `tent13`, `tent13Karis`) picks the downsample for `RenderPassContext.generateMipmaps` and `PlanarReflectorComponent.mipmapFilter`; `tent13Karis` tames HDR fireflies in the first mip.
+* `Geometry.vertexSpace` (`VertexSpace.model`, `VertexSpace.world`) declares world-space vertices; every pass, raycasts, and culling then skip the node transform while instance transforms still apply.
+* A depth-only vertex shader set with `Geometry.setDepthOnlyVertex` now gets its model transform in the shadow, depth, selection, and wireframe passes even when the color layout passes `bindsModelTransform: false`.
+* `Node.receivesShadows` turns off shadow sampling for a node's meshes while they still cast, and `.fscene` documents carry it.
+* `Node.clone` copies `shadowCastingMode` and `receivesShadows`.

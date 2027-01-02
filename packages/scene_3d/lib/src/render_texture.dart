@@ -8,7 +8,8 @@ import 'package:scene_3d/src/material/environment.dart';
 import 'package:scene_3d/src/render/render_graph.dart';
 import 'package:scene_3d/src/surface.dart';
 import 'package:scene_3d/src/texture/texture2d.dart';
-import 'package:scene_3d/src/texture/texture_registry.dart' show gpuTextureBytes;
+import 'package:scene_3d/src/texture/texture_registry.dart'
+    show gpuTextureBytes;
 
 /// When a [RenderTexture] re-renders.
 ///

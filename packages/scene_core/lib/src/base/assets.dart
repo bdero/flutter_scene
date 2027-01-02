@@ -53,3 +53,14 @@ class AssetNotFoundException implements Exception {
 
 /// The host's own assets, which loaders read when given no source.
 AssetSource get defaultAssetSource => sceneHost.assets;
+
+const String _oldEngineAssets = 'packages/scene3d/';
+const String _engineAssets = 'packages/scene_3d/';
+
+/// [key] with the engine package's old name replaced by its current one.
+///
+/// `scene_3d` was named `scene3d` through 0.25.3, and an app may still load
+/// one of the engine's own assets by that path.
+String currentAssetKey(String key) => key.startsWith(_oldEngineAssets)
+    ? '$_engineAssets${key.substring(_oldEngineAssets.length)}'
+    : key;

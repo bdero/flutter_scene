@@ -21,7 +21,8 @@ import 'package:scene_3d/src/generated_assets/lighting_features.dart'
     show LightingFeature;
 import 'package:scene_3d/src/light.dart' show Lighting;
 import 'package:scene_3d/src/material/material.dart' show Material;
-import 'package:scene_3d/src/material/shader_features.dart' show ShaderFeature3D;
+import 'package:scene_3d/src/material/shader_features.dart'
+    show ShaderFeature3D;
 import 'package:scene_3d/src/post_process/color_lut.dart' show ColorLut;
 import 'package:scene_3d/src/post_process/post_process.dart';
 import 'package:scene_3d/src/render/auto_exposure_pass.dart';

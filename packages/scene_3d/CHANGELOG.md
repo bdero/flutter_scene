@@ -81,6 +81,10 @@
 * Fix `Node.clone` resetting `visible`, `layers`, `lightChannelMask`, `renderOrder`, `shadowStatic`, `raycastable` and `frustumCulled`, and a `MeshPrimitive`'s `visible` and `castsShadow`. A copy of a hidden node is now hidden until it is shown.
 * `LodComponent.shadowFollowsLod` draws an object's shadow from the level of detail the camera sees, in place of the highest detail, which takes the full-detail triangles of distant objects out of every shadow map. Off by default.
 
+## 0.25.4
+
+* The first release under this name. The package was `scene3d`, which now exports this one.
+
 ## 0.25.3
 
 * Fix `package:scene3d/web_build.dart` putting `dart:io` on the web import graph, which cost the package its WASM-ready tag on pub.dev.

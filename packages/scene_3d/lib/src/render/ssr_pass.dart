@@ -17,7 +17,8 @@ import 'package:scene_3d/src/render/projection_params.dart';
 import 'package:scene_3d/src/render/depth_prepass.dart';
 import 'package:scene_3d/src/render/render_graph.dart';
 import 'package:scene_3d/src/render/scene_pass.dart';
-import 'package:scene_3d/src/render/ssao_pass.dart' show kSsaoDepthBlackboardKey;
+import 'package:scene_3d/src/render/ssao_pass.dart'
+    show kSsaoDepthBlackboardKey;
 import 'package:scene_3d/src/render/svgf_pass.dart';
 import 'package:scene_3d/src/render/velocity_pass.dart'
     show kVelocityBlackboardKey;

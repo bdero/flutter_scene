@@ -22,7 +22,7 @@ final class AssetBundleSource extends AssetSource {
   @override
   Future<ByteData> load(String key) async {
     try {
-      return await bundle.load(key);
+      return await bundle.load(currentAssetKey(key));
     } on FlutterError catch (error) {
       throw AssetNotFoundException(key, error.message);
     }
@@ -31,7 +31,7 @@ final class AssetBundleSource extends AssetSource {
   @override
   Future<String> loadString(String key) async {
     try {
-      return await bundle.loadString(key);
+      return await bundle.loadString(currentAssetKey(key));
     } on FlutterError catch (error) {
       throw AssetNotFoundException(key, error.message);
     }
@@ -42,7 +42,7 @@ final class AssetBundleSource extends AssetSource {
       (await AssetManifest.loadFromAssetBundle(bundle)).listAssets();
 
   @override
-  void evict(String key) => bundle.evict(key);
+  void evict(String key) => bundle.evict(currentAssetKey(key));
 }
 
 /// The engine's view of a Flutter asset bundle.

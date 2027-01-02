@@ -8,7 +8,8 @@ import 'package:scene_3d/src/render/clip_state.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:vector_math/vector_math.dart';
 
-import 'package:scene_3d/src/geometry/geometry.dart' show bindUnskinnedFrameInfo;
+import 'package:scene_3d/src/geometry/geometry.dart'
+    show bindUnskinnedFrameInfo;
 import 'package:scene_3d/src/mesh_draw.dart';
 import 'package:scene_3d/src/render/instance_packing.dart';
 import 'package:scene_3d/src/render/mesh_draw_selection.dart';

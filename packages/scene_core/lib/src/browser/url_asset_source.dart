@@ -27,7 +27,8 @@ final class UrlAssetSource extends AssetSource {
   Future<List<String>?>? _keys;
 
   /// The URL the asset at [key] is fetched from.
-  Uri urlOf(String key) => base.resolve(Uri(path: key).toString());
+  Uri urlOf(String key) =>
+      base.resolve(Uri(path: currentAssetKey(key)).toString());
 
   @override
   Future<ByteData> load(String key) async {
