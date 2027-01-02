@@ -47,26 +47,7 @@ class SmokeExpectation {
 }
 
 /// The known failures, by lane.
-const kSmokeExpectations = <SmokeExpectation>[
-  // TODO(ios-ratio-3-canvas-tests): both fail on iPhone simulators, whose
-  // pixel ratio is 3, and pass at ratios 1 and about 2.6. Frames are captured
-  // at a ratio of 1, so the cause may be the capture's downsample and not the
-  // drawing. Find which, then fix the drawing or size the checks by ratio.
-  SmokeExpectation(
-    'shapes and text stand in world layers',
-    lanes: {'ios'},
-    reason:
-        'TODO(ios-ratio-3-canvas-tests): the circle edge shows 78 partial '
-        'pixels, under the 4 per radius pixel the check wants',
-  ),
-  SmokeExpectation(
-    'a subpixel-scrolling camera moves smoothly on screen',
-    lanes: {'ios'},
-    reason:
-        'TODO(ios-ratio-3-canvas-tests): smooth frames leave 512 to 1024 '
-        'misfits against a budget of 40',
-  ),
-];
+const kSmokeExpectations = <SmokeExpectation>[];
 
 const _laneDefine = String.fromEnvironment('SMOKE_LANE');
 const _androidBackend = String.fromEnvironment(
