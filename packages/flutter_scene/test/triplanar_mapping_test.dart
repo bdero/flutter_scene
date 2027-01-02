@@ -27,6 +27,8 @@ import 'package:scene3d/src/material/shader_features.dart';
 // ignore: implementation_imports
 import 'package:scene3d/src/material/triplanar_shaders.dart';
 
+import 'package:vector_math/vector_math.dart';
+
 import 'support/engine_manifest.dart';
 import 'support/engine_root_io.dart';
 
@@ -200,6 +202,59 @@ void main() {
     // Loaded: its own depth and coverage entries apply the mask.
     triplanarShaderBundle.debugReadyOverride = true;
     expect(material.depthAlphaMasked, isFalse);
+  });
+
+  test('a depth pre-pass blend cuts its depth draw at the cutoff, in '
+      'whichever shaders draw it', () {
+    PhysicallyBasedMaterial blended(
+      Set<PhysicallyBasedFeature> features, {
+      TextureSource? normalTexture,
+    }) => _material(features, normalTexture: normalTexture)
+      ..alphaMode = AlphaMode.blend
+      ..alphaCutoff = 0.3
+      ..baseColorFactor = Vector4(1, 1, 1, 0.5);
+
+    // The cutoff reads the texture alone, so the color factor's fade never
+    // cuts the surface away.
+    void expectCut(PhysicallyBasedMaterial material) {
+      final mask = material.debugDepthAlphaMask;
+      expect(mask, isNotNull);
+      expect(mask![0], closeTo(0.3, 1e-6));
+      expect(mask[1], 1.0);
+    }
+
+    final plain = blended({});
+    expect(plain.debugDepthAlphaMask, isNull);
+    expect(plain.depthAlphaMasked, isFalse);
+    plain.blending = MaterialBlending.depthPrepass;
+    expectCut(plain);
+    // The engine's coverage shader applies a plain surface's mask.
+    expect(plain.depthAlphaMasked, isTrue);
+    // A custom blend state draws as given, with no depth draw ahead of it.
+    plain.blendState = MaterialBlendState.premultiplied;
+    expect(plain.debugDepthAlphaMask, isNull);
+    expect(plain.depthAlphaMasked, isFalse);
+
+    triplanarShaderBundle.debugReadyOverride = true;
+    final triplanar = blended({PhysicallyBasedFeature.triplanar})
+      ..triplanarScale = 1.0
+      ..blending = MaterialBlending.depthPrepass;
+    expectCut(triplanar);
+    // Its own family's coverage and depth entries apply the mask.
+    expect(triplanar.depthAlphaMasked, isFalse);
+
+    debugParallaxShaderLibraryReadyOverride = true;
+    final silhouette =
+        blended({
+            PhysicallyBasedFeature.parallaxOcclusion,
+          }, normalTexture: _FakeTextureSource())
+          ..parallaxScale = 0.05
+          ..parallaxSilhouette = ParallaxSilhouette.unit
+          ..blending = MaterialBlending.depthPrepass;
+    expectCut(silhouette);
+    expect(silhouette.depthAlphaMasked, isFalse);
+    silhouette.blending = MaterialBlending.normal;
+    expect(silhouette.debugDepthAlphaMask, isNull);
   });
 
   test('the triplanar bundle twins the standard entries and the surface '
