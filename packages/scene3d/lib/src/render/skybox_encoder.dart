@@ -36,13 +36,16 @@ final gpu.BufferView _fullscreenQuadView = gpu.BufferView(
 ///
 /// Issued before the scene geometry, into the same HDR color target: the sky
 /// covers the screen, writes no depth (so opaque geometry, depth-tested
-/// against the cleared far value, draws over it) and does not blend. Exposure
-/// and tone mapping are applied later by the resolve pass, so the sky is
-/// emitted as linear HDR radiance with premultiplied alpha.
+/// against the cleared far value, draws over it). Environment and shader
+/// skies draw opaque; an [ImageSkySource] blends premultiplied source-over
+/// over the cleared color, so its transparent pixels show the view's clear
+/// color. Exposure and tone mapping are applied later by the resolve pass, so
+/// the sky is emitted as linear HDR radiance with premultiplied alpha.
 ///
 /// The render pass is left with the skybox's fixed-function state (no depth
-/// write, `lessEqual` depth compare, no cull, no blend); the scene encoder
-/// re-asserts the opaque-phase state when it is constructed afterward.
+/// write, `lessEqual` depth compare, no cull, source-over blend only for an
+/// image source); the scene encoder re-asserts the opaque-phase state when it
+/// is constructed afterward.
 void encodeSkybox(
   gpu.RenderPass renderPass,
   TransientWriter transientsBuffer,
@@ -56,6 +59,9 @@ void encodeSkybox(
   double environmentBlend = 0.0,
 }) {
   final source = skybox.source;
+  if (source is ImageSkySource && source.image.sampledTexture == null) {
+    return;
+  }
   final vertexShader = baseShaderLibrary['SkyboxVertex']!;
   final gpu.Shader fragmentShader;
   if (source is EnvironmentSkySource) {
@@ -65,6 +71,8 @@ void encodeSkybox(
         : baseShaderLibrary['SkyboxEnvironmentFragment']!;
   } else if (source is ShaderSkySource) {
     fragmentShader = source.shaderForEnvironment(environment);
+  } else if (source is ImageSkySource) {
+    fragmentShader = baseShaderLibrary['SkyboxImageFragment']!;
   } else {
     return;
   }
@@ -73,7 +81,12 @@ void encodeSkybox(
   // rebuilt (the cache is evicted by shader identity on reload).
   renderPass.clearBindings();
   renderPass.bindPipeline(resolvePipeline(vertexShader, fragmentShader));
-  renderPass.setColorBlendEnable(false);
+  renderPass.setColorBlendEnable(source is ImageSkySource);
+  if (source is ImageSkySource) {
+    // Premultiplied source-over lets transparent image pixels show the clear
+    // color behind the skybox.
+    renderPass.setColorBlendEquation(gpu.ColorBlendEquation());
+  }
   // Draw at the far plane behind everything: pass where nothing has been
   // drawn (depth still at the cleared far value) and never write depth, so
   // opaque geometry draws in front.
@@ -111,6 +124,14 @@ void encodeSkybox(
     );
   } else if (source is ShaderSkySource) {
     source.bind(renderPass, transientsBuffer, environment);
+  } else if (source is ImageSkySource) {
+    _bindImageSource(
+      renderPass,
+      transientsBuffer,
+      fragmentShader,
+      source,
+      skybox.intensity,
+    );
   }
 
   drawCompat(renderPass, 6);
@@ -248,6 +269,38 @@ void _bindEnvironmentSource(
       magFilter: gpu.MinMagFilter.linear,
       widthAddressMode: gpu.SamplerAddressMode.repeat,
       heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
+    ),
+  );
+}
+
+// Binds the screen-space image source: SkyboxImageInfo (intensity and linear
+// flag) plus the image texture with its own sampler, clamped to the edges.
+void _bindImageSource(
+  gpu.RenderPass renderPass,
+  TransientWriter transientsBuffer,
+  gpu.Shader fragmentShader,
+  ImageSkySource source,
+  double intensity,
+) {
+  final info = Float32List(4);
+  info[0] = intensity;
+  info[1] = source.isLinear ? 1.0 : 0.0;
+  renderPass.bindUniform(
+    fragmentShader.cachedUniformSlot('SkyboxImageInfo'),
+    transientsBuffer.emplace(ByteData.sublistView(info)),
+  );
+  final texture = source.image.sampledTexture!;
+  final sampler = source.image.sampledSampler;
+  renderPass.bindTexture(
+    fragmentShader.cachedUniformSlot('source_texture'),
+    texture,
+    sampler: gpu.SamplerOptions(
+      minFilter: sampler.minFilter,
+      magFilter: sampler.magFilter,
+      mipFilter: sampler.mipFilter,
+      widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
+      heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
+      maxAnisotropy: sampler.maxAnisotropy,
     ),
   );
 }

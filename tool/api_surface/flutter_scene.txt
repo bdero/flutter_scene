@@ -640,6 +640,7 @@ package:flutter_scene/scene.dart
   HighlightStyle class
   IcosphereGeometry class
   ImageBasedLightComponent class
+  ImageSkySource class
   ImageSurfaceImage extension
   IndirectDrawBuffer class
   InstancedMesh class

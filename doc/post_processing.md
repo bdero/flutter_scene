@@ -385,10 +385,19 @@ A few things about those inputs and `applyShader`:
 ### What a view draws behind the scene
 
 `RenderView.clearColor` clears one view's scene color to a color in place of
-transparent, and `RenderView.includeSkybox: false` leaves `Scene.skybox` out
-of that view, a minimap or an auxiliary capture say. The color is linear and
+transparent, and `RenderView.includeSkybox: false` leaves the skybox out of
+that view, a minimap or an auxiliary capture say. The color is linear and
 premultiplied, and it lands in the HDR scene color, so custom passes, exposure,
 and tone mapping apply to it. The skybox covers it wherever the skybox draws.
+
+`RenderView.skybox` overrides `Scene.skybox` for one view, so a backdrop can
+stay on the main view without leaking into shadow or reflection captures;
+`includeSkybox: false` leaves both out. Besides an environment or shader sky,
+`ImageSkySource` draws a screen-space image over the viewport. Its texture is
+decoded from sRGB unless `isLinear` is set, scaled by `Skybox.intensity`, and
+blended premultiplied over the view's `clearColor`, so transparent pixels show
+that color. It enters the HDR scene color before geometry, so `afterScene`
+passes and later grading process the whole frame.
 
 ## Limitations
 

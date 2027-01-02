@@ -4750,10 +4750,11 @@ base class Scene implements SceneGraph {
     // intentionally ignores the frustum.
     var drewSomething = false;
     if (!regionEmpty && !noViews && screenViews.isNotEmpty) {
-      final hasSkybox = skybox != null;
+      final hasSceneSkybox = skybox != null;
       if (screenViews.any(
         (view) =>
-            (hasSkybox && view.includeSkybox) ||
+            (view.includeSkybox &&
+                (view.skybox != null || hasSceneSkybox)) ||
             (view.clearColor?.w ?? 0.0) > 0.0,
       )) {
         drewSomething = true;
@@ -6087,7 +6088,7 @@ base class Scene implements SceneGraph {
               environmentBlend: _crossfadeBlend,
               environmentIntensity: environmentIntensity,
               environmentTransform: environmentTransform,
-              skybox: includeSkybox ? skybox : null,
+              skybox: includeSkybox ? (view.skybox ?? skybox) : null,
               enableMsaa: msaa,
               directionalLight: light,
               directionalLightDirection: lightDirection,
@@ -6579,7 +6580,7 @@ base class Scene implements SceneGraph {
         environmentBlend: _crossfadeBlend,
         environmentIntensity: environmentIntensity,
         environmentTransform: environmentTransform,
-        skybox: view.includeSkybox ? skybox : null,
+        skybox: view.includeSkybox ? (view.skybox ?? skybox) : null,
         clearColor: view.clearColor,
         enableMsaa: enableMsaa,
         directionalLight: light,
