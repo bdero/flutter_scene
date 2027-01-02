@@ -100,7 +100,7 @@ material)`; `Mesh.clone()` (shallow, shares geometry+material); `Mesh.localBound
 - `ModelViewer.asset(path)` / `.network(url)` / `.memory(bytes, cacheKey:)` shows ONE model with no scene, camera,
   or light to set up (product pages, configurators). It frames the model once at load, orbits, draws only on change,
   and leaves an enclosing scroll view its scroll. `ModelViewerController` (`animateTo(ModelView)`, `reframe`,
-  `selectVariant`, `play`, `capture`, `status`), `ModelHotspot(position:, normal:, child:)` pins a widget to the
+  `selectVariant`, `play`, `capture`, `status`), `ModelHotspot(position:, normal:, occlude:, child:)` pins a widget to the
   model, `groundShadow: true`, `autoRotate: true`, `ModelViewerInteraction` for gesture limits. A clip plays only
   with `autoplay: true` or `controller.play`. Do not hand-build an orbit viewer out of `SceneView` for this.
   `OrbitCameraController` also has `moveTo`/`jumpTo`, goal accessors, azimuth limits, `frameToFit` and auto-rotate.

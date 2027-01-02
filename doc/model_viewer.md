@@ -79,5 +79,5 @@ ModelViewer.asset(
 ## Limits
 
 - Download progress is not reported on the web.
-- A hotspot is hidden by facing, not by what is in front of it.
+- A hotspot is hidden by facing. Set `occlude` to hide it behind the model too.
 - Handing the model to an AR viewer is not built in.

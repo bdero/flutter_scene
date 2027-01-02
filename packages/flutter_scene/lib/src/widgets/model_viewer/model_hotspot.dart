@@ -1,8 +1,11 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:scene3d/src/view/view_placement.dart';
+import 'package:scene3d/src/node.dart';
 import 'package:scene3d/src/viewer/model_view.dart';
 import 'package:vector_math/vector_math.dart' show Vector3;
+
+import 'package:flutter_scene/src/widgets/declarative.dart';
+import 'package:flutter_scene/src/widgets/scene_anchor.dart';
+import 'package:flutter_scene/src/widgets/scene_anchor_layer.dart';
 
 /// A widget pinned to a point on the model of a `ModelViewer`.
 ///
@@ -18,6 +21,7 @@ class ModelHotspot {
     required this.position,
     this.nodeName,
     this.normal,
+    this.occlude = false,
     this.view,
     this.onTap,
     this.alignment = Alignment.center,
@@ -42,6 +46,10 @@ class ModelHotspot {
   /// other geometry in front of it. Null always shows the hotspot.
   final Vector3? normal;
 
+  /// Whether the hotspot fades out while the model is in front of it. Casts a
+  /// ray each frame the viewer draws.
+  final bool occlude;
+
   /// The camera the viewer flies to when the hotspot is tapped.
   final ModelView? view;
 
@@ -56,181 +64,95 @@ class ModelHotspot {
   final Widget child;
 }
 
-/// The placements of a viewer's hotspots, replaced each frame they move.
-class ModelHotspotPlacements extends ChangeNotifier {
-  List<ViewPlacement> _value = const [];
-
-  List<ViewPlacement> get value => _value;
-  set value(List<ViewPlacement> value) {
-    if (listEquals(value, _value)) return;
-    _value = value;
-    notifyListeners();
-  }
-}
-
-/// Lays a viewer's hotspots over its view.
+/// Lays a viewer's hotspots over its view, each a [SceneAnchor].
 ///
-/// Placement is a paint-time transform, so a moving camera repaints the
-/// layer without rebuilding or laying out the hotspots.
-class ModelHotspotLayer extends StatefulWidget {
+/// It sits beside the view and not inside it, so a capture of the view leaves
+/// the hotspots out. The viewer places them through [registry] on each frame.
+class ModelHotspotLayer extends StatelessWidget {
   const ModelHotspotLayer({
     super.key,
+    required this.registry,
+    required this.model,
     required this.hotspots,
-    required this.placements,
     required this.onActivate,
   });
 
+  final SceneAnchorRegistry registry;
+
+  /// The model's root, which the hotspots are relative to.
+  final Node model;
+
   final List<ModelHotspot> hotspots;
-  final ModelHotspotPlacements placements;
 
   /// Called when a hotspot with a tap action is tapped or activated.
   final ValueChanged<ModelHotspot> onActivate;
 
   @override
-  State<ModelHotspotLayer> createState() => _ModelHotspotLayerState();
-}
-
-class _ModelHotspotLayerState extends State<ModelHotspotLayer> {
-  // Which hotspots are shown. Hidden ones leave focus and semantics, which
-  // takes a rebuild, so only a change in this set rebuilds.
-  List<bool> _shown = const [];
-
-  @override
-  void initState() {
-    super.initState();
-    widget.placements.addListener(_onPlacementsChanged);
-    _shown = _shownNow();
-  }
-
-  @override
-  void didUpdateWidget(ModelHotspotLayer oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!identical(widget.placements, oldWidget.placements)) {
-      oldWidget.placements.removeListener(_onPlacementsChanged);
-      widget.placements.addListener(_onPlacementsChanged);
-    }
-    _shown = _shownNow();
-  }
-
-  @override
-  void dispose() {
-    widget.placements.removeListener(_onPlacementsChanged);
-    super.dispose();
-  }
-
-  List<bool> _shownNow() {
-    final placements = widget.placements.value;
-    return [
-      for (var i = 0; i < widget.hotspots.length; i++)
-        i < placements.length && placements[i].isVisible,
-    ];
-  }
-
-  void _onPlacementsChanged() {
-    final shown = _shownNow();
-    if (listEquals(shown, _shown)) return;
-    setState(() => _shown = shown);
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return Flow(
-      delegate: _HotspotFlowDelegate(widget.placements, [
-        for (final hotspot in widget.hotspots) hotspot.alignment,
-      ]),
-      children: [
-        for (var i = 0; i < widget.hotspots.length; i++)
-          _HotspotHost(
-            hotspot: widget.hotspots[i],
-            shown: _shown[i],
-            onActivate: widget.onActivate,
+    return RepaintBoundary(
+      child: SceneAnchorScope(
+        registry: registry,
+        child: SceneAnchorLayer(
+          registry: registry,
+          child: SceneSubtree(
+            parent: model,
+            children: [
+              for (final hotspot in hotspots)
+                SceneSubtree(
+                  parent: switch (hotspot.nodeName) {
+                    final name? => model.getChildByName(name) ?? model,
+                    null => model,
+                  },
+                  children: [
+                    SceneAnchor(
+                      offset: hotspot.position,
+                      normal: hotspot.normal,
+                      occlude: hotspot.occlude,
+                      alignment: hotspot.alignment,
+                      child: _HotspotContent(
+                        hotspot: hotspot,
+                        onActivate: onActivate,
+                      ),
+                    ),
+                  ],
+                ),
+            ],
           ),
-      ],
+        ),
+      ),
     );
   }
 }
 
-class _HotspotHost extends StatelessWidget {
-  const _HotspotHost({
-    required this.hotspot,
-    required this.shown,
-    required this.onActivate,
-  });
+class _HotspotContent extends StatelessWidget {
+  const _HotspotContent({required this.hotspot, required this.onActivate});
 
   final ModelHotspot hotspot;
-  final bool shown;
   final ValueChanged<ModelHotspot> onActivate;
 
   @override
   Widget build(BuildContext context) {
-    var child = hotspot.child;
-    if (hotspot.onTap != null || hotspot.view != null) {
-      void activate() => onActivate(hotspot);
-      child = Semantics(
-        button: true,
-        child: FocusableActionDetector(
-          mouseCursor: SystemMouseCursors.click,
-          actions: <Type, Action<Intent>>{
-            ActivateIntent: CallbackAction<ActivateIntent>(
-              onInvoke: (intent) {
-                activate();
-                return null;
-              },
-            ),
-          },
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: activate,
-            child: child,
+    final child = hotspot.child;
+    if (hotspot.onTap == null && hotspot.view == null) return child;
+    void activate() => onActivate(hotspot);
+    return Semantics(
+      button: true,
+      child: FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.click,
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (intent) {
+              activate();
+              return null;
+            },
           ),
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: activate,
+          child: child,
         ),
-      );
-    }
-    return ExcludeFocus(
-      excluding: !shown,
-      child: ExcludeSemantics(excluding: !shown, child: child),
+      ),
     );
   }
-}
-
-class _HotspotFlowDelegate extends FlowDelegate {
-  _HotspotFlowDelegate(this.placements, this.alignments)
-    : super(repaint: placements);
-
-  final ModelHotspotPlacements placements;
-  final List<Alignment> alignments;
-
-  @override
-  Size getSize(BoxConstraints constraints) => constraints.biggest;
-
-  @override
-  BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) =>
-      constraints.loosen();
-
-  @override
-  void paintChildren(FlowPaintingContext context) {
-    final placed = placements.value;
-    for (var i = 0; i < context.childCount && i < placed.length; i++) {
-      final placement = placed[i];
-      final position = placement.position;
-      // An unpainted child takes no pointer events either.
-      if (position == null || !placement.isVisible) continue;
-      final size = context.getChildSize(i)!;
-      final anchor = alignments[i].alongSize(size);
-      context.paintChild(
-        i,
-        transform: Matrix4.translationValues(
-          position.x - anchor.dx,
-          position.y - anchor.dy,
-          0.0,
-        ),
-        opacity: placement.opacity,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_HotspotFlowDelegate oldDelegate) =>
-      !identical(placements, oldDelegate.placements) ||
-      !listEquals(alignments, oldDelegate.alignments);
 }

@@ -32,6 +32,30 @@ class SceneAnchorRegistry {
   Size _viewSize = Size.zero;
   _RenderSceneAnchorLayer? _layer;
   final List<RenderSceneAnchor> _anchors = [];
+
+  /// Places the anchors from [camera] over the whole of the layer, or hides
+  /// them for null, where no scene paints in the same pass to set it.
+  void place(Camera? camera) {
+    this.camera = camera;
+    area = Offset.zero & _viewSize;
+    _layer?.markNeedsPaint();
+  }
+}
+
+/// Gives the anchors below it a [registry] other than the enclosing view's,
+/// for a layer laid over a scene and not inside it.
+class SceneAnchorScope extends widgets.InheritedWidget {
+  const SceneAnchorScope({
+    super.key,
+    required this.registry,
+    required super.child,
+  });
+
+  final SceneAnchorRegistry registry;
+
+  @override
+  bool updateShouldNotify(SceneAnchorScope oldWidget) =>
+      !identical(registry, oldWidget.registry);
 }
 
 /// Paints and hit tests the anchors below it, over the scene.

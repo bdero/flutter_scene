@@ -92,7 +92,11 @@ class _SceneAnchorState extends State<SceneAnchor> {
 
   @override
   Widget build(BuildContext context) {
-    final registry = SceneScope.maybeOf(context)?.internalAnchors;
+    final registry =
+        context
+            .dependOnInheritedWidgetOfExactType<SceneAnchorScope>()
+            ?.registry ??
+        SceneScope.maybeOf(context)?.internalAnchors;
     if (registry == null) {
       throw FlutterError(
         'A SceneAnchor must be among the children of a SceneView, or below a '

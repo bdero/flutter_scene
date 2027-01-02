@@ -3,6 +3,7 @@
 * `SceneNode`, `SceneMesh` and `SceneModel` take `onTap`, `onHover`, `onPointerDown`, `onPointerMove`, `onPointerUp`, `onPointerCancel` and a mouse `cursor`. Events bubble up the node tree until `ScenePointerEvent.stopPropagation`, a pressed node keeps the pointer, and `ScenePointerEvent.claim` keeps a drag from the camera. `Node.pointerCallbacks` takes the same callbacks in code.
 * A pointer tap on a node calls its `SemanticsComponent.onTap` when the node has no tap callback, and assistive technology taps a labeled node through its `onTap`. An app that raycasts taps itself and calls the same function should drop one of the two.
 * `SceneAnchor` pins a widget to a node or a point in it, hidden behind the camera, and behind geometry, by facing or by distance on request.
+* `ModelHotspot.occlude` hides a `ModelViewer` hotspot while the model is in front of it.
 * `Stage` frames, lights and grounds its children, with a choice of environment, backdrop, light formers and camera controller.
 * `EnvironmentPreset` names five small lighting environments (`softboxes`, `gallery`, `overcast`, `sunset`, `night`), downloaded when first loaded.
 * `GroundedSkySource` projects the environment onto a ground disc, so objects stand in their backdrop.

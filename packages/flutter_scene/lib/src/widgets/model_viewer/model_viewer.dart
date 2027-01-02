@@ -16,7 +16,6 @@ import 'package:scene3d/src/tone_mapping.dart';
 import 'package:scene3d/src/camera_controllers/orbit_camera_controller.dart';
 import 'package:scene3d/src/declarative/scene_model_binding.dart';
 import 'package:scene3d/src/view/scene_view_modes.dart';
-import 'package:scene3d/src/view/view_placement.dart';
 import 'package:scene3d/src/view/wheel_zoom.dart';
 import 'package:scene_core/src/base/listenable.dart' show SceneValueListenable;
 import 'package:scene3d/src/viewer/model_view.dart';
@@ -27,6 +26,7 @@ import 'package:flutter_scene/src/widgets/camera_controls.dart';
 import 'package:flutter_scene/src/widgets/declarative.dart';
 import 'package:flutter_scene/src/widgets/model_viewer/model_hotspot.dart';
 import 'package:flutter_scene/src/widgets/model_viewer/model_viewer_visibility.dart';
+import 'package:flutter_scene/src/widgets/scene_anchor_layer.dart';
 import 'package:flutter_scene/src/widgets/scene_view.dart';
 
 /// Builds what a [ModelViewer] shows until its model has drawn.
@@ -484,7 +484,7 @@ class _ModelViewerState extends State<ModelViewer> {
   final FocusNode _focusNode = FocusNode(debugLabel: 'ModelViewer');
   final GlobalKey _viewKey = GlobalKey();
   final GlobalKey _boundaryKey = GlobalKey();
-  final ModelHotspotPlacements _placements = ModelHotspotPlacements();
+  SceneAnchorRegistry? _anchors;
 
   ModelViewerStatus _status = ModelViewerStatus.loading;
   Object? _error;
@@ -623,7 +623,6 @@ class _ModelViewerState extends State<ModelViewer> {
     (widget.controller ?? _ownController)?._detach(this);
     _ownController?.dispose();
     _focusNode.dispose();
-    _placements.dispose();
     _scene?.dispose();
     super.dispose();
   }
@@ -698,7 +697,8 @@ class _ModelViewerState extends State<ModelViewer> {
       return _maybeSetUp();
     }
     // A hot reload swapped the model in place. Its nodes and clips are new.
-    _viewer.swapModel(model);
+    // The hotspots are pinned to its nodes.
+    setState(() => _viewer.swapModel(model));
     _applyClip();
     _reframe();
     _controller._notify();
@@ -987,18 +987,8 @@ class _ModelViewerState extends State<ModelViewer> {
   }
 
   void _placeHotspots() {
-    if (_readyModel == null || widget.hotspots.isEmpty || _size.isEmpty) {
-      _placements.value = const <ViewPlacement>[];
-      return;
-    }
-    _placements.value = [
-      for (final hotspot in widget.hotspots)
-        _viewer.place(
-          hotspot.position,
-          normal: hotspot.normal,
-          nodeName: hotspot.nodeName,
-        ),
-    ];
+    if (widget.hotspots.isEmpty) return;
+    _anchors?.place(_readyModel == null ? null : _viewer.camera);
   }
 
   void _onHotspotActivated(ModelHotspot hotspot) {
@@ -1111,12 +1101,14 @@ class _ModelViewerState extends State<ModelViewer> {
               ],
             ),
           ),
-        if (_surfaceMounted && widget.hotspots.isNotEmpty)
-          ModelHotspotLayer(
-            hotspots: widget.hotspots,
-            placements: _placements,
-            onActivate: _onHotspotActivated,
-          ),
+        if (_surfaceMounted && scene != null && widget.hotspots.isNotEmpty)
+          if (_readyModel case final model?)
+            ModelHotspotLayer(
+              registry: _anchors ??= SceneAnchorRegistry(scene),
+              model: model,
+              hotspots: widget.hotspots,
+              onActivate: _onHotspotActivated,
+            ),
         ?overlay,
       ],
     );

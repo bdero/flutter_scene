@@ -1,13 +1,35 @@
 // Covers the hotspot widgets laid over a viewer.
 
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vector_math/vector_math.dart' show Vector3;
+// ignore: implementation_imports
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:vector_math/vector_math.dart' show Aabb3, Vector3;
 
 import 'support.dart';
+
+/// A 2 unit square facing +Z that a ray can hit.
+class _Wall extends FakeGeometry {
+  _Wall() : super(Aabb3.minMax(Vector3(-1, -1, 0), Vector3(1, 1, 0)));
+
+  @override
+  get cpuMeshData => (
+    vertices: null,
+    positions: Float32List.fromList([
+      -1, -1, 0, 1, -1, 0, 1, 1, 0, //
+      -1, -1, 0, 1, 1, 0, -1, 1, 0, //
+    ]),
+    texCoords: null,
+    indices: null,
+    indexType: gpu.IndexType.int16,
+    vertexCount: 6,
+    indexCount: 0,
+  );
+}
 
 void main() {
   group('over a viewer', () {
@@ -98,6 +120,40 @@ void main() {
       expect(find.text('front').hitTestable(), findsNothing);
       expect(find.text('back').hitTestable(), findsOneWidget);
       expect(tester.getCenter(find.text('back')).dx, closeTo(200, 0.5));
+    });
+
+    testWidgets('occlude hides one behind the model', (tester) async {
+      Future<void> show({required bool occlude}) async {
+        // Apart in the view, so no label covers another.
+        ModelHotspot at(String name, double x, double z) => ModelHotspot(
+          position: Vector3(x, 0, z),
+          occlude: occlude,
+          child: SizedBox(width: 20, height: 10, child: Text(name)),
+        );
+        final controller = ModelViewerController();
+        await pumpViewer(
+          tester,
+          ModelViewer(
+            key: ValueKey(occlude),
+            source: FakeModelSource(),
+            controller: controller,
+            initialView: front,
+            hotspots: [at('front', -0.6, 1), at('back', 0.6, -1)],
+          ),
+        );
+        await settleLoad(tester);
+        // The fake model has no triangles for a ray to hit, so a real wall
+        // stands across the middle of it.
+        controller.model!.add(Node(mesh: Mesh(_Wall(), FakeMaterial('wall'))));
+        await pumpUntilIdle(tester);
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+
+      await show(occlude: false);
+      expect(find.text('back').hitTestable(), findsOneWidget);
+      await show(occlude: true);
+      expect(find.text('front').hitTestable(), findsOneWidget);
+      expect(find.text('back').hitTestable(), findsNothing);
     });
 
     testWidgets('follows a named node of the model', (tester) async {
