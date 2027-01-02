@@ -1011,9 +1011,10 @@ static NSString* BeginRenderPass(SNDevice* d,
 - (void)scrollWheel:(NSEvent*)event {
   uint32_t x, y;
   [self place:event x:&x y:&y];
-  // A wheel reports lines and a trackpad points. A step is 120, one line or
-  // 40 points, positive away from the user and to the right.
-  CGFloat step = event.hasPreciseScrollingDeltas ? 120.0 / 40.0 : 120.0;
+  // A step is 120 and stands for 100 points, positive away from the user
+  // and to the right. A trackpad reports points and a wheel lines, which
+  // count as 40 points each.
+  CGFloat step = 120.0 / 100.0 * (event.hasPreciseScrollingDeltas ? 1 : 40);
   int32_t horizontal = (int32_t)lround(-event.scrollingDeltaX * step);
   int32_t vertical = (int32_t)lround(event.scrollingDeltaY * step);
   if (horizontal == 0 && vertical == 0)

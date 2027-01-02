@@ -27,21 +27,42 @@ final class WindowFocusChanged extends WindowEvent {
 }
 
 /// A key went down or up.
-// TODO(native-input): map keys to the engine's own key names and feed the
-// input package, so an app reads the same actions on every host.
 final class WindowKey extends WindowEvent {
   const WindowKey({
     required this.down,
+    required this.key,
     required this.keyCode,
     required this.scanCode,
     required this.repeat,
   });
   final bool down;
 
+  /// The key by its place on the keyboard, the same on every platform and
+  /// layout, such as `Keys.keyW`. Null for a key the platform reports that
+  /// has no such name.
+  final KeyControl? key;
+
   /// The platform's own code for the key.
   final int keyCode;
   final int scanCode;
   final bool repeat;
+}
+
+// The key a platform's codes name, by its USB HID usage.
+KeyControl? _keyOf(int keyCode, int scanCode) {
+  // TODO(native-input-linux): map the codes a Linux window reports.
+  final usage = Platform.isMacOS
+      ? kMacKeyUsages[keyCode]
+      : Platform.isWindows
+      ? kWindowsKeyUsages[scanCode]
+      : null;
+  return usage == null ? null : KeyControl(usage);
+}
+
+// Sees what every window reports, ahead of the window's own listener.
+abstract interface class _WindowObserver {
+  void _event(SceneWindow window, WindowEvent event);
+  void _closed(SceneWindow window);
 }
 
 /// Text was typed.
@@ -168,6 +189,8 @@ final class SceneWindow {
   int _waitToken = 0;
   int _highSurrogate = 0;
 
+  static final List<_WindowObserver> _observers = [];
+
   /// Called with each event, before the window acts on it.
   void Function(WindowEvent event)? onEvent;
 
@@ -250,6 +273,9 @@ final class SceneWindow {
       for (var at = 0; at + _eventWords <= count; at += _eventWords) {
         final event = _decode(words, at);
         if (event == null) continue;
+        for (final observer in _observers.toList()) {
+          observer._event(this, event);
+        }
         onEvent?.call(event);
         if (!_open) return;
         if (event is WindowCloseRequested && closesWhenAsked) {
@@ -273,6 +299,7 @@ final class SceneWindow {
       case 4:
         return WindowKey(
           down: words[at + 1] != 0,
+          key: _keyOf(words[at + 2], words[at + 3]),
           keyCode: words[at + 2],
           scanCode: words[at + 3],
           repeat: words[at + 4] != 0,
@@ -323,6 +350,9 @@ final class SceneWindow {
     malloc.free(_words);
     final wake = _wake;
     if (wake != null && !wake.isCompleted) wake.complete();
+    for (final observer in _observers.toList()) {
+      observer._closed(this);
+    }
   }
 }
 

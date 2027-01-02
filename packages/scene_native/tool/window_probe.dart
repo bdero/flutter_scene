@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:scene3d/scene.dart';
+import 'package:scene_input/scene_input.dart';
 import 'package:scene_native/scene_native.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -81,8 +82,15 @@ Future<void> main(List<String> arguments) async {
         'resized $width x $height at ratio $pixelRatio',
       WindowCloseRequested() => 'close requested',
       WindowFocusChanged(:final focused) => 'focus $focused',
-      WindowKey(:final down, :final keyCode, :final scanCode, :final repeat) =>
-        'key ${down ? 'down' : 'up'} $keyCode scan $scanCode repeat $repeat',
+      WindowKey(
+        :final down,
+        :final key,
+        :final keyCode,
+        :final scanCode,
+        :final repeat,
+      ) =>
+        'key ${down ? 'down' : 'up'} ${key?.code} $keyCode scan $scanCode '
+            'repeat $repeat',
       WindowText(:final text) => 'text "$text"',
       WindowPointerMoved(:final x, :final y) => 'pointer at $x, $y',
       WindowPointerButton(:final button, :final down, :final x, :final y) =>
@@ -96,6 +104,16 @@ Future<void> main(List<String> arguments) async {
   // The loop a NativeSceneView runs, written out so the wait for the display
   // and the draw are timed apart. The first frames wait on shaders, so they
   // are left out.
+  // The same events again, as the actions an app would read.
+  scene.attachInput();
+  final player = InputSystem.instance.defaultPlayer
+    ..contexts.push(DefaultActions.orbitCamera)
+    ..contexts.push(
+      ActionSet('probe', {
+        _probe: {'keyboard': const ButtonBinding(Keys.keyA)},
+      }),
+    );
+
   // What a driven run does, and when, in seconds after the window opened.
   final driver = drive == null ? null : MacWindowDriver();
   void capture(String name) {
@@ -114,6 +132,11 @@ Future<void> main(List<String> arguments) async {
       (1.2, () => driver.click(200, 150)),
       (1.3, () => driver.type('a', 0)),
       (1.4, () => driver.scroll(2)),
+      // A drag takes several frames, as a hand's does.
+      (1.6, () => driver.button(200, 150, down: true)),
+      (1.7, () => driver.dragTo(230, 135)),
+      (1.8, () => driver.dragTo(260, 120)),
+      (1.9, () => driver.button(260, 120, down: false)),
       (2.0, () => driver.setFrame(60, 60, 900, 640)),
       (3.0, () => capture('after')),
       (3.5, driver.requestClose),
@@ -158,6 +181,15 @@ Future<void> main(List<String> arguments) async {
       continue;
     }
     frames = window.framesShown;
+    if (player.button(_probe).justPressed) {
+      stdout.writeln('frame $frames action probe pressed');
+    }
+    final orbit = player.delta(DefaultActions.orbit);
+    if (orbit.x != 0 || orbit.y != 0) {
+      stdout.writeln('frame $frames action orbit ${orbit.x}, ${orbit.y}');
+    }
+    final zoom = player.delta(DefaultActions.zoom);
+    if (zoom.y != 0) stdout.writeln('frame $frames action zoom ${zoom.y}');
     if (frames > 30) {
       if (shown != null) intervals.add(woke - shown);
       shown = woke;
@@ -192,3 +224,5 @@ Future<void> main(List<String> arguments) async {
   await stdout.flush();
   exit(0);
 }
+
+const _probe = ButtonAction('probe');

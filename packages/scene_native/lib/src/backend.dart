@@ -9,7 +9,10 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:meta/meta.dart';
+import 'package:scene_input/scene_input.dart';
 // The backend implements the engine's internal seam, as flutter_scene does.
+import 'package:scene3d/scene.dart' show Scene;
 // ignore: implementation_imports
 import 'package:scene_core/src/base/geometry.dart';
 // ignore: implementation_imports
@@ -26,11 +29,13 @@ import 'package:scene_core/src/gpu/shared/shader_library_sources.dart';
 import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 
 import 'ffi.dart';
+import 'key_map.g.dart';
 import 'native_image.dart';
 import 'spirv.dart';
 import 'stream.dart';
 
 part 'backend_commands.dart';
+part 'backend_input.dart';
 part 'backend_resources.dart';
 part 'backend_shaders.dart';
 part 'backend_window.dart';

@@ -6,10 +6,12 @@ library;
 
 export 'src/backend.dart'
     show
+        SceneInput,
         SceneWindow,
         WindowCloseRequested,
         WindowEvent,
         WindowFocusChanged,
+        WindowInputSource,
         WindowKey,
         WindowPointerButton,
         WindowPointerMoved,

@@ -258,6 +258,14 @@ final class MacWindowDriver {
     _deliver(_window, 'sendEvent:', _mouse(2, x, y));
   }
 
+  /// Presses the left button, or lets it go.
+  void button(double x, double y, {required bool down}) =>
+      _deliver(_window, 'sendEvent:', _mouse(down ? 1 : 2, x, y));
+
+  /// Moves the pointer with the left button held.
+  void dragTo(double x, double y) =>
+      _deliver(_window, 'sendEvent:', _mouse(6, x, y));
+
   /// Presses and lets go of a key that types [character].
   void type(String character, int keyCode) {
     for (final type in [10, 11]) {
