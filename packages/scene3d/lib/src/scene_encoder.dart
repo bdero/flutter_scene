@@ -2604,13 +2604,6 @@ base class SceneEncoder {
     depthFailureOperation: gpu.StencilOperation.zero,
     depthStencilPassOperation: gpu.StencilOperation.zero,
   );
-  // Leaves the color target as it is.
-  static const MaterialBlendState _keepColor = MaterialBlendState(
-    sourceColorFactor: MaterialBlendFactor.zero,
-    destinationColorFactor: MaterialBlendFactor.one,
-    sourceAlphaFactor: MaterialBlendFactor.zero,
-    destinationAlphaFactor: MaterialBlendFactor.one,
-  );
   static final gpu.Shader _fullscreenVertex =
       baseShaderLibrary['FullscreenVertex']!;
   static final gpu.Shader _copyFragment = baseShaderLibrary['CopyFragment']!;
@@ -2670,7 +2663,7 @@ base class SceneEncoder {
         resolvePipeline(_fullscreenVertex, _copyFragment),
       );
       _renderPass.setColorBlendEnable(true);
-      applyMaterialBlendState(_renderPass, _keepColor);
+      applyMaterialBlendState(_renderPass, MaterialBlendState.keepDestination);
       _renderPass.setDepthWriteEnable(false);
       _renderPass.setDepthCompareOperation(gpu.CompareFunction.always);
       _renderPass.setCullMode(gpu.CullMode.none);
@@ -2729,8 +2722,9 @@ base class SceneEncoder {
     _renderPass.setDepthCompareOperation(_raster.nearerOrEqual);
   }
 
-  // Ends [_keepColor]. The factors go back too, since SwiftShader's Vulkan
-  // reads zero and one as no color write even with blending off.
+  // Ends the keep-destination blend. The factors go back too, since
+  // SwiftShader's Vulkan reads zero and one as no color write even with
+  // blending off.
   void _writeColor() {
     _renderPass.setColorBlendEnable(false);
     applyMaterialBlendState(_renderPass, MaterialBlendState.premultiplied);
