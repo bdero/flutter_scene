@@ -23,6 +23,9 @@ class WidgetComponentHosts extends StatelessWidget {
     return ValueListenableBuilder<int>(
       valueListenable: renderScene.widgetComponentsChanged.valueListenable,
       builder: (context, _, _) => Stack(
+        // Not the directional default, which needs a Directionality and would
+        // move the hosts off the scene's origin in a right-to-left app.
+        alignment: Alignment.topLeft,
         children: [
           for (final component
               in renderScene.widgetComponents.whereType<WidgetComponent>())
