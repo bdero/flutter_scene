@@ -2712,7 +2712,7 @@ base class SceneEncoder {
       _faceCull = null;
 
       // Shade the cap where the count is not zero, clearing it.
-      _renderPass.setColorBlendEnable(false);
+      _writeColor();
       _renderPass.setDepthWriteEnable(true);
       _renderPass.setDepthCompareOperation(_raster.nearerOrEqual);
       _renderPass.setStencilConfig(_fillCounted);
@@ -2724,9 +2724,16 @@ base class SceneEncoder {
       _encode(pipeline, _identity, geometry, material, false, 1.0);
     }
     _renderPass.setStencilConfig(_noStencil);
-    _renderPass.setColorBlendEnable(false);
+    _writeColor();
     _renderPass.setDepthWriteEnable(true);
     _renderPass.setDepthCompareOperation(_raster.nearerOrEqual);
+  }
+
+  // Ends [_keepColor]. The factors go back too, since SwiftShader's Vulkan
+  // reads zero and one as no color write even with blending off.
+  void _writeColor() {
+    _renderPass.setColorBlendEnable(false);
+    applyMaterialBlendState(_renderPass, MaterialBlendState.premultiplied);
   }
 
   // Sorts the opaque records by render order, then by the state that splits
