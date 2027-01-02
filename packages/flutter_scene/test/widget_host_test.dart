@@ -101,6 +101,25 @@ void main() {
       // The sized sibling alone decides the Stack's size.
       expect(tester.getSize(find.byKey(stackKey)), const Size(50, 40));
     });
+
+    testWidgets('lays out with no Directionality', (tester) async {
+      await tester.pumpWidget(WidgetComponentHosts(renderScene: RenderScene()));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('keeps subtrees at the origin in a right-to-left app', (
+      tester,
+    ) async {
+      // A SceneView sizes the hosts to its box and places each surface's
+      // semantics from the box's top left.
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.rtl,
+          child: WidgetComponentHosts(renderScene: renderScene),
+        ),
+      );
+      expect(tester.getTopLeft(find.byType(WidgetTexture).first), Offset.zero);
+    });
   });
 
   group('WidgetHost', () {

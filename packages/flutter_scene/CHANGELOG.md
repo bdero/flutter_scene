@@ -1,6 +1,8 @@
 ## 0.25.4
 
 * `scene3d` is now `scene_3d`. Apps that only import `package:flutter_scene/` change nothing, and existing `scene3d` imports and asset paths keep working.
+* `SceneView` works with no `Directionality` above it, where a release build logged a null check error at startup.
+* `WidgetComponent` semantics sit over their surface in a right-to-left app, where they were a view's width to the right.
 
 ## 0.25.3
 

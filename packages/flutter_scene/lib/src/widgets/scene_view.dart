@@ -1226,7 +1226,9 @@ class _SceneViewState extends State<SceneView>
       onPointerSignal: _onPointerSignal,
       onPointerPanZoomStart: _onPointerPanZoomStart,
       onPointerPanZoomUpdate: _onPointerPanZoomUpdate,
+      // Not the directional default, so a view works without a Directionality.
       child: Stack(
+        alignment: Alignment.topLeft,
         fit: StackFit.passthrough,
         children: [
           if (domCanvas != null) Positioned.fill(child: domCanvas.build()),
@@ -1296,6 +1298,7 @@ class _SceneViewState extends State<SceneView>
     return Positioned.fill(
       child: IgnorePointer(
         child: Stack(
+          alignment: Alignment.topLeft,
           children: [
             if (position != null)
               Positioned(
@@ -1326,6 +1329,7 @@ class _SceneViewState extends State<SceneView>
                     ),
                     child: Text(
                       label,
+                      textDirection: TextDirection.ltr,
                       style: const TextStyle(
                         color: Color(0xFFFFFFFF),
                         fontSize: 11,
