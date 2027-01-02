@@ -1,6 +1,13 @@
 import 'package:jaspr/jaspr.dart';
 import 'package:scene3d/declarative.dart';
-import 'package:scene3d/scene.dart' show Geometry, Material, Node;
+import 'package:scene3d/scene.dart'
+    show
+        Geometry,
+        Material,
+        Node,
+        ScenePointerCallback,
+        ScenePointerCallbacks,
+        ScenePointerEvent;
 import 'package:vector_math/vector_math.dart' show Matrix4, Quaternion, Vector3;
 
 import 'scene_component.dart';
@@ -79,6 +86,13 @@ abstract class SceneNodeBase extends StatefulComponent {
     this.visible = true,
     this.components = const [],
     this.controller,
+    this.onTap,
+    this.onHover,
+    this.onPointerDown,
+    this.onPointerMove,
+    this.onPointerUp,
+    this.onPointerCancel,
+    this.cursor,
     this.children = const [],
   }) : assert(
          transform == null ||
@@ -112,6 +126,39 @@ abstract class SceneNodeBase extends StatefulComponent {
   /// Imperative handle to the managed node.
   final SceneNodeController? controller;
 
+  /// Called when the primary button or a finger is pressed and released on
+  /// this node or anything below it, without becoming a drag.
+  ///
+  /// Like every callback here it bubbles. The nodes above hear the event too,
+  /// until one calls [ScenePointerEvent.stopPropagation]. A surface in front
+  /// blocks what is behind it. Add a `SemanticsComponent` with a label to
+  /// make the node reachable by assistive technology, which then taps it
+  /// through this callback.
+  final ScenePointerCallback? onTap;
+
+  /// Called with true when the mouse moves onto this node or anything below
+  /// it, and with false when it leaves.
+  final void Function(bool hovering)? onHover;
+
+  /// Called when a button or a finger is pressed on this node, which then
+  /// gets the moves and the release wherever the pointer goes. Call
+  /// [ScenePointerEvent.claim] to keep the camera from following a drag.
+  final ScenePointerCallback? onPointerDown;
+
+  /// Called when a pointer pressed on this node moves, and when a mouse with
+  /// no button held moves over it.
+  final ScenePointerCallback? onPointerMove;
+
+  /// Called when a press that began on this node ends.
+  final ScenePointerCallback? onPointerUp;
+
+  /// Called in place of [onPointerUp] when the press is taken away.
+  final void Function()? onPointerCancel;
+
+  /// The CSS `cursor` value while the mouse is over this node, such as
+  /// `pointer`. The innermost node with one wins.
+  final String? cursor;
+
   /// Scene components describing this node's children.
   final List<Component> children;
 
@@ -124,7 +171,29 @@ abstract class SceneNodeBase extends StatefulComponent {
     visible: visible,
     components: components,
     controller: controller,
+    pointer: _pointer,
   );
+
+  ScenePointerCallbacks? get _pointer {
+    if (onTap == null &&
+        onHover == null &&
+        onPointerDown == null &&
+        onPointerMove == null &&
+        onPointerUp == null &&
+        onPointerCancel == null &&
+        cursor == null) {
+      return null;
+    }
+    return ScenePointerCallbacks(
+      onTap: onTap,
+      onHover: onHover,
+      onPointerDown: onPointerDown,
+      onPointerMove: onPointerMove,
+      onPointerUp: onPointerUp,
+      onPointerCancel: onPointerCancel,
+      cursor: cursor,
+    );
+  }
 }
 
 /// Forwards a scene component's lifecycle to its [SceneNodeBinding]: props
@@ -204,6 +273,13 @@ class SceneNode extends SceneNodeBase {
     super.visible,
     super.components,
     super.controller,
+    super.onTap,
+    super.onHover,
+    super.onPointerDown,
+    super.onPointerMove,
+    super.onPointerUp,
+    super.onPointerCancel,
+    super.cursor,
     super.children,
   });
 
@@ -244,6 +320,13 @@ class SceneMesh extends SceneNodeBase {
     super.visible,
     super.components,
     super.controller,
+    super.onTap,
+    super.onHover,
+    super.onPointerDown,
+    super.onPointerMove,
+    super.onPointerUp,
+    super.onPointerCancel,
+    super.cursor,
     super.children,
   });
 

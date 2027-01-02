@@ -24,6 +24,8 @@ import 'package:scene3d/src/components/spot_light_component.dart';
 import 'package:scene3d/src/geometry/geometry.dart';
 import 'package:scene3d/src/geometry/joint_palette.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene3d/src/input/pointer_callbacks.dart'
+    show ScenePointerCallbacks;
 import 'package:scene3d/src/light.dart' show ShadowCastingMode;
 import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/clipping.dart';
@@ -926,6 +928,19 @@ class RenderScene {
   void removeWidgetComponent(Object component) {
     widgetComponents.remove(component);
     widgetComponentsChanged.value++;
+  }
+
+  /// How many mounted nodes have pointer callbacks, and how many of those
+  /// hear a mouse that moves with no button held. A host casts no ray while
+  /// the count it cares about is zero.
+  int pointerNodeCount = 0;
+  int hoverNodeCount = 0;
+
+  /// Counts a node's [callbacks] in ([by] one) or out (minus one).
+  void countPointerCallbacks(ScenePointerCallbacks? callbacks, int by) {
+    if (callbacks == null) return;
+    pointerNodeCount += by;
+    if (callbacks.wantsHover) hoverNodeCount += by;
   }
 
   /// The mounted semantics components, in registration order. `SceneView`

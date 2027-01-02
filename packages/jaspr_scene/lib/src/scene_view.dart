@@ -16,6 +16,8 @@ import 'scene_nodes.dart';
 import 'scene_scope.dart';
 import 'scene_view_element.dart';
 
+export 'package:scene3d/scene.dart' show ScenePointerCallback;
+
 /// Builds what a [SceneView] draws, as scene components.
 typedef SceneContentBuilder = List<Component> Function(BuildContext context);
 
@@ -39,9 +41,6 @@ typedef SceneLoadingBuilder =
 /// start. [retry] starts over.
 typedef SceneErrorBuilder =
     Component Function(BuildContext context, Object error, VoidCallback retry);
-
-/// Called with a pointer over a [SceneView] and what it is over.
-typedef ScenePointerCallback = void Function(ScenePointerEvent event);
 
 /// Reaches a [SceneView] from outside its builder.
 class SceneViewController {

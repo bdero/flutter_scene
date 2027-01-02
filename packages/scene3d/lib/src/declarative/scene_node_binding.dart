@@ -4,6 +4,7 @@ import 'package:vector_math/vector_math.dart' show Matrix4, Quaternion, Vector3;
 import 'package:scene3d/src/animation.dart' show DecomposedTransform;
 import 'package:scene3d/src/components/component.dart';
 import 'package:scene3d/src/geometry/geometry.dart';
+import 'package:scene3d/src/input/pointer_callbacks.dart';
 import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/mesh.dart';
 import 'package:scene3d/src/mesh_edges.dart';
@@ -47,6 +48,7 @@ final class SceneNodeProps {
     this.visible = true,
     this.components = const [],
     this.controller,
+    this.pointer,
   }) : assert(
          transform == null ||
              (position == null && rotation == null && scale == null),
@@ -77,6 +79,9 @@ final class SceneNodeProps {
 
   /// Imperative handle to the managed node.
   final SceneNodeController? controller;
+
+  /// What the node does when a pointer touches it.
+  final ScenePointerCallbacks? pointer;
 }
 
 /// The retained half of a declarative node element, with no UI framework.
@@ -118,6 +123,9 @@ class SceneNodeBinding {
     }
     if (props.visible != node.visible) {
       node.visible = props.visible;
+    }
+    if (old == null || !identical(props.pointer, old.pointer)) {
+      node.pointerCallbacks = props.pointer;
     }
     _syncComponents(props.components);
     _syncController(props.controller);

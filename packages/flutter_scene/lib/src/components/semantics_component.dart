@@ -15,6 +15,11 @@ import 'package:scene3d/src/components/component.dart';
 /// are invoked directly by the platform's accessibility system; they do not
 /// pass through scene raycasting.
 ///
+/// A pointer tap on the node in a `SceneView` calls [onTap] too, so one
+/// callback serves both. Where the node has a tap callback of its own
+/// (`SceneNode.onTap` or `Node.pointerCallbacks`) the pointer calls that
+/// instead, and with no [onTap] here assistive technology calls it as well.
+///
 /// ```dart
 /// node.addComponent(SemanticsComponent(
 ///   label: 'Power switch',
@@ -161,7 +166,8 @@ class SemanticsComponent extends Component {
   }
 
   /// Called when assistive technology activates the node (for example a
-  /// VoiceOver double tap).
+  /// VoiceOver double tap), and when a pointer taps it unless the node has a
+  /// tap callback of its own.
   VoidCallback? get onTap => _onTap;
   set onTap(VoidCallback? value) {
     _assertConvenience();
@@ -300,6 +306,7 @@ class SemanticsComponent extends Component {
   int _builtVersion = -1;
   TextDirection? _builtAmbient;
   double? _builtFallbackSortOrder;
+  bool _builtFallbackTap = false;
 
   /// The assembled [SemanticsProperties] for the current configuration,
   /// cached per [version]. [ambientTextDirection] fills in [textDirection]
@@ -308,14 +315,18 @@ class SemanticsComponent extends Component {
   /// [fallbackSortOrder] supplies a traversal ordinal when [sortOrder] is
   /// unset, so a convenience-configured node always has a stable reading
   /// order even though `SceneView` emits nodes in depth order (which drives
-  /// hit-test precedence, not reading order). An explicit [properties]
+  /// hit-test precedence, not reading order). [fallbackOnTap] is the tap
+  /// action when [onTap] is unset, and must do the same thing for this
+  /// component on every call. An explicit [properties]
   /// object is returned as-is and owns its own direction and sort key.
   @internal
   SemanticsProperties effectiveProperties(
     TextDirection? ambientTextDirection, {
     double? fallbackSortOrder,
+    VoidCallback? fallbackOnTap,
   }) {
     if (_builtProperties == null ||
+        _builtFallbackTap != (fallbackOnTap != null) ||
         _builtVersion != _version ||
         _builtAmbient != ambientTextDirection ||
         _builtFallbackSortOrder != fallbackSortOrder) {
@@ -327,7 +338,7 @@ class SemanticsComponent extends Component {
             value: _value,
             hint: _hint,
             button: _button ? true : null,
-            onTap: _onTap,
+            onTap: _onTap ?? fallbackOnTap,
             onLongPress: _onLongPress,
             onIncrease: _onIncrease,
             onDecrease: _onDecrease,
@@ -339,6 +350,7 @@ class SemanticsComponent extends Component {
       _builtVersion = _version;
       _builtAmbient = ambientTextDirection;
       _builtFallbackSortOrder = fallbackSortOrder;
+      _builtFallbackTap = fallbackOnTap != null;
     }
     return _builtProperties!;
   }

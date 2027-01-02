@@ -24,10 +24,12 @@ final class SceneViewDriver {
   SceneViewDriver(web.HTMLCanvasElement canvas, Scene scene)
     : _view = BrowserSceneView(canvas: canvas, scene: scene) {
     _input = BrowserCameraInput(_view);
+    _nodePointer = BrowserNodePointer(_view);
   }
 
   final BrowserSceneView _view;
   late final BrowserCameraInput _input;
+  late final BrowserNodePointer _nodePointer;
   BrowserScenePicker? _picker;
 
   set cameraBuilder(Camera Function(Duration elapsed)? value) =>
@@ -81,6 +83,7 @@ final class SceneViewDriver {
 
   void dispose() {
     _picker?.dispose();
+    _nodePointer.dispose();
     _input.dispose();
     _view.dispose();
   }

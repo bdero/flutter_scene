@@ -920,7 +920,15 @@ class _SceneViewState extends State<SceneView>
       );
       _scene.repaintRequested.addListener(_onRepaintRequested);
       _sceneSemantics = SceneSemanticsCoordinator(_scene);
+      for (final pointer in _presses.values) {
+        pointer.cancel();
+      }
+      _presses.clear();
+      _widgetPress = null;
+      _tapPress = null;
+      _pendingTap = null;
       _autoPointer = null;
+      _cursor.value = MouseCursor.defer;
       if (oldScene != null && !oldScene.isDisposed) {
         oldScene.renderQuality.frameRateCap = null;
       }
@@ -1142,8 +1150,32 @@ class _SceneViewState extends State<SceneView>
 
   // ----- automatic widget input -----
 
+  // The mouse, which hovers, and the last finger to touch a widget surface.
   ScenePointer? _autoPointer;
-  int? _activePlatformPointer;
+  // What each platform pointer holds, a widget surface or a node.
+  final Map<int, ScenePointer> _presses = {};
+  int? _widgetPress;
+
+  // Node taps are entered in the gesture arena, so a drag that turns the
+  // camera is no tap, and a tap a node takes is not also the view's parent's.
+  late final TapGestureRecognizer _tapRecognizer =
+      TapGestureRecognizer(debugOwner: this)
+        ..onTap = (() {
+          final tap = _pendingTap;
+          _pendingTap = null;
+          tap?.call();
+        })
+        ..onTapCancel = (() {
+          _tapPress = null;
+          _pendingTap = null;
+        });
+  int? _tapPress;
+  VoidCallback? _pendingTap;
+
+  // Wins the arena at once for a press a node claimed.
+  late final EagerGestureRecognizer _claimRecognizer = EagerGestureRecognizer();
+
+  final ValueNotifier<MouseCursor> _cursor = ValueNotifier(MouseCursor.defer);
 
   // The canvas frames present to with ScenePresentation.domCanvas.
   SceneDomCanvas? _domCanvas;
@@ -1162,49 +1194,124 @@ class _SceneViewState extends State<SceneView>
 
   ScenePointer get _pointer => _autoPointer ??= ScenePointer(_scene);
 
+  // TODO(multi-view-input): Find the view under the pointer and cast from its
+  // camera, so viewsBuilder views take widget and node input too.
   bool get _autoInputAvailable =>
       widget.viewsBuilder == null &&
       _scene.renderScene.widgetComponents.isNotEmpty;
 
-  void _autoPoint(Offset position) {
+  // Semantics components count, since a pointer taps them too.
+  bool get _nodeInputAvailable =>
+      widget.viewsBuilder == null &&
+      (_scene.renderScene.pointerNodeCount > 0 ||
+          _scene.renderScene.semanticsComponents.isNotEmpty);
+
+  bool _pointAt(ScenePointer pointer, Offset position) {
     final camera = _lastBuiltCamera;
-    if (camera == null || _viewSize.isEmpty) return;
-    _pointer.pointAt(position, camera: camera, viewSize: _viewSize);
+    if (camera == null || _viewSize.isEmpty) return false;
+    pointer.pointAt(position, camera: camera, viewSize: _viewSize);
     if (widget.debugWidgetInput) {
       setState(() => _debugPosition = position);
     }
+    return true;
+  }
+
+  bool _autoPoint(Offset position) => _pointAt(_pointer, position);
+
+  // What the callbacks changed shows on the next frame.
+  void _onNodesHeard() {
+    final cursor = _autoPointer?.internalRouter.cursor;
+    _cursor.value = cursor is MouseCursor ? cursor : MouseCursor.defer;
+    if (_isOnDemand && widget.autoTick) _wakeOnDemand();
+  }
+
+  static bool _hovers(PointerEvent event) =>
+      event.kind != PointerDeviceKind.touch;
+
+  void _onPointerHover(PointerHoverEvent event) {
+    if (widget.viewsBuilder != null || _presses.isNotEmpty) return;
+    // Looked at once more after the last callback goes, to drop its cursor.
+    if (_scene.renderScene.hoverNodeCount == 0 &&
+        _cursor.value == MouseCursor.defer) {
+      return;
+    }
+    if (_autoPoint(event.localPosition) && _pointer.internalHeard) {
+      _onNodesHeard();
+    }
+  }
+
+  void _onPointerExit(PointerExitEvent event) {
+    final pointer = _autoPointer;
+    if (pointer == null || pointer.isPressed) return;
+    if (pointer.internalRouter.exit()) _onNodesHeard();
   }
 
   void _onPointerDown(PointerDownEvent event) {
     if (_isOnDemand && widget.autoTick) _wakeOnDemand();
-    if (!_autoInputAvailable || _activePlatformPointer != null) return;
-    _autoPoint(event.localPosition);
-    final hovered = _pointer.hoveredWidget;
+    final widgets = _autoInputAvailable && _widgetPress == null;
+    final nodes = _nodeInputAvailable;
+    if (!widgets && !nodes) return;
+    // A finger has a pointer of its own, so several can press at once and
+    // none of them hovers.
+    final pointer = _hovers(event) ? _pointer : ScenePointer(_scene)
+      ..internalHovers = _hovers(event)
+      ..internalEventId = event.pointer;
+    if (pointer.isPressed) return;
+    if (!_pointAt(pointer, event.localPosition)) return;
+    final hovered = pointer.hoveredWidget;
     if (hovered != null && hovered.input == WidgetInput.automatic) {
-      _activePlatformPointer = event.pointer;
-      _pointer.press();
+      if (!widgets) return;
+      _autoPointer = pointer;
+      _widgetPress = event.pointer;
+      _presses[event.pointer] = pointer;
+      pointer.internalPressWidget();
+      return;
     }
+    if (!nodes || !pointer.internalPressNodes(event.buttons)) return;
+    _presses[event.pointer] = pointer;
+    final router = pointer.internalRouter;
+    if (router.isClaimed) {
+      _claimRecognizer.addPointer(event);
+    } else if (router.canTap && _tapPress == null) {
+      _tapPress = event.pointer;
+      _pendingTap = null;
+      _tapRecognizer.addPointer(event);
+    }
+    _onNodesHeard();
   }
 
   void _onPointerMove(PointerMoveEvent event) {
     if (_isOnDemand && widget.autoTick) _wakeOnDemand();
-    if (event.pointer != _activePlatformPointer) return;
-    _autoPoint(event.localPosition);
+    final pointer = _presses[event.pointer];
+    if (pointer == null) return;
+    _pointAt(pointer, event.localPosition);
   }
 
   void _onPointerUp(PointerUpEvent event) {
     if (_isOnDemand && widget.autoTick) _wakeOnDemand();
-    if (event.pointer != _activePlatformPointer) return;
-    _activePlatformPointer = null;
-    _autoPoint(event.localPosition);
-    _pointer.release();
+    final pointer = _presses.remove(event.pointer);
+    if (pointer == null) return;
+    if (_widgetPress == event.pointer) _widgetPress = null;
+    _pointAt(pointer, event.localPosition);
+    final tap = pointer.internalRelease();
+    // The mouse left the view while it was held, which went unsaid.
+    if (!(Offset.zero & _viewSize).contains(event.localPosition)) {
+      pointer.internalRouter.exit();
+    }
+    if (_tapPress == event.pointer) {
+      _tapPress = null;
+      _pendingTap = tap;
+    }
+    _onNodesHeard();
   }
 
   void _onPointerCancel(PointerCancelEvent event) {
     if (_isOnDemand && widget.autoTick) _wakeOnDemand();
-    if (event.pointer != _activePlatformPointer) return;
-    _activePlatformPointer = null;
-    _pointer.cancel();
+    final pointer = _presses.remove(event.pointer);
+    if (pointer == null) return;
+    if (_widgetPress == event.pointer) _widgetPress = null;
+    if (_tapPress == event.pointer) _tapPress = null;
+    pointer.cancel();
   }
 
   void _onPointerSignal(PointerSignalEvent event) {
@@ -1273,6 +1380,9 @@ class _SceneViewState extends State<SceneView>
     _scene.repaintRequested.removeListener(_onRepaintRequested);
     _pace.cancelTimer();
     _ticker?.dispose();
+    _tapRecognizer.dispose();
+    _claimRecognizer.dispose();
+    _cursor.dispose();
     _repaint.dispose();
     _elapsed.dispose();
     _ownedScene?.dispose();
@@ -1326,10 +1436,12 @@ class _SceneViewState extends State<SceneView>
       return _buildLoading(context);
     }
     final domCanvas = _resolveDomCanvas();
-    return Listener(
-      // Translucent: forwarded events still reach the app's own
-      // gesture handlers; the scene never wins a gesture arena.
+    final view = Listener(
+      // Translucent: forwarded events still reach the app's own gesture
+      // handlers. The scene enters a gesture arena only for a node that can
+      // be tapped or that claimed the press.
       behavior: HitTestBehavior.translucent,
+      onPointerHover: _onPointerHover,
       onPointerDown: _onPointerDown,
       onPointerMove: _onPointerMove,
       onPointerUp: _onPointerUp,
@@ -1372,6 +1484,16 @@ class _SceneViewState extends State<SceneView>
           if (widget.debugWidgetInput) _buildDebugOverlay(),
         ],
       ),
+    );
+    return ValueListenableBuilder<MouseCursor>(
+      valueListenable: _cursor,
+      builder: (context, cursor, child) => MouseRegion(
+        opaque: false,
+        cursor: cursor,
+        onExit: _onPointerExit,
+        child: child,
+      ),
+      child: view,
     );
   }
 

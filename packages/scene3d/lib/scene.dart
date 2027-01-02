@@ -487,9 +487,10 @@ export 'src/declarative/scene_model_binding.dart'
         SceneModelSource;
 export 'src/declarative/scene_node_binding.dart' show SceneNodeController;
 export 'src/input/key_usage.dart' show KeyUsage;
+export 'src/input/pointer_callbacks.dart'
+    show ScenePointerCallback, ScenePointerCallbacks, ScenePointerEvent;
 export 'src/view/scene_view_modes.dart'
     show ReducedMotionPolicy, SceneRenderMode;
-export 'src/view/scene_view_options.dart' show ScenePointerEvent;
 export 'src/raycast.dart' show SceneRaycastHit, raycastNode, raycastNodeAll;
 export 'src/render/scene_pick.dart' show ScenePickHit;
 export 'src/resource_group.dart' show ResourceGroup;

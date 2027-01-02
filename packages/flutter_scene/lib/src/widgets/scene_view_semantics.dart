@@ -9,6 +9,8 @@ import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
 import 'package:scene3d/src/camera.dart';
 import 'package:flutter_scene/src/components/semantics_component.dart';
 import 'package:flutter_scene/src/components/widget_component.dart';
+import 'package:scene3d/src/input/node_pointer_router.dart';
+import 'package:scene3d/src/input/pointer_callbacks.dart';
 import 'package:scene3d/src/node.dart';
 import 'package:scene3d/src/scene.dart';
 
@@ -27,6 +29,7 @@ class _SemanticsEntry {
     this.version,
     this.depth,
     this.readingOrder,
+    this.tapsNode,
   );
 
   final SemanticsComponent component;
@@ -44,9 +47,13 @@ class _SemanticsEntry {
   /// order.
   final double readingOrder;
 
+  /// Whether activating the element sends a tap to the node's own callbacks.
+  final bool tapsNode;
+
   bool matches(_SemanticsEntry other) =>
       identical(component, other.component) &&
       version == other.version &&
+      tapsNode == other.tapsNode &&
       (rect.left - other.rect.left).abs() < 1e-3 &&
       (rect.top - other.rect.top).abs() < 1e-3 &&
       (rect.right - other.rect.right).abs() < 1e-3 &&
@@ -80,6 +87,32 @@ class SceneSemanticsCoordinator {
   /// direction.
   ui.TextDirection? ambientTextDirection;
 
+  // Finds the tap callbacks on a node and those above it.
+  final NodePointerRouter _taps = NodePointerRouter();
+  Camera? _camera;
+
+  // Taps the component's node as a pointer on its center would.
+  void _activate(SemanticsComponent component) {
+    final camera = _camera;
+    if (camera == null || !component.isAttached) return;
+    final node = component.node;
+    final bounds = component.boundsOverride ?? node.combinedLocalBounds;
+    final center = bounds == null
+        ? node.globalTransform.getTranslation()
+        : (vm.Aabb3.copy(bounds)..transform(node.globalTransform)).center;
+    _taps.activate(
+      node,
+      ScenePointerEvent(
+        position: null,
+        ray: vm.Ray.originDirection(
+          camera.position,
+          (center - camera.position)..normalize(),
+        ),
+        hit: null,
+      ),
+    );
+  }
+
   List<_SemanticsEntry> _entries = const [];
   bool _updateScheduled = false;
 
@@ -98,6 +131,9 @@ class SceneSemanticsCoordinator {
         properties: entry.component.effectiveProperties(
           ambientTextDirection,
           fallbackSortOrder: entry.readingOrder,
+          fallbackOnTap: entry.tapsNode
+              ? () => _activate(entry.component)
+              : null,
         ),
       ),
   ];
@@ -123,6 +159,7 @@ class SceneSemanticsCoordinator {
       return;
     }
     _wasEnabled = true;
+    _camera = camera;
 
     final components = scene.renderScene.semanticsComponents;
     final entries = <_SemanticsEntry>[];
@@ -148,6 +185,9 @@ class SceneSemanticsCoordinator {
           component.version,
           _cameraDepth(component, node, camera),
           i.toDouble(),
+          component.onTap == null &&
+              component.properties == null &&
+              _taps.isTappable(node),
         ),
       );
     }

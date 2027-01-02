@@ -16,6 +16,7 @@ import 'package:scene3d/src/components/mesh_component.dart';
 import 'package:scene3d/src/geometry/mesh_data.dart';
 import 'package:scene3d/src/geometry/morph_targets.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene3d/src/input/pointer_callbacks.dart';
 import 'package:scene3d/src/light.dart' show ShadowCastingMode;
 import 'package:scene3d/src/load_control.dart';
 import 'package:scene3d/src/runtime_importer/runtime_importer.dart';
@@ -334,6 +335,21 @@ base class Node implements SceneGraph {
   /// from [visible]: invisible nodes are already skipped by default.
   // TODO(fscene): serialize this flag (NodeSpec field + json + diff).
   bool raycastable = true;
+
+  /// What this node does when a pointer touches it or anything below it, or
+  /// null for nothing.
+  ///
+  /// The view showing the scene sends the events. Only what [raycastable]
+  /// lets a ray hit can be touched.
+  ScenePointerCallbacks? get pointerCallbacks => _pointerCallbacks;
+  ScenePointerCallbacks? _pointerCallbacks;
+  set pointerCallbacks(ScenePointerCallbacks? value) {
+    final old = _pointerCallbacks;
+    if (identical(old, value)) return;
+    _pointerCallbacks = value;
+    _renderScene?.countPointerCallbacks(old, -1);
+    _renderScene?.countPointerCallbacks(value, 1);
+  }
 
   Matrix4 _localTransform;
   DecomposedTransform? _localTransformTrs;
@@ -1063,6 +1079,7 @@ base class Node implements SceneGraph {
 
   void _mount(RenderScene renderScene) {
     _renderScene = renderScene;
+    renderScene.countPointerCallbacks(_pointerCallbacks, 1);
     _resolveAnimationPlayer();
     _visitMutable(_components, (component) => component.mount());
     _visitMutable(_childList, (child) => child._mount(renderScene));
@@ -1073,6 +1090,7 @@ base class Node implements SceneGraph {
     _visitMutable(_components, (component) => component.unmount());
     final source = _animationSource;
     if (source != null) _renderScene?.animationResolver?.unregister(source);
+    _renderScene?.countPointerCallbacks(_pointerCallbacks, -1);
     _renderScene = null;
   }
 
@@ -1820,6 +1838,7 @@ base class Node implements SceneGraph {
     result.renderOrder = renderOrder;
     result.frustumCulled = frustumCulled;
     result.raycastable = raycastable;
+    result.pointerCallbacks = pointerCallbacks;
     result.shadowStatic = shadowStatic;
     result.shadowCastingMode = shadowCastingMode;
     result.receivesShadows = receivesShadows;

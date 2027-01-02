@@ -2,7 +2,7 @@ import 'dart:js_interop';
 
 import 'package:scene3d/src/browser/browser_scene_view.dart';
 import 'package:scene3d/src/browser/pointer_position.dart';
-import 'package:scene3d/src/view/scene_view_options.dart';
+import 'package:scene3d/src/input/pointer_callbacks.dart';
 import 'package:vector_math/vector_math.dart' show Vector2;
 import 'package:web/web.dart' as web;
 

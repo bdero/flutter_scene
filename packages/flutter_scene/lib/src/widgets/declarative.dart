@@ -15,6 +15,7 @@ import 'package:flutter/widgets.dart'
         Builder,
         FlutterError,
         InheritedWidget,
+        MouseCursor,
         MultiChildRenderObjectWidget,
         SizedBox,
         State,
@@ -27,6 +28,7 @@ import 'package:vector_math/vector_math.dart' show Matrix4, Quaternion, Vector3;
 import 'package:scene3d/declarative.dart';
 import 'package:scene3d/src/components/component.dart';
 import 'package:scene3d/src/geometry/geometry.dart';
+import 'package:scene3d/src/input/pointer_callbacks.dart';
 import 'package:scene3d/src/load_control.dart';
 import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/mesh_edges.dart';
@@ -168,6 +170,13 @@ abstract class _SceneNodeWidgetBase extends StatefulWidget {
     this.visible = true,
     this.components = const [],
     this.controller,
+    this.onTap,
+    this.onHover,
+    this.onPointerDown,
+    this.onPointerMove,
+    this.onPointerUp,
+    this.onPointerCancel,
+    this.cursor,
     this.children = const [],
   }) : assert(
          transform == null ||
@@ -200,6 +209,38 @@ abstract class _SceneNodeWidgetBase extends StatefulWidget {
   /// Imperative handle to the managed node.
   final SceneNodeController? controller;
 
+  /// Called when the primary button or a finger is pressed and released on
+  /// this node or anything below it, without becoming a drag.
+  ///
+  /// Like every callback here it bubbles. The nodes above hear the event too,
+  /// until one calls [ScenePointerEvent.stopPropagation]. A surface in front
+  /// blocks what is behind it. Add a `SemanticsComponent` with a label to
+  /// make the node reachable by assistive technology, which then taps it
+  /// through this callback.
+  final ScenePointerCallback? onTap;
+
+  /// Called with true when the mouse moves onto this node or anything below
+  /// it, and with false when it leaves.
+  final void Function(bool hovering)? onHover;
+
+  /// Called when a button or a finger is pressed on this node, which then
+  /// gets the moves and the release wherever the pointer goes. Call
+  /// [ScenePointerEvent.claim] to keep the camera from following a drag.
+  final ScenePointerCallback? onPointerDown;
+
+  /// Called when a pointer pressed on this node moves, and when a mouse with
+  /// no button held moves over it.
+  final ScenePointerCallback? onPointerMove;
+
+  /// Called when a press that began on this node ends.
+  final ScenePointerCallback? onPointerUp;
+
+  /// Called in place of [onPointerUp] when the press is taken away.
+  final void Function()? onPointerCancel;
+
+  /// The mouse cursor over this node. The innermost node with one wins.
+  final MouseCursor? cursor;
+
   /// Scene widgets describing this node's children.
   final List<Widget> children;
 
@@ -212,7 +253,29 @@ abstract class _SceneNodeWidgetBase extends StatefulWidget {
     visible: visible,
     components: components,
     controller: controller,
+    pointer: _pointer,
   );
+
+  ScenePointerCallbacks? get _pointer {
+    if (onTap == null &&
+        onHover == null &&
+        onPointerDown == null &&
+        onPointerMove == null &&
+        onPointerUp == null &&
+        onPointerCancel == null &&
+        cursor == null) {
+      return null;
+    }
+    return ScenePointerCallbacks(
+      onTap: onTap,
+      onHover: onHover,
+      onPointerDown: onPointerDown,
+      onPointerMove: onPointerMove,
+      onPointerUp: onPointerUp,
+      onPointerCancel: onPointerCancel,
+      cursor: cursor,
+    );
+  }
 }
 
 /// Forwards a scene widget's lifecycle to its [SceneNodeBinding]: props on
@@ -298,6 +361,13 @@ class SceneNode extends _SceneNodeWidgetBase {
     super.visible,
     super.components,
     super.controller,
+    super.onTap,
+    super.onHover,
+    super.onPointerDown,
+    super.onPointerMove,
+    super.onPointerUp,
+    super.onPointerCancel,
+    super.cursor,
     super.children,
   });
 
@@ -340,6 +410,13 @@ class SceneMesh extends _SceneNodeWidgetBase {
     super.visible,
     super.components,
     super.controller,
+    super.onTap,
+    super.onHover,
+    super.onPointerDown,
+    super.onPointerMove,
+    super.onPointerUp,
+    super.onPointerCancel,
+    super.cursor,
     super.children,
   });
 
@@ -466,6 +543,13 @@ class SceneModel extends _SceneNodeWidgetBase {
     super.visible,
     super.components,
     super.controller,
+    super.onTap,
+    super.onHover,
+    super.onPointerDown,
+    super.onPointerMove,
+    super.onPointerUp,
+    super.onPointerCancel,
+    super.cursor,
     super.children,
   }) : source = AssetModelSource(assetPath);
 
@@ -487,6 +571,13 @@ class SceneModel extends _SceneNodeWidgetBase {
     super.visible,
     super.components,
     super.controller,
+    super.onTap,
+    super.onHover,
+    super.onPointerDown,
+    super.onPointerMove,
+    super.onPointerUp,
+    super.onPointerCancel,
+    super.cursor,
     super.children,
   });
 
