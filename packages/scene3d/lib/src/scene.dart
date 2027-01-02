@@ -721,6 +721,8 @@ base class Scene implements SceneGraph {
     final physicalChunks = _awaitingPhysicalResources
         ? physicalShaderChunksLoad
         : null;
+    // Asks for the light formers' shader, if one is wanted.
+    skyEnvironment?.awaitsShaders;
     final baseChunks = shaderChunksLoad;
     final areaLightTables = _awaitingAreaLightTables
         ? Material.areaLightTablesLoad
@@ -3802,6 +3804,7 @@ base class Scene implements SceneGraph {
     if (_awaitingPhysicalResources ||
         _awaitingStageInterfaces ||
         _awaitingShaderChunks ||
+        (skyEnvironment?.awaitsShaders ?? false) ||
         _awaitingAreaLightTables) {
       discardFrameTiming();
       _repaintWhenLoaded(Material.areaLightTablesLoad);
@@ -4603,6 +4606,7 @@ base class Scene implements SceneGraph {
     if (_awaitingPhysicalResources ||
         _awaitingStageInterfaces ||
         _awaitingShaderChunks ||
+        (skyEnvironment?.awaitsShaders ?? false) ||
         _awaitingAreaLightTables) {
       discardFrameTiming();
       _repaintWhenLoaded(physicalMaterialResourcesLoad);
@@ -6306,6 +6310,9 @@ base class Scene implements SceneGraph {
     // The twins of the cutting shaders that test the clip planes.
     if (gatesShaderChunks && clipInUse) {
       graph.addPass(ShaderChunkGate(const [ShaderChunk.clip]));
+    }
+    if (gatesShaderChunks && skybox?.source is GroundedSkySource) {
+      graph.addPass(ShaderChunkGate(const [ShaderChunk.staging]));
     }
     final postTime = _shaderTime;
 

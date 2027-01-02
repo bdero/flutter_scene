@@ -499,10 +499,17 @@ export 'src/scene_tick_listener.dart' show SceneTickListener;
 export 'src/scene_encoder.dart' show maxSceneColorCaptureBatches;
 export 'src/shaders.dart' show baseShaderLibrary, loadBaseShaderLibrary;
 export 'src/skin.dart' show Skin;
+export 'src/light_former.dart' show LightFormer, LightFormerShape;
 export 'src/sky_environment.dart' show SkyEnvironment, SkyEnvironmentRefresh;
 export 'src/sky_sources.dart' show GradientSkySource, PhysicalSkySource;
 export 'src/skybox.dart'
-    show EnvironmentSkySource, ShaderSkySource, SkySource, Skybox, SunSky;
+    show
+        EnvironmentSkySource,
+        GroundedSkySource,
+        ShaderSkySource,
+        SkySource,
+        Skybox,
+        SunSky;
 export 'src/sun_light.dart' show SunLight;
 export 'src/surface.dart' show Surface;
 export 'src/terrain/terrain_brush.dart'

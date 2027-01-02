@@ -6,6 +6,7 @@ import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/render/render_pass_compat.dart';
 import 'package:vector_math/vector_math.dart';
 
+import 'package:scene3d/src/light_former.dart';
 import 'package:scene3d/src/material/environment.dart';
 import 'package:scene3d/src/render/env_prefilter.dart';
 import 'package:scene3d/src/render/skybox_encoder.dart';
@@ -157,8 +158,73 @@ Matrix4 _faceInverseViewProjection(Vector3 forward, Vector3 up, double s) {
   return (proj * view).clone()..invert();
 }
 
+/// Whether [source] can be baked into an environment: a shader sky, or a sky
+/// showing an environment of its own.
+bool isBakeableSky(SkySource source) =>
+    source is ShaderSkySource ||
+    (source is EnvironmentSkySource && source.environment != null);
+
+// Draws [formers] over the sky already in [pass].
+void _drawLightFormers(
+  gpu.RenderPass pass,
+  TransientWriter transients,
+  gpu.Shader vertexShader,
+  List<LightFormer> formers,
+  void Function() bindFrame,
+) {
+  // Null when its chunk failed to load, which was reported then.
+  final shader = baseShaderLibrary['LightFormerFragment'];
+  if (shader == null) return;
+  for (final former in formers) {
+    if (former.width <= 0.0 || former.height <= 0.0) continue;
+    final (right, up) = former.axes;
+    final center = former.position;
+    final color = former.color;
+    final info = Float32List(16)
+      ..[0] = center.x
+      ..[1] = center.y
+      ..[2] = center.z
+      ..[3] = former.shape.index.toDouble()
+      ..[4] = right.x
+      ..[5] = right.y
+      ..[6] = right.z
+      ..[7] = former.width / 2
+      ..[8] = up.x
+      ..[9] = up.y
+      ..[10] = up.z
+      ..[11] = former.height / 2
+      ..[12] = color.x * former.intensity
+      ..[13] = color.y * former.intensity
+      ..[14] = color.z * former.intensity
+      ..[15] = former.softness.clamp(0.0, 1.0);
+    pass.clearBindings();
+    pass.bindPipeline(resolvePipeline(vertexShader, shader));
+    pass.setColorBlendEnable(true);
+    pass.setColorBlendEquation(
+      gpu.ColorBlendEquation(
+        colorBlendOperation: gpu.BlendOperation.add,
+        sourceColorBlendFactor: gpu.BlendFactor.one,
+        destinationColorBlendFactor: gpu.BlendFactor.oneMinusSourceAlpha,
+        alphaBlendOperation: gpu.BlendOperation.add,
+        sourceAlphaBlendFactor: gpu.BlendFactor.one,
+        destinationAlphaBlendFactor: gpu.BlendFactor.oneMinusSourceAlpha,
+      ),
+    );
+    pass.setCullMode(gpu.CullMode.none);
+    pass.setPrimitiveType(gpu.PrimitiveType.triangle);
+    bindVertexBufferCompat(pass, _quadView, 6);
+    bindFrame();
+    pass.bindUniform(
+      shader.cachedUniformSlot('LightFormerInfo'),
+      transients.emplace(ByteData.sublistView(info)),
+    );
+    drawCompat(pass, 6);
+  }
+}
+
 void _renderFace(
-  ShaderSkySource source,
+  SkySource source,
+  List<LightFormer> lightFormers,
   EnvironmentMap noEnvironment,
   Vector3 forward,
   Vector3 up,
@@ -175,25 +241,51 @@ void _renderFace(
   // submission (via rendererSubmissions) seals the blocks it wrote.
   final transients = uniformTransients;
   final vertexShader = baseShaderLibrary['SkyboxVertex']!;
-  // The variant `source.bind` fills the slots of, which is not always
-  // `source.fragmentShader`.
-  pass.bindPipeline(
-    resolvePipeline(vertexShader, source.shaderForEnvironment(noEnvironment)),
-  );
+  final shown = source is EnvironmentSkySource ? source.environment! : null;
+  // The variant the bind below fills the slots of, which is not always
+  // `fragmentShader` of a shader sky.
+  final fragmentShader = shown == null
+      ? (source as ShaderSkySource).shaderForEnvironment(noEnvironment)
+      : baseShaderLibrary[shown.usesCubeRadianceLayout
+            ? 'SkyboxEnvironmentCubeFragment'
+            : 'SkyboxEnvironmentFragment']!;
+  pass.bindPipeline(resolvePipeline(vertexShader, fragmentShader));
   pass.setColorBlendEnable(false);
   pass.setCullMode(gpu.CullMode.none);
   pass.setPrimitiveType(gpu.PrimitiveType.triangle);
   bindVertexBufferCompat(pass, _quadView, 6);
-  bindSkyboxFrameInfo(
+  final inverseViewProjection = _faceInverseViewProjection(
+    forward,
+    up,
+    _faceOverscan(faceResolution),
+  );
+  void bindFrame() => bindSkyboxFrameInfo(
     pass,
     transients,
     vertexShader,
-    _faceInverseViewProjection(forward, up, _faceOverscan(faceResolution)),
+    inverseViewProjection,
     Vector3.zero(),
     null,
   );
-  source.bind(pass, transients, noEnvironment);
+  bindFrame();
+  if (shown == null) {
+    (source as ShaderSkySource).bind(pass, transients, noEnvironment);
+  } else {
+    bindEnvironmentSkySource(
+      pass,
+      transients,
+      fragmentShader,
+      (source as EnvironmentSkySource).blurriness,
+      shown,
+      1.0,
+      shown,
+      0.0,
+    );
+  }
   drawCompat(pass, 6);
+  if (lightFormers.isNotEmpty) {
+    _drawLightFormers(pass, transients, vertexShader, lightFormers, bindFrame);
+  }
   rendererSubmissions.submit(commandBuffer);
 }
 
@@ -349,15 +441,24 @@ void _projectSh(gpu.Texture equirect, gpu.Texture sh) {
 /// `sampledEnvironment` override still samples that override). For a bake
 /// spread across frames, use [SkyBakeJob].
 ({gpu.Texture atlas, gpu.Texture sh}) bakeSkyEnvironment(
-  ShaderSkySource source,
+  SkySource source,
   EnvironmentMap noEnvironment, {
+  List<LightFormer> lightFormers = const [],
   int faceResolution = 128,
   int equirectWidth = 512,
 }) {
   final faces = <gpu.Texture>[];
   for (final (forward, up) in _faceBases) {
     final face = _hdrRenderTarget(faceResolution, faceResolution);
-    _renderFace(source, noEnvironment, forward, up, face, faceResolution);
+    _renderFace(
+      source,
+      lightFormers,
+      noEnvironment,
+      forward,
+      up,
+      face,
+      faceResolution,
+    );
     faces.add(face);
   }
   final equirect = _createEquirectTarget(equirectWidth);
@@ -618,15 +719,17 @@ class SkyBakeJob {
   /// Runs the next step of the cycle. Returns the finished atlas/SH pair on
   /// the final step, null otherwise.
   ({gpu.Texture atlas, gpu.Texture sh})? advance(
-    ShaderSkySource source,
-    EnvironmentMap noEnvironment,
-  ) {
+    SkySource source,
+    EnvironmentMap noEnvironment, {
+    List<LightFormer> lightFormers = const [],
+  }) {
     assert(inFlight);
     final step = _step;
     if (step < _equirectStep) {
       final (forward, up) = _faceBases[step];
       _renderFace(
         source,
+        lightFormers,
         noEnvironment,
         forward,
         up,

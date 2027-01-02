@@ -1,7 +1,5 @@
 import 'dart:math';
 
-import 'package:flutter/gestures.dart'
-    show PointerDownEvent, PointerEvent, PointerMoveEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter_scene/scene.dart' hide Material;
 import 'package:vector_math/vector_math.dart' as vm;

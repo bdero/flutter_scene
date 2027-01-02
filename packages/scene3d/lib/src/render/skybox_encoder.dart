@@ -56,6 +56,17 @@ void encodeSkybox(
   double environmentBlend = 0.0,
 }) {
   final source = skybox.source;
+  // A sky showing an environment of its own stays out of the scene's fades.
+  final own = switch (source) {
+    EnvironmentSkySource(:final environment) => environment,
+    GroundedSkySource(:final environment) => environment,
+    _ => null,
+  };
+  if (own != null) {
+    environment = own;
+    environmentMapB = null;
+    environmentBlend = 0.0;
+  }
   final vertexShader = baseShaderLibrary['SkyboxVertex']!;
   final gpu.Shader fragmentShader;
   if (source is EnvironmentSkySource) {
@@ -63,6 +74,14 @@ void encodeSkybox(
     fragmentShader = environment.usesCubeRadianceLayout
         ? baseShaderLibrary['SkyboxEnvironmentCubeFragment']!
         : baseShaderLibrary['SkyboxEnvironmentFragment']!;
+  } else if (source is GroundedSkySource) {
+    final grounded =
+        baseShaderLibrary[environment.usesCubeRadianceLayout
+            ? 'SkyboxGroundedCubeFragment'
+            : 'SkyboxGroundedFragment'];
+    // Its chunk failed to load, which was reported then.
+    if (grounded == null) return;
+    fragmentShader = grounded;
   } else if (source is ShaderSkySource) {
     fragmentShader = source.shaderForEnvironment(environment);
   } else {
@@ -95,12 +114,14 @@ void encodeSkybox(
   );
 
   // Fragment bindings depend on the source.
-  if (source is EnvironmentSkySource) {
-    _bindEnvironmentSource(
+  if (source is EnvironmentSkySource || source is GroundedSkySource) {
+    bindEnvironmentSkySource(
       renderPass,
       transientsBuffer,
       fragmentShader,
-      source,
+      source is GroundedSkySource
+          ? source.blurriness
+          : (source as EnvironmentSkySource).blurriness,
       environment,
       environmentIntensity * skybox.intensity,
       // Only a static secondary environment cross-fades the visible sky; with
@@ -109,6 +130,16 @@ void encodeSkybox(
       environmentMapB ?? environment,
       environmentBlend,
     );
+    if (source is GroundedSkySource) {
+      _bindGround(
+        renderPass,
+        transientsBuffer,
+        fragmentShader,
+        source,
+        environmentTransform,
+        camera,
+      );
+    }
   } else if (source is ShaderSkySource) {
     source.bind(renderPass, transientsBuffer, environment);
   }
@@ -196,14 +227,43 @@ void bindSkyboxFrameInfo(
   );
 }
 
-// Binds the built-in environment sky fragment: SkyboxInfo (blurriness +
-// combined intensity + the IBL cross-fade blend) and the prefiltered-radiance
-// atlases (primary plus the secondary cross-fade pair).
-void _bindEnvironmentSource(
+// Binds where the ground lies under a GroundedSkySource, turned into the
+// environment's own space as the view rays are.
+void _bindGround(
   gpu.RenderPass renderPass,
   TransientWriter transientsBuffer,
   gpu.Shader fragmentShader,
-  EnvironmentSkySource source,
+  GroundedSkySource source,
+  Matrix3? environmentTransform,
+  Camera camera,
+) {
+  final eye = camera.position - source.center;
+  final up = Vector3(0.0, 1.0, 0.0);
+  environmentTransform?.transform(eye);
+  environmentTransform?.transform(up);
+  final info = Float32List(8)
+    ..[0] = eye.x
+    ..[1] = eye.y
+    ..[2] = eye.z
+    ..[3] = source.height
+    ..[4] = up.x
+    ..[5] = up.y
+    ..[6] = up.z
+    ..[7] = source.radius;
+  renderPass.bindUniform(
+    fragmentShader.cachedUniformSlot('GroundInfo'),
+    transientsBuffer.emplace(ByteData.sublistView(info)),
+  );
+}
+
+/// Binds the built-in environment sky fragment: SkyboxInfo ([blurriness] +
+/// combined intensity + the IBL cross-fade blend) and the prefiltered-radiance
+/// atlases (primary plus the secondary cross-fade pair).
+void bindEnvironmentSkySource(
+  gpu.RenderPass renderPass,
+  TransientWriter transientsBuffer,
+  gpu.Shader fragmentShader,
+  double blurriness,
   EnvironmentMap environment,
   double intensity,
   EnvironmentMap environmentB,
@@ -212,7 +272,7 @@ void _bindEnvironmentSource(
   // std140: blurriness/intensity/has_background/source_is_linear fill the first
   // vec4; radiance_blend starts the second, so the block rounds up to 8 floats.
   final skyboxInfo = Float32List(8);
-  skyboxInfo[0] = source.blurriness;
+  skyboxInfo[0] = blurriness;
   skyboxInfo[1] = intensity;
   skyboxInfo[2] = environment.hasBackgroundTexture ? 1.0 : 0.0;
   skyboxInfo[3] = environment.backgroundIsLinear ? 1.0 : 0.0;

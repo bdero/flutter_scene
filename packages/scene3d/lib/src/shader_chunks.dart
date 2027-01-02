@@ -55,6 +55,9 @@ abstract final class ShaderChunk {
   /// The twins of the cutting shaders that also test the user clip planes.
   static const clip = 'clip';
 
+  /// The ground-projected sky and the light formers of a sky bake.
+  static const staging = 'staging';
+
   /// Every effect chunk, the ones `Scene.preload` loads up front unless told
   /// not to.
   static const List<String> effects = [
@@ -74,6 +77,7 @@ abstract final class ShaderChunk {
     upscale,
     transparency,
     clip,
+    staging,
   ];
 }
 
@@ -125,6 +129,9 @@ const Map<String, String> _baseEffectEntries = {
   'LinearDepthMaskedClipFragment': ShaderChunk.clip,
   'LinearDepthNormalMaskedClipFragment': ShaderChunk.clip,
   'MaskMaskedClipFragment': ShaderChunk.clip,
+  'SkyboxGroundedFragment': ShaderChunk.staging,
+  'SkyboxGroundedCubeFragment': ShaderChunk.staging,
+  'LightFormerFragment': ShaderChunk.staging,
 };
 
 /// Whether the engine splits the bundle [bundle] into chunks.

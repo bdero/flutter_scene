@@ -38,6 +38,18 @@ uniform SkyboxInfo {
 }
 skybox_info;
 
+#ifdef FLUTTER_SCENE_GROUNDED_SKY
+// The ground the environment is projected onto, in environment space and
+// relative to the ground's center.
+uniform GroundInfo {
+  // xyz = the eye, w = the height the environment was captured at.
+  highp vec4 eye;
+  // xyz = up, w = the radius of the disc and of the dome over it.
+  highp vec4 up;
+}
+ground_info;
+#endif
+
 in vec3 v_ray;
 
 out vec4 frag_color;
@@ -48,8 +60,36 @@ out vec4 frag_color;
 // cross-fade.
 const float kBackgroundSharpHandoff = 0.15;
 
+#ifdef FLUTTER_SCENE_GROUNDED_SKY
+// The direction to look up for a view ray. The ray is followed from the eye
+// to the ground disc, or to the dome that closes over it, and that point is
+// seen again from where the environment was captured. The two meet at the
+// disc's edge, so the lookup is continuous.
+vec3 GroundedDirection(highp vec3 ray) {
+  highp vec3 eye = ground_info.eye.xyz;
+  highp vec3 up = ground_info.up.xyz;
+  highp float radius2 = ground_info.up.w * ground_info.up.w;
+  highp vec3 capture = up * ground_info.eye.w;
+  highp float fall = -dot(ray, up);
+  highp float above = dot(eye, up);
+  if (fall > 1e-5 && above > 0.0) {
+    highp vec3 ground = eye + ray * (above / fall);
+    if (dot(ground, ground) < radius2) return normalize(ground - capture);
+  }
+  highp float b = dot(eye, ray);
+  highp float discriminant = b * b - dot(eye, eye) + radius2;
+  highp float reach = sqrt(max(discriminant, 0.0)) - b;
+  // From outside, a ray that misses the dome sees the environment as it is.
+  if (discriminant < 0.0 || reach <= 0.0) return ray;
+  return normalize(eye + ray * reach - capture);
+}
+#endif
+
 void main() {
   vec3 direction = normalize(v_ray);
+#ifdef FLUTTER_SCENE_GROUNDED_SKY
+  direction = GroundedDirection(direction);
+#endif
   float blurriness = clamp(skybox_info.blurriness, 0.0, 1.0);
   // The convolved cube/atlas gives the blurred background (and reflections).
   vec3 blurred = SampleRadianceEnv(prefiltered_radiance, direction, blurriness);

@@ -41,7 +41,8 @@ abstract interface class SunSky {
 ///
 /// A [Skybox] wraps a source and the engine draws it behind all scene
 /// geometry. Built-in sources are [EnvironmentSkySource] (show the scene's
-/// environment) and [ShaderSkySource] (a custom fragment shader).
+/// environment), [GroundedSkySource] (show it with a ground under the scene)
+/// and [ShaderSkySource] (a custom fragment shader).
 /// {@category Lighting and environment}
 abstract class SkySource {
   const SkySource();
@@ -57,11 +58,63 @@ abstract class SkySource {
 /// consistent with what reflective surfaces show.
 /// {@category Lighting and environment}
 class EnvironmentSkySource extends SkySource {
-  EnvironmentSkySource({this.blurriness = 0.0});
+  EnvironmentSkySource({this.blurriness = 0.0, this.environment});
 
   /// How blurred the background is, from `0.0` (sharp) to `1.0` (fully
   /// blurred). Clamped to that range when sampled.
   double blurriness;
+
+  /// The environment shown, or null for the scene's own.
+  ///
+  /// Set it to light a scene from one environment in front of another, or to
+  /// bake one with light formers through a `SkyEnvironment`.
+  EnvironmentMap? environment;
+}
+
+/// Shows the scene's environment with its lower half laid out as a ground, so
+/// objects stand in it instead of floating before it.
+///
+/// The ground is a disc of [radius] around [center], with the rest of the
+/// environment on a dome over it. Put [center] under the subject, and add a
+/// `ShadowCatcherMaterial` plane there so it casts a shadow.
+///
+/// ```dart
+/// scene.skybox = Skybox(GroundedSkySource(height: 1.6, radius: 20));
+/// ```
+///
+/// The environment is a picture taken from one point, so the ground looks
+/// right from near the height it was taken at and stretches as the camera
+/// leaves it. It is a background, and hides nothing below it.
+// TODO(grounded-sky-velocity): Temporal anti-aliasing and motion blur take the
+// background to be infinitely far, so the ground smears a little as the camera
+// moves sideways. Write the ground's own depth or velocity.
+// TODO(fscene-grounded-sky): Scene files cannot hold one. Add a spec beside
+// EnvironmentSkySpec.
+/// {@category Lighting and environment}
+class GroundedSkySource extends SkySource {
+  GroundedSkySource({
+    this.height = 1.6,
+    this.radius = 30.0,
+    Vector3? center,
+    this.blurriness = 0.0,
+    this.environment,
+  }) : center = center ?? Vector3.zero();
+
+  /// How far above the ground the environment was captured, in world units. A
+  /// larger value makes the ground's features larger.
+  double height;
+
+  /// The radius of the ground, in world units. Keep the camera inside it.
+  double radius;
+
+  /// The middle of the ground, in world space.
+  Vector3 center;
+
+  /// How blurred the background is, as in [EnvironmentSkySource.blurriness].
+  double blurriness;
+
+  /// The environment shown, or null for the scene's own.
+  EnvironmentMap? environment;
 }
 
 /// Draws a custom sky from a fragment shader.

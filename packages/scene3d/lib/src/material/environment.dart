@@ -5,6 +5,7 @@ import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/base/assets.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/asset_helpers.dart';
+import 'package:scene3d/src/light_former.dart';
 import 'package:scene3d/src/material/diffuse_sh.dart';
 import 'package:scene3d/src/material/equirect_hdr_decode.dart'
     deferred as hdr_decode;
@@ -582,22 +583,29 @@ base class EnvironmentMap {
   /// `Scene.skyEnvironment` with a refresh policy. [faceResolution] and
   /// [equirectWidth] trade quality for bake cost.
   ///
-  /// Only [ShaderSkySource]-based skies can be baked; an [EnvironmentSkySource]
-  /// already is an environment.
+  /// A [ShaderSkySource] can be baked, and so can an [EnvironmentSkySource]
+  /// with an environment of its own, which is worth doing to add
+  /// [lightFormers] to one.
+  ///
+  /// The light formers' shader loads on first use in a web page that asked
+  /// for that (`Scene.preload(effects: false)`), so bake them through a
+  /// `SkyEnvironment` there, which waits for it.
   static EnvironmentMap fromSky(
     SkySource source, {
+    List<LightFormer> lightFormers = const [],
     int faceResolution = 128,
     int equirectWidth = 512,
   }) {
-    if (source is! ShaderSkySource) {
+    if (!isBakeableSky(source)) {
       throw ArgumentError(
-        'EnvironmentMap.fromSky requires a ShaderSkySource (or a .fmat sky); '
-        'an EnvironmentSkySource already is an environment.',
+        'EnvironmentMap.fromSky requires a ShaderSkySource (or a .fmat sky), '
+        'or an EnvironmentSkySource with an environment of its own.',
       );
     }
     ({gpu.Texture atlas, gpu.Texture sh}) bake() => bakeSkyEnvironment(
       source,
       EnvironmentMap.empty(),
+      lightFormers: lightFormers,
       faceResolution: faceResolution,
       equirectWidth: equirectWidth,
     );

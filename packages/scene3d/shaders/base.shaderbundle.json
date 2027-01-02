@@ -247,6 +247,18 @@
     "type": "fragment",
     "file": "shaders/flutter_scene_skybox_environment_cube.frag"
   },
+  "SkyboxGroundedFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_skybox_grounded.frag"
+  },
+  "SkyboxGroundedCubeFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_skybox_grounded_cube.frag"
+  },
+  "LightFormerFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_light_former.frag"
+  },
   "CubeToEquirectFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_cube_to_equirect.frag"

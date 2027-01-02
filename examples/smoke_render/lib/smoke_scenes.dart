@@ -5373,7 +5373,142 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
       ..vertexColorWeight = 0.0;
     return (scene: scene, camera: _shadowCamera());
   }, preload: () => Scene.preload(triplanar: true)),
+  // Objects standing in their backdrop. The environment is a picture of a
+  // checkered floor taken from 1.5 units up, and the ground-projected sky lays
+  // it back out, so the checks come out square and one unit wide, and the red
+  // ones lie under the boxes. The metal ball shows the
+  // rectangle, ellipse and ring light formers of the baked studio light, and
+  // the shadow catcher darkens the sky's floor under all three.
+  SmokeScene('staging', () {
+    final scene = Scene();
+    scene.skyEnvironment = SkyEnvironment(
+      EnvironmentSkySource(environment: EnvironmentMap.studio()),
+      lightFormers: [
+        LightFormer(
+          position: vm.Vector3(-2.5, 1.5, 2.5),
+          width: 1.2,
+          height: 2.4,
+          intensity: 8,
+        ),
+        LightFormer(
+          shape: LightFormerShape.ellipse,
+          position: vm.Vector3(0.6, 1.2, 3.2),
+          width: 1.6,
+          height: 0.8,
+          roll: 0.5,
+          color: vm.Vector3(1.0, 0.5, 0.2),
+          intensity: 8,
+        ),
+        LightFormer(
+          shape: LightFormerShape.ring,
+          position: vm.Vector3(3.0, 2.0, 1.6),
+          width: 1.8,
+          height: 1.8,
+          color: vm.Vector3(0.3, 0.6, 1.0),
+          intensity: 10,
+        ),
+      ],
+    );
+    scene.skybox = Skybox(
+      GroundedSkySource(
+        height: 1.5,
+        radius: 12,
+        environment: _floorEnvironment!,
+      ),
+    );
+    scene.add(
+      _directionalLightNode(
+        vm.Vector3(-0.5, -1.0, -0.4),
+        DirectionalLight(
+          intensity: 0.0,
+          castsShadow: true,
+          shadowMaxDistance: 20.0,
+        ),
+      ),
+    );
+    scene.add(
+      Node(
+        mesh: Mesh(
+          PlaneGeometry(width: 8.0, depth: 8.0),
+          ShadowCatcherMaterial(
+            shadowIntensity: 0.7,
+            aoStrength: 0.0,
+            softness: 0.05,
+            fadeStart: 3.0,
+            fadeEnd: 4.0,
+          ),
+        ),
+      ),
+    );
+    scene.add(
+      Node(
+        mesh: Mesh(
+          SphereGeometry(radius: 0.6),
+          PhysicallyBasedMaterial()
+            ..baseColorFactor = vm.Vector4(0.95, 0.95, 0.95, 1.0)
+            ..metallicFactor = 1.0
+            ..roughnessFactor = 0.08
+            ..vertexColorWeight = 0.0,
+        ),
+      )..localTransform = vm.Matrix4.translation(vm.Vector3(0.0, 0.6, 0.0)),
+    );
+    for (final x in const [-1.75, 1.25]) {
+      scene.add(
+        Node(
+          mesh: Mesh(
+            CuboidGeometry(vm.Vector3(0.5, 0.5, 0.5)),
+            PhysicallyBasedMaterial()
+              ..baseColorFactor = vm.Vector4(0.9, 0.9, 0.9, 1.0)
+              ..metallicFactor = 0.0
+              ..roughnessFactor = 0.7
+              ..vertexColorWeight = 0.0,
+          ),
+        )..localTransform = vm.Matrix4.translation(vm.Vector3(x, 0.25, 0.25)),
+      );
+    }
+    return (
+      scene: scene,
+      camera: PerspectiveCamera(
+        position: vm.Vector3(0.6, 1.7, 4.2),
+        target: vm.Vector3(0, 0.45, 0),
+      ),
+    );
+  }, preload: _loadFloorEnvironment),
 ];
+
+EnvironmentMap? _floorEnvironment;
+
+/// A picture of a checkered floor under a plain sky, taken 1.5 units above the
+/// floor. The checks are one unit wide, and the two that the boxes of the
+/// staging scene stand on are red.
+Future<void> _loadFloorEnvironment() async {
+  const width = 1024, height = 512;
+  final pixels = Float32List(width * height * 4);
+  for (var y = 0; y < height; y++) {
+    // Row 0 is straight up.
+    final latitude = (0.5 - (y + 0.5) / height) * math.pi;
+    for (var x = 0; x < width; x++) {
+      final longitude = ((x + 0.5) / width - 0.5) * 2 * math.pi;
+      var r = 0.35, g = 0.5, b = 0.75;
+      if (latitude < 0) {
+        final reach = 1.5 / math.tan(-latitude);
+        final fx = (reach * math.cos(longitude)).floor();
+        final fz = (reach * math.sin(longitude)).floor();
+        final shade = reach > 12 ? 0.3 : ((fx + fz).isEven ? 0.5 : 0.12);
+        final marked = fz == 0 && (fx == -2 || fx == 1);
+        r = marked ? 0.7 : shade;
+        g = marked ? 0.05 : shade;
+        b = marked ? 0.05 : shade;
+      }
+      pixels.setAll((y * width + x) * 4, [r, g, b, 1.0]);
+    }
+  }
+  _floorEnvironment = await EnvironmentMap.fromEquirectHdr(
+    linearPixels: pixels,
+    width: width,
+    height: height,
+  );
+}
 
 /// A 128 texel tile of bricks or round cobbles, its height in the albedo's
 /// alpha and its normal map differenced from it.

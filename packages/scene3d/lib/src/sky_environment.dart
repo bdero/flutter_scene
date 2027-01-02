@@ -1,8 +1,12 @@
 /// Binds a sky to a scene's image-based lighting with a refresh policy.
 library;
 
+import 'package:scene_core/src/base/foundation.dart' show internal;
+import 'package:scene3d/src/light_former.dart';
 import 'package:scene3d/src/material/environment.dart';
 import 'package:scene3d/src/render/sky_bake.dart';
+import 'package:scene3d/src/shader_chunks.dart';
+import 'package:scene3d/src/shaders.dart';
 import 'package:scene3d/src/skybox.dart';
 
 /// When a [SkyEnvironment] re-bakes the sky into the scene's lighting.
@@ -42,6 +46,17 @@ enum SkyEnvironmentRefresh {
 /// // ... later, after changing the sky's parameters:
 /// scene.skyEnvironment!.invalidate();
 /// ```
+///
+/// [lightFormers] adds studio highlights to the bake. To add them to an
+/// environment that is not a shader sky, show it with an
+/// [EnvironmentSkySource] of its own.
+///
+/// ```dart
+/// scene.skyEnvironment = SkyEnvironment(
+///   EnvironmentSkySource(environment: EnvironmentMap.studio()),
+///   lightFormers: [LightFormer(position: Vector3(-3, 2, 2))],
+/// );
+/// ```
 /// {@category Lighting and environment}
 class SkyEnvironment {
   SkyEnvironment(
@@ -50,10 +65,22 @@ class SkyEnvironment {
     this.interval = const Duration(seconds: 1),
     this.faceResolution = 128,
     this.equirectWidth = 512,
-  });
+    List<LightFormer>? lightFormers,
+  }) : assert(
+         isBakeableSky(source),
+         'A SkyEnvironment bakes a ShaderSkySource, or an '
+         'EnvironmentSkySource with an environment of its own.',
+       ),
+       lightFormers = lightFormers ?? [];
 
-  /// The sky baked into the lighting.
-  ShaderSkySource source;
+  /// The sky baked into the lighting, a [ShaderSkySource] or an
+  /// [EnvironmentSkySource] with an environment of its own.
+  SkySource source;
+
+  /// Glowing cards added to the bake, over [source] and each over the ones
+  /// before it. The visible sky does not show them. Call [invalidate] after
+  /// changing one.
+  final List<LightFormer> lightFormers;
 
   /// When the bake re-runs. See [SkyEnvironmentRefresh].
   SkyEnvironmentRefresh refresh;
@@ -90,6 +117,14 @@ class SkyEnvironment {
   /// changing the sky's parameters under [SkyEnvironmentRefresh.manual].
   void invalidate() => _dirty = true;
 
+  /// Whether the light formers' shader has yet to arrive in a page that
+  /// fetches it on first use. Asks for it.
+  @internal
+  bool get awaitsShaders =>
+      lightFormers.isNotEmpty &&
+      !baseShaderChunkReady(ShaderChunk.staging) &&
+      chunkedBaseShaderLibrary!.awaitsChunk(ShaderChunk.staging);
+
   /// Advances the bake and returns a fresh environment when one completes,
   /// or null to keep the current one. Called by the engine once per frame
   /// before the render graph is built; not part of the app-facing API.
@@ -100,12 +135,14 @@ class SkyEnvironment {
   /// completes, so a re-bake never spikes a frame and a partial result is
   /// never visible.
   EnvironmentMap? bakeIfDue(DateTime now) {
+    if (awaitsShaders) return null;
     if (!_everBaked) {
       _everBaked = true;
       _dirty = false;
       _lastBake = now;
       return EnvironmentMap.fromSky(
         source,
+        lightFormers: lightFormers,
         faceResolution: faceResolution,
         equirectWidth: equirectWidth,
       );
@@ -116,7 +153,11 @@ class SkyEnvironment {
       _lastBake = now;
       _job.start(faceResolution: faceResolution, equirectWidth: equirectWidth);
     }
-    final done = _job.advance(source, _noEnvironment);
+    final done = _job.advance(
+      source,
+      _noEnvironment,
+      lightFormers: lightFormers,
+    );
     if (done == null) return null;
     done.atlas.restoreContents = _restart;
     return EnvironmentMap.fromGpuTextures(
