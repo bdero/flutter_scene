@@ -286,16 +286,22 @@ workflows:
           echo "VM service is up on port $port." | tee -a "$log"
 
           echo "== drive ==" | tee -a "$log"
+          # The drive writes to a file, not through a pipe into tee, so the
+          # process waited on and killed below is the drive, and the status
+          # reported is its own. Through a pipe both were tee's, and a failed
+          # test left the lane green.
           flutter drive -v \
             --use-existing-app="http://127.0.0.1:$port/" \
             --driver=test_driver/integration_test.dart \
             --target=integration_test/smoke_test.dart \
             -d "$udid" \
-            --enable-impeller --enable-flutter-gpu 2>&1 | tee -a "$log" &
+            --enable-impeller --enable-flutter-gpu > drive.out 2>&1 &
           pid=$!
+          keep() { cat drive.out; cat drive.out >> "$log"; }
           waited=0
           while kill -0 "$pid" 2>/dev/null; do
             if [ "$waited" -ge 900 ]; then
+              keep
               echo "flutter drive is still running after 15 minutes; killing it." | tee -a "$log"
               xcrun simctl list devices | grep -i "$udid" | tee -a "$log" || true
               pkill -P "$pid" 2>/dev/null || true
@@ -306,10 +312,12 @@ workflows:
             fi
             sleep 5; waited=$((waited + 5))
           done
-          wait "$pid"
-          status=$?
+          drive_status=0
+          wait "$pid" || drive_status=$?
+          keep
+          echo "flutter drive exited $drive_status" | tee -a "$log"
           xcrun simctl terminate "$udid" "$bundle_id" 2>/dev/null || true
-          finish "$status"
+          finish "$drive_status"
         ignore_failure: true
       - *script_publish_status
     artifacts:
