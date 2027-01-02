@@ -103,6 +103,11 @@ class ScenePointer {
   @internal
   bool internalHovers = true;
 
+  /// Whether pointing tells the nodes the pointer moved. Off while a view
+  /// aims at where a press or a release happened.
+  @internal
+  bool internalMoves = true;
+
   /// The id node callbacks see, or null for [pointerId].
   @internal
   int? internalEventId;
@@ -193,7 +198,7 @@ class ScenePointer {
     internalHeard = false;
     if (_router.isPressed) {
       _hitIsStale = true;
-      if (_router.wantsMoves) {
+      if (internalMoves && _router.wantsMoves) {
         internalHeard = true;
         _router.move(_nodeEvent(_buttons));
       }
@@ -239,7 +244,9 @@ class ScenePointer {
       _hovered = hovered;
       (hoverChanged as _HoverNotifier).fire();
     }
-    if (internalHovers) internalHeard = _router.hover(_nodeEvent(0));
+    if (internalHovers) {
+      internalHeard = _router.hover(_nodeEvent(0), moved: internalMoves);
+    }
   }
 
   /// Presses at the current pointer location. Forwards a pointer-down when

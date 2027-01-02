@@ -1,12 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter/gestures.dart'
-    show
-        PointerCancelEvent,
-        PointerDownEvent,
-        PointerHoverEvent,
-        PointerMoveEvent,
-        PointerUpEvent;
+    show PointerDownEvent, PointerEvent, PointerMoveEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter_scene/scene.dart' hide Material;
 import 'package:vector_math/vector_math.dart' as vm;
@@ -129,10 +124,6 @@ class ExampleAccessibilityState extends State<ExampleAccessibility> {
   _Part? _hoveredPart;
   _Part? _focusedPart;
 
-  // Car-part press tracking (a tap toggles; a drag does not).
-  _Part? _pressedPart;
-  Offset? _pressPosition;
-
   // Orbit camera (spherical around the car). It auto-orbits while idle, and
   // a drag on empty space or the car body (not a selectable part or the
   // panel) turns it by hand. Orbit is paused while the pointer is over the
@@ -183,6 +174,11 @@ class ExampleAccessibilityState extends State<ExampleAccessibility> {
         onDidLoseAccessibilityFocus: () => _clearFocused(part),
       );
       node.addComponent(part.semantics);
+      // A tap reaches the semantics component's onTap on its own.
+      node.pointerCallbacks = ScenePointerCallbacks(
+        onHover: (hovering) => _setHovered(part, hovering),
+        cursor: SystemMouseCursors.click,
+      );
       _partByNode[node] = part;
     }
 
@@ -355,12 +351,10 @@ class ExampleAccessibilityState extends State<ExampleAccessibility> {
     );
   }
 
-  void _onHover(PointerHoverEvent event) {
-    final hit = _rawPick(event.localPosition);
-    final part = hit == null ? null : _partForNode(hit.node);
-    if (part == _hoveredPart) return;
+  void _setHovered(_Part part, bool hovering) {
+    if (!hovering && _hoveredPart != part) return;
     setState(() {
-      _hoveredPart = part;
+      _hoveredPart = hovering ? part : null;
       _refreshHighlights();
     });
   }
@@ -368,21 +362,12 @@ class ExampleAccessibilityState extends State<ExampleAccessibility> {
   void _onPointerDown(PointerDownEvent event) {
     _pointerDown = true;
     final hit = _rawPick(event.localPosition);
-    // A press on the panel drives its sliders through the scene's widget
-    // input forwarding; leave it alone.
-    if (hit != null && _isInPanel(hit.node)) {
-      _pressedPart = null;
-      return;
-    }
-    final part = hit == null ? null : _partForNode(hit.node);
-    if (part != null) {
-      // A press on a selectable part arms a toggle (fired on release).
-      _pressedPart = part;
-      _pressPosition = event.localPosition;
+    // A press on the panel drives its sliders, and one on a part taps it.
+    if (hit != null &&
+        (_isInPanel(hit.node) || _partForNode(hit.node) != null)) {
       return;
     }
     // Empty space or the car body: drag to orbit the camera.
-    _pressedPart = null;
     _draggingCamera = true;
     _lastDragPosition = event.localPosition;
   }
@@ -398,40 +383,9 @@ class ExampleAccessibilityState extends State<ExampleAccessibility> {
     _elevation = (_elevation + delta.dy * 0.005).clamp(0.05, 1.35);
   }
 
-  void _onPointerCancel(PointerCancelEvent event) {
+  void _onPointerEnd(PointerEvent event) {
     _pointerDown = false;
     _draggingCamera = false;
-    _pressedPart = null;
-  }
-
-  void _onPointerUp(PointerUpEvent event) {
-    _pointerDown = false;
-    if (_draggingCamera) {
-      _draggingCamera = false;
-      return;
-    }
-    final part = _pressedPart;
-    _pressedPart = null;
-    if (part == null) return;
-    // A drag is not a tap.
-    if (_pressPosition != null &&
-        (event.localPosition - _pressPosition!).distance > 8) {
-      return;
-    }
-    final hit = _rawPick(event.localPosition);
-    if (hit != null && _partForNode(hit.node) == part) {
-      _togglePart(part);
-    }
-  }
-
-  void _onExit() {
-    _pointerInside = false;
-    if (_hoveredPart != null) {
-      setState(() {
-        _hoveredPart = null;
-        _refreshHighlights();
-      });
-    }
   }
 
   @override
@@ -445,13 +399,12 @@ class ExampleAccessibilityState extends State<ExampleAccessibility> {
         _viewSize = constraints.biggest;
         return MouseRegion(
           onEnter: (_) => _pointerInside = true,
-          onExit: (_) => _onExit(),
-          onHover: _onHover,
+          onExit: (_) => _pointerInside = false,
           child: Listener(
             onPointerDown: _onPointerDown,
             onPointerMove: _onPointerMove,
-            onPointerUp: _onPointerUp,
-            onPointerCancel: _onPointerCancel,
+            onPointerUp: _onPointerEnd,
+            onPointerCancel: _onPointerEnd,
             child: SceneView(
               scene,
               cameraBuilder: (elapsed) => _lastCamera = _buildCamera(),

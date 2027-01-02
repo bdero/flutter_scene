@@ -1206,10 +1206,12 @@ class _SceneViewState extends State<SceneView>
       (_scene.renderScene.pointerNodeCount > 0 ||
           _scene.renderScene.semanticsComponents.isNotEmpty);
 
-  bool _pointAt(ScenePointer pointer, Offset position) {
+  bool _pointAt(ScenePointer pointer, Offset position, {bool moved = true}) {
     final camera = _lastBuiltCamera;
     if (camera == null || _viewSize.isEmpty) return false;
-    pointer.pointAt(position, camera: camera, viewSize: _viewSize);
+    pointer
+      ..internalMoves = moved
+      ..pointAt(position, camera: camera, viewSize: _viewSize);
     if (widget.debugWidgetInput) {
       setState(() => _debugPosition = position);
     }
@@ -1257,7 +1259,7 @@ class _SceneViewState extends State<SceneView>
       ..internalHovers = _hovers(event)
       ..internalEventId = event.pointer;
     if (pointer.isPressed) return;
-    if (!_pointAt(pointer, event.localPosition)) return;
+    if (!_pointAt(pointer, event.localPosition, moved: false)) return;
     final hovered = pointer.hoveredWidget;
     if (hovered != null && hovered.input == WidgetInput.automatic) {
       if (!widgets) return;
@@ -1292,7 +1294,7 @@ class _SceneViewState extends State<SceneView>
     final pointer = _presses.remove(event.pointer);
     if (pointer == null) return;
     if (_widgetPress == event.pointer) _widgetPress = null;
-    _pointAt(pointer, event.localPosition);
+    _pointAt(pointer, event.localPosition, moved: false);
     final tap = pointer.internalRelease();
     // The mouse left the view while it was held, which went unsaid.
     if (!(Offset.zero & _viewSize).contains(event.localPosition)) {
@@ -1487,12 +1489,8 @@ class _SceneViewState extends State<SceneView>
     );
     return ValueListenableBuilder<MouseCursor>(
       valueListenable: _cursor,
-      builder: (context, cursor, child) => MouseRegion(
-        opaque: false,
-        cursor: cursor,
-        onExit: _onPointerExit,
-        child: child,
-      ),
+      builder: (context, cursor, child) =>
+          MouseRegion(cursor: cursor, onExit: _onPointerExit, child: child),
       child: view,
     );
   }

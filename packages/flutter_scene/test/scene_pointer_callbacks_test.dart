@@ -372,9 +372,14 @@ void main() {
       );
       await tester.pump();
       await tester.pump();
-      final node = tester.getSemantics(find.bySemanticsLabel('Shoe'));
-      expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
-      node.owner!.performAction(node.id, SemanticsAction.tap);
+      final shoe = find.semantics.byLabel('Shoe');
+      expect(
+        shoe.evaluate().single.getSemanticsData().hasAction(
+          SemanticsAction.tap,
+        ),
+        isTrue,
+      );
+      tester.semantics.performAction(shoe, SemanticsAction.tap);
       expect(log, ['tap null']);
       semantics.dispose();
     });

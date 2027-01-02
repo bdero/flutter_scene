@@ -46,9 +46,12 @@ class NodePointerRouter {
       node.pointerCallbacks?.onTap ?? fallbackTapOf?.call(node);
 
   /// Moves the pointer with nothing pressed. Returns whether a node heard.
-  bool hover(ScenePointerEvent event) {
+  ///
+  /// Not [moved], it only settles which nodes are hovered.
+  bool hover(ScenePointerEvent event, {bool moved = true}) {
     final chain = _chainOf(event.hit?.node);
     final changed = _setHovered(chain);
+    if (!moved) return changed;
     return _bubble(chain, event, (c) => c.onPointerMove) || changed;
   }
 
