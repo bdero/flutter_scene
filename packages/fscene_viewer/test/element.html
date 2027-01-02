@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>fscene-viewer test</title>
+    <!-- A model and one element, as a page writes them. element_test.mjs drives it. -->
+    <script type="module" src="../dist/fscene-viewer.js"></script>
+    <style>
+      body { margin: 0; height: 3000px; background: #fff; }
+      fscene-viewer { width: 600px; height: 400px; }
+      .pin { width: 20px; height: 20px; padding: 0; }
+    </style>
+  </head>
+  <body>
+    <script>
+      // Before the module runs, so nothing the element sends is missed.
+      window.seen = { load: [], progress: [], error: [], 'camera-change': [] };
+      for (const type in seen) {
+        document.addEventListener(type, (event) => {
+          if (event.target.localName === 'fscene-viewer') seen[type].push(event.detail);
+        }, true);
+      }
+      // The test picks the backend.
+      const backend = new URLSearchParams(location.search).get('backend');
+      document.write(`
+        <fscene-viewer id="viewer" backend="${backend ?? 'webgl2'}" src="model.glb"
+            alt="A test model" camera="0deg 10deg" ground-shadow>
+          <button slot="hotspot" class="pin" id="front" data-position="0 0 0" data-normal="0 0 1">1</button>
+          <button slot="hotspot" class="pin" id="back" data-position="0 0 0" data-normal="0 0 -1"
+              data-camera="180deg 10deg">2</button>
+        </fscene-viewer>`);
+    </script>
+  </body>
+</html>

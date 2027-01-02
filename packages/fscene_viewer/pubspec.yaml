@@ -1,0 +1,30 @@
+name: fscene_viewer
+description: The engine behind the fscene-viewer custom element, built into the @fscene/viewer package for JavaScript.
+publish_to: none
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  scene3d:
+    path: ../scene3d
+  scene_formats:
+    path: ../scene_formats
+  vector_math: ^2.1.4
+  web: ^1.1.0
+
+# Resolved outside the workspace, with plain Dart, so each engine package is
+# pointed at this repository.
+dependency_overrides:
+  scene:
+    path: ../scene
+  scene_core:
+    path: ../scene_core
+  scene_text:
+    path: ../scene_text
+  scene3d:
+    path: ../scene3d
+
+dev_dependencies:
+  args: ^2.5.0
+  lints: ^5.1.0

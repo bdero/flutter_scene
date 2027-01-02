@@ -1,0 +1,30 @@
+{
+  "name": "@fscene/viewer",
+  "version": "0.25.3",
+  "description": "An interactive 3D model viewer as a custom element, with no framework to install.",
+  "license": "MIT",
+  "homepage": "https://fscene.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bdero/flutter_scene.git",
+    "directory": "packages/fscene_viewer"
+  },
+  "keywords": ["3d", "gltf", "glb", "model", "viewer", "web-component", "custom-element", "webgl", "webgpu", "augmented-reality"],
+  "type": "module",
+  "main": "./dist/fscene-viewer.js",
+  "types": "./dist/fscene-viewer.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/fscene-viewer.d.ts",
+      "default": "./dist/fscene-viewer.js"
+    },
+    "./dist/*": "./dist/*",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": ["./dist/fscene-viewer.js"],
+  "files": ["dist", "README.md", "LICENSE"],
+  "publishConfig": {
+    "access": "public",
+    "tag": "next"
+  }
+}

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>fscene-viewer budget</title>
+    <!-- The reference viewer page drawn by the element. Its download is held to
+         tools/standalone_web/download_budget.json. -->
+    <script type="module" src="dist/fscene-viewer.js"></script>
+    <style>
+      html, body { margin: 0; height: 100%; background: #e9ebee; }
+      fscene-viewer { width: 100vw; height: 100vh; }
+    </style>
+  </head>
+  <body>
+    <script>
+      const backend = new URLSearchParams(location.search).get('backend') ?? 'webgl2';
+      const root = document.documentElement;
+      document.addEventListener('load', (event) => {
+        if (event.target.localName === 'fscene-viewer') root.dataset.scene = 'ready';
+      }, true);
+      document.addEventListener('error', (event) => {
+        if (event.target.localName === 'fscene-viewer') root.dataset.scene = 'failed';
+      }, true);
+      document.write(`<fscene-viewer backend="${backend}" src="model.glb" ground-shadow></fscene-viewer>`);
+    </script>
+  </body>
+</html>

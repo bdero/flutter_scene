@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>fscene-viewer</title>
+    <script type="module" src="../dist/fscene-viewer.js"></script>
+    <style>
+      body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #eef0f3; }
+      fscene-viewer { width: 100%; height: 70vh; }
+      main { max-width: 640px; margin: 0 auto; padding: 24px; }
+    </style>
+  </head>
+  <body>
+    <fscene-viewer
+      src="model.glb"
+      alt="The Flutter logo, standing up"
+      camera="35deg 15deg"
+      ground-shadow
+      auto-rotate
+      ar>
+    </fscene-viewer>
+    <main>
+      <p>One script tag and one element. Drag to orbit, and scroll to read on.</p>
+    </main>
+  </body>
+</html>
