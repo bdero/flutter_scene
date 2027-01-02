@@ -21,6 +21,9 @@ export 'src/components/animation_state_machine_component.dart'
         MachineStateRuntime,
         MachineSwitchMode,
         MachineTransitionRuntime;
+export 'src/components/ik_components.dart'
+    show LookAtComponent, TwoBoneIkComponent;
+export 'src/components/pose_modifier_component.dart' show PoseModifierComponent;
 export 'src/animation/sequence.dart' show Sequence, SequenceTimeDriven;
 export 'src/components/sequence_director_component.dart'
     show
