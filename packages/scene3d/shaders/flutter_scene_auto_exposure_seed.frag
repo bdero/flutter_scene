@@ -5,6 +5,9 @@
 // them back out, so the result is the weighted geometric mean luminance.
 
 uniform sampler2D scene_color;
+// The separate additive layer when Scene.separateAdditiveLayer is enabled, or
+// a transparent placeholder when additive light is already in scene_color.
+uniform sampler2D additive_color;
 
 in vec2 v_uv;
 
@@ -15,7 +18,8 @@ void main() {
   // so translucent coverage does not read as darkness. Empty background
   // (alpha 0) meters as black.
   vec4 s = texture(scene_color, v_uv);
-  vec3 color = s.a > 0.0 ? s.rgb / s.a : vec3(0.0);
+  vec3 add = texture(additive_color, v_uv).rgb;
+  vec3 color = s.a > 0.0 ? s.rgb / s.a + add : add;
   float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
   float log_luminance = log(max(luminance, 1e-4));
 
