@@ -501,6 +501,53 @@ Set<Uri> shaderIncludeClosure(
   return found;
 }
 
+/// Compiles [manifest] with the scenec at [scenec], which writes [format],
+/// and writes the bundle it amounts to at [outputFile]. Entry files resolve
+/// against [entryRoot], and includes against [includeDirectories] in order.
+/// Throws with the compiler's output when a shader fails.
+Future<void> compileShaderBundleWithScenec({
+  required String scenec,
+  required int format,
+  required Map<String, Object?> manifest,
+  required Uri entryRoot,
+  required Uri outputFile,
+  required List<Uri> includeDirectories,
+  int? glesLanguageVersion,
+}) async {
+  final out = outputFile.toFilePath();
+  final entries = File('$out.entries')
+    ..parent.createSync(recursive: true)
+    ..writeAsStringSync(
+      [
+        for (final MapEntry(:key, :value) in manifest.entries)
+          if (value case {'type': final String type, 'file': final String file})
+            '$key\t$type\t$file\n',
+      ].join(),
+    );
+  final compiled = File('$out.scnc');
+  final result = await Process.run(scenec, [
+    '--out=${compiled.path}',
+    '--entries=${entries.path}',
+    // Every target a bundle holds, so that nothing later can tell which
+    // compiler ran. The first scenec had no Metal.
+    if (format >= 2) '--targets=metal-ios,metal,gles,vulkan',
+    // The bundle compiler writes GLSL ES 1.00 unless told otherwise.
+    '--gles-version=${glesLanguageVersion ?? 100}',
+    for (final directory in includeDirectories)
+      '--include=${directory.toFilePath()}',
+  ], workingDirectory: entryRoot.toFilePath());
+  if (result.exitCode != 0) {
+    throw Exception(
+      'Failed to build shader bundle: ${result.stderr}\n${result.stdout}',
+    );
+  }
+  File.fromUri(outputFile).writeAsBytesSync(
+    CompiledShaders.parse(compiled.readAsBytesSync()).toShaderBundle(
+      bundleFormatVersion: fb.ShaderBundleFormatVersion.kVersion.value,
+    ),
+  );
+}
+
 // The compile [compileShaderBundleManifest] does, with the engine's own
 // compiler. Its output is turned into a bundle, so nothing after this step
 // can tell which compiler ran.
@@ -516,41 +563,19 @@ Future<void> _compileWithScenec({
   required List<Uri> includeDirectories,
   int? glesLanguageVersion,
 }) async {
-  final out = outputFile.toFilePath();
   final sources = <String, Uri>{
     for (final MapEntry(:key, :value) in manifest.entries)
       if (value case {'file': final String file}) key: entryRoot.resolve(file),
   };
-  final entries = File('$out.entries')
-    ..parent.createSync(recursive: true)
-    ..writeAsStringSync(
-      [
-        for (final MapEntry(:key, :value) in manifest.entries)
-          if (value case {'type': final String type, 'file': final String file})
-            '$key\t$type\t$file\n',
-      ].join(),
-    );
-  final compiled = File('$out.scnc');
   final includes = [manifestDirectory, ...includeDirectories];
-  final result = await Process.run(scenec, [
-    '--out=${compiled.path}',
-    '--entries=${entries.path}',
-    // Every target a bundle holds, so that nothing later can tell which
-    // compiler ran. The first scenec had no Metal.
-    if (format >= 2) '--targets=metal-ios,metal,gles,vulkan',
-    // The bundle compiler writes GLSL ES 1.00 unless told otherwise.
-    '--gles-version=${glesLanguageVersion ?? 100}',
-    for (final directory in includes) '--include=${directory.toFilePath()}',
-  ], workingDirectory: entryRoot.toFilePath());
-  if (result.exitCode != 0) {
-    throw Exception(
-      'Failed to build shader bundle: ${result.stderr}\n${result.stdout}',
-    );
-  }
-  File.fromUri(outputFile).writeAsBytesSync(
-    CompiledShaders.parse(compiled.readAsBytesSync()).toShaderBundle(
-      bundleFormatVersion: fb.ShaderBundleFormatVersion.kVersion.value,
-    ),
+  await compileShaderBundleWithScenec(
+    scenec: scenec,
+    format: format,
+    manifest: manifest,
+    entryRoot: entryRoot,
+    outputFile: outputFile,
+    includeDirectories: includes,
+    glesLanguageVersion: glesLanguageVersion,
   );
   final generated = [
     buildInput.outputDirectoryShared,
