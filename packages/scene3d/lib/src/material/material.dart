@@ -566,11 +566,14 @@ abstract class Material {
   ///
   /// The planes are read every frame, so moving one in place animates the
   /// cut. Meshes and line geometry are cut. Billboards, splats and text are
-  /// not, nor is a material that writes its own depth. A blended material
-  /// that is cut draws only its nearest surface and writes depth, since the
-  /// cut is resolved by a depth pre-draw.
-  // TODO(clip-planes): cut billboards, splats, text and depth-writing
-  // materials, whose fragments need a world position of their own to test.
+  /// not, nor is a material that writes its own depth or one drawn past the
+  /// tone curve. A blended material that is cut draws only its nearest
+  /// surface and writes depth, since the cut is resolved by a depth pre-draw.
+  /// So a `MaterialBlending.orderIndependent` surface blends in sorted order
+  /// while it is cut, and `MaterialBlending.depthPrepass` is cut as it is.
+  // TODO(clip-planes): cut billboards, splats, text, depth-writing and
+  // display-referred materials, whose fragments need a world position of
+  // their own to test.
   List<Plane> get clipPlanes => _clipPlanes;
   List<Plane> _clipPlanes = const [];
   set clipPlanes(List<Plane> value) {

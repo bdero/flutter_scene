@@ -5262,8 +5262,8 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
   ),
   // A section through closed meshes. A clip plane facing the camera and a
   // section box that trims the tops cut a torus, a cuboid traced by crease
-  // edge lines, and a blended sphere, and the cut faces of the opaque ones
-  // are filled. The ground opts out of the cut and takes the cut shapes'
+  // edge lines, and a sphere blended after its own depth draw, and the cut
+  // faces of the opaque ones are filled. The ground opts out of the cut and takes the cut shapes'
   // shadows. The torus is mapped by triplanar projection, and a cutout post
   // mapped the same way is cut by the passes of its own. One scene covers the
   // clip test in the color, depth and shadow passes, the stencil cap fill,
@@ -5354,6 +5354,7 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
           SphereGeometry(radius: 0.32),
           surface(vm.Vector4(0.2, 0.8, 0.35, 0.5))
             ..alphaMode = AlphaMode.blend
+            ..blending = MaterialBlending.depthPrepass
             ..doubleSided = true,
         ),
       )..localTransform = vm.Matrix4.translation(vm.Vector3(-0.05, 0.34, 0.35)),

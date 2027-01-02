@@ -147,6 +147,23 @@ void main() {
       expect(clip.cuts(both, Vector3(1, 0, 0)), isTrue);
     });
 
+    test('a depth pre-pass blend is cut by the planes and by its cutoff', () {
+      final material = PhysicallyBasedMaterial()
+        ..alphaMode = AlphaMode.blend
+        ..blending = MaterialBlending.depthPrepass
+        ..clipPlanes = [_above(1)];
+      expect(clipCutsDraw(_Slab(0), material), isTrue);
+      // The engine's coverage shader draws its depth, whose clip twin takes
+      // the mask the material binds.
+      expect(material.coverageSurfaceShader, isNull);
+      expect(material.depthAlphaMasked, isTrue);
+      // A custom blend state has no depth draw of its own, and the planes'
+      // pre-draw then cuts nothing by alpha.
+      material.blendState = MaterialBlendState.premultiplied;
+      expect(clipCutsDraw(_Slab(0), material), isTrue);
+      expect(material.depthAlphaMasked, isFalse);
+    });
+
     test('the signature follows the planes', () {
       final plane = _above(1);
       final a = FrameClip.resolve([plane], null).sceneSignature;
