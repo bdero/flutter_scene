@@ -33,6 +33,7 @@ import 'package:scene3d/src/resource_group.dart';
 import 'package:scene3d/src/scene.dart';
 import 'package:scene3d/src/warm_up_progress.dart';
 import 'package:flutter_scene/src/scene_pointer.dart';
+import 'package:flutter_scene/src/widgets/scene_anchor_layer.dart';
 import 'package:flutter_scene/src/widgets/scene_view_dom_canvas.dart';
 import 'package:flutter_scene/src/widgets/scene_view_pacing.dart';
 import 'package:flutter_scene/src/widgets/scene_view_semantics.dart';
@@ -566,6 +567,9 @@ class _SceneViewState extends State<SceneView>
   // widget surfaces; refreshed by the painter after each rendered frame.
   late SceneSemanticsCoordinator _sceneSemantics;
 
+  // The anchors among the children, and the camera they are placed by.
+  late final SceneAnchorRegistry _anchors = SceneAnchorRegistry(_scene);
+
   // Remaining frames to tick before sleeping in SceneRenderMode.onDemand.
   int _remainingSettleFrames = 0;
 
@@ -920,6 +924,9 @@ class _SceneViewState extends State<SceneView>
       );
       _scene.repaintRequested.addListener(_onRepaintRequested);
       _sceneSemantics = SceneSemanticsCoordinator(_scene);
+      _anchors
+        ..scene = _scene
+        ..camera = null;
       for (final pointer in _presses.values) {
         pointer.cancel();
       }
@@ -944,6 +951,8 @@ class _SceneViewState extends State<SceneView>
         !identical(_scene, oldScene)) {
       _revealed = !_gated;
       if (_gated) {
+        // Nothing is drawn to pin an anchor to.
+        _anchors.camera = null;
         final wasSleeping = _pace.isSleeping;
         _resetPacing(wakeIfSleeping: false);
         if (wasSleeping && widget.autoTick) _startTicker();
@@ -1412,7 +1421,10 @@ class _SceneViewState extends State<SceneView>
           // The explicit parent pins children to THIS view's scene; resolving
           // through context could find an outer declarative tree's parent
           // scope when views nest.
-          SceneSubtree(parent: _scene.root, children: widget.children),
+          SceneAnchorLayer(
+            registry: _anchors,
+            child: SceneSubtree(parent: _scene.root, children: widget.children),
+          ),
         ],
       );
     }
@@ -1424,6 +1436,7 @@ class _SceneViewState extends State<SceneView>
       elapsed: _elapsed,
       reducedMotion: reducedMotion,
       internalChildLoads: _childLoads,
+      internalAnchors: _anchors,
       child: view,
     );
   }
@@ -1473,6 +1486,7 @@ class _SceneViewState extends State<SceneView>
               pixelRatio: widget.pixelRatio,
               devicePixelRatio: View.of(context).devicePixelRatio,
               semantics: _sceneSemantics,
+              anchors: _anchors,
               repaint: _repaint,
             ),
             // Invisible hosts for the scene's WidgetComponents (see
@@ -1584,6 +1598,7 @@ class _ScenePainter extends CustomPainter {
     required this.pixelRatio,
     required this.devicePixelRatio,
     required this.semantics,
+    required this.anchors,
     required Listenable repaint,
   }) : super(repaint: repaint);
 
@@ -1594,6 +1609,7 @@ class _ScenePainter extends CustomPainter {
   final double? pixelRatio;
   final double devicePixelRatio;
   final SceneSemanticsCoordinator semantics;
+  final SceneAnchorRegistry anchors;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1628,6 +1644,9 @@ class _ScenePainter extends CustomPainter {
           }
         }
         semantics.refreshAfterRender(primary, area);
+        anchors
+          ..camera = primary
+          ..area = area;
       }
     } else {
       final camera = cameraForFrame!();
@@ -1652,6 +1671,9 @@ class _ScenePainter extends CustomPainter {
         }
       } finally {
         semantics.refreshAfterRender(camera, Offset.zero & size);
+        anchors
+          ..camera = camera
+          ..area = Offset.zero & size;
       }
     }
   }
@@ -1766,6 +1788,7 @@ class SceneScope extends InheritedWidget {
     required this.elapsed,
     this.reducedMotion = false,
     this.internalChildLoads,
+    this.internalAnchors,
     required super.child,
   });
 
@@ -1788,6 +1811,11 @@ class SceneScope extends InheritedWidget {
   /// view's reveal waits for them. Engine plumbing, not application surface.
   @internal
   final ResourceGroup? internalChildLoads;
+
+  /// Where the anchors among the enclosing view's children are placed from.
+  /// Engine plumbing, not application surface.
+  @internal
+  final SceneAnchorRegistry? internalAnchors;
 
   /// The nearest [SceneScope], or null if there is none.
   static SceneScope? maybeOf(BuildContext context) =>

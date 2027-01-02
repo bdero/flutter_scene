@@ -63,7 +63,9 @@ class _SceneParentScope extends InheritedWidget {
 
 /// Resolves the node new scene widgets should attach under: the nearest
 /// [_SceneParentScope], else the enclosing [SceneView]'s scene root.
-Node _resolveParent(BuildContext context) {
+///
+/// Not exported, for the scene widgets in other files.
+Node resolveSceneParent(BuildContext context) {
   final scope = context.dependOnInheritedWidgetOfExactType<_SceneParentScope>();
   if (scope != null) return scope.parent;
   final sceneScope = SceneScope.maybeOf(context);
@@ -150,7 +152,7 @@ class SceneSubtree extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _SceneParentScope(
-      parent: parent ?? _resolveParent(context),
+      parent: parent ?? resolveSceneParent(context),
       child: _NodeChildHost(children: children),
     );
   }
@@ -320,7 +322,7 @@ mixin _NodeLifecycle<T extends _SceneNodeWidgetBase> on State<T> {
   /// the parent changed. Called from build, where inherited dependencies are
   /// registered, so scope changes rebuild us and re-sync.
   Widget buildHost(BuildContext context) {
-    _binding.attachTo(_resolveParent(context));
+    _binding.attachTo(resolveSceneParent(context));
     return _SceneParentScope(
       parent: _node,
       child: _NodeChildHost(children: _children),
@@ -485,7 +487,7 @@ class _SceneNodeHostState extends State<SceneNodeHost> {
 
   @override
   Widget build(BuildContext context) {
-    _binding.attach(widget.node, _resolveParent(context));
+    _binding.attach(widget.node, resolveSceneParent(context));
     return const SizedBox.shrink();
   }
 }

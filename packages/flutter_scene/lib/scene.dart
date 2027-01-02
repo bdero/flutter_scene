@@ -49,6 +49,7 @@ export 'src/widgets/model_viewer/model_viewer.dart'
         ModelViewerPlaceholderBuilder,
         ModelViewerStatus;
 export 'src/widgets/render_texture_view.dart' show RenderTextureView;
+export 'src/widgets/scene_anchor.dart' show SceneAnchor;
 export 'src/widgets/scene_view.dart'
     show
         SceneCameraBuilder,
