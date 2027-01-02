@@ -212,6 +212,10 @@
     "type": "fragment",
     "file": "shaders/flutter_scene_skybox_environment_cube.frag"
   },
+  "SkyboxImageFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_skybox_image.frag"
+  },
   "CubeToEquirectFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_cube_to_equirect.frag"

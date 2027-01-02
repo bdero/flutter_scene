@@ -1051,6 +1051,13 @@ SkySourceSpec? _serializeSkySource(SkySource source) {
   if (source is EnvironmentSkySource) {
     return EnvironmentSkySpec(blurriness: source.blurriness);
   }
+  if (source is ImageSkySource) {
+    debugPrint(
+      'fscene: an ImageSkySource is runtime-only and cannot be serialized; '
+      'assign it in code on a view or scene',
+    );
+    return null;
+  }
   debugPrint(
     'fscene: a custom ShaderSkySource is not serializable; use a .fmat sky '
     '(loadFmatSky) or a built-in source',

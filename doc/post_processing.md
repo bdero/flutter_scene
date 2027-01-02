@@ -385,10 +385,54 @@ A few things about those inputs and `applyShader`:
 ### What a view draws behind the scene
 
 `RenderView.clearColor` clears one view's scene color to a color in place of
-transparent, and `RenderView.includeSkybox: false` leaves `Scene.skybox` out
-of that view, a minimap or an auxiliary capture say. The color is linear and
+transparent, and `RenderView.includeSkybox: false` leaves the skybox out of
+that view, a minimap or an auxiliary capture say. The color is linear and
 premultiplied, and it lands in the HDR scene color, so custom passes, exposure,
 and tone mapping apply to it. The skybox covers it wherever the skybox draws.
+
+`RenderView.skybox` overrides `Scene.skybox` for one view, so a backdrop can
+stay on the main view without leaking into shadow or reflection captures;
+`includeSkybox: false` leaves both out. Besides an environment or shader sky,
+`ImageSkySource` draws a screen-space image over the viewport. Its texture is
+decoded from sRGB unless `isLinear` is set, scaled by `Skybox.intensity`, and
+blended premultiplied over the view's `clearColor`, so transparent pixels show
+that color. It enters the HDR scene color before geometry, so `afterScene`
+passes and later grading process the whole frame.
+
+### Sub-frame samples
+
+For exact multi-exposure effects such as motion blur, call
+`context.drawLitSceneSubframes` from a `CustomRenderPass` to render the lit
+scene several times in one frame at different sub-frame states:
+
+```dart
+context.drawLitSceneSubframes(
+  times: const [0.0, 0.25, 0.5],
+  prepare: (time) => rig.poseAt(time), // nodes, joints, material params
+  onSample: (sample) {
+    // Encode an accumulation pass reading sample.color (linear HDR scene
+    // color) and sample.depth (linear view-space depth, same units as
+    // sceneDepthLinear) before the next sample reuses those targets.
+  },
+);
+```
+
+The engine calls `prepare` before each sample and refreshes render items and
+skinning data for the pose it leaves the scene in; it does not tick components
+or animations, so apply the sample's animation state there. The sample `time`
+is also the material time (`GetTime()`). Samples use the current frame's
+lighting, shadows, environment, and fog, and rasterize with the camera's own
+near plane rather than the main view's fitted near plane, so geometry moved
+closer is not clipped by the main fit. The color and depth targets are reused
+for the next sample, so copy or accumulate them inside `onSample`. After the
+call the scene remains in the last `prepare` state while the main view's
+render items, skinning staging, and motion history are restored.
+
+Samples start transparent by default. Set `includeViewBackground: true` to
+inherit the active view's clear color and its per-view skybox in every
+exposure. An explicit `clearColor` overrides the view's clear color.
+`includeSkybox` draws the active view's skybox (or `Scene.skybox` when the view
+does not override one) independently.
 
 ## Limitations
 

@@ -307,6 +307,7 @@ export 'src/render/custom_render_pass.dart'
     show
         ComputeDispatch,
         CustomRenderPass,
+        LitSceneSample,
         MipmapFilter,
         RenderHistoryTarget,
         RenderInput,
@@ -460,7 +461,13 @@ export 'src/skin.dart' show Skin;
 export 'src/sky_environment.dart' show SkyEnvironment, SkyEnvironmentRefresh;
 export 'src/sky_sources.dart' show GradientSkySource, PhysicalSkySource;
 export 'src/skybox.dart'
-    show EnvironmentSkySource, ShaderSkySource, SkySource, Skybox, SunSky;
+    show
+        EnvironmentSkySource,
+        ImageSkySource,
+        ShaderSkySource,
+        SkySource,
+        Skybox,
+        SunSky;
 export 'src/sun_light.dart' show SunLight;
 export 'src/surface.dart' show Surface;
 export 'src/terrain/terrain_brush.dart'

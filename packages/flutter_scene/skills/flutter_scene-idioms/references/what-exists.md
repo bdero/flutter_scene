@@ -478,9 +478,12 @@ skyBlur = 0.0, intensity, exposure, rotationY, maxWidth = 4096, bundle})` is one
 
 `Skybox(SkySource source, {intensity = 1.0})`. `SkySource` implementers: `EnvironmentSkySource({blurriness
 = 0.0})`, `ShaderSkySource({fragmentShader, fragmentShaderName, radianceCubeFragmentShader,
-useEnvironment = false})`, `GradientSkySource({zenithColor, horizonColor, groundColor, sunDirection,
+useEnvironment = false})`, `ImageSkySource(TextureSource image, {isLinear = false})` (a screen-space
+backdrop stretched over the view; `Skybox.intensity` scales its radiance, transparent pixels show
+the view's `clearColor`), `GradientSkySource({zenithColor, horizonColor, groundColor, sunDirection,
 sunColor, sunSharpness = 400.0})`, `PhysicalSkySource({sunDirection, sunAngularRadius = 0.0175,
 rayleighCoefficient = 2.0, mieCoefficient = 0.005, turbidity = 10.0, energy = 1.0, ...})`.
+`RenderView.skybox` overrides `Scene.skybox` for that view.
 `SkyEnvironment(ShaderSkySource, {refresh = manual, interval, faceResolution = 128, equirectWidth =
 512})`; `SkyEnvironmentRefresh` = `manual` | `interval` | `everyFrame`.
 
@@ -531,6 +534,18 @@ useFrameInfo = false, inputs = const {}})`, added to `scene.postProcess.customEf
 view depth as `uniform sampler2D scene_depth` (read with `textureLod(scene_depth, uv, 0.0).r`).
 `EyeDomeLighting` is a built-in one. `PostInsertion` = `beforeTonemap` (linear HDR premultiplied) |
 `afterTonemap` (display-referred).
+
+Custom pass: `CustomRenderPass` (`name`, `stage`, `inputs`, `execute(context)`) gets a
+`RenderPassContext`: `applyShader`, `drawObjects`, `drawLitScene`, and
+`drawLitSceneSubframes({times, prepare(time), onSample(LitSceneSample)})`. The sub-frame call
+re-poses nodes/skinning/material parameters before each sample without ticking, uses the sample
+time as material time, and hands `sample.color` (HDR) and `sample.depth` (linear view-space) to
+`onSample` for multi-exposure accumulation; those targets are reused between samples, so consume
+them inside `onSample`. Samples start transparent. Pass `includeViewBackground: true` to inherit
+the active view's clear color and per-view skybox; an explicit `clearColor` overrides the view's
+clear color, and `includeSkybox` draws the view's skybox (or `Scene.skybox`) independently.
+Boundaries: `CustomRenderPass` does not write with `applyShader` in `beforeScene` (no chain);
+`drawLitSceneSubframes` leaves the scene in the last `prepare` state.
 
 ---
 
@@ -623,11 +638,12 @@ otherwise load on first use),
 
 `RenderView({required Camera camera, RenderTexture? target, Rect2D? viewport /*normalized 0..1,
 ignored when target set*/, int layerMask = kRenderLayerAll, order = 0, AntiAliasingMode?
-antiAliasingMode, double? renderScale, SamplingQuality? filterQuality, Vector4? clearColor, bool
-includeSkybox = true, bool? reversedDepth, bool? fitNearPlane, List<Plane> cullingPlanes})`.
-`clearColor` (linear, premultiplied) clears that view's HDR scene color, so exposure and tone
-mapping apply to it and the skybox covers it; `includeSkybox: false` leaves `Scene.skybox` out of
-one view. There is no per-view background image; draw a quad or use a `ShaderSkySource`.
+antiAliasingMode, double? renderScale, SamplingQuality? filterQuality, Skybox? skybox, Vector4?
+clearColor, bool includeSkybox = true, bool? reversedDepth, bool? fitNearPlane, List<Plane>
+cullingPlanes})`. `skybox` overrides `Scene.skybox` for that view; `ImageSkySource` gives it a
+screen-space image backdrop without a quad mesh. `clearColor` (linear, premultiplied) clears that
+view's HDR scene color, so exposure and tone mapping apply to it and the skybox covers it;
+`includeSkybox: false` leaves both the view's skybox and `Scene.skybox` out of one view.
 `kRenderLayerDefault = 1`, `kRenderLayerAll = 0xFFFFFFFF`.
 
 `RenderTexture({required int width, required int height, update = everyFrame, sampling,

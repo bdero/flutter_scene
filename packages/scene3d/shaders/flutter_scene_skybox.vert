@@ -21,6 +21,8 @@ frame_info;
 in vec2 position;
 
 out vec3 v_ray;
+// Screen-space UV for image sky sources (origin top-left, V down).
+out vec2 v_uv;
 
 void main() {
   // Unproject this quad vertex's far-plane clip point (z = 1) to world space.
@@ -32,6 +34,7 @@ void main() {
   vec4 world =
       frame_info.inverse_view_projection * vec4(position, 1.0, 1.0);
   v_ray = mat3(frame_info.environment_transform) * world.xyz;
+  v_uv = vec2(position.x * 0.5 + 0.5, 0.5 - position.y * 0.5);
   // Sit at the far plane so geometry (depth-tested against the cleared far
   // value) always draws in front.
   gl_Position = vec4(position, frame_info.camera_position.w, 1.0);

@@ -107,6 +107,7 @@
 * Fix point, spot, and area lights drawing as screen tiles of wrong lighting on mobile GPUs.
 * `Node.localTransform` and the `Node` constructor copy the matrix they are given, so one scratch matrix can set many nodes.
 * `RenderView.clearColor` and `RenderView.includeSkybox` give one view its own clear color and leave the scene skybox out of it.
+* `RenderView.skybox` overrides `Scene.skybox` for one view, and `ImageSkySource` draws a screen-space image backdrop with `Skybox.intensity`, sRGB or linear decoding, and transparent pixels revealing the view's `clearColor`.
 * Animated skeletons update with fewer temporary objects, and find their keyframes with a binary search.
 * The per-frame scene walk skips subtrees that have not changed since their last visit, so static content costs it next to nothing.
 * `Mesh.primitives(primitives:)` copies the list it is given, so edit `Mesh.primitives` afterwards and not that list.
@@ -127,6 +128,7 @@
 * A `.fmat` `vertex { }` hook animated through a material parameter writes motion vectors, so TAA follows it on a node that stands still.
 * `RenderTexture(captureDepth: true)` publishes its view's linear depth as `depthTexture` and `depthSource`, for a material or custom pass to compare against.
 * Fix a `RenderTexture` with `generateMipmaps` throwing on native backends.
+* `RenderPassContext.drawLitSceneSubframes` renders the lit scene at one or more sub-frame times in one frame, re-posing nodes, skinning, and material time between samples and handing each sample's linear HDR color and linear view-space depth to the pass for multi-exposure accumulation. Set `includeViewBackground` to inherit the active view's clear color and per-view skybox in each sample, and `includeSkybox` to draw the skybox independently.
 * `RenderTexture.mipLevelCount` reports the levels a target really has, and a target that could not build its mip chain is sampled as one level.
 * `DataTextureFormat` adds half-float and normalized 16-bit formats, and `DataTextureFormat.isSupported` says whether the device samples one. They work on the web backends today and report unsupported on native until the engine exposes them.
 * Fix WebGL2 throwing on a 16-bit or float data texture whose bytes start at an unaligned offset.
