@@ -100,6 +100,7 @@ export 'src/material/diffuse_sh.dart'
         kDiffuseShSidecarByteLength,
         kShBand0Basis,
         parseDiffuseShSidecar;
+export 'src/material/environment_preset.dart' show EnvironmentPreset;
 export 'src/material/environment.dart'
     show EnvironmentMap, environmentAssetPathOf;
 export 'src/material/equirect_image.dart'
