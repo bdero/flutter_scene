@@ -21,6 +21,8 @@ export 'src/declarative/scene_model_binding.dart'
         SceneModelBinding,
         SceneModelProps,
         SceneModelSource;
+export 'src/declarative/stage_binding.dart'
+    show StageBackdrop, StageBinding, StageProps;
 export 'src/declarative/scene_node_binding.dart'
     show
         SceneNodeBinding,

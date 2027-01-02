@@ -487,6 +487,11 @@ base class Scene implements SceneGraph {
     }
   }
 
+  /// Asks the views showing this scene for a frame, for a change made by the
+  /// engine through a setting that does not ask for one itself.
+  @internal
+  void requestRepaintForChange() => _onSceneMutated();
+
   void _onSceneMutated() {
     if (_renderingDepth > 0 || _disposed || _mutationNotifiedSinceRender) {
       return;

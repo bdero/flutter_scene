@@ -487,6 +487,7 @@ export 'src/declarative/scene_model_binding.dart'
         SceneAnimationSpec,
         SceneModelSource;
 export 'src/declarative/scene_node_binding.dart' show SceneNodeController;
+export 'src/declarative/stage_binding.dart' show StageBackdrop;
 export 'src/input/key_usage.dart' show KeyUsage;
 export 'src/input/pointer_callbacks.dart'
     show ScenePointerCallback, ScenePointerCallbacks, ScenePointerEvent;

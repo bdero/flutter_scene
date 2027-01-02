@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart' as widgets;
 import 'package:vector_math/vector_math.dart' show Vector3;
 
 import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
+import 'package:scene_core/src/base/geometry.dart' show Size2D;
 import 'package:scene3d/src/camera.dart';
 import 'package:scene3d/src/node.dart';
 import 'package:scene3d/src/scene.dart';
@@ -26,6 +27,8 @@ class SceneAnchorRegistry {
   Camera? camera;
   Rect area = Rect.zero;
 
+  /// The view's size, or zero before its first layout.
+  Size2D get viewSize => _viewSize.toSize2D();
   Size _viewSize = Size.zero;
   _RenderSceneAnchorLayer? _layer;
   final List<RenderSceneAnchor> _anchors = [];

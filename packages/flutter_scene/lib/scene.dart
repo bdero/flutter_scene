@@ -35,6 +35,7 @@ export 'src/components/widget_component.dart' show WidgetComponent, WidgetInput;
 export 'src/texture/external_texture.dart'
     show ExternalTexture, ExternalTextureSampling, ExternalTextureUpdate;
 export 'src/scene_pointer.dart' show ScenePointer;
+export 'src/widgets/stage.dart' show Stage;
 export 'src/widget_texture.dart'
     show WidgetTexture, WidgetTextureController, WidgetUpdatePolicy;
 export 'src/widgets/declarative.dart'
