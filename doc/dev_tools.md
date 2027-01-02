@@ -30,6 +30,7 @@ dart run flutter_scene:dev inspect /Player
 
 - `snapshot` writes the frame the view showed. It waits until the engine has finished loading before it captures, and reports `settled: false` with the reason when it could not. `--annotate` draws each visible node's box and id, `--settle` freezes scene time and renders until the image stops changing, `--app` captures the whole window with its Flutter UI, and `--max-size` caps the long edge.
 - `tree` and `inspect` read the graph. `inspect` gives a node's transform, world bounds, flags, and components with their properties.
+- `animation` reports what plays with its weights, the state every state machine is in, and which conditions hold for each way out.
 - `stats` and `memory` report per-frame draw counts, CPU time, the frame rate with its median and 95th percentile frame period, and what the engine holds.
 - `quality` reports the quality tier in effect, the adaptive render scale and its last decision, the size the first view renders at, and the frame rate.
 - `audit` lists coplanar faces that overlap and meshes wound inside out, and with `depth_conflicts` the surfaces that trade pixels.

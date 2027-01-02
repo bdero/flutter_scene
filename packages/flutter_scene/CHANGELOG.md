@@ -1,5 +1,15 @@
 ## Unreleased
 
+* `AnimationGraphComponent` plays an `AnimationGraph`, a tree of nodes that reads typed `AnimationNumber`, `AnimationBoolean` and `AnimationTrigger` parameters. Nodes are clips, `AnimationBlendSpace1D` and `AnimationBlendSpace2D` with clips kept in step, layers, additive motion, one shots, speed, and `AnimationStateMachineNode`, whose states hold trees of their own.
+* `TwoBoneIkComponent` bends a limb to reach a point or a node, and `LookAtComponent` turns a bone toward one within limits. Both run after the animations, as `PoseModifierComponent`s, which an app can extend.
+* `AnimationRetargeter` plays a clip authored on one skeleton on another with different bone names, proportions and rest orientations. `RetargetRig` maps humanoid bones onto `HumanoidBone` slots by name.
+* `SceneTimeline` writes a sequence in code, from camera paths, node transforms, clips, and any number, vector or color such as a material's.
+* `SequenceDirectorComponent.clock` moves a sequence by something other than time, forward and back. `ScrollSequenceClock` follows a `ScrollController`, `AnimationSequenceClock` a Flutter animation, and `ManualSequenceClock` stands where it is put.
+* `AnimationClip.crossFadeTo` and `fadeTo` cross-fade clips, `AnimationClip.layer` stacks them, and `AnimationClip.additive` plays one on top of the others.
+* `AnimationMask` takes a weight for each node, `AnimationMask.subtree(feather:)` softens the edge between two parts of a body, and `&` combines two masks.
+* Fix three or more rotations blending to a different pose depending on the order their clips were made in, two half-weight scales multiplying to more than either, and a cross-fade that interrupts another dipping toward the rest pose.
+* `AnimationStateMachineComponent` plays through the same graph. A state entered again while it fades out no longer jumps.
+* `dart run flutter_scene:dev animation` reports what plays, the state each machine is in, and which conditions hold for each way out.
 * A perspective view no longer draws what its large opaque meshes hide. Walls, floors and other big occluders are drawn into a small depth image on the CPU each frame and whole groups of meshes behind them are skipped, which takes about 40% off the script time of a frame inside a building of ten thousand moving objects on the web. A view with nothing to hide behind stops asking.
 * On the web the batching and occlusion code is a deferred library fetched when a scene first holds 64 meshes, and `--dart-define=flutter_scene.scene_scale=false` builds an app without it.
 * Meshes that hold still are batched on their own. About half a second after they settle, opaque `PhysicallyBasedMaterial` and `UnlitMaterial` meshes that share a material are merged into shared world-space buffers and drawn as one, and the batch comes apart the moment one of them moves, hides or changes. Ten thousand different static meshes cost about a twentieth of the script time a frame they did on the web, and ten thousand copies of one mesh about a tenth, for a copy of their vertices in memory.

@@ -740,19 +740,28 @@ inputFilePaths, discoveryRoot = 'assets/', assetMode = generatedTree, compressTe
 `dataAssetsIfAvailable`, `outputDirectory`.
 
 Animation (`Animation`, `AnimationClip`, `AnimationMask`, `AnimationPlayer`,
-`AnimationPlayerComponent`, `AnimationStateMachineComponent` exported):
+`AnimationPlayerComponent`, `AnimationGraphComponent`, `AnimationStateMachineComponent` and what
+follows are exported):
 
 - Off a loaded model: `node.parsedAnimations`, `node.findAnimationByName(name)`,
   `node.createAnimationClip(animation, {mask})`, `node.removeAnimationClip(clip)`. Clips start
   paused at t=0; call `play()`.
 - `AnimationClip`: `playbackTime` (assignment is seek), `playbackTimeScale` (1; negative reverses),
   `weight` (0..1), `playing`, `loop`, `mask` (`AnimationMask({include, exclude})` of channel
-  node names, or `AnimationMask.subtree(node)`/`AnimationMask.exceptSubtree(node)` for a node and
-  everything under it; null drives every target; masked-out nodes are not bound or
-  weight-normalized).
+  node names, `weights: {'Spine': 0.5}` for a share of the clip, or
+  `AnimationMask.subtree(node, feather: 2)`/`AnimationMask.exceptSubtree(node)` for a node and
+  everything under it, and `a & b` for both; null drives every target; masked-out nodes are not
+  bound or weight-normalized).
   `play()`, `pause()`, `stop()`, `replay()`, `gotoAndPlay(t)`, `seek(t)`,
   `advance(dt)`, `rebind(newTarget, {animation})`. Channels bind by node NAME; channels whose
   node is absent from the subtree are dropped (0.22.0 asserts in debug when ALL channels drop).
+- Cross-fade with `walk.crossFadeTo(run, duration: 0.25, sync: true)`, which fades out every other
+  clip on the layer so the weights always add up to one, or `clip.fadeTo(weight, duration:)`. Do not
+  ramp weights by hand each frame.
+- `clip.layer` (0) stacks clips, a higher layer taking a property over by its weight (an upper-body
+  clip on layer 1 under a mask). `clip.additive = const AnimationAdditive()` plays a clip on top of
+  the rest, measured from its own first frame, from `AnimationAdditive(animation:, time:)`, or from
+  `AnimationAdditive.fromRest()`.
 - `AnimationPlayer`: `createAnimationClip(animation, bindTarget, {mask})` (a second call with
   the same `Animation.name` replaces), `getClipByName`, `rebind`, `update(dt)` (auto-driven per
   frame).
@@ -772,6 +781,34 @@ Animation (`Animation`, `AnimationClip`, `AnimationMask`, `AnimationPlayer`,
   `fire(trigger)`, `requestState(name, {duration})`, `state`, `stateChanges`, `events`. Its data
   (states, transitions, conditions) comes from a scene's state machine resource. One update can
   take several transitions, up to `maxTransitionsPerUpdate`.
+- `AnimationGraphComponent(graph)` plays an `AnimationGraph` for a character that walks, runs and
+  jumps. Make the parameters first and keep them, since they are the handles: `graph.number('speed')`,
+  `graph.boolean('grounded')`, `graph.trigger('jump')`. Then set `graph.root` to a tree of
+  `AnimationClipNode(animation, {loop = true, speed = 1})`, `AnimationBlendSpace1D(speed, {0: idle,
+  1.5: walk, 4: run}, {sync = true, smoothing = 0})`, `AnimationBlendSpace2D(x, y, {(0, 1): ahead})`,
+  `AnimationBlendNode(a, b, amount)`, `AnimationLayersNode(base, [AnimationLayer(node, mask:, weight:,
+  additive:)])`, `AnimationAddNode(base, added)`, `AnimationOneShotNode(base, shot, trigger: hit,
+  fadeIn:, fadeOut:, mask:)`, `AnimationSpeedNode(child, number)` and
+  `AnimationStateMachineNode(states: [AnimationGraphState(name, node)], transitions:
+  [AnimationGraphTransition(from:, to:, when: [...], duration:)])`. Conditions are `speed > 0.5`,
+  `grounded.isTrue`, `jump.fired`, `AnimationCondition.after(0.8)` (passes through the state's clip),
+  `AnimationCondition.finished` and `AnimationCondition.atPhase(0.5)`. `from: null` is any state. Set
+  `speed.value = v` and call `jump.fire()` (gone after one update, or `fire(hold: 0.15)`). `state`,
+  `stateOf(machineName)`, `goTo(state)`, `stateChanges`, `events`, `describe()`. One graph per
+  character. A single clip needs none of this.
+- IK and other changes after the animations are `PoseModifierComponent`s, run lowest `order` first
+  each frame and taken back before the next: `TwoBoneIkComponent(handOrFoot, {target, targetNode,
+  pole, matchRotation, weight})` bends a limb (the two parents above the tip unless `middle:` and
+  `upper:` are given; `miss` is how far it fell short), and `LookAtComponent.facing(head, model,
+  targetNode:, yawLimit:, pitchLimit:, smoothing:)` turns a bone, made before anything plays. Extend
+  the class and use `turn(bone, rotation)` and `move(bone, position)` in `modifyPose` for your own.
+  Setting a bone's transform in `onTick` does not work, since the animation writes it again.
+- Retargeting, for a clip authored on another rig: `AnimationRetargeter(source:
+  RetargetRig.fromNode(library), target: RetargetRig.fromNode(hero)).retarget(clip)`, then play the
+  result on `hero`. Bones pair by `boneMap` (source name to target name), then `HumanoidBone` slot,
+  then name. `rootTranslation: RootTranslation.scaleByHipHeight` | `copy` | `none`, `alignStance:
+  true` for an A-pose against a T-pose, `report` for what was paired and dropped. Without it a clip
+  on a differently built rig twists it with no error.
 - Authored clips in a `.fscene` count time in whole frames on a per-clip `FrameRate` (default 60
   a second). That is an authoring grid, not a playback rate; `playbackTime` and `seek` stay in
   seconds.
@@ -789,6 +826,17 @@ Animation (`Animation`, `AnimationClip`, `AnimationMask`, `AnimationPlayer`,
   (`SequenceEndBehavior.hold` | `release` | `loop`), `bindingDiagnostics`. It sits on layer 100,
   above players and state machines, so a fade hands nodes over and back. A hold marker stops the
   playhead until `resume()`. `seek` fires no marker; `skipTo` fires what it passes.
+- Write a sequence in code with `SceneTimeline()..travel(camera, path, from:, to:, lookAt:)
+  ..position(node, {0: a, 2: b}) ..rotation(...) ..scale(...) ..clip(node, animation, from:, to:,
+  fade:) ..number({0: 1, 2: 0}, get:, set:) ..color(...) ..event(2, 'name')`, then
+  `SequenceDirectorComponent(sequences: [timeline.build('tour')], autoplay: 'tour')`. Eases are
+  `TimelineEases.smooth` (the default), `linear`, `easeIn`, `easeOut`, `hold` or any `double
+  Function(double)`, such as `Curves.easeInOut.transform`.
+- Tie a sequence to a scroll with `SequenceDirectorComponent(..., clock:
+  ScrollSequenceClock(scrollController), clockSmoothing: 0.1)`. `AnimationSequenceClock(animation)`
+  follows an `AnimationController`, `ManualSequenceClock` its own `progress`, and on a page with no
+  Flutter `BrowserScrollClock(section: element)` from `scene3d/browser.dart` follows the page. Works
+  with an on-demand view.
 - A component that implements `SequenceTimeDriven` (`evaluateSequenceTime(seconds, weight)`) can be
   placed on a sequence's timeline as a component block. What it shows must follow from the time
   alone.

@@ -57,6 +57,17 @@ The three are compiled with `-Dflutter_scene.component_codecs=core`, which keeps
 
 The viewer calls `Scene.preload(effects: false, shaderVariants: false)`, so it fetches the shaders it draws with and leaves the rest for first use. `web/deferred.dart` is the page test for that: it turns effects on while the scene is showing and fails if a frame it shows is missing a draw, and it loads a KTX2 texture and an HDR image, whose decoders are parts of the script fetched on first use.
 
+## Scroll story
+
+`web/scroll.dart` plays a scene by scrolling the page. One `SceneTimeline` holds the camera's path, the character's clips, the floor's color and the light, and a `BrowserScrollClock` follows a tall section whose canvas is held in view by `position: sticky`. Nothing is drawn while the page stands still:
+
+```sh
+dart run scene3d:build --output web --scene assets_src/dash.glb
+dart compile js -O4 -Ddart.vm.product=true -o web/scroll.dart.js web/scroll.dart
+```
+
+Then open `http://localhost:8000/scroll.html`.
+
 ## WebAssembly
 
 `wasm.html?page=<name>` opens a page compiled with `dart compile wasm`:

@@ -1,6 +1,6 @@
 ---
 name: flutter_scene-idioms
-version: 56
+version: 57
 description: Write correct flutter_scene code. Use this whenever building 3D with the flutter_scene Dart/Flutter engine (rendering a scene, geometry, materials, lighting, loading a .glb model, animation, custom shaders). It corrects the wrong assumptions models carry from three.js, Godot, and Unity, and names the APIs and traps that are specific to this engine.
 ---
 
@@ -107,6 +107,14 @@ The two interoperate. A mostly-declarative scene can drop to an imperative node 
 Models trained on older or thinner information assume flutter_scene has no lighting, no shadows, and no post-processing. It has all of it. Before hand-rolling any of these, know they exist: **directional/point/spot/area lights, shadows (PCSS, contact shadows), GTAO ambient occlusion, screen-space reflections, parallax-corrected reflection probes, SSGI, an irradiance probe field (screen-space or compute ray-traced), depth of field, motion blur, god rays, fog, auto exposure, LUT color grading, bloom, lens flares, MSAA/SMAA/FXAA, tone mapping, instancing, LOD, toon and matcap materials, stylized post effects (pixelation, halftone, glitch, edge lines, scanlines, scene transitions), order-independent transparency.** See `references/what-exists.md` for the full surface with the class names.
 
 Low-end and GLES-class GPUs (Raspberry Pi, web, integrated Linux) get a budget, not a different engine: `scene.renderQuality.tier` (`RenderQualityTier.low`, `medium`, `high`; null picks the platform default) decides what `AntiAliasingMode.auto` and the scene color capture budget resolve to, and `scene.renderQuality.adaptive = true` lowers the render scale and then the tier from measured frame periods when frames overrun `targetFrameRate`. Transmissive (glass) materials are the expensive thing on such devices; `scene.sceneColorCaptureBatches = 1` makes them all share one capture. On the weakest GPUs the lit fragment shader itself is the cost, more than geometry or shadow maps, so a game's low tier should draw with `UnlitMaterial`, shading baked into color and shadows drawn on the ground from a `CanvasLayer`. Listen to `scene.renderQuality.changes` and rebuild the look from `effectiveTier`.
+
+## Animation, from one clip to a character
+
+- **One clip** is `model.createAnimationClip(model.findAnimationByName('Walk')!)..loop = true..play()`. Change to another with `walk.crossFadeTo(run)`.
+- **A character** is an `AnimationGraph`. Typed parameters go in, a blend space by speed and a state machine sit inside, and game code only sets `speed.value` and calls `jump.fire()`.
+- **Feet, hands and heads** are fixed up after the animation by `TwoBoneIkComponent` and `LookAtComponent`, never by setting bones in `onTick`.
+- **A camera move, a product reveal or a scroll story** is a `SceneTimeline` played by a `SequenceDirectorComponent`, with a `clock` when something other than time should drive it.
+- **When it plays the wrong thing,** `dart run flutter_scene:dev animation` prints every clip's weight, each machine's state, and which conditions hold for each way out.
 
 ## Assets in and out
 

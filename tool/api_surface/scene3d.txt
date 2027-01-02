@@ -44,6 +44,7 @@ package:scene3d/browser.dart
   BrowserSceneHost class
   BrowserScenePicker class
   BrowserSceneView class
+  BrowserScrollClock class
   CanvasPresenter class
   UrlAssetSource class
   installBrowserHost function
@@ -333,15 +334,37 @@ package:scene3d/scene.dart
   AmbientOcclusionMethod enum
   AmbientOcclusionSettings class
   Animation class
+  AnimationAddNode class
+  AnimationAdditive class
+  AnimationBlendNode class
+  AnimationBlendSpace1D class
+  AnimationBlendSpace2D class
+  AnimationBoolean class
   AnimationClip class
+  AnimationClipNode class
+  AnimationCondition class
   AnimationEventMarker class
+  AnimationGraph class
+  AnimationGraphComponent class
+  AnimationGraphNode class
+  AnimationGraphState class
+  AnimationGraphTransition class
+  AnimationLayer class
+  AnimationLayersNode class
   AnimationLoopBehavior enum
   AnimationMask class
+  AnimationNumber class
+  AnimationOneShotNode class
+  AnimationParameter class
   AnimationPlayer class
   AnimationPlayerComponent class
   AnimationPlayerEvent class
+  AnimationRetargeter class
+  AnimationSpeedNode class
   AnimationStateChange class
   AnimationStateMachineComponent class
+  AnimationStateMachineNode class
+  AnimationTrigger class
   AntiAliasingMode enum
   AssetModelSource class
   AssetNotFoundException class
@@ -464,6 +487,7 @@ package:scene3d/scene.dart
   HemisphereLight class
   HemisphereLightComponent class
   HighlightStyle class
+  HumanoidBone enum
   IcosphereGeometry class
   ImageBasedLightComponent class
   IndirectDrawBuffer class
@@ -494,10 +518,12 @@ package:scene3d/scene.dart
   LoadStage enum
   LodComponent class
   LodLevel class
+  LookAtComponent class
   MachineConditionRuntime class
   MachineStateRuntime class
   MachineSwitchMode enum
   MachineTransitionRuntime class
+  ManualSequenceClock class
   MatcapMaterial class
   Material class
   MaterialBlendFactor enum
@@ -579,6 +605,7 @@ package:scene3d/scene.dart
   PolylineGeometry class
   PolylinePath class
   PolylineWidthMode enum
+  PoseModifierComponent class
   PostEffect class
   PostInsertion enum
   PostProcessSettings class
@@ -615,10 +642,13 @@ package:scene3d/scene.dart
   RenderViewGroup class
   RenderViewStats class
   ResourceGroup class
+  RetargetReport class
+  RetargetRig class
   Rgba class
   RibbonAlignment enum
   RibbonGeometry class
   RingGeometry class
+  RootTranslation enum
   RotationModule class
   RoundedBoxGeometry class
   SamplingQuality enum
@@ -650,6 +680,7 @@ package:scene3d/scene.dart
   SceneReloadCallback type alias
   SceneRenderMode enum
   SceneTickListener class
+  SceneTimeline class
   SceneTransitionEffect class
   SceneTransitionStyle enum
   SceneValueListenable class
@@ -658,6 +689,7 @@ package:scene3d/scene.dart
   ScreenSpaceReflectionsSettings class
   SectionBox class
   Sequence class
+  SequenceClock class
   SequenceDirectorComponent class
   SequenceEndBehavior enum
   SequenceEvent class
@@ -751,6 +783,8 @@ package:scene3d/scene.dart
   TextureSampling class
   TextureSource class
   TextureTransform class
+  TimelineEase type alias
+  TimelineEases class
   ToneMappingMode enum
   ToonMaterial class
   ToonOutlineMaterial class
@@ -762,6 +796,7 @@ package:scene3d/scene.dart
   TubeAreaLightComponent class
   TubeGeometry class
   TurbulenceModule class
+  TwoBoneIkComponent class
   UniformColor class
   UniformCurveFloat class
   UniformFloat class

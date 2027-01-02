@@ -503,15 +503,38 @@ package:flutter_scene/scene.dart
   AmbientOcclusionMethod enum
   AmbientOcclusionSettings class
   Animation class
+  AnimationAddNode class
+  AnimationAdditive class
+  AnimationBlendNode class
+  AnimationBlendSpace1D class
+  AnimationBlendSpace2D class
+  AnimationBoolean class
   AnimationClip class
+  AnimationClipNode class
+  AnimationCondition class
   AnimationEventMarker class
+  AnimationGraph class
+  AnimationGraphComponent class
+  AnimationGraphNode class
+  AnimationGraphState class
+  AnimationGraphTransition class
+  AnimationLayer class
+  AnimationLayersNode class
   AnimationLoopBehavior enum
   AnimationMask class
+  AnimationNumber class
+  AnimationOneShotNode class
+  AnimationParameter class
   AnimationPlayer class
   AnimationPlayerComponent class
   AnimationPlayerEvent class
+  AnimationRetargeter class
+  AnimationSequenceClock class
+  AnimationSpeedNode class
   AnimationStateChange class
   AnimationStateMachineComponent class
+  AnimationStateMachineNode class
+  AnimationTrigger class
   AntiAliasingMode enum
   AssetBundleForScene extension
   AssetBundleSource class
@@ -645,6 +668,7 @@ package:flutter_scene/scene.dart
   HemisphereLight class
   HemisphereLightComponent class
   HighlightStyle class
+  HumanoidBone enum
   IcosphereGeometry class
   ImageBasedLightComponent class
   ImageSurfaceImage extension
@@ -676,10 +700,12 @@ package:flutter_scene/scene.dart
   LoadStage enum
   LodComponent class
   LodLevel class
+  LookAtComponent class
   MachineConditionRuntime class
   MachineStateRuntime class
   MachineSwitchMode enum
   MachineTransitionRuntime class
+  ManualSequenceClock class
   MatcapMaterial class
   Material class
   MaterialBlendFactor enum
@@ -772,6 +798,7 @@ package:flutter_scene/scene.dart
   PolylineGeometry class
   PolylinePath class
   PolylineWidthMode enum
+  PoseModifierComponent class
   PostEffect class
   PostInsertion enum
   PostProcessSettings class
@@ -811,11 +838,14 @@ package:flutter_scene/scene.dart
   RenderViewGroup class
   RenderViewStats class
   ResourceGroup class
+  RetargetReport class
+  RetargetRig class
   Rgba class
   RgbaToColor extension
   RibbonAlignment enum
   RibbonGeometry class
   RingGeometry class
+  RootTranslation enum
   RotationModule class
   RoundedBoxGeometry class
   SamplingQuality enum
@@ -862,6 +892,7 @@ package:flutter_scene/scene.dart
   SceneSubtree class
   SceneTickCallback type alias
   SceneTickListener class
+  SceneTimeline class
   SceneTransitionEffect class
   SceneTransitionStyle enum
   SceneValueListenable class
@@ -872,9 +903,11 @@ package:flutter_scene/scene.dart
   SceneViewsBuilder type alias
   ScreenDistortionSettings class
   ScreenSpaceReflectionsSettings class
+  ScrollSequenceClock class
   SectionBox class
   SemanticsComponent class
   Sequence class
+  SequenceClock class
   SequenceDirectorComponent class
   SequenceEndBehavior enum
   SequenceEvent class
@@ -971,6 +1004,8 @@ package:flutter_scene/scene.dart
   TextureSampling class
   TextureSource class
   TextureTransform class
+  TimelineEase type alias
+  TimelineEases class
   ToneMappingMode enum
   ToonMaterial class
   ToonOutlineMaterial class
@@ -982,6 +1017,7 @@ package:flutter_scene/scene.dart
   TubeAreaLightComponent class
   TubeGeometry class
   TurbulenceModule class
+  TwoBoneIkComponent class
   UniformColor class
   UniformCurveFloat class
   UniformFloat class

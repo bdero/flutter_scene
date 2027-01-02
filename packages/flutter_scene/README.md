@@ -243,7 +243,7 @@ fl_dart_project_set_enable_flutter_gpu(project, TRUE);
 - glTF (`.glb` and multi-buffer `.gltf`) import at runtime, or pre-converted at build time into the engine's `.fsceneb` format through build hooks, loaded by source path. Sparse accessors, `KHR_materials_variants` with instant switching, and `KHR_texture_basisu`.
 - The `.fscene`/`.fsceneb` scene description format, human-readable as text and fast to load as binary, with prefabs and declarative components.
 - KTX2 compressed textures with full mip chains, `.fstex` texture builds, standard ETC1S (Basis Universal) texture builds and transcoding, and HDR/EXR environment decoding.
-- Skinned meshes, morph targets, and a blended animation system with declarative per-clip playback control.
+- Skinned meshes, morph targets, and an animation system that scales from one clip to graphs with blend spaces and state machines, plus retargeting, IK, and timelines that play by time or by scroll ([animation.md](https://github.com/bdero/flutter_scene/blob/master/doc/animation.md)).
 - Hot reload for models, shaders, textures, environments, and scene documents.
 
 #### App integration

@@ -229,6 +229,20 @@ void main() {
       expect(math.atan2(to.x, to.z), closeTo(0.75, 1e-5));
     });
 
+    test('finds the way a turned bone faces from the model', () async {
+      head.rotation = Quaternion.axisAngle(Vector3(1, 0.4, 0.2).normalized(), 2);
+      root.rotation = Quaternion.axisAngle(Vector3(0, 1, 0), 0.8);
+      final front = root.globalTransform.rotated3(Vector3(0, 0, 1));
+      final inHead = (head.globalTransform.clone()..invert()).rotated3(front);
+      final look = LookAtComponent.facing(head, root, yawLimit: 3);
+      final target = at(head) + Vector3(0.3, 0.5, -2);
+      look.target = target;
+      await mount([look]);
+      tick();
+      final now = head.globalTransform.rotated3(inHead).normalized();
+      expect(now.dot((target - at(head)).normalized()), closeTo(1, 1e-5));
+    });
+
     test('eases in, and back when there is nothing to look at', () async {
       final look = LookAtComponent(
         head,

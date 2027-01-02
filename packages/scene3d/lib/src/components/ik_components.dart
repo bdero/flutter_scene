@@ -186,6 +186,39 @@ class LookAtComponent extends PoseModifierComponent {
   }) : forward = (forward ?? Vector3(0, 0, 1)).normalized(),
        up = (up ?? Vector3(0, 1, 0)).normalized();
 
+  /// Turns [bone], which faces the way [model] does, toward a target.
+  ///
+  /// Reads which of the bone's own axes that is from the pose the model is
+  /// in now, so make it before anything plays. This is the one to use for an
+  /// imported character, whose bones are turned however the rig was built.
+  factory LookAtComponent.facing(
+    Node bone,
+    Node model, {
+    Vector3? target,
+    Node? targetNode,
+    double yawLimit = math.pi * 0.4,
+    double pitchLimit = math.pi * 0.25,
+    double smoothing = 0,
+    double weight = 1,
+    int order = 0,
+  }) {
+    final toBone = bone.globalTransform.clone()..invert();
+    final world = model.globalTransform;
+    Vector3 inBone(Vector3 axis) => toBone.rotated3(world.rotated3(axis));
+    return LookAtComponent(
+      bone,
+      target: target,
+      targetNode: targetNode,
+      forward: inBone(Vector3(0, 0, 1)),
+      up: inBone(Vector3(0, 1, 0)),
+      yawLimit: yawLimit,
+      pitchLimit: pitchLimit,
+      smoothing: smoothing,
+      weight: weight,
+      order: order,
+    );
+  }
+
   /// What turns.
   final Node bone;
 

@@ -1,6 +1,6 @@
 ---
 name: flutter_scene-verification-loop
-version: 8
+version: 9
 description: Close the visual-iteration loop when building or debugging a flutter_scene 3D app so you see your own output and self-correct. Use whenever a change affects what renders (geometry, materials, lighting, shaders, post-processing) or a frame looks wrong (black, washed-out, see-through, missing geometry).
 ---
 
@@ -69,7 +69,7 @@ These rules prevent false diagnoses, hollow passes, and measurement traps during
 
 Two tiers exist, and you should know which one you are holding.
 
-**`dart run flutter_scene:dev`, in any project.** A debug build of any flutter_scene app answers it with no code added. It captures the frame the app showed (`snapshot`, with `--annotate` drawing each node's box and id), prints the live scene graph (`tree`, `inspect`), changes it (`set`), freezes and steps time (`pause`, `step`, `timescale`), sends taps, drags and keys (`tap`, `drag`, `key`), blocks until something is true (`wait`), reads render stats and runs the depth and winding audits (`stats`, `audit`), switches debug views (`debug-view`), and calls commands the app registered with `SceneDevCommands.register` (`commands`, `call`). Every command takes `--json`, and `dart run flutter_scene:dev mcp` serves them as MCP tools. `references/loop.md` has the table.
+**`dart run flutter_scene:dev`, in any project.** A debug build of any flutter_scene app answers it with no code added. It captures the frame the app showed (`snapshot`, with `--annotate` drawing each node's box and id), prints the live scene graph (`tree`, `inspect`), changes it (`set`), freezes and steps time (`pause`, `step`, `timescale`), sends taps, drags and keys (`tap`, `drag`, `key`), blocks until something is true (`wait`), reads render stats, what plays and why, and the depth and winding audits (`stats`, `animation`, `audit`), switches debug views (`debug-view`), and calls commands the app registered with `SceneDevCommands.register` (`commands`, `call`). Every command takes `--json`, and `dart run flutter_scene:dev mcp` serves them as MCP tools. `references/loop.md` has the table.
 
 **The editor MCP (`flutter_scene_mcp`), when connected.** It adds the render graph tools, NaN scans, per-pass images and per-pixel readback. Do not assume those exist unless the MCP is connected for the current project.
 

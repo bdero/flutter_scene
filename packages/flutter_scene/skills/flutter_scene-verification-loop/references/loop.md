@@ -26,6 +26,7 @@ and an error that says what to do next.
 | `pause`, `resume`, `step`, `timescale` | Freezes scene time, advances it by fixed frames, or scales it. | Looking at one moment, or checking motion frame by frame. |
 | `tap`, `drag`, `scroll`, `key`, `pick` | Sends input to the app, at a point or at a node, and reports what is under a pixel. | Playing the app, and checking a mechanic responds. |
 | `wait node`, `gone`, `property`, `frames`, `log` | Blocks until a condition holds, with a timeout. | In place of sleeping. |
+| `animation` | Every clip playing with its weight, each state machine's state, and which conditions hold for each transition out. `animation #12` keeps to one node. | A character in the wrong pose or stuck in a state. |
 | `stats`, `memory` | Per-frame draw counts and CPU time, and what the engine holds. | A frame that is slow or heavier than expected. |
 | `audit` | Coplanar overlaps and inverted meshes, and with `depth_conflicts` the surfaces trading pixels. | Flicker, or faces that look inside out. |
 | `debug-view [id]` | Lists the debug views or switches to one. | Looking at normals, depth or a material channel, paired with `snapshot`. |

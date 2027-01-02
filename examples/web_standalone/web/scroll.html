@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Scene scroll story</title>
+    <style>
+      html, body { margin: 0; background: #e9ebee; color: #20242a; }
+      body { font: 18px/1.5 system-ui, sans-serif; }
+      /* Tall enough for the story to play over, with the scene held still
+         behind the words while it scrolls by. */
+      #story { position: relative; height: 500vh; }
+      #stage { position: sticky; top: 0; height: 100vh; }
+      #scene { display: block; width: 100%; height: 100%; }
+      #words { position: absolute; inset: 0 0 auto 0; pointer-events: none; }
+      #words section {
+        box-sizing: border-box; height: 100vh; padding: 0 6vw 12vh;
+        display: flex; flex-direction: column; justify-content: flex-end;
+      }
+      h2 { font-size: clamp(32px, 6vw, 72px); line-height: 1; letter-spacing: -0.03em; margin: 0 0 12px; }
+      p { margin: 0; max-width: 32ch; }
+      #status { position: fixed; right: 12px; top: 10px; margin: 0; font: 12px/1.4 ui-monospace, monospace; }
+    </style>
+  </head>
+  <body>
+    <div id="story">
+      <div id="stage"><canvas id="scene"></canvas></div>
+      <div id="words">
+        <section><h2>Hello</h2><p>Scroll down. The page is the clock.</p></section>
+        <section><h2>Closer</h2><p>The camera travels one path and looks along another.</p></section>
+        <section><h2>Off we go</h2><p>Clips cross-fade where their spans overlap.</p></section>
+        <section><h2>Up</h2><p>A jump played by your finger, as fast as you like.</p></section>
+        <section><h2>And back</h2><p>Scroll up, and it all runs in reverse.</p></section>
+      </div>
+    </div>
+    <pre id="status"></pre>
+    <script>
+      const webgpu = new URLSearchParams(location.search).get('backend') === 'webgpu';
+      const script = document.createElement('script');
+      script.src = webgpu ? 'scroll_webgpu.dart.js' : 'scroll.dart.js';
+      document.body.append(script);
+    </script>
+  </body>
+</html>
