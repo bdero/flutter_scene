@@ -24,6 +24,21 @@ final class BrowserNodePointer {
     _listen('pointerleave', (event) {
       if (_presses.isEmpty && _hover.exit()) _heard();
     });
+    // A page can scroll with a touch on the canvas, which would take a claimed
+    // drag away. The press is heard of first, and only the touch can stop it.
+    final onTouch = ((web.Event event) {
+      if (event.cancelable && _presses.values.any((press) => press.claimed)) {
+        event.preventDefault();
+      }
+    }).toJS;
+    for (final type in const ['touchstart', 'touchmove']) {
+      view.canvas.addEventListener(
+        type,
+        onTouch,
+        web.AddEventListenerOptions(capture: true, passive: false),
+      );
+      _listeners.add((type, onTouch));
+    }
   }
 
   /// The view whose canvas is listened to.
@@ -108,8 +123,12 @@ final class BrowserNodePointer {
     final down = _eventFor(event, position);
     if (!router.press(down)) return;
     final gesture = _presses.isNotEmpty;
-    _presses[event.pointerId] = _Press(router, position, touch: touch)
-      ..moved = gesture;
+    _presses[event.pointerId] = _Press(
+      router,
+      position,
+      touch: touch,
+      claimed: down.isClaimed,
+    )..moved = gesture;
     view.canvas.setPointerCapture(event.pointerId);
     if (down.isClaimed) event.stopImmediatePropagation();
     _heard();
@@ -156,11 +175,12 @@ final class BrowserNodePointer {
 }
 
 class _Press {
-  _Press(this.router, this.start, {required this.touch});
+  _Press(this.router, this.start, {required this.touch, required this.claimed});
 
   final NodePointerRouter router;
   final Vector2 start;
   final bool touch;
+  final bool claimed;
   bool moved = false;
 
   double get slop =>

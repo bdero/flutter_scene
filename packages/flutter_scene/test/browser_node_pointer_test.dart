@@ -142,6 +142,28 @@ void main() {
     expect(log, ['true', 'cancel']);
   });
 
+  test('only a claimed touch keeps the page from scrolling', () {
+    bool scrolls(String type) =>
+        canvas.dispatchEvent(web.Event(type, web.EventInit(cancelable: true)));
+
+    node.pointerCallbacks = ScenePointerCallbacks(
+      onPointerDown: (_) {},
+      onTap: (_) {},
+    );
+    send('pointerdown', 100, 100, buttons: 1, kind: 'touch');
+    expect(scrolls('touchstart'), isTrue);
+    send('pointerup', 100, 100, kind: 'touch');
+
+    node.pointerCallbacks = ScenePointerCallbacks(
+      onPointerDown: (event) => event.claim(),
+    );
+    send('pointerdown', 100, 100, buttons: 1, kind: 'touch');
+    expect(scrolls('touchstart'), isFalse);
+    expect(scrolls('touchmove'), isFalse);
+    send('pointerup', 100, 100, kind: 'touch');
+    expect(scrolls('touchstart'), isTrue);
+  });
+
   test('a claimed press never reaches listeners after it', () {
     canvas.addEventListener(
       'pointerdown',
