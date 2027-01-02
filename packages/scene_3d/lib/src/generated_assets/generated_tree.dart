@@ -293,19 +293,23 @@ final class GeneratedAssetTree {
     ),
   );
 
-  /// Whether the recorded stamp for [family]/[id] on [target] matches [stamp]
+  /// Whether [family]/[id] on [target] is recorded for [owner] with [stamp]
   /// and every file in [outputs] still exists, meaning the conversion can be
-  /// skipped.
+  /// skipped. [owner] defaults to this package.
   bool isFresh(
     GeneratedAssetFamily family,
     String id,
     String stamp,
     List<Uri> outputs, {
+    String? owner,
     String? target,
   }) {
     if (options.rebuildEverything) return false;
     final entry = _manifest.find(family, id, target: target);
     if (entry == null || entry.stamp != _digest(stamp)) return false;
+    // The parts of a split output are looked up by owner, so all of it is
+    // written again under a new one.
+    if (entry.owner != (owner ?? packageName)) return false;
     return outputs.every((uri) => File.fromUri(uri).existsSync());
   }
 

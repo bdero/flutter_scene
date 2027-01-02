@@ -350,17 +350,24 @@ Future<void> _linkShaderVariants(
   final chunksRecorded =
       !chunked || chunkIds(GeneratedAssetFamily.shaderBundle).isNotEmpty;
   if (chunksRecorded &&
-      tree.isFresh(GeneratedAssetFamily.shaderBundle, shaderVariantsId, stamp, [
-        bundleUri,
-        indexUri,
-        if (writeWgsl) wgslUri,
-        for (final family in [
-          GeneratedAssetFamily.shaderBundle,
-          if (writeWgsl) GeneratedAssetFamily.wgsl,
-        ])
-          for (final id in chunkIds(family))
-            ?tree.recordedUri(family, id, target: target),
-      ], target: target)) {
+      tree.isFresh(
+        GeneratedAssetFamily.shaderBundle,
+        shaderVariantsId,
+        stamp,
+        [
+          bundleUri,
+          indexUri,
+          if (writeWgsl) wgslUri,
+          for (final family in [
+            GeneratedAssetFamily.shaderBundle,
+            if (writeWgsl) GeneratedAssetFamily.wgsl,
+          ])
+            for (final id in chunkIds(family))
+              ?tree.recordedUri(family, id, target: target),
+        ],
+        owner: engineAssetPackage,
+        target: target,
+      )) {
     // The lint ran when these were made, by a run with its own report, so
     // its findings come from the index they share.
     final made = ShaderVariantIndex.decode(

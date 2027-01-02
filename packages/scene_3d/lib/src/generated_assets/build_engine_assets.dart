@@ -398,11 +398,14 @@ Future<void> _buildEngineShaderBundle({
       ))
         ?tree.recordedUri(family, chunk, target: target),
   ];
-  if (tree.isFresh(GeneratedAssetFamily.shaderBundle, id, stamp, [
-    outputUri,
-    ?wgslUri,
-    ...chunkUris,
-  ], target: target)) {
+  if (tree.isFresh(
+    GeneratedAssetFamily.shaderBundle,
+    id,
+    stamp,
+    [outputUri, ?wgslUri, ...chunkUris],
+    owner: _engineOwner,
+    target: target,
+  )) {
     tree.recordFile(
       family: GeneratedAssetFamily.shaderBundle,
       id: id,

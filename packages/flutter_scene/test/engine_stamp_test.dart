@@ -83,7 +83,9 @@ void main() {
       ..save();
 
     expect(
-      tree.isFresh(GeneratedAssetFamily.shaderBundle, 'base', built, [output]),
+      tree.isFresh(GeneratedAssetFamily.shaderBundle, 'base', built, [
+        output,
+      ], owner: 'flutter_scene'),
       isTrue,
       reason: 'the same engine and sources must skip the compile',
     );
@@ -96,7 +98,7 @@ void main() {
     expect(
       tree.isFresh(GeneratedAssetFamily.shaderBundle, 'base', afterUpgrade, [
         output,
-      ]),
+      ], owner: 'flutter_scene'),
       isFalse,
       reason: 'a bundle built by another engine must be recompiled',
     );
