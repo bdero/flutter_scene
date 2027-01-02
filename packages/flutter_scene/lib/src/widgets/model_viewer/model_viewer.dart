@@ -1261,6 +1261,7 @@ class _ModelViewerState extends State<ModelViewer> {
       surface = ColoredBox(color: widget.backgroundColor, child: surface);
     }
     return Stack(
+      alignment: Alignment.topLeft,
       fit: StackFit.expand,
       children: [
         RepaintBoundary(key: _boundaryKey, child: surface),
