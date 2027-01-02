@@ -13,7 +13,7 @@ import 'format.dart';
 /// The engine release this client ships with.
 // TODO(dev-tools): generate this from pubspec.yaml at build time. Until then
 // it is kept by hand and a test compares it with the pubspec.
-const String devClientVersion = '0.25.3';
+const String devClientVersion = '0.25.4';
 
 /// The protocol revisions the server speaks, oldest first.
 const List<String> mcpProtocolVersions = [

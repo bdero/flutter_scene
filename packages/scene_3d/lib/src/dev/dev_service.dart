@@ -22,7 +22,7 @@ import 'dev_methods_time.dart';
 /// The version of the engine this service is part of.
 // TODO(dev-service): generate this from pubspec.yaml at build time. Until
 // then it is kept by hand and a test compares it with the pubspec.
-const String sceneDevEngineVersion = '0.25.3';
+const String sceneDevEngineVersion = '0.25.4';
 
 /// Runs one dev service method on decoded JSON arguments.
 @internal
