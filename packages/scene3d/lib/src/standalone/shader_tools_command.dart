@@ -109,6 +109,16 @@ String publishShaderTools({
           modules.uri.resolve('$tool.$extension'),
         ).readAsBytesSync(),
   };
+  for (final tool in ['scenec', if (webGpu) 'flutter_scene_tint']) {
+    final licenses = File.fromUri(modules.uri.resolve('$tool.LICENSES.txt'));
+    if (!licenses.existsSync()) {
+      throw FileSystemException(
+        'The build of $tool has no licenses to publish with it',
+        licenses.path,
+      );
+    }
+    files['$tool.LICENSES.txt'] = licenses.readAsBytesSync();
+  }
   output.createSync(recursive: true);
   files.forEach(
     (name, bytes) =>

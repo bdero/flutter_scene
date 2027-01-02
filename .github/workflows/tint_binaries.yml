@@ -93,7 +93,7 @@ jobs:
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           DAWN_SRC="$RUNNER_TEMP/dawn" tools/tint_cli/build.sh --web "$RUNNER_TEMP/tint_out"
           mkdir -p dist
-          cp "$RUNNER_TEMP"/tint_out/flutter_scene_tint.{js,wasm} dist/
+          cp "$RUNNER_TEMP"/tint_out/flutter_scene_tint.{js,wasm,LICENSES.txt} dist/
       - name: Smoke test
         run: |
           cd dist

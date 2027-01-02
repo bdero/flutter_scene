@@ -108,6 +108,13 @@ ${WEB:+emcmake} cmake -S "$DAWN_SRC" -B "$OUT" -G Ninja \
 cmake --build "$OUT" --target flutter_scene_tint
 
 if [ -n "$WEB" ]; then
+  # A page serves the module, so the licenses of what is in it go along.
+  for dir in . third_party/abseil-cpp third_party/spirv-headers/src \
+    third_party/spirv-tools/src; do
+    printf '==== %s ====\n\n' "$([ "$dir" = . ] && echo dawn || echo "$dir")"
+    find "$DAWN_SRC/$dir" -maxdepth 1 -type f -name 'LICENSE*' -exec cat {} +
+    printf '\n'
+  done > "$OUT/flutter_scene_tint.LICENSES.txt"
   find "$OUT" -name 'flutter_scene_tint.js' -o -name 'flutter_scene_tint.wasm' | xargs ls -la
   exit 0
 fi

@@ -77,7 +77,7 @@ jobs:
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           tools/scenec/build.sh --web "$RUNNER_TEMP/scenec_out"
           mkdir -p dist
-          cp "$RUNNER_TEMP"/scenec_out/build/scenec.{js,wasm} dist/
+          cp "$RUNNER_TEMP"/scenec_out/build/scenec.{js,wasm,LICENSES.txt} dist/
       - name: Smoke test
         run: |
           cd dist

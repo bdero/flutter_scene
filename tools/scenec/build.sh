@@ -91,6 +91,12 @@ ${WEB:+emcmake} cmake -S "$HERE" -B "$OUT/build" -G Ninja \
 cmake --build "$OUT/build" --target scenec
 
 if [ -n "$WEB" ]; then
+  # A page serves the module, so the licenses of what is in it go along.
+  for name in glslang shaderc spirv-headers spirv-tools spirv-cross; do
+    printf '==== %s ====\n\n' "$name"
+    find "$SCENEC_DEPS/$name" -maxdepth 1 -type f -name 'LICENSE*' -exec cat {} +
+    printf '\n'
+  done > "$OUT/build/scenec.LICENSES.txt"
   ls -la "$OUT/build/scenec.js" "$OUT/build/scenec.wasm"
   exit 0
 fi
