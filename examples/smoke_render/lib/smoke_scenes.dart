@@ -5379,101 +5379,106 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
   // ones lie under the boxes. The metal ball shows the
   // rectangle, ellipse and ring light formers of the baked studio light, and
   // the shadow catcher darkens the sky's floor under all three.
-  SmokeScene('staging', () {
-    final scene = Scene();
-    scene.skyEnvironment = SkyEnvironment(
-      EnvironmentSkySource(environment: EnvironmentMap.studio()),
-      lightFormers: [
-        LightFormer(
-          position: vm.Vector3(-2.5, 1.5, 2.5),
-          width: 1.2,
-          height: 2.4,
-          intensity: 8,
+  SmokeScene(
+    'staging',
+    () {
+      final scene = Scene();
+      scene.skyEnvironment = SkyEnvironment(
+        EnvironmentSkySource(environment: EnvironmentMap.studio()),
+        lightFormers: [
+          LightFormer(
+            position: vm.Vector3(-2.5, 1.5, 2.5),
+            width: 1.2,
+            height: 2.4,
+            intensity: 8,
+          ),
+          LightFormer(
+            shape: LightFormerShape.ellipse,
+            position: vm.Vector3(0.6, 1.2, 3.2),
+            width: 1.6,
+            height: 0.8,
+            roll: 0.5,
+            color: vm.Vector3(1.0, 0.5, 0.2),
+            intensity: 8,
+          ),
+          LightFormer(
+            shape: LightFormerShape.ring,
+            position: vm.Vector3(3.0, 2.0, 1.6),
+            width: 1.8,
+            height: 1.8,
+            color: vm.Vector3(0.3, 0.6, 1.0),
+            intensity: 10,
+          ),
+        ],
+      );
+      scene.skybox = Skybox(
+        GroundedSkySource(
+          height: 1.5,
+          radius: 12,
+          environment: _floorEnvironment!,
         ),
-        LightFormer(
-          shape: LightFormerShape.ellipse,
-          position: vm.Vector3(0.6, 1.2, 3.2),
-          width: 1.6,
-          height: 0.8,
-          roll: 0.5,
-          color: vm.Vector3(1.0, 0.5, 0.2),
-          intensity: 8,
-        ),
-        LightFormer(
-          shape: LightFormerShape.ring,
-          position: vm.Vector3(3.0, 2.0, 1.6),
-          width: 1.8,
-          height: 1.8,
-          color: vm.Vector3(0.3, 0.6, 1.0),
-          intensity: 10,
-        ),
-      ],
-    );
-    scene.skybox = Skybox(
-      GroundedSkySource(
-        height: 1.5,
-        radius: 12,
-        environment: _floorEnvironment!,
-      ),
-    );
-    scene.add(
-      _directionalLightNode(
-        vm.Vector3(-0.5, -1.0, -0.4),
-        DirectionalLight(
-          intensity: 0.0,
-          castsShadow: true,
-          shadowMaxDistance: 20.0,
-        ),
-      ),
-    );
-    scene.add(
-      Node(
-        mesh: Mesh(
-          PlaneGeometry(width: 8.0, depth: 8.0),
-          ShadowCatcherMaterial(
-            shadowIntensity: 0.7,
-            aoStrength: 0.0,
-            softness: 0.05,
-            fadeStart: 3.0,
-            fadeEnd: 4.0,
+      );
+      scene.add(
+        _directionalLightNode(
+          vm.Vector3(-0.5, -1.0, -0.4),
+          DirectionalLight(
+            intensity: 0.0,
+            castsShadow: true,
+            shadowMaxDistance: 20.0,
           ),
         ),
-      ),
-    );
-    scene.add(
-      Node(
-        mesh: Mesh(
-          SphereGeometry(radius: 0.6),
-          PhysicallyBasedMaterial()
-            ..baseColorFactor = vm.Vector4(0.95, 0.95, 0.95, 1.0)
-            ..metallicFactor = 1.0
-            ..roughnessFactor = 0.08
-            ..vertexColorWeight = 0.0,
-        ),
-      )..localTransform = vm.Matrix4.translation(vm.Vector3(0.0, 0.6, 0.0)),
-    );
-    for (final x in const [-1.75, 1.25]) {
+      );
       scene.add(
         Node(
           mesh: Mesh(
-            CuboidGeometry(vm.Vector3(0.5, 0.5, 0.5)),
+            PlaneGeometry(width: 8.0, depth: 8.0),
+            ShadowCatcherMaterial(
+              shadowIntensity: 0.7,
+              aoStrength: 0.0,
+              softness: 0.05,
+              fadeStart: 3.0,
+              fadeEnd: 4.0,
+            ),
+          ),
+        ),
+      );
+      scene.add(
+        Node(
+          mesh: Mesh(
+            SphereGeometry(radius: 0.6),
             PhysicallyBasedMaterial()
-              ..baseColorFactor = vm.Vector4(0.9, 0.9, 0.9, 1.0)
-              ..metallicFactor = 0.0
-              ..roughnessFactor = 0.7
+              ..baseColorFactor = vm.Vector4(0.95, 0.95, 0.95, 1.0)
+              ..metallicFactor = 1.0
+              ..roughnessFactor = 0.08
               ..vertexColorWeight = 0.0,
           ),
-        )..localTransform = vm.Matrix4.translation(vm.Vector3(x, 0.25, 0.25)),
+        )..localTransform = vm.Matrix4.translation(vm.Vector3(0.0, 0.6, 0.0)),
       );
-    }
-    return (
-      scene: scene,
-      camera: PerspectiveCamera(
-        position: vm.Vector3(0.6, 1.7, 4.2),
-        target: vm.Vector3(0, 0.45, 0),
-      ),
-    );
-  }, preload: _loadFloorEnvironment),
+      for (final x in const [-1.75, 1.25]) {
+        scene.add(
+          Node(
+            mesh: Mesh(
+              CuboidGeometry(vm.Vector3(0.5, 0.5, 0.5)),
+              PhysicallyBasedMaterial()
+                ..baseColorFactor = vm.Vector4(0.9, 0.9, 0.9, 1.0)
+                ..metallicFactor = 0.0
+                ..roughnessFactor = 0.7
+                ..vertexColorWeight = 0.0,
+            ),
+          )..localTransform = vm.Matrix4.translation(vm.Vector3(x, 0.25, 0.25)),
+        );
+      }
+      return (
+        scene: scene,
+        camera: PerspectiveCamera(
+          position: vm.Vector3(0.6, 1.7, 4.2),
+          target: vm.Vector3(0, 0.45, 0),
+        ),
+      );
+    },
+    preload: _loadFloorEnvironment,
+    fullCoverage: true,
+  ),
 ];
 
 EnvironmentMap? _floorEnvironment;
