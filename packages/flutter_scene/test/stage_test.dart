@@ -1,7 +1,6 @@
 // Covers Stage, which frames, lights and grounds its children, and gives the
 // scene back what it replaced.
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,7 +12,9 @@ const double _width = 300;
 const double _height = 200;
 
 void main() {
-  if (!gpuAvailable() && !kIsWeb) {
+  // Framing runs in the scene's tick, which needs the shaders a browser test
+  // is not served.
+  if (!gpuAvailable()) {
     test('stage suite requires a GPU context', () {
       markTestSkipped('No Impeller GPU context');
     });
