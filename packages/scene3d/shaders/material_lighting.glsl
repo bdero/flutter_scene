@@ -13,12 +13,12 @@
 // FLUTTER_SCENE_LEAN_LIGHTING compiles out the features a scene can leave off
 // (irradiance field, rect area lights, environment cross-fade, parallax
 // box reflections, screen-space occlusion and its bent-cone specular term,
-// point-light shadows). Even unused, they size the register allocation, and
-// on mobile GPUs the full program spills. The engine selects the lean entries
-// only when every compiled-out feature is off for the draw (see
-// Lighting.lightingShaderFeatureBits). Every sampler and block stays
-// declared, through never-taken reads where the code that used it is gone, so
-// both tiers keep one binding interface.
+// point-light shadows, the cross-fade between shadow cascades). Even unused,
+// they size the register allocation, and on mobile GPUs the full program
+// spills. The engine selects the lean entries only when every compiled-out
+// feature is off for the draw (see Lighting.lightingShaderFeatureBits). Every
+// sampler and block stays declared, through never-taken reads where the code
+// that used it is gone, so both tiers keep one binding interface.
 
 // Each feature the lean tier drops has its own define, so a build can compile
 // out just the features a project never uses (the `lighting_features` hook
@@ -41,6 +41,9 @@
 #endif
 #ifndef FLUTTER_SCENE_NO_POINT_SHADOWS
 #define FLUTTER_SCENE_NO_POINT_SHADOWS
+#endif
+#ifndef FLUTTER_SCENE_NO_CASCADE_BLENDING
+#define FLUTTER_SCENE_NO_CASCADE_BLENDING
 #endif
 #endif
 

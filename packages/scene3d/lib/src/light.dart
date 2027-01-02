@@ -397,7 +397,8 @@ class DirectionalLight {
   /// Larger values soften that seam; each cascade also widens past its split by
   /// the same fraction of its span, so the blend band is genuinely covered by
   /// both. `1.0` blends from the tile center outward. Fragments inside the band
-  /// cost a second cascade lookup.
+  /// cost a second cascade lookup, and any value above zero draws with a lit
+  /// shader that is slower everywhere on some mobile GPUs.
   /// {@category Lighting and environment}
   double cascadeOverlap;
 
@@ -1545,6 +1546,7 @@ int frameLightingShaderFeatureBits({
   required int pointShadowTileCount,
   int spotShadowCount = 0,
   DirectionalShadowFilter? sunFilter,
+  bool cascadeBlending = false,
   bool coloredShadowTransmission = false,
   int punctualLightCount = 0,
   Set<LightingFeature> compiledOut = const {},
@@ -1556,6 +1558,7 @@ int frameLightingShaderFeatureBits({
   if (environmentBlending) bits |= ShaderFeature3D.environmentBlending.bit;
   if (ambientOcclusion) bits |= ShaderFeature3D.ambientOcclusion.bit;
   if (pointShadowTileCount > 0) bits |= ShaderFeature3D.pointShadows.bit;
+  if (cascadeBlending) bits |= ShaderFeature3D.cascadeBlending.bit;
   if (spotShadowCount > 0) bits |= ShaderFeature3D.spotShadows.bit;
   if (sunFilter == DirectionalShadowFilter.pcss) {
     bits |= ShaderFeature3D.pcssShadows.bit;
@@ -1585,7 +1588,7 @@ int lightingShaderFeatureBits({
   required bool parallaxBox,
   Set<LightingFeature> compiledOut = const {},
 }) {
-  // A warm-up frame stands in for the six a lean variant leaves out. What
+  // A warm-up frame stands in for the ones a lean variant leaves out. What
   // else the frame uses is as the frame has it.
   final override = lightingFeatureBitsOverride;
   if (override != null) return override | (frame & ~leanLightingFeatureBits);
@@ -1607,6 +1610,7 @@ bool leanLightingAllowed({
   required bool environmentBlending,
   required bool ambientOcclusion,
   required int pointShadowTileCount,
+  bool cascadeBlending = false,
   Set<LightingFeature> compiledOut = const {},
 }) =>
     lightingShaderFeatureBits(
@@ -1616,6 +1620,7 @@ bool leanLightingAllowed({
         environmentBlending: environmentBlending,
         ambientOcclusion: ambientOcclusion,
         pointShadowTileCount: pointShadowTileCount,
+        cascadeBlending: cascadeBlending,
         compiledOut: compiledOut,
       ),
       parallaxBox: false,
@@ -1787,6 +1792,7 @@ class Lighting {
       pointShadowTileCount: pointShadowTileCount,
       spotShadowCount: spotShadowCount,
       sunFilter: directionalLight?.effectiveShadowFilter,
+      cascadeBlending: _blendsCascades,
       coloredShadowTransmission: hasColoredShadowTransmission,
       punctualLightCount: punctualParamsCount,
       compiledOut: compiledOutLightingFeatures,
@@ -1801,6 +1807,9 @@ class Lighting {
     return bits;
   }();
 
+  bool get _blendsCascades =>
+      cascades.isNotEmpty && (directionalLight?.cascadeOverlap ?? 0.0) > 0.0;
+
   /// The [LightingFeature]s this frame uses. A parallax box on a material's
   /// own environment override is not counted. Spot and point shadows are not
   /// listed, since a build without them grants no shadow slots and warns
@@ -1814,6 +1823,7 @@ class Lighting {
     if (ssaoMap != null || ssaoIndirectLight) LightingFeature.ambientOcclusion,
     if (ssaoBentNormals || ssaoIndirectLight || specularOcclusionMode > 1.5)
       LightingFeature.advancedAmbientOcclusion,
+    if (_blendsCascades) LightingFeature.cascadeBlending,
     if (environmentMap.parallaxBoxCenter != null &&
         environmentMap.parallaxBoxHalfExtents != null)
       LightingFeature.parallaxReflection,

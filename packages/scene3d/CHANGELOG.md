@@ -53,6 +53,7 @@
 * `AudioTakes` holds several recordings of one sound and hands them out shuffled, never the same one twice running.
 * `AudioVariation`, the small pitch and volume changes `ClipAudioSource` and `SoundManager` use, is exported from `audio.dart`.
 * The `LimiterEffect` docs now say that a `threshold` below zero makes everything louder by that much, and that `threshold: 0` only holds the peaks.
+* Sun shadows cost much less on some mobile GPUs while `DirectionalLight.cascadeOverlap` is zero, its default. The lit shaders then choose the one cascade a fragment reads before sampling it, outside any loop. The cross-fade is a shader feature of its own, `cascade_blending` in `lighting_features` and `SceneFeature.cascadeBlending`.
 
 ## 0.25.3
 

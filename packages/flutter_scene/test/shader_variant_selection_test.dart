@@ -66,6 +66,7 @@ Iterable<_Draw> _draws() sync* {
     {LightingFeature.environmentBlending},
     {LightingFeature.ambientOcclusion},
     {LightingFeature.pointShadows},
+    {LightingFeature.cascadeBlending},
     {LightingFeature.ambientOcclusion, LightingFeature.pointShadows},
   ];
   const compiledOutSets = <Set<LightingFeature>>[
@@ -79,6 +80,7 @@ Iterable<_Draw> _draws() sync* {
       LightingFeature.parallaxReflection,
       LightingFeature.ambientOcclusion,
       LightingFeature.pointShadows,
+      LightingFeature.cascadeBlending,
     },
   ];
   for (final text in [false, true]) {
@@ -110,6 +112,9 @@ Iterable<_Draw> _draws() sync* {
 bool _oldAllowsLean(_Draw draw) {
   bool on(LightingFeature feature) =>
       draw.uses(feature) && !draw.compiledOut.contains(feature);
+  // A part of shadow sampling, so a draw with no atlas blends no cascades, and
+  // no warm-up override speaks for it.
+  if (draw.shadowMap && on(LightingFeature.cascadeBlending)) return false;
   final override = lightingFeatureBitsOverride;
   if (override != null) return override == 0;
   if (debugDisableLeanLighting) return false;
@@ -165,6 +170,7 @@ int _lightingBits(_Draw draw) => lightingShaderFeatureBits(
     environmentBlending: draw.uses(LightingFeature.environmentBlending),
     ambientOcclusion: draw.uses(LightingFeature.ambientOcclusion),
     pointShadowTileCount: draw.uses(LightingFeature.pointShadows) ? 6 : 0,
+    cascadeBlending: draw.uses(LightingFeature.cascadeBlending),
     compiledOut: draw.compiledOut,
   ),
   parallaxBox: draw.parallaxBox,
@@ -389,6 +395,7 @@ void main() {
       int spots = 0,
       DirectionalShadowFilter? filter,
       bool tint = false,
+      bool blending = false,
       Set<LightingFeature> off = const {},
     }) => frameLightingShaderFeatureBits(
       irradianceField: false,
@@ -399,6 +406,7 @@ void main() {
       spotShadowCount: spots,
       sunFilter: filter,
       coloredShadowTransmission: tint,
+      cascadeBlending: blending,
       compiledOut: off,
     );
     final spot = ShaderFeature3D.spotShadows.bit;
@@ -419,6 +427,7 @@ void main() {
       ShaderFeature3D.varianceShadows.bit,
     );
     expect(frame(tint: true), ShaderFeature3D.shadowTransmission.bit);
+    expect(frame(blending: true), ShaderFeature3D.cascadeBlending.bit);
     // A light in the punctual data, shadowed or not.
     expect(
       frameLightingShaderFeatureBits(
@@ -446,8 +455,9 @@ void main() {
     // A draw with no atlas bound runs none of its sampling.
     expect(need(shadows: false), 0);
 
-    // Every generic variant that samples the atlas has every part, and one
-    // that does not has none. All of them loop over the punctual lights.
+    // Every generic variant that samples the atlas has every part, but for a
+    // lean one, which blends no cascades, and one that does not has none. All
+    // of them loop over the punctual lights.
     for (final variant in standardFragmentVariants('Standard', 0)) {
       final bits = variant.features.lane0;
       expect(
@@ -458,7 +468,10 @@ void main() {
       expect(
         bits & shadowPathFeatureBits,
         variant.features.has(ShaderFeature3D.shadows)
-            ? shadowPathFeatureBits
+            ? shadowPathFeatureBits &
+                  (variant.name.contains('Lean')
+                      ? ~ShaderFeature3D.cascadeBlending.bit
+                      : -1)
             : 0,
         reason: variant.name,
       );

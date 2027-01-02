@@ -81,11 +81,12 @@ void main() {
       final fullDefines = (manifest[full] as Map)['defines'] as List;
       final leanDefines = (manifest[lean] as Map)['defines'] as List;
       expect((manifest[lean] as Map)['file'], (manifest[full] as Map)['file']);
-      expect(
-        leanDefines.toSet().difference(fullDefines.toSet()),
-        _leanDefines,
-        reason: lean,
-      );
+      expect(leanDefines.toSet().difference(fullDefines.toSet()), {
+        ..._leanDefines,
+        // A part of shadow sampling, so an entry without any has no define
+        // for it.
+        if (!lean.contains('NoShadow')) 'FLUTTER_SCENE_NO_CASCADE_BLENDING',
+      }, reason: lean);
       expect(leanDefines, containsAll(fullDefines), reason: lean);
     });
   });

@@ -131,8 +131,9 @@ void main() {
   group('a lit variant still on its way', () {
     final shadows = ShaderFeature3D.shadows.bit | shadowPathFeatureBits;
     final cube = ShaderFeature3D.radianceCube.bit;
-    final lean = baseLightingFeatureBits | shadows | cube;
-    final full = lean | leanLightingFeatureBits;
+    final blending = ShaderFeature3D.cascadeBlending.bit;
+    final lean = baseLightingFeatureBits | (shadows & ~blending) | cube;
+    final full = lean | leanLightingFeatureBits | blending;
 
     late _Loads loads;
     late ChunkedShaderLibrary library;

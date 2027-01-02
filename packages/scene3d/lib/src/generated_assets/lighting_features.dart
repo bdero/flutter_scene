@@ -29,6 +29,10 @@ enum LightingFeature {
   ),
   pointShadows('point_shadows', 'FLUTTER_SCENE_NO_POINT_SHADOWS'),
 
+  /// The cross-fade between the sun's shadow cascades
+  /// (`DirectionalLight.cascadeOverlap`). Cascades hand off hard without it.
+  cascadeBlending('cascade_blending', 'FLUTTER_SCENE_NO_CASCADE_BLENDING'),
+
   /// Spot light shadows. Spots draw unshadowed without it.
   spotShadows('spot_shadows', 'FLUTTER_SCENE_NO_SPOT_SHADOWS'),
 

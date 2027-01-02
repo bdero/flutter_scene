@@ -157,13 +157,15 @@ void main() {
     expect(
       [for (final variant in plan.variants) variant.entry],
       // Each loops over the punctual lights, which a second directional
-      // light would shade in, and the two that sample the shadow atlas carry
-      // the sun's shadow paths.
+      // light would shade in, and the ones that sample the shadow atlas carry
+      // the sun's shadow paths, the last two with its cascades cross-faded.
       [
         'Standard_0003c420',
         'Standard_0003c430',
         'Standard_00020400',
         'Standard_00020410',
+        'Standard_0203c420',
+        'Standard_0203c430',
       ],
     );
   });

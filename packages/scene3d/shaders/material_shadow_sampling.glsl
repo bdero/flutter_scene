@@ -279,6 +279,18 @@ float SampleCascade(int cascade, int count, highp vec3 proj, highp float box,
   return shadow;
 }
 
+#ifdef FLUTTER_SCENE_NO_CASCADE_BLENDING
+// Whether a point projected into a cascade lands inside the part of its tile
+// that the filter can read without leaving it.
+bool CascadeHolds(highp vec3 proj, highp float box) {
+  highp vec2 uv = proj.xy * 0.5 + 0.5;
+  highp float margin =
+      max(frag_info.shadow_softness / box, frag_info.shadow_texel_size);
+  return !(uv.x < margin || uv.x > 1.0 - margin || uv.y < margin ||
+           uv.y > 1.0 - margin || proj.z < 0.0 || proj.z > 1.0);
+}
+#endif
+
 // Soft cascaded-shadow lookup. Returns 1.0 (lit) .. 0.0 (fully
 // shadowed). `world_pos` and `n` are world-space; `n` is the geometric
 // normal. Walks the cascades highest-resolution first, taking from each the
@@ -289,6 +301,11 @@ float SampleCascade(int cascade, int count, highp vec3 proj, highp float box,
 // of the lit shaders, and four inlined copies of it dominated their compile
 // time on backends that compile at run time (several seconds per pipeline on
 // ANGLE's Direct3D backend).
+//
+// Without cascade blending only one cascade is ever sampled, so it is chosen
+// first and sampled after, outside any loop. Sampling inside the loop over the
+// cascades costs every shadowed fragment on some mobile GPUs (1.7 times the
+// frame time on a Mali-G72).
 //
 // On GLES the cascade's matrix and box size are selected with literal indices,
 // so no uniform array is indexed with a dynamic index (misread for indices past
@@ -301,10 +318,6 @@ float SampleShadow(highp vec3 world_pos, vec3 n) {
   highp vec3 biased_world_pos = OffsetShadowReceiver(
       world_pos, n, -normalize(frag_info.directional_light_direction.xyz),
       frag_info.shadow_normal_bias);
-  // Cross-fade half-width in a cascade's UV space, from the light's
-  // cascadeOverlap. At 0 a cascade takes the full weight, so the first
-  // containing cascade wins outright and the later ones are skipped.
-  float band = frag_info.directional_light_color.w * 0.5;
   // Fade to lit by view depth before the shadow distance, at least
   // shadow_fade wide and a tenth of the distance. The tiles reach past it,
   // and a cached tile re-centres in steps, so without this the shadows of
@@ -317,6 +330,43 @@ float SampleShadow(highp vec3 world_pos, vec3 n) {
   }
   // The light's shadowStrength (camera_position.w) fades toward lit too.
   fade = 1.0 - (1.0 - fade) * clamp(frag_info.camera_position.w, 0.0, 1.0);
+#ifdef FLUTTER_SCENE_NO_CASCADE_BLENDING
+  float shadow = 1.0;
+  // A fully faded fragment would discard its taps, so it skips them.
+  if (fade < 1.0) {
+    highp vec4 pos = vec4(biased_world_pos, 1.0);
+    highp vec3 proj = (frag_info.light_space_matrix[0] * pos).xyz;
+    highp float box = frag_info.cascade_box_sizes[0];
+    int cascade = CascadeHolds(proj, box) ? 0 : -1;
+    if (cascade < 0 && count > 1) {
+      proj = (frag_info.light_space_matrix[1] * pos).xyz;
+      box = frag_info.cascade_box_sizes[1];
+      cascade = CascadeHolds(proj, box) ? 1 : -1;
+    }
+    if (cascade < 0 && count > 2) {
+      proj = (frag_info.light_space_matrix[2] * pos).xyz;
+      box = frag_info.cascade_box_sizes[2];
+      cascade = CascadeHolds(proj, box) ? 2 : -1;
+    }
+    if (cascade < 0 && count > 3) {
+      proj = (frag_info.light_space_matrix[3] * pos).xyz;
+      box = frag_info.cascade_box_sizes[3];
+      cascade = CascadeHolds(proj, box) ? 3 : -1;
+    }
+    if (cascade >= 0) {
+      // Every cascade shares the light's axes and its depth-to-width ratio
+      // (see `_cascadeLightSpaceMatrix` in light.dart), so the receiver plane
+      // has the same slope in all of them.
+      highp vec2 slope =
+          ReceiverPlaneDepthSlope(frag_info.light_space_matrix[0], n);
+      shadow = SampleCascade(cascade, count, proj, box, slope);
+    }
+  }
+#else
+  // Cross-fade half-width in a cascade's UV space, from the light's
+  // cascadeOverlap. At 0 a cascade takes the full weight, so the first
+  // containing cascade wins outright and the later ones are skipped.
+  float band = frag_info.directional_light_color.w * 0.5;
   float shadow_sum = 0.0;
   float weight = 0.0;
   // A fully faded fragment would discard its taps, so it skips them.
@@ -375,6 +425,7 @@ float SampleShadow(highp vec3 world_pos, vec3 n) {
   }
   // Weight no cascade covered reads as lit.
   float shadow = shadow_sum + (1.0 - weight);
+#endif
   return mix(shadow, 1.0, fade);
 }
 

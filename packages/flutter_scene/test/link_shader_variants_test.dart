@@ -419,6 +419,9 @@ void main() {
           'Standard_0003c430',
           'Standard_00020400',
           'Standard_00020410',
+          // The shadowed ones once more, with cascades that cross-fade.
+          'Standard_0203c420',
+          'Standard_0203c430',
         ],
       );
 
@@ -902,19 +905,26 @@ fragment {
     expect(index.variants, hasLength(2));
     expect(bundle.lengthSync(), lessThan(size));
 
-    // The generic variants already fit an app that can reach everything.
+    // The generic variants already fit an app that can reach everything, once
+    // it cross-fades no cascades.
     await linkShaderVariants(
-      input: input('exact', const [
-        'directional_light',
-        'point_light',
-        'spot_light',
-        'area_light',
-        'ambient_occlusion',
-        'global_illumination',
-        'environment_settings',
-        'reflection_probe',
-        'parallax_box',
-      ]),
+      input: input(
+        'exact',
+        const [
+          'directional_light',
+          'point_light',
+          'spot_light',
+          'area_light',
+          'ambient_occlusion',
+          'global_illumination',
+          'environment_settings',
+          'reflection_probe',
+          'parallax_box',
+        ],
+        defines: const {
+          'lighting_features': {'cascade_blending': false},
+        },
+      ),
       output: LinkOutputBuilder(),
     );
     expect(variantEntries(), isEmpty);
@@ -955,7 +965,7 @@ fragment {
       input: input('exact', const ['directional_light'], web: true),
       output: LinkOutputBuilder(),
     );
-    expect(indexed(), hasLength(4));
+    expect(indexed(), hasLength(6));
     expect(
       {for (final chunk in chunks()) chunk.id},
       {for (final entry in indexed()) '$shaderVariantsId#$entry'},
@@ -984,7 +994,7 @@ fragment {
       output: LinkOutputBuilder(),
     );
     expect(first.first.lastModifiedSync(), built);
-    expect(chunks(), hasLength(4));
+    expect(chunks(), hasLength(6));
 
     await linkShaderVariants(
       input: input('exact', const ['ambient_occlusion'], web: true),

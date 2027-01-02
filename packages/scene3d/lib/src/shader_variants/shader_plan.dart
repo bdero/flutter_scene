@@ -426,6 +426,7 @@ ShaderPlan3D planShaders3D(
   // for each kind of scene it shows, or else everything it can reach.
   // The base is what every lit generic variant has, lean ones included.
   final base = baseLightingFeatureBits;
+  final blending = ShaderFeature3D.cascadeBlending.bit;
   final lightingSets =
       <
         ({
@@ -460,15 +461,18 @@ ShaderPlan3D planShaders3D(
     );
   }
   if (declaredSets.isEmpty || declaredSets.contains(null)) {
-    addLightingSet(
-      reachableLean |
-          reachablePaths |
-          (sceneFeatures.contains(ShaderFeature3D.punctualLights) ? base : 0) |
-          (sceneFeatures.contains(ShaderFeature3D.shadows)
-              ? ShaderFeature3D.shadows.bit
-              : 0),
-      declared: false,
-    );
+    final reachable =
+        reachableLean |
+        reachablePaths |
+        (sceneFeatures.contains(ShaderFeature3D.punctualLights) ? base : 0) |
+        (sceneFeatures.contains(ShaderFeature3D.shadows)
+            ? ShaderFeature3D.shadows.bit
+            : 0);
+    // Blending cascades is off by default and makes every shadowed fragment
+    // dearer on some GPUs, so a light that could do it gets a shadowed
+    // variant with it beside the one without.
+    addLightingSet(reachable & ~blending, declared: false);
+    if (reachable & blending != 0) addLightingSet(reachable, declared: true);
   } else {
     for (final declared in declaredSets) {
       addLightingSet(sceneFeatureBits(declared!), declared: true);
@@ -493,7 +497,9 @@ ShaderPlan3D planShaders3D(
         // of them, each with the base and every part of shadow sampling, so
         // either may be this variant already.
         final rest = base | (shadows ? paths : 0);
-        if (lighting == rest || lighting == (lean | rest)) continue;
+        if (lighting == (rest & ~blending) || lighting == (lean | rest)) {
+          continue;
+        }
         for (final cube in const [false, true]) {
           final bits =
               material |

@@ -900,7 +900,7 @@ abstract class Material {
   // on; a runtime tier switch costs that draw's frame unless warmUp compiled
   // both tiers (Scene.warmUp's allShadingTiers).
   // TODO(lean-lighting-pruning): leave the lean twins out of the bundle when
-  // `lighting_features` compiles out all six features, since the full entries
+  // `lighting_features` compiles out all seven features, since the full entries
   // are then identical.
   int _neededShaderFeatureBits(Lighting lighting, FragmentVariants variants) {
     // Variants that differ only by text and the debug views, an unlit
