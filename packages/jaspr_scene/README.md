@@ -61,7 +61,7 @@ class ProductViewer extends StatelessComponent {
 
 - **Declared.** Nodes, meshes and models are components. A rebuild writes only what changed to the engine.
 - **Pre-rendered.** The server writes the canvas and the loading state, and the scene appears when the page hydrates.
-- **Mixed with HTML.** `SceneAnchor` places HTML at a point in the scene, and `onClick` says which node was clicked.
+- **Mixed with HTML.** `SceneAnchor` places HTML at a point in the scene, and `onTap` goes on any node, mesh or model.
 - **Built for you.** `jaspr serve` and `jaspr build` compile the shaders and convert your models.
 
 ## Requirements
@@ -165,14 +165,19 @@ Leave the controller out for a fixed camera, and place the node with `position` 
 
 ## Interaction
 
-`onClick` and `onPointerMove` report the node under the pointer.
+A node, mesh or model takes `onTap`, `onHover`, `onPointerDown`, `onPointerMove`, `onPointerUp`, `onPointerCancel` and a CSS `cursor`.
 
 ```dart
-SceneView(
-  onClick: (event) => print(event.node?.name),
-  builder: (context) => [const ShoeScene()],
+SceneModel(
+  'assets/shoe.glb',
+  cursor: 'pointer',
+  onTap: (event) => print(event.hit!.worldPoint),
 )
 ```
+
+An event goes to the nearest surface under the pointer and then to each node above it, until one calls `event.stopPropagation()`. A drag that turns the camera is not a tap. Call `event.claim()` in `onPointerDown` to drag the node instead.
+
+The view's own `onClick` and `onPointerMove` report whatever is under the pointer, or that nothing is.
 
 `SceneAnchor` places HTML at a point in the scene. Among a node's children it follows that node.
 
@@ -185,7 +190,19 @@ SceneNode(
 )
 ```
 
-The HTML is always in front of the scene, even when something covers the point.
+The HTML is in front of the scene even when something covers the point. Set `occlude` to hide it then, `normal` to hide it as its surface turns away, or `fadeEnd` to hide it with distance.
+
+## Staging
+
+`Stage` frames its children, lights them and puts a soft shadow under them.
+
+```dart
+Stage(
+  environment: EnvironmentPreset.gallery,
+  backdrop: StageBackdrop.blurred,
+  children: [SceneModel('assets/shoe.glb')],
+)
+```
 
 ## Performance
 
