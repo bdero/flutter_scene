@@ -13,6 +13,7 @@ import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/shaders.dart';
 import 'package:scene3d/src/render/frame_transients.dart';
 import 'package:scene3d/src/render/uniform_slots.dart';
+import 'package:scene3d/src/texture/texture2d.dart';
 import 'package:scene3d/src/shader_uniform_bindings.dart'
     show PackedFloatBlocks, defaultSamplerOptions, linearClampSamplerOptions;
 
@@ -37,11 +38,12 @@ abstract interface class SunSky {
   double get sunLightIntensity;
 }
 
-/// A source of skybox color as a function of world-space view direction.
+/// A source of skybox color drawn behind the scene.
 ///
 /// A [Skybox] wraps a source and the engine draws it behind all scene
 /// geometry. Built-in sources are [EnvironmentSkySource] (show the scene's
-/// environment) and [ShaderSkySource] (a custom fragment shader).
+/// environment), [ShaderSkySource] (a custom fragment shader), and
+/// [ImageSkySource] (a screen-space backdrop image).
 /// {@category Lighting and environment}
 abstract class SkySource {
   const SkySource();
@@ -244,6 +246,37 @@ class _SkyTexture {
   final gpu.SamplerOptions? sampler;
 }
 
+/// Draws a screen-space image as the skybox, stretched across the view.
+///
+/// Unlike [EnvironmentSkySource] and [ShaderSkySource], this ignores the
+/// world-space view direction and maps [image] over the viewport. Use it on a
+/// [RenderView.skybox] for a flat backdrop behind one view without adding a
+/// background mesh, so post-processing and custom passes still see the whole
+/// frame while other views stay transparent. Assign it to `Scene.skybox` to
+/// give every view the same backdrop.
+///
+/// The image is filtered with its own sampler and clamped to its edges.
+/// [Skybox.intensity] scales its linear radiance. Pixels are premultiplied
+/// into the HDR scene color with source-over blending, so transparent pixels
+/// show the view's [RenderView.clearColor]. The image is treated as
+/// sRGB-encoded color by default; set [isLinear] when it already holds linear
+/// radiance.
+/// {@category Lighting and environment}
+class ImageSkySource extends SkySource {
+  /// Creates a screen-space image sky source from [image].
+  ImageSkySource(this.image, {this.isLinear = false});
+
+  /// The image drawn across the viewport.
+  ///
+  /// A [TextureSource.sampledTexture] that is null (a live source before its
+  /// first frame) skips the draw and leaves the view's clear color visible.
+  TextureSource image;
+
+  /// Whether [image] holds linear radiance (true) or sRGB-encoded color
+  /// (false, the default), which is decoded to linear before blending.
+  bool isLinear;
+}
+
 /// The visible background drawn behind a [Scene].
 ///
 /// Assign one to `Scene.skybox`. The skybox is decoupled from the scene's
@@ -258,9 +291,10 @@ class Skybox {
   /// What the sky looks like.
   SkySource source;
 
-  /// Scales the sampled radiance for [EnvironmentSkySource]. It is combined
-  /// with `Scene.environmentIntensity`, so a default skybox showing the
-  /// environment matches the brightness of image-based reflections. A
-  /// [ShaderSkySource] controls its own brightness and ignores this.
+  /// Scales the sampled radiance for [EnvironmentSkySource] and
+  /// [ImageSkySource]. For an environment sky it is combined with
+  /// `Scene.environmentIntensity`, so a default skybox showing the environment
+  /// matches the brightness of image-based reflections. A [ShaderSkySource]
+  /// controls its own brightness and ignores this.
   double intensity;
 }

@@ -99,6 +99,7 @@
 * Fix point, spot, and area lights drawing as screen tiles of wrong lighting on mobile GPUs.
 * `Node.localTransform` and the `Node` constructor copy the matrix they are given, so one scratch matrix can set many nodes.
 * `RenderView.clearColor` and `RenderView.includeSkybox` give one view its own clear color and leave the scene skybox out of it.
+* `RenderView.skybox` overrides `Scene.skybox` for one view, and `ImageSkySource` draws a screen-space image backdrop with `Skybox.intensity`, sRGB or linear decoding, and transparent pixels revealing the view's `clearColor`.
 * Animated skeletons update with fewer temporary objects, and find their keyframes with a binary search.
 * The per-frame scene walk skips subtrees that have not changed since their last visit, so static content costs it next to nothing.
 * `Mesh.primitives(primitives:)` copies the list it is given, so edit `Mesh.primitives` afterwards and not that list.
