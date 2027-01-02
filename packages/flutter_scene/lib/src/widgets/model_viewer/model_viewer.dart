@@ -19,6 +19,7 @@ import 'package:scene3d/src/view/scene_view_modes.dart';
 import 'package:scene3d/src/view/view_placement.dart';
 import 'package:scene3d/src/view/wheel_zoom.dart';
 import 'package:scene_core/src/base/listenable.dart' show SceneValueListenable;
+import 'package:scene3d/src/viewer/ar_model.dart';
 import 'package:scene3d/src/viewer/model_view.dart';
 import 'package:scene3d/src/viewer/model_viewer_binding.dart';
 import 'package:scene3d/src/viewer/network_model_source.dart';
@@ -26,6 +27,9 @@ import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
 import 'package:flutter_scene/src/widgets/camera_controls.dart';
 import 'package:flutter_scene/src/widgets/declarative.dart';
 import 'package:flutter_scene/src/widgets/model_viewer/model_hotspot.dart';
+import 'package:flutter_scene/src/widgets/model_viewer/page_ar_stub.dart'
+    if (dart.library.js_interop) 'package:flutter_scene/src/widgets/model_viewer/page_ar_web.dart'
+    as page_ar;
 import 'package:flutter_scene/src/widgets/model_viewer/model_viewer_visibility.dart';
 import 'package:flutter_scene/src/widgets/scene_view.dart';
 
@@ -50,6 +54,10 @@ enum ModelViewerStatus {
   /// [ModelViewerController.retry] tries again.
   failed,
 }
+
+/// Opens an address outside the app, and returns whether it did.
+/// {@category Widgets}
+typedef ArLauncher = Future<bool> Function(Uri address);
 
 /// How a [ModelViewer] responds to input.
 /// {@category Widgets}
@@ -188,6 +196,8 @@ class ModelViewer extends StatefulWidget {
     this.errorBuilder,
     this.hotspots = const [],
     this.semanticLabel,
+    this.ar,
+    this.onOpenAr,
     this.onLoaded,
   });
 
@@ -213,6 +223,8 @@ class ModelViewer extends StatefulWidget {
     this.errorBuilder,
     this.hotspots = const [],
     this.semanticLabel,
+    this.ar,
+    this.onOpenAr,
     this.onLoaded,
   }) : source = AssetModelSource(path);
 
@@ -240,6 +252,8 @@ class ModelViewer extends StatefulWidget {
     this.errorBuilder,
     this.hotspots = const [],
     this.semanticLabel,
+    this.ar,
+    this.onOpenAr,
     this.onLoaded,
   }) : source = NetworkModelSource(url, headers: headers);
 
@@ -267,6 +281,8 @@ class ModelViewer extends StatefulWidget {
     this.errorBuilder,
     this.hotspots = const [],
     this.semanticLabel,
+    this.ar,
+    this.onOpenAr,
     this.onLoaded,
   }) : source = MemoryModelSource(bytes, key: cacheKey);
 
@@ -355,6 +371,16 @@ class ModelViewer extends StatefulWidget {
   /// Describes the model to assistive technology.
   final String? semanticLabel;
 
+  /// The model for the phone's augmented reality viewer, opened with
+  /// [ModelViewerController.openAr].
+  final ArModel? ar;
+
+  /// Opens the address of [ar] in the phone's viewer, and returns whether it
+  /// did. Pass the app's URL launcher.
+  ///
+  /// The web needs none. Elsewhere [ar] is not offered without one.
+  final ArLauncher? onOpenAr;
+
   /// Called with the model's root node each time a model has loaded and
   /// been framed.
   final ValueChanged<Node>? onLoaded;
@@ -430,6 +456,15 @@ class ModelViewerController extends ChangeNotifier {
   /// Fits the model again from its current bounds, easing the camera back
   /// to the framed distance and center. The orbit angles are kept.
   void reframe() => _state?._reframe();
+
+  /// Whether the device has an augmented reality viewer that can open
+  /// [ModelViewer.ar]. True only on a phone or a tablet.
+  bool get canOpenAr => _state?._arViewer != null;
+
+  /// Opens [ModelViewer.ar] in the device's augmented reality viewer, and
+  /// returns whether it did. Call it from the handler of a tap, which a
+  /// browser requires.
+  Future<bool> openAr() async => await _state?._openAr() ?? false;
 
   /// Loads the model again after a failure. Does nothing otherwise.
   void retry() => _state?._retry();
@@ -1005,6 +1040,33 @@ class _ModelViewerState extends State<ModelViewer> {
     final view = hotspot.view;
     if (view != null) _animateTo(view, null);
     hotspot.onTap?.call();
+  }
+
+  ArViewer? get _arViewer {
+    final model = widget.ar;
+    if (model == null) return null;
+    final ArViewer? viewer;
+    if (kIsWeb) {
+      viewer = page_ar.pageArViewer();
+    } else if (widget.onOpenAr == null) {
+      viewer = null;
+    } else {
+      viewer = switch (defaultTargetPlatform) {
+        TargetPlatform.iOS => ArViewer.quickLook,
+        TargetPlatform.android => ArViewer.sceneViewer,
+        _ => null,
+      };
+    }
+    return viewer != null && model.supports(viewer) ? viewer : null;
+  }
+
+  Future<bool> _openAr() async {
+    final viewer = _arViewer;
+    if (viewer == null) return false;
+    final model = widget.ar!;
+    final launcher = widget.onOpenAr;
+    if (launcher == null) return page_ar.openOnPage(model);
+    return launcher(model.addressFor(viewer, inBrowser: kIsWeb)!);
   }
 
   // TODO(viewer): Offer ScenePresentation.domCanvas on the web. The

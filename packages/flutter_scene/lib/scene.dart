@@ -43,6 +43,7 @@ export 'src/widgets/camera_controls.dart' show CameraControls;
 export 'src/widgets/model_viewer/model_hotspot.dart' show ModelHotspot;
 export 'src/widgets/model_viewer/model_viewer.dart'
     show
+        ArLauncher,
         ModelViewer,
         ModelViewerController,
         ModelViewerInteraction,
