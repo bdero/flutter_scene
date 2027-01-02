@@ -1,6 +1,6 @@
 import 'package:jaspr/jaspr.dart';
 import 'package:meta/meta.dart' show internal;
-import 'package:scene3d/scene.dart' show ResourceGroup, Scene;
+import 'package:scene_3d/scene.dart' show ResourceGroup, Scene;
 import 'package:vector_math/vector_math.dart' show Vector2, Vector3;
 
 /// Hands a `SceneView`'s scene to the components below it.

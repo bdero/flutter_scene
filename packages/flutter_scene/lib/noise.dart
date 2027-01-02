@@ -24,4 +24,4 @@
 /// integer multiply for the Dart side is a planned follow-up.
 library;
 
-export 'package:scene3d/noise.dart';
+export 'package:scene_3d/noise.dart';

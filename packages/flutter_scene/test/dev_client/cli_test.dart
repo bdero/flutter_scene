@@ -6,11 +6,11 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
-import 'package:scene3d/src/dev_client/control_channel.dart';
-import 'package:scene3d/src/dev_client/dev_client.dart';
-import 'package:scene3d/src/dev_client/errors.dart';
-import 'package:scene3d/src/dev_client/image_tools.dart';
-import 'package:scene3d/src/dev_client/instances.dart';
+import 'package:scene_3d/src/dev_client/control_channel.dart';
+import 'package:scene_3d/src/dev_client/dev_client.dart';
+import 'package:scene_3d/src/dev_client/errors.dart';
+import 'package:scene_3d/src/dev_client/image_tools.dart';
+import 'package:scene_3d/src/dev_client/instances.dart';
 
 import 'fakes.dart';
 

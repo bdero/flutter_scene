@@ -6,11 +6,11 @@ import 'dart:typed_data';
 import 'package:flutter_scene/scene.dart' hide Material;
 import 'package:flutter_scene/scene.dart' as scene show Material;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/geometry/geometry.dart' show StaticBatchSource;
-import 'package:scene3d/src/render/render_scene.dart';
-import 'package:scene3d/src/render/scale_library.dart';
-import 'package:scene3d/src/render/scene_scale.dart';
-import 'package:scene3d/src/render/static_batch.dart';
+import 'package:scene_3d/src/geometry/geometry.dart' show StaticBatchSource;
+import 'package:scene_3d/src/render/render_scene.dart';
+import 'package:scene_3d/src/render/scale_library.dart';
+import 'package:scene_3d/src/render/scene_scale.dart';
+import 'package:scene_3d/src/render/static_batch.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu show RenderPass, Shader;
 import 'package:vector_math/vector_math.dart';
 

@@ -1,5 +1,5 @@
 import 'package:hooks/hooks.dart';
-import 'package:scene3d/src/generated_assets/build_engine_assets.dart';
+import 'package:scene_3d/src/generated_assets/build_engine_assets.dart';
 
 /// Compiles the engine's shaders for whatever app is being built, so
 /// `flutter pub add flutter_scene` is the whole setup. A shader bundle is only

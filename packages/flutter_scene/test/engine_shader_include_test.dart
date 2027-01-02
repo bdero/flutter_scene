@@ -9,7 +9,7 @@ import 'dart:convert';
 import 'dart:io';
 
 // ignore: implementation_imports
-import 'package:scene3d/src/fmat/framework_shaders.dart';
+import 'package:scene_3d/src/fmat/framework_shaders.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks/hooks.dart';
 
@@ -32,7 +32,7 @@ void main() {
           'configVersion': 2,
           'packages': [
             {
-              'name': 'scene3d',
+              'name': 'scene_3d',
               'rootUri': engineRoot.toString(),
               'packageUri': 'lib/',
             },

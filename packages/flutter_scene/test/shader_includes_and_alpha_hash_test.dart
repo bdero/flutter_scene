@@ -10,12 +10,12 @@ import 'dart:io';
 import 'package:flutter_gpu_shaders/environment.dart';
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/fmat/build_materials.dart'
+import 'package:scene_3d/src/fmat/build_materials.dart'
     show frameworkShaderFilesForTesting;
 // ignore: implementation_imports
-import 'package:scene3d/src/fmat/fmat.dart';
+import 'package:scene_3d/src/fmat/fmat.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/fmat/fmat_emitter.dart'
+import 'package:scene_3d/src/fmat/fmat_emitter.dart'
     show materialHasDepthSurface;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';

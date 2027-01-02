@@ -7,7 +7,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:scene3d/scene.dart' show MeshData;
+import 'package:scene_3d/scene.dart' show MeshData;
 import 'package:scene_formats/stl.dart';
 
 // A unit cube centered on the origin.

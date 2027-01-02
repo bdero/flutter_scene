@@ -4,7 +4,7 @@
 
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/render/shadow_encoder.dart'
+import 'package:scene_3d/src/render/shadow_encoder.dart'
     show materialCastsDepthShadow;
 
 void main() {

@@ -5,11 +5,11 @@ import 'dart:typed_data';
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/geometry/splat_geometry.dart';
+import 'package:scene_3d/src/geometry/splat_geometry.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/splats/splat_codec.dart';
+import 'package:scene_3d/src/splats/splat_codec.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/splats/splat_container_formats.dart';
+import 'package:scene_3d/src/splats/splat_container_formats.dart';
 
 import 'fixtures/splat_fixtures.g.dart';
 

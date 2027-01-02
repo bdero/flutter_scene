@@ -7,10 +7,10 @@ import 'package:scene_core/src/base/foundation.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
 // ignore: implementation_imports
-import 'package:scene3d/src/render/render_scene.dart'
+import 'package:scene_3d/src/render/render_scene.dart'
     show RenderItem, RenderScene;
 // ignore: implementation_imports
-import 'package:scene3d/src/pre_pass_epoch.dart';
+import 'package:scene_3d/src/pre_pass_epoch.dart';
 import 'package:test/test.dart';
 import 'package:vector_math/vector_math.dart';
 

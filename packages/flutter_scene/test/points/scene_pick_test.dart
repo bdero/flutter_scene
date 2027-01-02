@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/render/scene_pick.dart';
+import 'package:scene_3d/src/render/scene_pick.dart';
 import 'package:vector_math/vector_math.dart';
 
 Uint8List _image(int size, Map<(int, int), List<int>> texels) {

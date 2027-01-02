@@ -3,7 +3,7 @@ import 'dart:math';
 import 'package:flutter_scene/scene.dart'
     hide Animation, AnimationClip, AnimationPlayer;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/animation.dart';
+import 'package:scene_3d/src/animation.dart';
 import 'package:vector_math/vector_math.dart';
 
 Quaternion _randomRotation(Random random) => Quaternion(

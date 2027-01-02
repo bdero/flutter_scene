@@ -11,15 +11,15 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene3d/src/importer/gltf.dart';
-import 'package:scene3d/src/splats/splat_codec.dart';
-import 'package:scene3d/src/splats/splat_container_formats.dart';
-import 'package:scene3d/src/splats/splat_data.dart';
-import 'package:scene3d/src/splats/splat_decode_task.dart';
-import 'package:scene3d/src/texture/basisu/basis_ktx2_task.dart';
-import 'package:scene3d/src/texture/mipmap.dart';
-import 'package:scene3d/src/workers/decode_task.dart';
-import 'package:scene3d/src/workers/decode_worker_tasks.dart';
+import 'package:scene_3d/src/importer/gltf.dart';
+import 'package:scene_3d/src/splats/splat_codec.dart';
+import 'package:scene_3d/src/splats/splat_container_formats.dart';
+import 'package:scene_3d/src/splats/splat_data.dart';
+import 'package:scene_3d/src/splats/splat_decode_task.dart';
+import 'package:scene_3d/src/texture/basisu/basis_ktx2_task.dart';
+import 'package:scene_3d/src/texture/mipmap.dart';
+import 'package:scene_3d/src/workers/decode_task.dart';
+import 'package:scene_3d/src/workers/decode_worker_tasks.dart';
 
 import 'splats/fixtures/splat_fixtures.g.dart';
 

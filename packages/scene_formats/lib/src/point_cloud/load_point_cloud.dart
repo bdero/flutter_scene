@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:scene3d/scene.dart' show PointCloud, PointColorSpace;
+import 'package:scene_3d/scene.dart' show PointCloud, PointColorSpace;
 
 import 'point_cloud_data.dart';
 import 'point_cloud_reader.dart';

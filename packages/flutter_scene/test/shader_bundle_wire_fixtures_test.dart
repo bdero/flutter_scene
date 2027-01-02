@@ -36,7 +36,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/fmat/target_shader_bundle.dart';
+import 'package:scene_3d/src/fmat/target_shader_bundle.dart';
 import 'package:scene_core/src/gpu/web/shader_bundle.dart' as fb;
 
 import 'support/shader_bundle_samples.dart';

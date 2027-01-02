@@ -17,30 +17,30 @@ import 'package:flutter_scene/scene.dart'
         ScreenSpaceReflectionsSettings,
         ToneMappingMode;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/generated_assets/lighting_features.dart'
+import 'package:scene_3d/src/generated_assets/lighting_features.dart'
     show LightingFeature;
-import 'package:scene3d/src/light.dart' show Lighting;
-import 'package:scene3d/src/material/material.dart' show Material;
-import 'package:scene3d/src/material/shader_features.dart' show ShaderFeature3D;
-import 'package:scene3d/src/post_process/color_lut.dart' show ColorLut;
-import 'package:scene3d/src/post_process/post_process.dart';
-import 'package:scene3d/src/render/auto_exposure_pass.dart';
-import 'package:scene3d/src/render/bloom_pass.dart';
-import 'package:scene3d/src/render/depth_prepass.dart'
+import 'package:scene_3d/src/light.dart' show Lighting;
+import 'package:scene_3d/src/material/material.dart' show Material;
+import 'package:scene_3d/src/material/shader_features.dart' show ShaderFeature3D;
+import 'package:scene_3d/src/post_process/color_lut.dart' show ColorLut;
+import 'package:scene_3d/src/post_process/post_process.dart';
+import 'package:scene_3d/src/render/auto_exposure_pass.dart';
+import 'package:scene_3d/src/render/bloom_pass.dart';
+import 'package:scene_3d/src/render/depth_prepass.dart'
     show kLinearDepthBlackboardKey;
-import 'package:scene3d/src/render/dof_pass.dart';
-import 'package:scene3d/src/render/frame_transients.dart';
-import 'package:scene3d/src/render/projection_params.dart';
-import 'package:scene3d/src/render/render_graph.dart';
-import 'package:scene3d/src/render/resolve_pass.dart';
-import 'package:scene3d/src/render/scene_pass.dart'
+import 'package:scene_3d/src/render/dof_pass.dart';
+import 'package:scene_3d/src/render/frame_transients.dart';
+import 'package:scene_3d/src/render/projection_params.dart';
+import 'package:scene_3d/src/render/render_graph.dart';
+import 'package:scene_3d/src/render/resolve_pass.dart';
+import 'package:scene_3d/src/render/scene_pass.dart'
     show kSceneColorBlackboardKey;
-import 'package:scene3d/src/render/ssao_pass.dart';
-import 'package:scene3d/src/render/ssr_pass.dart';
-import 'package:scene3d/src/render/svgf_pass.dart' show SvgfHistoryState;
-import 'package:scene3d/src/render/taa_pass.dart';
-import 'package:scene3d/src/render/temporal_anti_aliasing.dart';
-import 'package:scene3d/src/scene_encoder.dart'
+import 'package:scene_3d/src/render/ssao_pass.dart';
+import 'package:scene_3d/src/render/ssr_pass.dart';
+import 'package:scene_3d/src/render/svgf_pass.dart' show SvgfHistoryState;
+import 'package:scene_3d/src/render/taa_pass.dart';
+import 'package:scene_3d/src/render/temporal_anti_aliasing.dart';
+import 'package:scene_3d/src/scene_encoder.dart'
     show
         deferredPipelineBuilds,
         deferredPipelineCount,
@@ -48,9 +48,9 @@ import 'package:scene3d/src/scene_encoder.dart'
         resolvePipelineOrDefer,
         withPipelineBuildBudget,
         withUnreadyPipelinesHeld;
-import 'package:scene3d/src/chunked_shader_library.dart';
-import 'package:scene3d/src/shader_chunks.dart';
-import 'package:scene3d/src/shaders.dart';
+import 'package:scene_3d/src/chunked_shader_library.dart';
+import 'package:scene_3d/src/shader_chunks.dart';
+import 'package:scene_3d/src/shaders.dart';
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:vector_math/vector_math.dart';

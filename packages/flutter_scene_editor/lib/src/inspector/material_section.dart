@@ -15,7 +15,7 @@ import 'package:forui/forui.dart';
 import 'package:scene/scene.dart';
 
 // ignore: implementation_imports
-import 'package:scene3d/src/fscene/realize/material_animation.dart'
+import 'package:scene_3d/src/fscene/realize/material_animation.dart'
     show isAnimatableMaterialKey;
 
 import '../animation/keyframe_dot.dart';

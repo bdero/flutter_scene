@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:args/args.dart';
-import 'package:scene3d/web_build.dart';
+import 'package:scene_3d/web_build.dart';
 
 /// Builds a site's engine assets. `jaspr serve` and `jaspr build` run this
 /// through the package's builder, so run it by hand only for a site that

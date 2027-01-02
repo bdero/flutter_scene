@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/base/geometry.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/render/view_sizing.dart';
+import 'package:scene_3d/src/render/view_sizing.dart';
 import 'package:vector_math/vector_math.dart';
 
 void main() {

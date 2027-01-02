@@ -6,18 +6,18 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/fmat/fmat.dart';
+import 'package:scene_3d/src/fmat/fmat.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/fmat/fmat_emitter.dart' show lightingHooksIn;
+import 'package:scene_3d/src/fmat/fmat_emitter.dart' show lightingHooksIn;
 // ignore: implementation_imports
-import 'package:scene3d/src/generated_assets/material_features.dart';
+import 'package:scene_3d/src/generated_assets/material_features.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/shader_variants/engine_sources.dart';
+import 'package:scene_3d/src/shader_variants/engine_sources.dart';
 
 import 'support/engine_root_io.dart';
 
 FmatCompilation _compile(String sourcePath) {
-  final path = sourcePath.substring('packages/scene3d/'.length);
+  final path = sourcePath.substring('packages/scene_3d/'.length);
   return compileFmat(File(path).readAsStringSync(), fileName: path);
 }
 
@@ -86,7 +86,7 @@ void main() {
 
   test('every stylized source is a file of the engine package', () {
     for (final source in stylizedSourcePaths) {
-      final path = source.substring('packages/scene3d/'.length);
+      final path = source.substring('packages/scene_3d/'.length);
       expect(File(path).existsSync(), isTrue, reason: path);
     }
   });

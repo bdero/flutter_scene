@@ -5,7 +5,7 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/scene_encoder.dart'
+import 'package:scene_3d/src/scene_encoder.dart'
     show
         awaitPipelinesReady,
         evictPipelinesForShaders,

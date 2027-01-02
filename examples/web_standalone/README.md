@@ -1,6 +1,6 @@
 # web_standalone
 
-The Scene engine on a plain web page, with no Flutter. It depends on `scene_core` and `scene3d` alone, resolves outside the workspace, and draws a lit scene with two `.fmat` materials and an animated model through WebGL2 or WebGPU.
+The Scene engine on a plain web page, with no Flutter. It depends on `scene_core` and `scene_3d` alone, resolves outside the workspace, and draws a lit scene with two `.fmat` materials and an animated model through WebGL2 or WebGPU.
 
 ## Run it
 
@@ -8,7 +8,7 @@ From this directory:
 
 ```sh
 dart pub get
-dart run scene3d:build --output web --scene assets_src/dash.glb
+dart run scene_3d:build --output web --scene assets_src/dash.glb
 dart compile js -O2 -Ddart.vm.product=true -o web/main.dart.js web/main.dart
 python3 -m http.server -d web 8000
 ```
@@ -24,7 +24,7 @@ The build command compiles the engine's shaders, the scenes it is given, and eve
 The backend is chosen when the page is compiled by default, so each build ships only one. Add the WGSL to the asset build and compile a second script:
 
 ```sh
-dart run scene3d:build --output web --scene assets_src/dash.glb --webgpu
+dart run scene_3d:build --output web --scene assets_src/dash.glb --webgpu
 dart compile js -O2 -Ddart.vm.product=true -Dflutter_scene.webgpu=true -o web/main_webgpu.dart.js web/main.dart
 ```
 
@@ -43,7 +43,7 @@ Then open `http://localhost:8000/viewer.html?backend=auto`, which shows the back
 `web/viewer.dart` is a model viewer in its simplest form, one lit model under the studio environment on a ground that catches its shadow. Build its model and compile it the same way, then open `http://localhost:8000/viewer.html`:
 
 ```sh
-dart run scene3d:build --output web --scene assets_src/flutter_logo_baked.glb
+dart run scene_3d:build --output web --scene assets_src/flutter_logo_baked.glb
 dart compile js -O4 -Ddart.vm.product=true -o web/viewer.dart.js web/viewer.dart
 ```
 

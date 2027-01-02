@@ -250,7 +250,7 @@ _Tools _resolveTools(String appDir) {
   }
   final shaderLib = '${File(impellerc).parent.path}/shader_lib';
   final frameworkShaders = Directory(
-    '$appDir/../../packages/scene3d/shaders',
+    '$appDir/../../packages/scene_3d/shaders',
   ).absolute.path;
   for (final required in [shaderLib, frameworkShaders]) {
     if (!Directory(required).existsSync()) _fail('Missing $required');

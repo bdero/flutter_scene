@@ -440,7 +440,7 @@ class ExampleAccessibilityState extends State<ExampleAccessibility> {
       return const Center(child: CircularProgressIndicator());
     }
 
-    final scene3d = LayoutBuilder(
+    final scene_3d = LayoutBuilder(
       builder: (context, constraints) {
         _viewSize = constraints.biggest;
         return MouseRegion(
@@ -467,7 +467,7 @@ class ExampleAccessibilityState extends State<ExampleAccessibility> {
     return Stack(
       children: [
         Positioned.fill(
-          child: _showSemantics ? SemanticsDebugger(child: scene3d) : scene3d,
+          child: _showSemantics ? SemanticsDebugger(child: scene_3d) : scene_3d,
         ),
         const Positioned(
           top: 16,

@@ -3,7 +3,7 @@ library;
 
 import 'package:scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/fscene/clip_motion.dart';
+import 'package:scene_3d/src/fscene/clip_motion.dart';
 
 /// Summarizes the motion of the clip [clip] names in [document], by id
 /// token or by name, narrowed to one [track] and [lane] when given.

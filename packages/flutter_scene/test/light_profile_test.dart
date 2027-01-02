@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/light_profile.dart'
+import 'package:scene_3d/src/light_profile.dart'
     show kProfilePolarSamples, profilePolarAngle;
 
 const double _degree = math.pi / 180;

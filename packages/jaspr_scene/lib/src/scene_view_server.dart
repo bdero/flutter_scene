@@ -1,6 +1,6 @@
 import 'package:jaspr/dom.dart' show Styles;
 import 'package:jaspr/jaspr.dart';
-import 'package:scene3d/view.dart';
+import 'package:scene_3d/view.dart';
 
 import 'scene_view_element.dart';
 

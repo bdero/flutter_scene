@@ -10,7 +10,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/material/engine_lighting.dart';
+import 'package:scene_3d/src/material/engine_lighting.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'support/gpu_available.dart';

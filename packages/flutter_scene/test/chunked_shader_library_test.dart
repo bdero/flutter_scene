@@ -8,13 +8,13 @@ library;
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/chunked_shader_library.dart';
-import 'package:scene3d/src/material/fragment_variants.dart';
-import 'package:scene3d/src/material/shader_features.dart';
-import 'package:scene3d/src/shader_chunks.dart';
-import 'package:scene3d/src/shader_variants/exact_variants.dart';
-import 'package:scene3d/src/shader_variants/variant_index.dart';
-import 'package:scene3d/src/shaders.dart';
+import 'package:scene_3d/src/chunked_shader_library.dart';
+import 'package:scene_3d/src/material/fragment_variants.dart';
+import 'package:scene_3d/src/material/shader_features.dart';
+import 'package:scene_3d/src/shader_chunks.dart';
+import 'package:scene_3d/src/shader_variants/exact_variants.dart';
+import 'package:scene_3d/src/shader_variants/variant_index.dart';
+import 'package:scene_3d/src/shaders.dart';
 import 'package:scene_core/src/shader_variants/shader_key.dart';
 import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
 

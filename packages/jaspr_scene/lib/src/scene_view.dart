@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:jaspr/dom.dart' show Styles;
 import 'package:jaspr/jaspr.dart';
-import 'package:scene3d/scene.dart'
+import 'package:scene_3d/scene.dart'
     hide Component, ReducedMotionPolicy, SceneRenderMode;
-import 'package:scene3d/view.dart';
+import 'package:scene_3d/view.dart';
 import 'package:universal_web/web.dart' as web;
 import 'package:vector_math/vector_math.dart' show Vector2, Vector3;
 

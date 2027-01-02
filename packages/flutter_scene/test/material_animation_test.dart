@@ -8,9 +8,9 @@ import 'package:vector_math/vector_math.dart';
 import 'package:flutter_scene/scene.dart';
 import 'package:scene/scene.dart' show AnimationTrackProperties;
 // ignore: implementation_imports
-import 'package:scene3d/src/animation.dart' as engine;
+import 'package:scene_3d/src/animation.dart' as engine;
 // ignore: implementation_imports
-import 'package:scene3d/src/fscene/realize/material_animation.dart';
+import 'package:scene_3d/src/fscene/realize/material_animation.dart';
 
 void main() {
   test('the animatable key set matches what the binder resolves', () {

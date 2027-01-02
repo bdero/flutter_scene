@@ -6,17 +6,17 @@ import 'package:vector_math/vector_math.dart' show Vector2, Vector4;
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
 // ignore: implementation_imports
-import 'package:scene3d/src/canvas/quad_records.dart';
+import 'package:scene_3d/src/canvas/quad_records.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/material/material.dart'
+import 'package:scene_3d/src/material/material.dart'
     show
         MaterialMutationListener,
         addMaterialMutationListener,
         removeMaterialMutationListener;
 // ignore: implementation_imports
-import 'package:scene3d/src/fmat/fmat.dart';
+import 'package:scene_3d/src/fmat/fmat.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/material/material_parameters.dart' as parameters;
+import 'package:scene_3d/src/material/material_parameters.dart' as parameters;
 
 const _dissolve = '''
 material {

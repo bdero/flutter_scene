@@ -9,4 +9,4 @@
 /// the core `package:flutter_scene/scene.dart` does not carry it.
 library;
 
-export 'package:scene3d/audio.dart';
+export 'package:scene_3d/audio.dart';

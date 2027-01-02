@@ -2,7 +2,7 @@
 // itself is exercised by the example app and smoke coverage.
 
 // ignore: implementation_imports
-import 'package:scene3d/src/post_process/color_lut.dart';
+import 'package:scene_3d/src/post_process/color_lut.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _identity2 = '''

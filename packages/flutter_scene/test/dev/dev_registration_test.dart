@@ -7,7 +7,7 @@ import 'dart:io';
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/dev/dev_service.dart';
+import 'package:scene_3d/src/dev/dev_service.dart';
 
 import 'dev_test_support.dart';
 
@@ -55,9 +55,9 @@ void main() {
     // The suite runs from the engine package's directory.
     final pubspec = [
       File('pubspec.yaml'),
-      File('../scene3d/pubspec.yaml'),
+      File('../scene_3d/pubspec.yaml'),
     ].firstWhere((file) => file.existsSync()).readAsStringSync();
-    expect(pubspec, contains('name: scene3d'));
+    expect(pubspec, contains('name: scene_3d'));
     final version = RegExp(
       r'^version:\s*(\S+)',
       multiLine: true,

@@ -13,9 +13,9 @@ import 'package:flutter_gpu_shaders/environment.dart' show findImpellerC;
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/fmat/fmat_bytes_library.dart';
+import 'package:scene_3d/src/fmat/fmat_bytes_library.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/fmat/runtime_compile.dart';
+import 'package:scene_3d/src/fmat/runtime_compile.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'support/gpu_available.dart';

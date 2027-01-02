@@ -4,7 +4,7 @@
 
 import 'dart:typed_data';
 
-import 'package:scene3d/src/importer/gltf.dart';
+import 'package:scene_3d/src/importer/gltf.dart';
 import 'package:test/test.dart';
 
 void main() {

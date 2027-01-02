@@ -1,13 +1,13 @@
 import 'package:jaspr/jaspr.dart';
-import 'package:scene3d/declarative.dart';
-import 'package:scene3d/scene.dart' show Geometry, Material, Node;
+import 'package:scene_3d/declarative.dart';
+import 'package:scene_3d/scene.dart' show Geometry, Material, Node;
 import 'package:vector_math/vector_math.dart' show Matrix4, Quaternion, Vector3;
 
 import 'scene_component.dart';
 import 'scene_scope.dart';
 
 // The scene components here hold no scene logic of their own. Each state
-// forwards its lifecycle to a binding from `package:scene3d/declarative.dart`,
+// forwards its lifecycle to a binding from `package:scene_3d/declarative.dart`,
 // which owns the engine node and writes only what changed.
 
 /// Hands the parent [Node] down to the scene components below.

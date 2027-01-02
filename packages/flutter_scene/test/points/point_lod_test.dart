@@ -3,9 +3,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/points/point_cloud.dart';
+import 'package:scene_3d/src/points/point_cloud.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/points/point_lod.dart';
+import 'package:scene_3d/src/points/point_lod.dart';
 import 'package:vector_math/vector_math.dart';
 
 PointCloud _slab(int count, {int chunkSize = 1024, bool organized = true}) {

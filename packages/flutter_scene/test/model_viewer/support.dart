@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart' hide Animation, Matrix4;
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/components/materials_variants_component.dart'
+import 'package:scene_3d/src/components/materials_variants_component.dart'
     show MaterialsVariantBinding;
 // ignore: implementation_imports
 import 'package:scene_core/src/base/foundation.dart' show debugPrintSink;

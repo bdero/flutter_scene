@@ -1,5 +1,5 @@
 import 'package:jaspr/jaspr.dart';
-import 'package:scene3d/scene.dart' show Scene;
+import 'package:scene_3d/scene.dart' show Scene;
 
 import 'driver/driver_stub.dart'
     if (dart.library.js_interop) 'driver/driver_web.dart'

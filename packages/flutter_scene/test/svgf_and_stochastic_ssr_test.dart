@@ -7,11 +7,11 @@ import 'dart:io';
 import 'package:flutter_gpu_shaders/environment.dart' show findImpellerC;
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/fmat/fmat.dart';
+import 'package:scene_3d/src/fmat/fmat.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/fmat/fmat_emitter.dart';
+import 'package:scene_3d/src/fmat/fmat_emitter.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/render/svgf_pass.dart';
+import 'package:scene_3d/src/render/svgf_pass.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -7,8 +7,8 @@ import 'dart:typed_data';
 import 'package:flutter_scene/scene.dart' hide Material;
 import 'package:flutter_scene/scene.dart' as scene show Material;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/render/clip_state.dart';
-import 'package:scene3d/src/render/render_scene.dart';
+import 'package:scene_3d/src/render/clip_state.dart';
+import 'package:scene_3d/src/render/render_scene.dart';
 import 'package:scene_core/src/gpu/gpu.dart'
     as gpu
     show IndexType, RenderPass, Shader;

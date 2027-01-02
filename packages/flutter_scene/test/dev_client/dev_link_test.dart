@@ -5,9 +5,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/dev_client/dev_link.dart';
-import 'package:scene3d/src/dev_client/errors.dart';
-import 'package:scene3d/src/dev_client/vm_service_link.dart';
+import 'package:scene_3d/src/dev_client/dev_link.dart';
+import 'package:scene_3d/src/dev_client/errors.dart';
+import 'package:scene_3d/src/dev_client/vm_service_link.dart';
 
 /// A VM service that answers from a table of isolates.
 class FakeVm implements VmServiceSocket {

@@ -2,8 +2,8 @@
 // tracking are testable without a GPU.
 import 'dart:typed_data';
 
-import 'package:scene3d/src/terrain/terrain_control.dart';
-import 'package:scene3d/src/terrain/terrain_data.dart';
+import 'package:scene_3d/src/terrain/terrain_control.dart';
+import 'package:scene_3d/src/terrain/terrain_data.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

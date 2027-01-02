@@ -14,10 +14,10 @@ import 'package:flutter_gpu_shaders/build.dart'
 import 'package:flutter_gpu_shaders/environment.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene3d/src/generated_assets/build_engine_assets.dart'
+import 'package:scene_3d/src/generated_assets/build_engine_assets.dart'
     show engineGlesLanguageVersion;
 // ignore: implementation_imports
-import 'package:scene3d/src/generated_assets/standard_entries.dart';
+import 'package:scene_3d/src/generated_assets/standard_entries.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/web/shader_bundle.dart' as bundle;
 

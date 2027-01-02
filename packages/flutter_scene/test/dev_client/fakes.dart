@@ -10,12 +10,12 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
-import 'package:scene3d/src/dev_client/cli.dart';
-import 'package:scene3d/src/dev_client/dev_client.dart';
-import 'package:scene3d/src/dev_client/dev_link.dart';
-import 'package:scene3d/src/dev_client/errors.dart';
-import 'package:scene3d/src/dev_client/instances.dart';
-import 'package:scene3d/src/dev_client/run_session.dart';
+import 'package:scene_3d/src/dev_client/cli.dart';
+import 'package:scene_3d/src/dev_client/dev_client.dart';
+import 'package:scene_3d/src/dev_client/dev_link.dart';
+import 'package:scene_3d/src/dev_client/errors.dart';
+import 'package:scene_3d/src/dev_client/instances.dart';
+import 'package:scene_3d/src/dev_client/run_session.dart';
 
 typedef RecordedCall = ({
   String method,

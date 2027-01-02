@@ -1,14 +1,14 @@
 // The terrain component's document round trip. Region samples ride payload
 // blobs; everything here is GPU-free because the component only touches the
 // GPU once attached to a live scene.
-import 'package:scene3d/src/fscene/realize/component_codec.dart';
-import 'package:scene3d/src/fscene/realize/realize.dart';
-import 'package:scene3d/src/fscene/realize/terrain_codec.dart';
-import 'package:scene3d/src/node.dart';
-import 'package:scene3d/src/terrain/terrain_brush.dart';
-import 'package:scene3d/src/terrain/terrain_component.dart';
-import 'package:scene3d/src/terrain/terrain_data.dart';
-import 'package:scene3d/src/terrain/terrain_palette.dart';
+import 'package:scene_3d/src/fscene/realize/component_codec.dart';
+import 'package:scene_3d/src/fscene/realize/realize.dart';
+import 'package:scene_3d/src/fscene/realize/terrain_codec.dart';
+import 'package:scene_3d/src/node.dart';
+import 'package:scene_3d/src/terrain/terrain_brush.dart';
+import 'package:scene_3d/src/terrain/terrain_component.dart';
+import 'package:scene_3d/src/terrain/terrain_data.dart';
+import 'package:scene_3d/src/terrain/terrain_palette.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene/scene.dart';
 import 'package:vector_math/vector_math.dart';

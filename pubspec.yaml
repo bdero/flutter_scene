@@ -7,7 +7,7 @@ environment:
 workspace:
   - packages/scene
   - packages/scene_core
-  - packages/scene3d
+  - packages/scene_3d
   - packages/scene_text
   - packages/scene_formats
   - packages/flutter_scene

@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene3d/src/canvas/canvas_layers.dart';
+import 'package:scene_3d/src/canvas/canvas_layers.dart';
 
 void main() {
   group('layerBucketSide', () {

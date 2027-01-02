@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:scene3d/src/camera.dart';
+import 'package:scene_3d/src/camera.dart';
 import 'package:vector_math/vector_math.dart' show Vector3;
 
 import 'package:flutter_scene/src/flutter/geometry_conversions.dart';

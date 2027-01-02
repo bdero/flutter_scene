@@ -2,12 +2,12 @@
 library;
 
 // ignore: implementation_imports
-import 'package:scene3d/src/canvas/canvas_shaders.dart' show isCanvasEntryName;
+import 'package:scene_3d/src/canvas/canvas_shaders.dart' show isCanvasEntryName;
 // ignore: implementation_imports
-import 'package:scene3d/src/material/parallax_shaders.dart'
+import 'package:scene_3d/src/material/parallax_shaders.dart'
     show isParallaxEntryName;
 // ignore: implementation_imports
-import 'package:scene3d/src/points/points_shaders.dart';
+import 'package:scene_3d/src/points/points_shaders.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/engine_manifest.dart';
