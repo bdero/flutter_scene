@@ -5,11 +5,10 @@ import 'package:scene3d/src/importer/gltf.dart';
 
 import '../importer/texture_roles.dart';
 import '../load_control.dart';
-import '../texture/basisu/basis_ktx2.dart';
-import '../texture/basisu/basis_ktx2_loader.dart';
-import '../texture/compressed_texture.dart';
+import '../texture/basisu/basis_ktx2.dart' show isInternalKtx2;
 import '../texture/encoded_image.dart';
 import '../texture/ktx2/ktx2.dart';
+import '../texture/ktx2_loading.dart';
 import '../texture/mipmap.dart';
 import '../texture/texture2d.dart';
 import 'gltf_resources.dart';
@@ -104,7 +103,7 @@ Future<List<Texture2D>> buildTextures(
   // lookup tables build once per import; the engine's own cooked files keep
   // their compressed upload path.
   final standardIndices = <int>[];
-  final standardRequests = <StandardKtx2Request>[];
+  final standardRequests = <({Uint8List bytes, TextureContent content})>[];
   final internalIndices = <int>[];
   final internalPayloads = <Uint8List>[];
   // Textures sharing an image and content role ask the resolver once.
@@ -189,7 +188,7 @@ Future<List<Texture2D>> buildTextures(
   finished = total - standardIndices.length - internalIndices.length;
   report();
   if (standardRequests.isNotEmpty) {
-    final decoded = await loadStandardKtx2Batch(
+    final decoded = await loadStandardKtx2Textures(
       standardRequests,
       maxSize: maxTextureSize,
     );
@@ -203,10 +202,7 @@ Future<List<Texture2D>> buildTextures(
     cancelToken?.throwIfCancelled();
     try {
       results[internalIndices[j]] = Texture2D.fromGpuTexture(
-        await gpuTextureFromKtx2Async(
-          internalPayloads[j],
-          maxSize: maxTextureSize,
-        ),
+        await loadKtx2Texture(internalPayloads[j], maxSize: maxTextureSize),
       );
     } catch (e) {
       warn('Failed to load glTF KTX2 texture: $e');

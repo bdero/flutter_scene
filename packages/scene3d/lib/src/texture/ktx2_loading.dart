@@ -7,9 +7,10 @@ import 'dart:typed_data';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/texture/basisu/basis_ktx2_loader.dart'
     deferred as transcoders
-    show gpuTextureFromAnyKtx2Async;
+    show gpuTextureFromAnyKtx2Async, loadStandardKtx2Batch;
 import 'package:scene3d/src/texture/ktx2/ktx2.dart' show ktx2Identifier;
 import 'package:scene3d/src/texture/mipmap.dart' show TextureContent;
+import 'package:scene3d/src/texture/texture2d.dart';
 
 /// Whether [bytes] start with the KTX2 file identifier.
 bool looksLikeKtx2(Uint8List bytes) {
@@ -40,4 +41,15 @@ Future<gpu.Texture> loadKtx2Texture(
     maxSize: maxSize,
     maxMipLevels: maxMipLevels,
   );
+}
+
+/// Uploads a batch of standard KTX2 files, as `loadStandardKtx2Batch` does,
+/// fetching the transcoders as [loadKtx2Texture] does.
+Future<List<Texture2D?>> loadStandardKtx2Textures(
+  List<({Uint8List bytes, TextureContent content})> requests, {
+  int? maxSize,
+}) async {
+  if (requests.isEmpty) return const [];
+  await transcoders.loadLibrary();
+  return transcoders.loadStandardKtx2Batch(requests, maxSize: maxSize);
 }
